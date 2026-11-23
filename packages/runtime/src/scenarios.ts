@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import { loadGraph, loadKnowledge, type Row, type Workspace } from '@laru/core';
 import { sqlTarget } from '@laru/trace';
-import { hasSnapshot, reset, snapshot, stores, type Store } from './db.ts';
+import { hasSnapshot, reset, snapshot, standby, stores, type Store } from './db.ts';
 import { docker, envLock, inspectEnv, withLock } from './docker.ts';
 import { envDir, envMasker, loadEnvSpec } from './env.ts';
 import * as mail from './explore/mail.ts';
@@ -227,7 +227,7 @@ export async function provisionScenario(ws: Workspace, name: string, o: { env: s
   return withLock(`scenario ${s.slug}`, async () => {
     const t = Date.now();
     const relational = (await stores(ws, o.env)).filter((x) => SNAPSHOTS.has(x.kind));
-    for (const x of relational) { if (await hasSnapshot(x)) await reset(x); else await snapshot(x); }
+    for (const x of relational) { if (await standby(x)) continue; if (await hasSnapshot(x)) await reset(x); else await snapshot(x); }
     await setChain(ws, o.env, chain.slice(0, 1));
     const out = join(dirOf(ws, o.env), s.slug);
     const r = await playSetup(ws, o.env, s, out);

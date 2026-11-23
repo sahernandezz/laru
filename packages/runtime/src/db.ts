@@ -184,10 +184,12 @@ const substitute = (sql: string, vars: string[], k: Kind) => sql.replace(/:'p(\d
 /** The read-only identity every query runs as. Idempotent; called at every up. */
 export async function ensureReader(s: Store): Promise<void> {
   if (s.kind === 'postgres') {
+    // A standby (a read replica) cannot write: the role reaches it from its primary with everything else.
     await exec(s, `DO $$ BEGIN
+  IF pg_is_in_recovery() THEN RETURN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ks_reader') THEN CREATE ROLE ks_reader LOGIN; END IF;
+  GRANT pg_read_all_data TO ks_reader;
 END $$;
-GRANT pg_read_all_data TO ks_reader;
 `);
   }
   if (s.kind === 'mssql') {
@@ -347,6 +349,12 @@ export async function hasSnapshot(s: Store, name = 'base'): Promise<boolean> {
   if (s.kind !== 'postgres') return false;
   const r = await exec(s, `SELECT 1 FROM pg_database WHERE datname = ${lit(BASE(s.db, name))};`, { db: adminDb(s) });
   return r.rows.length > 0;
+}
+
+/** A Postgres standby (a read replica): it follows its primary, so Laru never writes to it — no role, seed or snapshot of its own. */
+export async function standby(s: Store): Promise<boolean> {
+  if (s.kind !== 'postgres') return false;
+  return (await exec(s, 'SELECT pg_is_in_recovery();', { db: adminDb(s) })).rows[0]?.[0] === 't';
 }
 
 /** Puts the database back as it was at the snapshot. Services reconnect through their pools. */

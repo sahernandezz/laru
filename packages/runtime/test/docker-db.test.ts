@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { ensureReader, query, reset, rows, schema, snapshot, type Store } from '../src/db.ts';
+import { ensureReader, query, reset, rows, schema, snapshot, standby, type Store } from '../src/db.ts';
 import { dockerUp, guard } from './guard.ts';
 
 const heavy = !dockerUp ? 'Docker is not running' : process.env.LARU_E2E !== '1' ? 'set LARU_E2E=1' : false;
@@ -46,4 +46,28 @@ test('MySQL 8.4: schema and query', { skip: heavy, timeout: 300_000 }, async (t)
   assert.deepEqual((await schema(s)).map((x) => `${x.name}:${x.columns.filter((c) => c.pk).map((c) => c.name)}`), ['orders:id']);
   const r = await rows(s, { schema: 'shop', table: 'orders', sort: { column: 'id' } });
   assert.deepEqual(r.rows, [['1', 'uno'], ['2', null]]);
+});
+
+test('Postgres with a read replica: the standby is left alone and gets the reader from its primary', { skip: heavy, timeout: 300_000 }, async (t) => {
+  const g = guard(KEY);
+  const net = `${KEY}-repl`;
+  run('network', 'create', '--label', `keelson.workspace=${KEY}`, net);
+  const primary = run('run', '-d', '--label', `keelson.workspace=${KEY}`, '--network', net, '--name', `${KEY}-primary`, '-e', 'POSTGRES_PASSWORD=pw-test-123', '-e', 'POSTGRES_USER=app', '-e', 'POSTGRES_DB=app', 'postgres:16-alpine');
+  let replica = '';
+  t.after(() => { run('rm', '-f', '-v', primary, ...(replica ? [replica] : [])); run('network', 'rm', net); g.check(); });
+  await wait(primary, ['pg_isready', '-h', '127.0.0.1', '-U', 'app']);
+  await new Promise((r) => setTimeout(r, 1500));
+  run('exec', primary, 'sh', '-c', 'echo "host replication all all trust" >> "$PGDATA/pg_hba.conf"');
+  run('exec', primary, 'psql', '-U', 'app', '-d', 'app', '-c', 'SELECT pg_reload_conf();');
+  replica = run('run', '-d', '--label', `keelson.workspace=${KEY}`, '--network', net, 'postgres:16-alpine', 'sh', '-c',
+    `pg_basebackup -h ${KEY}-primary -U app -D "$PGDATA" -R -X stream && chmod 700 "$PGDATA" && chown -R postgres "$PGDATA" && exec su-exec postgres postgres`);
+  await wait(replica, ['pg_isready', '-h', '127.0.0.1', '-U', 'app']);
+  const p: Store = { service: 'primary', kind: 'postgres', container: primary, user: 'app', db: 'app', port: 5432, image: 'postgres:16-alpine' };
+  const r: Store = { ...p, service: 'replica', container: replica };
+  assert.equal(await standby(p), false);
+  assert.equal(await standby(r), true);
+  await ensureReader(r); // a write here would fail: «cannot execute GRANT ROLE in a read-only transaction»
+  await ensureReader(p);
+  for (let i = 0; i < 30 && (await query(r, "SELECT count(*) FROM pg_roles WHERE rolname = 'ks_reader'")).rows[0][0] !== '1'; i++) await new Promise((x) => setTimeout(x, 500));
+  assert.equal((await query(r, 'SELECT 1')).rows[0][0], '1', 'the replica answers as the reader its primary made');
 });

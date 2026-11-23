@@ -20,7 +20,7 @@ import { nameOf, provisional } from './names.ts';
 import { caDir, ensureTruststore, leafFor } from './tls.ts';
 import * as kafka from './explore/kafka.ts';
 import { decide, type Held } from './admission.ts';
-import { ensureReader, hasSnapshot, seed, snapshot, stores as dbStores } from './db.ts';
+import { ensureReader, hasSnapshot, seed, snapshot, standby, stores as dbStores } from './db.ts';
 import { contextKey, resolveEnvRef, snapshotRepo } from './snapshot.ts';
 import { SMTP_PORTS, sinksOf, type EnvSpec, type TapConfig, type TapRules } from './types.ts';
 import { injection, missingVars } from './vault.ts';
@@ -716,7 +716,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       // 8. Databases: the read-only role always; seeds and the «base» snapshot once, after the first ready up.
       for (const db of await dbStores(ws, opts.env, opts.run)) {
         await ensureReader(db);
-        if (opts.run || !spec.persistent || db.kind !== 'postgres' || (await hasSnapshot(db))) continue;
+        if (opts.run || !spec.persistent || db.kind !== 'postgres' || (await standby(db)) || (await hasSnapshot(db))) continue;
         const file = spec.seed[db.service];
         if (file) await seed(db, readFileSync(join(ws.root, file), 'utf8'));
         const b = await snapshot(db);

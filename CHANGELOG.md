@@ -6,6 +6,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Corregido
+
+- **Un entorno con una réplica de Postgres en standby ya no termina `laru up` con error.** Laru creaba su rol de solo lectura en cada base del entorno, también en la réplica, que no admite escrituras: el arranque acababa en «cannot execute GRANT ROLE in a read-only transaction» y «Entornos» lo mostraba como fallido aunque todo estuviera sano. Ahora Laru reconoce la réplica (`pg_is_in_recovery()`) y no le escribe: no le crea el rol, ni la siembra, ni le toma la instantánea «base», ni la restaura al aplicar un escenario. Sigue el primario, que ya le pasa el rol y los datos, y se consulta como cualquier otra base.
+
 ## [0.1.0-beta.22] - 2026-11-23
 
 ### Añadido
