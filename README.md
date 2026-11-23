@@ -167,7 +167,7 @@ Cada flujo que pasa sustituye su evidencia en `evidence/`. Para un workspace que
 Un servicio local sirve todos tus workspaces, cada uno en su dirección. También dice cuánta memoria
 usan los entornos en marcha, cuántos pueden correr a la vez y **lo que pesa cada workspace** en disco, parte por parte.
 
-<img src="docs/images/workspaces.png" alt="La página de workspaces con cuatro aplicativos y el uso de la máquina">
+<img src="docs/images/workspaces.png" alt="La página de workspaces con cuatro aplicativos y lo que pesa cada uno en disco">
 
 ### Limpia solo, sin perder nada que necesites
 

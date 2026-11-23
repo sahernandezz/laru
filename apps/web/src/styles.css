@@ -254,7 +254,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
 .nt-card.quiet .nt-tile svg { width: 13px; height: 13px; }
 .nt-card.quiet .nt-close { margin-top: 3px; }
 .nt-quiet-files { font: 400 12px var(--mono); color: var(--ink-3); margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.nt-card.quiet b { min-width: 0; display: flex; }
+/* a quiet notice is one line: its title whole, the files after it give way down to «…» (a title that may break anywhere was squeezed to a letter a line) */
+.nt-card.quiet b { min-width: 0; display: flex; white-space: nowrap; }
 .nt-more { pointer-events: auto; justify-self: end; font-size: var(--t-12); color: var(--ink-3); background: var(--raised); border-radius: 999px; padding: 3px 10px; box-shadow: var(--shadow-float); }
 @keyframes nt-in { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .nt-card { animation: none; } }

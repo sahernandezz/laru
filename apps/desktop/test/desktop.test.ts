@@ -209,3 +209,10 @@ test('an update waits for a live session in Laru\'s real service, and goes on th
     delete process.env.LARU_HOME;
   }
 });
+
+test("the app's icon for Windows is one it reads: an ICO with the sizes its taskbar and Explorer draw", () => {
+  const ico = readFileSync(new URL('../build/icon.ico', import.meta.url));
+  assert.equal(ico.readUInt16LE(2), 1, 'an icon, not a cursor');
+  const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + 16 * i] || 256);
+  for (const s of [16, 32, 256]) assert.ok(sizes.includes(s), `${s} px in ${sizes.join(', ')}`);
+});

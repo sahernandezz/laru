@@ -27,8 +27,11 @@ const here = () => (mac ? say('este Mac', 'this Mac') : say('este equipo', 'this
 /** Laru itself: inside the app once packed (its resources' laru), the repository while developing. */
 const root = app.isPackaged ? join(process.resourcesPath, 'laru') : fileURLToPath(new URL('../../../', import.meta.url));
 const cli = join(root, 'apps/cli/bin/laru.js');
-/** A Linux window takes its icon from the app's own files; macOS and Windows take the one built into the app. */
-const icon = join(app.getAppPath(), 'build/icon.png');
+/**
+ * The app's icon, from its own files: Windows' taskbar and Linux show a window's (on Windows the app's built-in one is
+ * Electron's while `pnpm desktop` runs it, and its button showed Electron's logo); macOS shows the app's in its Dock.
+ */
+const icon = join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 let laru: Laru, service: Service | undefined, api: Api | undefined, win: BrowserWindow | undefined, quitting = false;
 /** The person's PATH as their terminal has it, asked once. */
@@ -40,6 +43,8 @@ const describe = (o: Open) => `${o.kind === 'session' ? say('Sesión', 'Session'
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => show());
+// Windows groups a window under its app's id, Electron's until it is named: the taskbar showed it as Electron
+if (process.platform === 'win32') app.setAppUserModelId('com.sahernandezz.laru');
 app.setAboutPanelOptions({ applicationName: 'Laru', applicationVersion: app.getVersion(), website: 'https://github.com/sahernandezz/laru', copyright: '@sahernandezz' });
 
 /**
@@ -55,7 +60,7 @@ function show(): void {
   if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const origin = `http://127.0.0.1:${service.port}`, own = (url: string) => url === origin || url.startsWith(`${origin}/`);
   const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'persist:laru' };
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Laru', backgroundColor: '#0d1620', show: false, webPreferences, ...(process.platform === 'linux' ? { icon } : {}) });
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Laru', backgroundColor: '#0d1620', show: false, webPreferences, ...(mac ? {} : { icon }) });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (own(url)) return { action: 'allow', overrideBrowserWindowOptions: { webPreferences } };
     outside(url);
@@ -247,6 +252,8 @@ app.on('window-all-closed', () => { if (!mac) app.quit(); });
 app.on('activate', () => show());
 
 app.whenReady().then(async () => {
+  // Electron's own binary (pnpm desktop) has Electron's icon in the Dock; the packed app has Laru's
+  if (mac && !app.isPackaged) app.dock?.setIcon(icon);
   menu();
   const path = servicePath(await thePath(), existsSync);
   laru = { node: process.execPath, cli, env: path ? { ...process.env, PATH: path } : { ...process.env } };

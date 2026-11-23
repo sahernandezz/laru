@@ -145,6 +145,8 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **El aviso que baja al cambiar el workspace ya no parte su título.** Con un nombre de fichero largo, «Actualizado» quedaba en una columna de una o dos letras por línea; lo partía el arreglo de los textos largos de esta misma versión. Ahora el título va entero en una línea y el nombre del fichero termina en «…».
+- **La app de escritorio enseña el icono de Laru en la barra de tareas de Windows**, no el logo de Electron. Su ventana no llevaba icono en Windows, y al arrancarla desde el código (`pnpm desktop`) el binario es el de Electron. Ahora la ventana lleva el de Laru y la app su propio id de Windows, así que la barra la agrupa como Laru. En un Mac, desde el código, el Dock también enseña el de Laru.
 - **Los textos largos ya no se salen de su caja.**
   - **«En curso» y los avisos de Docker:** un nombre largo (de flujo, de entorno, de sesión, de fichero) termina en «…» y el tiempo sigue a la vista. Antes ensanchaba la tarjeta, que se salía de la ventana y escondía el tiempo.
   - **La ruta de «Este mensaje» y la del Recorrido:** ya no se desplazan de lado. Los dos extremos del mensaje se ven enteros, y las demás paradas se acortan con «…» y dan su nombre al pasar el ratón.
