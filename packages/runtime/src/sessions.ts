@@ -15,6 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFil
 import { join, relative } from 'node:path';
 import { checkFlowSpec, knowledgeWrite, loadGraph, loadKnowledge, scaffoldSpec, slugify, specPath, type FlowCheck, type Issue, type Workspace } from '@laru/core';
 import { assemble, consoleLevel, draftFromSession, hitOf, scenarioFromSession, sessionEvents, type RunInfo, type SessionBrowserLog, type Trace } from '@laru/trace';
+import { keepEngineOn } from './docker.ts';
 import { envMasker, envUrl, isInstance, loadEnvSpec } from './env.ts';
 import { instanceNarrowed, widenInstance } from './flowenv.ts';
 import { deviceFor, openOnPhone, phoneInput, phoneScreen, reachHost, record, type PhoneInput, type Platform } from './mobile.ts';
@@ -63,6 +64,8 @@ export async function startSession(ws: Workspace, o: { env: string; title?: stri
   const st = await status(ws, o.env);
   const byUrl = envUrl(ws, o.env);
   if (st.state !== 'ready') throw new Error(byUrl ? `${o.env} does not answer at ${byUrl}: start the app where it lives` : `${o.env} is ${st.state}; bring it up first: laru up ${o.env}`);
+  // a person trying it may pause long: the engine's WSL distribution stays on under the env
+  if (!byUrl) await keepEngineOn();
   if (byUrl && o.scenario) throw new Error(`${o.env} is the app at ${byUrl}, whose data live where it does: Laru cannot put ${o.scenario} in them`);
   if (byUrl) urlTap(ws, o.env);
   // the state first, so the session sees only what the person does

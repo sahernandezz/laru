@@ -18,7 +18,7 @@ import { assemble, isGreen, MASK_KEYS, parseKafkaDump, parsePgLog, type KafkaLin
 import { readConfig } from './config.ts';
 import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
-import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, inspectEnv, LABEL, stats, withLock, workspaceKey, type ContainerState } from './docker.ts';
+import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, inspectEnv, keepEngineOn, LABEL, stats, withLock, workspaceKey, type ContainerState } from './docker.ts';
 import { envDir, envMasker, envProjects, envUrl, flowProjects, forgetValues, isInstance, loadEnvSpec, projectName, readState } from './env.ts';
 import { appendRunnerFile, linuxPath, readRunnerFile, RESULTS, runnerFile, runnerFiles } from './runner-file.ts';
 import { applyPlan, applyScenario, isExclusive, ScenarioConfirm, seedScenario } from './scenarios.ts';
@@ -514,6 +514,8 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       if (byUrl) urlTap(ws, o.env);
       if (o.ephemeral) await up(ws, { env: o.env, run: id, worktree: o.worktree });
       else if (o.worktree || (await status(ws, o.env)).state !== 'ready') await up(ws, { env: o.env, worktree: o.worktree });
+      // an env that was up already (by an older Laru, or WSL's loop ended): its engine's distribution stays on too
+      else await keepEngineOn();
       await ensureRunner();
       const st = readState(ws, o.env);
       if (st?.sources ?? st?.source) { run.sources = st.sources ?? [st.source!]; save(); }

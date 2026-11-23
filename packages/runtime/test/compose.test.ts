@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { closure, composeFiles, interpolations, leftOut, renderCompose, type ComposeDoc, type RenderContext } from '../src/compose.ts';
 import type { EnvSpec } from '../src/types.ts';
 import { targetsOf } from '../src/up.ts';
@@ -231,6 +233,46 @@ test('when Docker does not answer, Laru says what to do, inside WSL2 too (Docker
   assert.match(dockerHint('permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock', true)!, /usermod -aG docker/);
   assert.match(dockerHint('spawn docker ENOENT', true)!, /install Docker Engine in it.*WSL integration/);
   assert.equal(dockerHint('Error response from daemon: something else', true), undefined, 'anything else is shown as Docker said it');
+});
+
+test("Docker Engine in a WSL distribution of the user's is told from Docker Desktop's, and the distributions wsl.exe names are read in its UTF-16", async () => {
+  const { wslEngine, wslNames } = await import('../src/docker.ts');
+  assert.equal(wslEngine('Ubuntu 24.04.1 LTS|5.15.167.4-microsoft-standard-WSL2\n'), true, 'Docker Engine installed in Ubuntu: WSL shuts it down when idle');
+  assert.equal(wslEngine('Docker Desktop|5.15.153.1-microsoft-standard-WSL2'), false, 'Docker Desktop keeps its own distribution on');
+  assert.equal(wslEngine('Rancher Desktop WSL Distribution|5.15.153.1-microsoft-standard-WSL2'), false);
+  assert.equal(wslEngine('Ubuntu 22.04.4 LTS|6.8.0-48-generic'), false, 'a Linux machine of its own');
+  assert.equal(wslEngine(''), false);
+  assert.deepEqual(wslNames(Buffer.from('\uFEFFUbuntu\r\ndocker-desktop\r\nDebian\r\n', 'utf16le')), ['Ubuntu', 'Debian']);
+  assert.deepEqual(wslNames(Buffer.from('Ubuntu-22.04\nrancher-desktop\n')), ['Ubuntu-22.04'], 'with WSL_UTF8 heard');
+});
+
+test('from Windows, Laru keeps on the WSL distribution where dockerd runs, found once, with one loop of its own there; never for Docker Desktop', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-wsl-'));
+  const log = join(dir, 'wsl.log');
+  // docker says what DOCKER_FAKE_INFO says; wsl.exe lists Debian and Ubuntu as running, and dockerd is in Ubuntu
+  writeFileSync(join(dir, 'docker'), '#!/bin/sh\necho "$DOCKER_FAKE_INFO"\n', { mode: 0o755 });
+  writeFileSync(join(dir, 'wsl.exe'), `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncase "$1 $2" in\n  "-l -q") printf 'docker-desktop\\nDebian\\nUbuntu\\n' ;;\n  "-d Ubuntu") exit 0 ;;\n  "-d Debian") exit 1 ;;\nesac\n`, { mode: 0o755 });
+  const keep = (info: string) => {
+    rmSync(log, { force: true });
+    const said = execFileSync(process.execPath, ['--input-type=module', '-e', `Object.defineProperty(process, 'platform', { value: 'win32' });
+      const { keepEngineOn } = await import(${JSON.stringify(fileURLToPath(new URL('../src/docker.ts', import.meta.url)))});
+      const said = [];
+      await keepEngineOn((l) => said.push(l));
+      await keepEngineOn((l) => said.push(l));
+      process.stdout.write(JSON.stringify(said));`], { env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, DOCKER_FAKE_INFO: info }, encoding: 'utf8' });
+    return JSON.parse(said) as string[];
+  };
+  const lines = async (n: number) => { for (let i = 0; i < 50 && (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0) < n; i++) await new Promise((r) => setTimeout(r, 100)); return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []; };
+
+  const said = keep('Ubuntu 24.04.1 LTS|5.15.167.4-microsoft-standard-WSL2');
+  assert.equal(said.length, 1, 'it says once which distribution it keeps on');
+  assert.match(said[0], /WSL distribution Ubuntu/);
+  const calls = await lines(5);
+  assert.deepEqual(calls.slice(0, 3), ['-l -q --running', '-d Debian -e sh -c grep -qsx dockerd /proc/[0-9]*/comm', '-d Ubuntu -e sh -c grep -qsx dockerd /proc/[0-9]*/comm'], 'found once: the second call asks nothing again');
+  assert.deepEqual(calls.slice(3), Array(2).fill("-d Ubuntu -e sh -c exec flock -n /tmp/laru-keeps-docker-on sh -c 'while grep -qsx containerd-shim /proc/[0-9]*/comm; do sleep 30; done'"), 'each up or run starts the loop; flock keeps one');
+
+  assert.deepEqual(keep('Docker Desktop|5.15.153.1-microsoft-standard-WSL2'), []);
+  assert.equal(existsSync(log), false, 'Docker Desktop keeps its own: wsl.exe is never called');
 });
 
 test('a service its compose puts under a profile starts like any other: the env says what runs, so no profile is left for compose to skip', () => {

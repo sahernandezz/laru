@@ -13,7 +13,7 @@ import { writeMaskFile } from '@laru/trace';
 import { closure, composeFiles, importCompose, interpolations, leftOut, renderCompose, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
 import { readConfig } from './config.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
-import { BUILDER, BUILDER_REACH, destroyByLabel, docker, laruBuilder, dockerAnswers, DockerError, dockerStream, envLock, hold, inspectEnv, LABEL, machineLock, recentStats, stats, withLock, workspaceKey, type ContainerState, type DestroyReport } from './docker.ts';
+import { BUILDER, BUILDER_REACH, destroyByLabel, docker, laruBuilder, dockerAnswers, DockerError, dockerStream, envLock, hold, inspectEnv, keepEngineOn, LABEL, machineLock, recentStats, stats, withLock, workspaceKey, type ContainerState, type DestroyReport } from './docker.ts';
 import { checkShare, ENV_KEYS, envDir, envKeys, envMasker, envUrl, forgetValues, isInstance, jointSpec, loadEnvSpec, projectName, readState, translateSpec, writeState, type EnvState } from './env.ts';
 import { joinComposes, jointRouting } from './join.ts';
 import { nameOf, provisional } from './names.ts';
@@ -733,6 +733,8 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       // of its own, which never holds `laru up`'s exit.
       void prune(ws, { what: ['snapshots', 'shadow'] }).catch(() => undefined);
       cleanDockerDetached(ws.app);
+      // Docker Engine in a WSL distribution: WSL must not shut it down under the env
+      await keepEngineOn((line) => emit({ kind: 'log', source: 'laru', line: line.trimEnd() }));
       const ms = Date.now() - t0;
       emit({ kind: 'ready', ms });
       const services: ServiceStatus[] = last.map(({ k, c, health }) => ({ service: svcOf(k), compose: k, mode: k === 'ks-tap' ? 'tap' : health === 'done' ? 'job' : 'container', health, built: built[svcOf(k)], image: real(k).image, container: c }));

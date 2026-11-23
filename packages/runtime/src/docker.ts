@@ -125,6 +125,40 @@ export const inWsl = (): boolean => {
   try { return process.platform === 'linux' && /microsoft/i.test(readFileSync('/proc/version', 'utf8')); } catch { return false; }
 };
 
+/** `docker info`'s `{{.OperatingSystem}}|{{.KernelVersion}}`: an engine on WSL's kernel that is not Docker Desktop's (or Rancher's) runs in a distribution of the user's. */
+export const wslEngine = (info: string): boolean => {
+  const [os = '', kernel = ''] = info.trim().split('|');
+  return /microsoft/i.test(kernel) && !/Docker Desktop|Rancher Desktop/i.test(os);
+};
+/** The distributions `wsl.exe -l -q` names (UTF-16 unless WSL_UTF8 is heard), without Docker Desktop's and Rancher's own. */
+export const wslNames = (out: Buffer): string[] => (out.includes(0) ? out.toString('utf16le') : out.toString('utf8')).split(/\r?\n/)
+  .map((l) => l.replace(/^\uFEFF/, '').trim()).filter((d) => d && !/^(docker-desktop|rancher-desktop)/i.test(d));
+const wslExe = (args: string[]) => new Promise<{ ok: boolean; out: Buffer }>((done) =>
+  execFile('wsl.exe', args, { encoding: 'buffer', env: { ...process.env, WSL_UTF8: '1' }, timeout: 15_000, windowsHide: true }, (e, out) => done({ ok: !e, out })));
+/** While a container runs in the distribution (its shim is a process there), and one such loop at a time. */
+const KEEP_ON = "exec flock -n /tmp/laru-keeps-docker-on sh -c 'while grep -qsx containerd-shim /proc/[0-9]*/comm; do sleep 30; done'";
+let engineDistro: string | null | undefined;
+/**
+ * Docker Engine installed in a WSL distribution: WSL shuts a distribution down 15 s after its last session from Windows
+ * ends (instanceIdleTimeout), dockerd and every container with it, so an env died between two runs. Once an env is up,
+ * a session of Laru's keeps that distribution on while any container runs there, and ends by itself when none is left.
+ * From Windows it is the running distribution where dockerd is; inside WSL, Laru's own (its terminal may close).
+ * Docker Desktop keeps its own on. Says which, once.
+ */
+export async function keepEngineOn(log: (line: string) => void = () => undefined): Promise<void> {
+  if (engineDistro === null || !(process.platform === 'win32' || inWsl())) return;
+  try {
+    if (engineDistro === undefined) {
+      if (!wslEngine(await docker(['info', '--format', '{{.OperatingSystem}}|{{.KernelVersion}}'], { timeoutMs: 10_000 }))) { engineDistro = null; return; }
+      let found = process.platform === 'win32' ? undefined : process.env.WSL_DISTRO_NAME;
+      if (process.platform === 'win32') for (const d of wslNames((await wslExe(['-l', '-q', '--running'])).out)) if ((await wslExe(['-d', d, '-e', 'sh', '-c', 'grep -qsx dockerd /proc/[0-9]*/comm'])).ok) { found = d; break; }
+      engineDistro = found ?? null;
+      if (found) log(`laru: Docker runs in the WSL distribution ${found}; Laru keeps it on while its containers run (WSL shuts an idle one down, and them with it)\n`);
+    }
+    if (engineDistro) spawn('wsl.exe', ['-d', engineDistro, '-e', 'sh', '-c', KEEP_ON], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => undefined).unref();
+  } catch { /* Docker did not answer: the next up or run asks again */ }
+}
+
 /**
  * What to do when Docker does not answer, from what it said. Inside WSL2 without Docker Desktop, Docker Engine lives in
  * the distribution itself: nothing starts its daemon unless systemd does, and the socket is root's until the user

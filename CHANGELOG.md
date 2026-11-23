@@ -35,6 +35,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 - **En Windows, Laru encuentra Maestro y el SDK de Android.**
   - Maestro se instala como `maestro.bat`, que Node no arranca por sí mismo, y Laru decía «maestro is not installed» aunque estuviera en el PATH. Ahora lo arranca con cmd.exe y le pasa cada variable tal cual, también una contraseña con `"`, `&`, `%` o `!`. Si vence el tiempo de un flujo, detiene también el Java de Maestro. Si Maestro no está en el PATH, lo busca donde lo deja su instalador (`~/.maestro/bin`), y si no lo encuentra, el aviso dice cómo instalarlo en ese sistema.
   - El SDK de Android se busca también en `%LOCALAPPDATA%\Android\Sdk`, donde lo instala Android Studio, con su `adb.exe` y su `emulator.exe`: el emulador arranca solo, sin abrir una ventana de consola, aunque `emulator` no esté en el PATH.
+- **Con Docker Engine dentro de WSL, los contenedores de un entorno ya no se caen entre corridas.** WSL apaga una distribución cuando lleva 15 s sin ninguna sesión abierta desde Windows (`instanceIdleTimeout`), y con ella dockerd y todos sus contenedores: el entorno pasaba a «unknown» o a «unhealthy» y había que levantarlo otra vez.
+  - Ahora, al levantar un entorno o empezar una corrida o una sesión en vivo, Laru deja en esa distribución un proceso suyo que la mantiene encendida mientras corra algún contenedor, y que termina solo cuando no queda ninguno.
+  - Desde Windows busca la distribución donde corre dockerd; dentro de WSL usa la suya, aunque se cierre la terminal. Ya no hace falta dejar abierto un `wsl -d Ubuntu -- sleep infinity`.
+  - Con Docker Desktop no hace nada, porque Docker Desktop mantiene encendida la suya.
 - **Un flujo de teléfono tiene spec para `laru check`.** La cobertura decía «has no spec» de un flujo con `device` aunque su `.maestro.yaml` existiera; ahora pide solo lo que le falta de verdad, que corra y pase. Además, Runs muestra sus pasos mientras corre, y la evidencia que se comparte por git guarda los eventos de su jugada.
 
 ## [0.1.0-beta.22] - 2026-11-23
