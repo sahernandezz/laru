@@ -10,6 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { inflateSync } from 'node:zlib';
 import { addToPath, install, onWinPath, ours, profileLine, script, where, winDir, winPathCommand } from '../src/cli-install.ts';
 import { homeOf, openRuns, openService, running, signIn, stopService, whenFree, type Open } from '../src/service.ts';
 import { COMMAND_LINE_TOOLS, servicePath } from '../src/shellenv.ts';
@@ -210,9 +211,20 @@ test('an update waits for a live session in Laru\'s real service, and goes on th
   }
 });
 
-test("the app's icon for Windows is one it reads: an ICO with the sizes its taskbar and Explorer draw", () => {
+test("the app's icon for Windows is one it reads: an ICO with the sizes its taskbar and Explorer draw, on nothing", () => {
   const ico = readFileSync(new URL('../build/icon.ico', import.meta.url));
   assert.equal(ico.readUInt16LE(2), 1, 'an icon, not a cursor');
-  const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + 16 * i] || 256);
-  for (const s of [16, 32, 256]) assert.ok(sizes.includes(s), `${s} px in ${sizes.join(', ')}`);
+  const frames = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+    const e = 6 + 16 * i;
+    return { size: ico[e] || 256, png: ico.subarray(ico.readUInt32LE(e + 12), ico.readUInt32LE(e + 12) + ico.readUInt32LE(e + 8)) };
+  });
+  for (const s of [16, 24, 32, 48, 256]) assert.ok(frames.some((f) => f.size === s), `${s} px in ${frames.map((f) => f.size).join(', ')}`);
+  // its corner is see-through: a tile behind the logo (QuickLook's white, as it was drawn before) shows round it in the
+  // taskbar. A PNG's first pixel is its first bytes after the row's filter, whichever the filter
+  for (const { size, png } of [...frames, { size: 'icon.png', png: readFileSync(new URL('../build/icon.png', import.meta.url)) }]) {
+    assert.equal(png.readUInt8(25), 6, `${size}: RGBA`);
+    const chunks = [];
+    for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') chunks.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+    assert.equal(inflateSync(Buffer.concat(chunks))[4], 0, `${size}: the corner's alpha`);
+  }
 });
