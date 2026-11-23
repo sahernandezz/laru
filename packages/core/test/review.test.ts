@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addRepo, codeReview, initWorkspace, knowledgeWrite, loadExtraction, loadGraph, loadKnowledge, parsePatch, refreshMap, syncRepos, verifyPiece } from '../src/index.ts';
+import { addRepo, codeReview, reviewText, initWorkspace, knowledgeWrite, loadExtraction, loadGraph, loadKnowledge, parsePatch, refreshMap, syncRepos, verifyPiece } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('a piece\'s changed code reads as a pull request: its anchored files only, both line numbers, the work as it is', async () => {
@@ -108,4 +108,24 @@ test('a patch whose last line is a blank one keeps it, and a long one says it wa
   const long = parsePatch(['@@ -0,0 +1,3001 @@', ...Array.from({ length: 3001 }, (_, i) => `+${i}`)].join('\n'));
   assert.deepEqual([long.added, long.hunks[0].lines.length, long.cut], [3001, 3000, true]);
   assert.ok(parsePatch('diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n').binary);
+});
+
+test('the review as an agent reads it: both ends, each file with its hunks and line numbers, a secret never shown, a budget that counts what it leaves', () => {
+  const r = {
+    sides: [{ repo: 'billing', base: 'a1b2c3d', since: 'verified' as const, to: 'work' as const }],
+    files: [
+      { repo: 'billing', path: 'api/Refund.java', status: 'M' as const, added: 1, removed: 1, hunks: [{ at: '@@ -3,2 +3,2 @@', lines: [{ t: ' ' as const, a: 3, b: 3, s: 'class Refund {' }, { t: '-' as const, a: 4, s: '  int max = 5;' }, { t: '+' as const, b: 4, s: '  int max = 10;' }] }] },
+      { repo: 'billing', path: 'api/.env', status: 'A' as const, added: 0, removed: 0, hunks: [], secret: true },
+    ],
+    problems: ['portal: not cloned on this machine'],
+  };
+  assert.equal(reviewText(r), [
+    'billing: from a1b2c3d (its verification) to the working copy',
+    'M billing:api/Refund.java +1 -1', '@@ -3,2 +3,2 @@', ' 3\tclass Refund {', '-4\t  int max = 5;', '+4\t  int max = 10;',
+    'A billing:api/.env +0 -0 (a secrets file: it changed, what it holds is not shown)',
+    '! portal: not cloned on this machine',
+  ].join('\n'));
+  const short = reviewText(r, 90).split('\n');
+  assert.equal(short.at(-2), '… 4 more lines and 1 more file not shown: a larger budget shows them', 'what is left is counted, its hunk header a line too');
+  assert.equal(reviewText({ sides: [], files: [], problems: [] }), 'It anchors no code a project here has.');
 });

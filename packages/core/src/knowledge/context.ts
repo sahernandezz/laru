@@ -2,6 +2,7 @@
 import type { Graph } from '../graph.ts';
 import type { Workspace } from '../workspace.ts';
 import { coverage, endpointOwner } from './coverage.ts';
+import { testLines, withStates } from '../codetests.ts';
 import { homesOf, liveOf } from './live.ts';
 import { owedLine, sheetNote } from './sheet.ts';
 import type { Row } from './piece.ts';
@@ -37,7 +38,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     `# ${p.id}`,
     `${std.label.en}${p.kind ? ` (${p.kind})` : ''}, ${p.status}: ${p.summary}`,
     chain.length ? `Inside ${chain.map((c) => c.id).join(' > ')}.` : '',
-    f === 'stale' ? `STALE: the anchored code changed since ${Object.entries(p.verified!.commits).map(([r, c]) => `${r}@${c}`).join(', ')}. Review it against the code before trusting it, then \`verify\`.` : '',
+    f === 'stale' ? `STALE: the anchored code changed since ${Object.entries(p.verified!.commits).map(([r, c]) => `${r}@${c}`).join(', ')}: \`code_changes\` shows how, as a pull request. Review it against the code before trusting it, then \`verify\`.` : '',
     `File: ${p.path}`,
   ].filter(Boolean);
   const fields = std.fields.map((fd) => { const v = fieldLine(p, fd.name); return v ? `- ${fd.name}: ${v}` : null; }).filter(Boolean) as string[];
@@ -55,7 +56,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const owed = note ? [`- document ${note.doc}${note.sheet !== null ? `, sheet ${note.sheet}` : ''}`, ...note.owed.map((i) => `- ${i.kind === 'structure' ? 'structure' : 'contrast'}: ${owedLine(i)}`)] : [];
   // What the code says: a container's or a flow's own, never a facet's anchors (a convention's are where its rule applies).
   const live = (isContainer(p.type) && p.anchors?.length) || p.type === 'flow' ? liveOf(ws, k, g, p) : null;
-  const tests = live ? live.tests.map((t) => `- ${t.file} (${t.level}): ${t.cases.slice(0, 6).map((c) => `${c.name}:${c.line}`).join(', ')}${t.cases.length > 6 ? `, … ${t.cases.length - 6} more` : ''}`) : [];
+  // each test file with its state in its newest report: how many pass, fail, and the failing ones with why
+  const tests = live ? testLines(withStates(ws, live.tests)) : [];
   // One line per file, as tests: the path once, then each name with its line.
   const varFiles = new Map<string, string[]>();
   for (const v of live?.vars ?? []) (varFiles.get(v.file) ?? varFiles.set(v.file, []).get(v.file)!).push(`${v.name}${v.secret ? ' (secret)' : ''}${v.line ? `:${v.line}` : ''}`);

@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, shareEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, withEvidence, shareEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -524,8 +524,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'POST /api/tests/run': async (_req, _url, b: { files?: unknown }) => {
       const w = ws(), files = Array.isArray(b.files) ? b.files.filter((f): f is string => typeof f === 'string') : [];
       // only test files Laru read from the code: what runs is the project's own tool on them, never a path the page made up
-      const known = (f: string) => { const i = f.indexOf(':'); return i > 0 && Boolean(loadExtraction(w, f.slice(0, i))?.files[f.slice(i + 1)]?.findings.some((x) => x.kind === 'tests')); };
-      if (!files.length || !files.every(known)) throw new WorkspaceError('files must be test files Laru read from the code', 'files');
+      if (!files.length || testFiles(w, files).unknown.length) throw new WorkspaceError('files must be test files Laru read from the code', 'files');
       const plans = testPlan(w, files);
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
       if (going) throw new Error(`ya se están ejecutando las pruebas de ${going.name}`);

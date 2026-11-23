@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
+import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
@@ -80,6 +80,21 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     description: 'Record that a STALE piece, reviewed (and updated) against the code, matches it now.',
     inputSchema: { id: z.string() },
   }, async ({ id }) => text(JSON.stringify(verifyPiece(ws(), id), null, 2)));
+
+  server.registerTool('code_changes', {
+    description: "What changed in a piece's code since it was verified (or since the map read it), as a pull request shows it: each file its anchors cover, with its hunks and line numbers. Before updating a STALE piece, or to review a change. The person sees the same in the piece's «Código».",
+    inputSchema: { id: z.string().describe('the piece: mod:<x>, svc:<y>, flow:<z>…'), budget: z.number().int().min(500).max(30_000).default(6000).describe('characters of hunks at most; what is left is counted') },
+  }, async ({ id, budget }) => {
+    const w = ws(), p = loadKnowledge(w).byId.get(id);
+    return text(p ? reviewText(await codeReview(w, p), budget) : `no piece ${id}`);
+  });
+
+  server.registerTool('tests_run', {
+    description: "Runs some of a project's own tests (JUnit with Maven or Gradle, Vitest, Jest) as the person's «Ejecutar» does: with the project's tool, the JDK its build asks for (another one may not build it) and its dependencies installed without touching its lock. Files are the test files `context` lists (repo:path). Answers how each case went, the failing ones with why, or the run's first errors.",
+    inputSchema: { files: z.array(z.string()).min(1).describe('repo:path of each test file') },
+  }, async ({ files }) => {
+    try { return text((await runTests(ws(), files)).text); } catch (e) { return text((e as Error).message); }
+  });
 
   server.registerTool('check', {
     description: 'Validate the documentation: broken references, misplaced files, stale pieces, conventions, coverage, and each service\'s endpoints that no contract declares yet.',

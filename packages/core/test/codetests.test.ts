@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, utimesSync } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { firstErrors, javaOf, jdks, parseJestJson, parseJunit, reportsDir, runPlan, statesOf, testPlan, withStates, type Workspace } from '../src/index.ts';
+import { firstErrors, javaOf, jdks, parseJestJson, parseJunit, reportsDir, runPlan, runTests, statesOf, stateDir, testFiles, testLines, testPlan, withStates, type Workspace } from '../src/index.ts';
 
 const write = (root: string, files: Record<string, string>) => { for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), c); } };
 /** A workspace with one checkout, `shop`, holding these files. */
@@ -175,4 +175,24 @@ test('a run says its commands and their output line by line, stops at the first 
   assert.ok(!lines.includes('never'));
   assert.equal(existsSync(config), false);
   assert.equal(await runPlan({ project: join(checkout, 'p'), name: 'shop:p', tool: 'maven', files: [], steps: [{ cmd: 'laru-no-such-tool', args: [] }] }, (l) => lines.push(l)), 127, 'a tool not installed says so');
+});
+
+test("an agent reads each test file's state as lines: how many pass and fail, the failing ones with why, how old its report is", () => {
+  const now = Date.parse('2026-11-23T12:00:00Z');
+  const lines = testLines([
+    { file: 'shop:api/RefundTest.java', level: 'unit', count: 3, cases: [{ name: 'creates', line: 4 }, { name: 'rejects', line: 9 }, { name: 'later', line: 14 }],
+      state: { report: 'r.xml', at: now - 3 * 3600_000, stale: true, cases: { creates: { status: 'passed' }, rejects: { status: 'failed', message: 'expected 400\n  at Refund' } } } },
+    { file: 'shop:web/a.spec.ts', level: 'unit', count: 1, cases: [{ name: 'adds', line: 2 }] },
+  ], now);
+  assert.equal(lines[0], '- shop:api/RefundTest.java (unit): 1 pass, 1 fail, 1 with no result — its report 3 h ago, and the file changed after it\n  failing rejects:9 — expected 400');
+  assert.equal(lines[1], '- shop:web/a.spec.ts (unit): adds:2; no report: not run here yet');
+});
+
+test('only test files Laru read from the code are known: a run of any other runs nothing and says which', async () => {
+  const { ws } = shop({ 'api/pom.xml': '<project/>', 'api/src/test/java/acme/RefundTest.java': 'class RefundTest {}' });
+  write(join(stateDir(ws), 'extract'), { 'shop.json': JSON.stringify({ repo: 'shop', commit: 'c', ref: 'main', detectors: 1, tree: {}, files: { 'api/src/test/java/acme/RefundTest.java': { findings: [{ kind: 'tests', level: 'unit', count: 1, cases: [{ name: 'creates', line: 3 }] }] } } }) });
+  assert.deepEqual(testFiles(ws, ['shop:api/src/test/java/acme/RefundTest.java', 'shop:api/pom.xml', 'nope']), { known: [{ file: 'shop:api/src/test/java/acme/RefundTest.java', level: 'unit', count: 1, cases: [{ name: 'creates', line: 3 }] }], unknown: ['shop:api/pom.xml', 'nope'] });
+  const r = await runTests(ws, ['shop:api/pom.xml']);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /^Not test files Laru read from the code: shop:api\/pom\.xml/);
 });

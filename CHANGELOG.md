@@ -10,6 +10,12 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Añadido
 
+- **El agente sabe lo último que hace Laru, y tiene con qué usarlo.** La guía que Laru le da (CLAUDE.md, AGENTS.md, las instrucciones de su servidor MCP y `laru start`) cuenta ahora:
+  - **El pull request de una pieza:** `code_changes` (`laru docs changes <id>`) muestra qué cambió en su código desde que se verificó, fichero a fichero con sus trozos y sus números de línea, lo mismo que la pestaña «Código». Una pieza STALE lo nombra, y el revisor de la cuadrilla lee así un cambio.
+  - **Las pruebas del propio proyecto:** el `context` de una pieza dice de cada fichero de pruebas cuántos casos pasan o fallan, los que fallan con su porqué, y cuánto tiene su último informe. `tests_run` (`laru tests run <repo:ruta>…`) las ejecuta como «Ejecutar», con la herramienta del proyecto y el JDK que pide su build. El desarrollador de la cuadrilla las corre después de un cambio, y los niveles de un plan de pruebas se cumplen con ellas y con los flujos.
+  - **Lo demás reciente:** los eventos de un contrato (para qué es, qué lleva, su clave), los flujos en un teléfono y sus variantes, la «Preparación» de un escenario y las sesiones en un teléfono.
+  - Una prueba comprueba que cada herramienta que nombran la guía y la cuadrilla existe en el servidor MCP. Cada workspace se pone al día solo: el servidor MCP reescribe sus guías al empezar la sesión del agente.
+
 - **«Probar en vivo» en un teléfono: un simulador de iOS o un emulador de Android de tu máquina.** Al empezar una sesión, «Dónde se abre» lista los iPhone del simulador y los emuladores Android, y dice cuáles están encendidos. El elegido arranca si está apagado y abre el aplicativo en su navegador, por la entrada del entorno.
   - Laru graba su pantalla y todo lo que envía, que se ve en vivo como lo de su Chrome. El participante lleva el nombre del teléfono («iPhone 17 Pro», «laru-pixel»), y la sesión guardada es un run con su vídeo.
   - «En vivo» muestra su pantalla unas dos veces por segundo. En Android se usa desde ahí: un clic es un toque, mantenerlo una pulsación larga, arrastrar desliza, la rueda desplaza, el teclado escribe (tildes y ñ incluidas) y «Atrás» es su botón.

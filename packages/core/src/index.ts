@@ -50,7 +50,7 @@ export { scaffoldPieces } from './knowledge/scaffold.ts';
 export { newPiece, movePiece, renamePiece, deletePiece } from './knowledge/ops.ts';
 export { deriveDiagram, derivedList, protocolOf, relationsOf, type DerivedInfo, type EnvMembers } from './knowledge/derive.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
-export { parseJunit, parseJestJson, statesOf, withStates, testPlan, runPlan, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type TestPlan } from './codetests.ts';
+export { parseJunit, parseJestJson, statesOf, withStates, testPlan, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type TestPlan } from './codetests.ts';
 export { sheetNote, acceptKey, owedLine, type SheetNote, type OwedItem } from './knowledge/sheet.ts';
 export { migrateWorkspace, type MigrationReport } from './knowledge/migrate.ts';
 export { documentNote, endpointIn, type DocNote, type NoteItem } from './knowledge/lint.ts';
@@ -60,7 +60,7 @@ export { diagramShape, knowledgeShape, knowledgeWrite, writeFlowGuide, verifyPie
 export { scaffoldSpec, specSteps, maestroSteps, checkFlowSpec, lintSpec, provesOnScreen, holdsValidations, codeOnly, specPath, type FlowCheck, type FlowCheckKey } from './flows.ts';
 export { E2E_GUIDE, E2E_RULES } from './knowledge/e2e.ts';
 export { changesFromWorktrees, impact, renderImpact, workspaceChanges, type Change, type Impact } from './impact.ts';
-export { codeReview, parsePatch, type CodeReview, type DiffHunk, type DiffLine, type FileDiff, type ReviewSide } from './review.ts';
+export { codeReview, parsePatch, reviewText, type CodeReview, type DiffHunk, type DiffLine, type FileDiff, type ReviewSide } from './review.ts';
 export { queueContracts, type TopicContract } from './queues.ts';
 export { acceptFinding, computeFindings, findingsFile, loadAccepted, type Acceptance, type Finding, type FindingType } from './findings.ts';
 export { onPrompt, preEdit, postEdit, preBash, stopCheck, type HookInput } from './hooks.ts';

@@ -116,3 +116,25 @@ export async function codeReview(ws: Workspace, p: { anchors?: string[]; verifie
   }
   return out;
 }
+
+/**
+ * The review as an agent reads it: each project's two ends, then each file with its status and counts and its hunks,
+ * each line with its number (the old one for a removed line, the new one else), up to `budget` characters: what is left
+ * is counted, never dropped without a word. A secrets file says it changed, never what it holds.
+ */
+export function reviewText(r: CodeReview, budget = 6000): string {
+  const out: string[] = [];
+  let used = 0, lines = 0, files = 0;
+  const say = (s: string) => { out.push(s); used += s.length + 1; };
+  for (const s of r.sides) say(`${s.repo}: from ${s.base} (${s.since === 'verified' ? 'its verification' : "the map's read"})${s.from ? `, where the branch left ${s.from}` : ''} to ${s.to === 'work' ? `the working copy${s.laru ? " (Laru's own clone, worked in)" : ''}` : `the map's read ${s.head}`}`);
+  if (!r.files.length) say(r.sides.length ? 'Nothing changed in its code.' : 'It anchors no code a project here has.');
+  for (const f of r.files) {
+    if (used >= budget) { files++; continue; }
+    say(`${f.status} ${f.repo}:${f.path} +${f.added} -${f.removed}${f.secret ? ' (a secrets file: it changed, what it holds is not shown)' : f.binary ? ' (binary)' : ''}`);
+    for (const h of f.hunks) for (const l of [h.at, ...h.lines.map((x) => `${x.t}${(x.t === '-' ? x.a : x.b) ?? ''}\t${x.s}`)]) { if (used < budget) say(l); else lines++; }
+    if (f.cut) say('  … longer than this: the rest is counted, not listed');
+  }
+  if (lines || files) say(`… ${[lines ? `${lines} more line${lines === 1 ? '' : 's'}` : '', files ? `${files} more file${files === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} not shown: a larger budget shows them`);
+  for (const p of r.problems) say(`! ${p}`);
+  return out.join('\n');
+}

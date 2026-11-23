@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, relative, sep } from 'node:path';
+import { loadExtraction } from './extract.ts';
 import type { LiveTest } from './knowledge/live.ts';
 import { stateDir, type Workspace } from './workspace.ts';
 
@@ -310,4 +311,54 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
     if (plan.write) rmSync(plan.write.path, { force: true });
     if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true });
   }
+}
+
+/** The test files Laru read from the code, by `repo:path` as `context` lists them; what is none of them is named apart. */
+export function testFiles(ws: Workspace, files: string[]): { known: LiveTest[]; unknown: string[] } {
+  const known: LiveTest[] = [], unknown: string[] = [];
+  for (const file of files) {
+    const i = file.indexOf(':'), f = i > 0 ? loadExtraction(ws, file.slice(0, i))?.files[file.slice(i + 1)]?.findings.find((x) => x.kind === 'tests') : undefined;
+    if (f) known.push({ file, level: f.level, count: f.count, cases: f.cases ?? [] }); else unknown.push(file);
+  }
+  return { known, unknown };
+}
+
+const ago = (ms: number) => { const m = Math.round(ms / 60_000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+/**
+ * Each test file as an agent reads it: how many of its cases pass, fail, were skipped or have no result in its newest
+ * report, how old that is (and whether the file changed after it), and each failing case with its message; a file with
+ * no report, its cases by name and line.
+ */
+export function testLines(files: Array<LiveTest & { state?: FileState }>, now = Date.now()): string[] {
+  return files.map((t) => {
+    if (!t.state) return `- ${t.file} (${t.level}): ${t.cases.slice(0, 6).map((c) => `${c.name}:${c.line}`).join(', ')}${t.cases.length > 6 ? `, … ${t.cases.length - 6} more` : ''}; no report: not run here yet`;
+    const states = t.cases.map((c) => t.state!.cases[c.name]?.status), n = (st: CaseStatus) => states.filter((x) => x === st).length, none = states.filter((x) => !x).length;
+    const failing = t.cases.filter((c) => t.state!.cases[c.name]?.status === 'failed');
+    return [
+      `- ${t.file} (${t.level}): ${n('passed')} pass, ${n('failed')} fail${n('skipped') ? `, ${n('skipped')} skipped` : ''}${none ? `, ${none} with no result` : ''} — its report ${ago(now - t.state.at)}${t.state.stale ? ', and the file changed after it' : ''}`,
+      ...failing.slice(0, 6).map((c) => `  failing ${c.name}:${c.line}${t.state!.cases[c.name]?.message ? ` — ${t.state!.cases[c.name]!.message!.split('\n')[0].slice(0, 240)}` : ''}`),
+      ...(failing.length > 6 ? [`  … ${failing.length - 6} more failing`] : []),
+    ].join('\n');
+  });
+}
+
+/**
+ * Runs test files as the person's «Ejecutar» does (testPlan: the project's tool, the JDK its build asks for, its
+ * dependencies installed without touching its lock) and says how they went: per project, then each file's state in the
+ * report the run left, or the run's first errors when it did not end well. Only files Laru read from the code run.
+ */
+export async function runTests(ws: Workspace, files: string[], line: (text: string) => void = () => undefined): Promise<{ ok: boolean; text: string }> {
+  const { known, unknown } = testFiles(ws, files);
+  if (unknown.length) return { ok: false, text: `Not test files Laru read from the code: ${unknown.join(', ')}. \`context\` lists each piece's.` };
+  const out: string[] = [];
+  let ok = true;
+  for (const plan of testPlan(ws, files)) {
+    const errors = firstErrors();
+    const code = await runPlan(plan, (l) => { errors.push(l); line(l); });
+    if (code !== 0) ok = false;
+    out.push(`${plan.name} with ${plan.tool}${plan.note ? ` (${plan.note})` : ''}: ${code === 0 ? 'it passed' : `it ended with ${code}`}`);
+    out.push(...testLines(withStates(ws, known.filter((t) => plan.files.includes(t.file)))));
+    if (code !== 0 && errors.lines.length) out.push('Its first errors:', ...errors.lines.map((l) => `  ${l}`));
+  }
+  return { ok, text: out.join('\n') };
 }
