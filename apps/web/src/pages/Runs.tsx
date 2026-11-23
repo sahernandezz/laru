@@ -311,7 +311,7 @@ interface LiveTest { id: string; title: string; story: boolean; status?: string;
 function liveTests(events: RunnerEvent[], slug: string): LiveTest[] {
   const tests = new Map<string, LiveTest>();
   for (const e of events) {
-    if (e.e === 'test-begin') { if (e.file.endsWith(`/${slug}.spec.ts`)) tests.set(e.test, { id: e.test, title: e.title, story: e.story, steps: [] }); continue; }
+    if (e.e === 'test-begin') { if ([`/${slug}.spec.ts`, `/${slug}.maestro.yaml`].some((f) => e.file.endsWith(f))) tests.set(e.test, { id: e.test, title: e.title, story: e.story, steps: [] }); continue; }
     if (!('test' in e)) continue;
     const t = tests.get(e.test);
     if (!t) continue;

@@ -8,21 +8,44 @@
  * what it sent.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import type { Workspace } from '@laru/core';
 import type { RunnerEvent, StepStatus } from '@laru/trace';
-import { appendRunnerFile } from './runner-file.ts';
+import { appendRunnerFile, linuxPath } from './runner-file.ts';
 
 export type Platform = 'ios' | 'android';
 export interface Device { platform: Platform; id: string; name: string }
 
-/** The Android SDK of this machine: ANDROID_HOME, else where Homebrew or Android Studio put one with its adb. */
-const SDK = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, '/opt/homebrew/share/android-commandlinetools', join(homedir(), 'Library/Android/sdk'), join(homedir(), 'Android/Sdk')]
-  .find((d): d is string => Boolean(d && existsSync(join(d, 'platform-tools', 'adb'))));
-const ADB = SDK ? join(SDK, 'platform-tools', 'adb') : 'adb';
-const EMULATOR = SDK && existsSync(join(SDK, 'emulator', 'emulator')) ? join(SDK, 'emulator', 'emulator') : 'emulator';
+const WINDOWS = process.platform === 'win32', EXE = WINDOWS ? '.exe' : '';
+/** The Android SDK of this machine: ANDROID_HOME, else where Android Studio (on Windows, in %LOCALAPPDATA%) or Homebrew put one with its adb. */
+const SDK = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Android', 'Sdk'), '/opt/homebrew/share/android-commandlinetools', join(homedir(), 'Library/Android/sdk'), join(homedir(), 'Android/Sdk')]
+  .find((d): d is string => Boolean(d && existsSync(join(d, 'platform-tools', `adb${EXE}`))));
+const ADB = SDK ? join(SDK, 'platform-tools', `adb${EXE}`) : 'adb';
+const EMULATOR = SDK && existsSync(join(SDK, 'emulator', `emulator${EXE}`)) ? join(SDK, 'emulator', `emulator${EXE}`) : 'emulator';
+
+/** Maestro: on the PATH (on Windows by the extensions PATHEXT lists: it is a maestro.bat there), else where its installer leaves it. */
+function maestroBin(): string {
+  const exts = WINDOWS ? (process.env.PATHEXT ?? '.EXE;.BAT;.CMD').split(';').filter(Boolean).map((x) => x.toLowerCase()) : [''];
+  const dirs = [...(process.env.PATH ?? '').split(delimiter).map((d) => d.replace(/^"(.*)"$/, '$1')), join(homedir(), '.maestro', 'bin')].filter(Boolean);
+  return dirs.flatMap((d) => exts.map((x) => join(d, `maestro${x}`))).find((f) => existsSync(f) && statSync(f).isFile()) ?? 'maestro';
+}
+const INSTALL_MAESTRO = process.platform === 'darwin' ? 'brew install mobile-dev-inc/tap/maestro'
+  : WINDOWS ? 'unzip maestro.zip from https://github.com/mobile-dev-inc/maestro/releases and put its bin folder on the PATH' : 'curl -Ls "https://get.maestro.mobile.dev" | bash';
+
+/**
+ * How Node starts `exe` with `args`: as it is, or through cmd.exe when it is a .bat or .cmd (Maestro on Windows), which
+ * Node does not start itself. cmd reads the line, and the batch file reads its arguments (%*) a second time: each one is
+ * quoted as Windows splits a line into arguments, then every character cmd reads is escaped (^) twice. The escaping is
+ * cross-spawn's (https://qntm.org/cmd): a password with " & % ! reaches Maestro as it is.
+ */
+export function launch(exe: string, args: string[]): { file: string; args: string[]; verbatim: boolean } {
+  if (!/\.(bat|cmd)$/i.test(exe)) return { file: exe, args, verbatim: false };
+  const meta = /([()\][%!^"`<>&|;, *?])/g;
+  const quoted = (a: string) => `"${a.replace(/(?=(\\+?)?)\1"/g, '$1$1\\"').replace(/(?=(\\+?)?)\1$/, '$1$1')}"`;
+  return { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${[exe.replace(meta, '^$1'), ...args.map((a) => quoted(a).replace(meta, '^^^$1'))].join(' ')}"`], verbatim: true };
+}
 
 const sh = (cmd: string, args: string[], timeout = 60_000) => new Promise<string>((ok, fail) =>
   execFile(cmd, args, { timeout, maxBuffer: 16 * 2 ** 20 }, (e, out, err) => (e ? fail(new Error(`${cmd} ${args.join(' ')}: ${(String(err).trim() || e.message).split('\n').slice(-3).join(' ')}`)) : ok(String(out)))));
@@ -64,7 +87,7 @@ export async function deviceFor(want: string, log: (l: string) => void = () => u
     throw new Error(`no device «${want}» on this machine; simulators: ${[...new Set(sims)].join(', ') || 'none'}; Android emulators: ${avds.join(', ') || 'none (install the Android SDK and create one with avdmanager)'}`);
   }
   log(`laru: starting the Android emulator ${avd}\n`);
-  spawn(EMULATOR, ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save'], { detached: true, stdio: 'ignore' }).unref();
+  spawn(EMULATOR, ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   for (const t0 = Date.now(); Date.now() - t0 < 300_000; await sleep(2000)) {
     for (const id of await running().catch(() => [] as string[])) if (!serials.includes(id) && (await avdOf(id)) === avd && (await booted(id))) return { platform: 'android', id, name: avd };
   }
@@ -159,16 +182,20 @@ export async function playOnPhone(o: { device: Device; out: string; events: stri
   for (const play of o.plays) {
     const home = join(o.out, o.results, play.test.replace(/[^\w.-]+/g, '-')), dbg = join(home, 'maestro');
     mkdirSync(dbg, { recursive: true });
-    const video = join(home, `video.${o.device.platform === 'ios' ? 'mp4' : 'webm'}`), rel = (f: string) => `/ks/out/${f.slice(o.out.length + 1)}`;
+    const video = join(home, `video.${o.device.platform === 'ios' ? 'mp4' : 'webm'}`), rel = (f: string) => `/ks/out/${linuxPath(f.slice(o.out.length + 1))}`;
     const t0 = Date.now();
-    emit({ e: 'test-begin', t: t0, test: play.test, title: play.title, file: play.file, story: true, device: o.device.name, ...(play.variant ? { variant: play.variant } : {}) });
+    // the runner's events name a spec and a video as Linux does; a run finds a flow's tests by that name
+    emit({ e: 'test-begin', t: t0, test: play.test, title: play.title, file: linuxPath(play.file), story: true, device: o.device.name, ...(play.variant ? { variant: play.variant } : {}) });
     const rec = await record(o.device, video).catch((e: Error) => { o.log(`laru: the device's screen could not be recorded: ${e.message}\n`); return undefined; });
     if (rec) emit({ e: 'video-t0', t: rec.t0, test: play.test });
     const args = ['--device', o.device.id, 'test', play.yaml, '--format', 'junit', '--output', join(home, 'junit.xml'), '--debug-output', dbg, '--flatten-debug-output', ...Object.entries(play.vars).flatMap(([k, v]) => ['-e', `${k}=${v}`])];
     o.log(`$ maestro ${args.filter((a, i, all) => all[i - 1] !== '-e').join(' ')}\n`);
     const code = await new Promise<number>((done) => {
-      const p = spawn(o.maestro ?? 'maestro', args, { cwd: dirname(play.yaml), env: { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true', ...(SDK ? { ANDROID_HOME: SDK } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
-      const slow = play.timeoutMs ? setTimeout(() => { o.log(`laru: ${play.title} passed its ${play.timeoutMs! / 1000} s: stopped\n`); p.kill('SIGTERM'); }, play.timeoutMs) : undefined;
+      const run = launch(o.maestro ?? maestroBin(), args);
+      const p = spawn(run.file, run.args, { cwd: dirname(play.yaml), env: { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true', ...(SDK ? { ANDROID_HOME: SDK } : {}) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: run.verbatim });
+      // on Windows Maestro's Java runs under cmd.exe: the whole tree goes
+      const stop = () => (WINDOWS && p.pid ? execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], () => undefined) : p.kill('SIGTERM'));
+      const slow = play.timeoutMs ? setTimeout(() => { o.log(`laru: ${play.title} passed its ${play.timeoutMs! / 1000} s: stopped\n`); stop(); }, play.timeoutMs) : undefined;
       const line = (c: Buffer) => { for (const l of c.toString().split(/\r?\n/)) if (l.trim()) o.log(`${l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')}\n`); };
       p.stdout.on('data', line);
       p.stderr.on('data', line);
@@ -191,7 +218,7 @@ export async function playOnPhone(o: { device: Device; out: string; events: stri
     }
     const failed = steps.find((s) => s.status === 'failed');
     const status = code === 0 && !failed ? 'passed' : 'failed';
-    const error = failed?.error ?? (code === 0 ? undefined : code === 127 ? 'maestro is not installed: brew install mobile-dev-inc/tap/maestro' : `maestro exited with ${code}`);
+    const error = failed?.error ?? (code === 0 ? undefined : code === 127 ? `maestro is not installed: ${INSTALL_MAESTRO}` : `maestro exited with ${code}`);
     emit({ e: 'test-end', t: Date.now(), test: play.test, status, ...(error ? { error } : {}), ...(rec && existsSync(video) ? { video: rel(video) } : {}), durationMs: Date.now() - t0 });
     if (status !== 'passed') exit = 1;
   }

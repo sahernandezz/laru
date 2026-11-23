@@ -8,7 +8,7 @@ import { importEvidence, shareEvidence, stateDir, type Workspace } from '../src/
 const wsAt = (root: string) => ({ root }) as Workspace;
 const index = (root: string) => readFileSync(join(stateDir({ root }), 'runs', 'index.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
-function runOn(root: string, id: string, at: string, status: string) {
+function runOn(root: string, id: string, at: string, status: string, spec = '/ks/ws/docs/flows/login/login.spec.ts') {
   const dir = join(stateDir({ root }), 'runs', id);
   mkdirSync(join(dir, 'flows', 'login'), { recursive: true });
   mkdirSync(join(dir, 'out'), { recursive: true });
@@ -16,7 +16,7 @@ function runOn(root: string, id: string, at: string, status: string) {
   writeFileSync(join(dir, 'flows', 'login', 'trace.json'), '{"test":"login"}');
   writeFileSync(join(dir, 'flows', 'login', 'video.webm'), 'video');
   writeFileSync(join(dir, 'out', 'events.jsonl'), [
-    { e: 'test-begin', test: 'a', file: '/ks/ws/docs/flows/login/login.spec.ts' }, { e: 'step', test: 'a' },
+    { e: 'test-begin', test: 'a', file: spec }, { e: 'step', test: 'a' },
     { e: 'test-begin', test: 'b', file: '/ks/ws/docs/flows/other/other.spec.ts' }, { e: 'step', test: 'b' }, { e: 'phase' },
   ].map((x) => JSON.stringify(x)).join('\n') + '\n');
   writeFileSync(join(stateDir({ root }), 'runs', 'index.jsonl'), JSON.stringify({ run: id, flow: 'login', status, at, key: 'k1', env: 'local' }) + '\n', { flag: 'a' });
@@ -43,6 +43,13 @@ test('the last passing evidence of a flow travels by git and opens as a run of t
   assert.equal(readFileSync(join(stateDir({ root: theirs }), 'runs', '4', 'flows', 'login', 'video.webm'), 'utf8'), 'video');
   assert.deepEqual(index(theirs).map((x) => [x.run, x.status]), [['4', 'passed'], ['3', 'failed']], 'their later failure stays the result of login');
   assert.deepEqual(importEvidence(wsAt(theirs)), [], 'imported once');
+});
+
+test("a phone's flow shares its play's events: its spec is its Maestro file", () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-ev-'));
+  runOn(root, '7', '2026-10-26T10:00:00.000Z', 'passed', '/ws/docs/flows/login/login.maestro.yaml');
+  assert.ok(shareEvidence(wsAt(root), '7', 'login'));
+  assert.deepEqual(readFileSync(join(root, 'evidence', 'login', 'out', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).test ?? null), ['a', 'a', null]);
 });
 
 test('an older pass never replaces newer shared evidence, and a failed flow is never shared', () => {

@@ -160,6 +160,12 @@ test('a session on an env by URL keeps what the page asked, from the person\'s b
   assert.ok(browsers().length > 0 && browsers().every((x) => /Chrome\//.test(x) && !/headless/i.test(x)), `the browser says it is Chrome, never headless:\n${said.join('\n')}`);
 });
 
+test('a spec as Windows writes it (docs\\modules\\…) reaches the runner as Linux names it: Playwright reads the argument as a pattern', () => {
+  const ws = workspace({ app: 'url: http://localhost:4200\n' });
+  const args = runnerArgs(ws, 'app', undefined, '9', join(ws.root, 'out'), join(ws.root, '.runner-0.env'), ['docs\\modules\\pagos\\flows\\pagar\\pagar.spec.ts']);
+  assert.equal(args.at(-1), '/ks/ws/docs/modules/pagos/flows/pagar/pagar.spec.ts');
+});
+
 test('a runner on an env by URL leaves Laru\'s network: it goes out as any container, reaches this Mac by host.docker.internal and mounts no tap', () => {
   const ws = workspace({ app: 'url: http://localhost:4200\n' });
   const args = runnerArgs(ws, 'app', undefined, '9', join(ws.root, 'out'), join(ws.root, '.runner-0.env'), ['flows/x/x.spec.ts']);

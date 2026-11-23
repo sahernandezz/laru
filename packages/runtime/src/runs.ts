@@ -20,7 +20,7 @@ import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
 import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, inspectEnv, LABEL, stats, withLock, workspaceKey, type ContainerState } from './docker.ts';
 import { envDir, envMasker, envProjects, envUrl, flowProjects, forgetValues, isInstance, loadEnvSpec, projectName, readState } from './env.ts';
-import { appendRunnerFile, readRunnerFile, RESULTS, runnerFile, runnerFiles } from './runner-file.ts';
+import { appendRunnerFile, linuxPath, readRunnerFile, RESULTS, runnerFile, runnerFiles } from './runner-file.ts';
 import { applyPlan, applyScenario, isExclusive, ScenarioConfirm, seedScenario } from './scenarios.ts';
 import { behaviorDrift } from './behavior.ts';
 import { entranceOf, status, up } from './up.ts';
@@ -402,7 +402,7 @@ export function runnerArgs(ws: Workspace, env: string, runLabel: string | undefi
     // the env's mailbox, for the `mail` and `sms` fixtures: a file only an env with a sink has (the codes in it are the ones a test needs)
     ...(existsSync(join(tap, 'mail', 'messages.jsonl')) ? ['-v', `${join(tap, 'mail', 'messages.jsonl')}:/ks/tap/messages.jsonl:ro`] : []),
     '--env-file', envFile,
-    RUNNER_IMAGE, 'npx', 'playwright', 'test', '-c', '/ks/packages/trace/src/playwright.config.ts', ...specs.map((sp) => `/ks/ws/${sp}`)];
+    RUNNER_IMAGE, 'npx', 'playwright', 'test', '-c', '/ks/packages/trace/src/playwright.config.ts', ...specs.map((sp) => `/ks/ws/${linuxPath(sp)}`)];
 }
 
 /**

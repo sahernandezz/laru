@@ -6,6 +6,7 @@
 import { normalizePath } from '@laru/detect';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { specPath } from '../flows.ts';
 import { gitOf } from '../folder.ts';
 import { readBlobs } from '../git.ts';
 import { loadExtraction } from '../extract.ts';
@@ -186,7 +187,7 @@ export function coverage(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded
         for (const fl of flows) {
           const slug = fl.id.replace(/^flow:/, '');
           const r = last.get(slug);
-          if (!existsSync(join(ws.root, fl.dir, `${slug}.spec.ts`))) reasons.push(R('flow-no-spec', `${fl.id} has no spec`, { flow: fl.id }));
+          if (!existsSync(join(ws.root, specPath(fl)))) reasons.push(R('flow-no-spec', `${fl.id} has no spec`, { flow: fl.id }));
           else if (!r) reasons.push(R('flow-not-run', `${fl.id} has not run`, { flow: fl.id }));
           else if (r.status !== 'passed') reasons.push(R('flow-failed', `${fl.id} ${r.status} in run ${r.run}`, { flow: fl.id, run: r.run, status: r.status }));
         }

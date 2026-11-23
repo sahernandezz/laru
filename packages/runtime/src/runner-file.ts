@@ -10,6 +10,9 @@ import { isAbsolute, join } from 'node:path';
 /** The folders of a run's out/ where a runner's Playwright leaves its results: `results`, and `results-<n>` for the runners after the first. */
 export const RESULTS = /^results(-\d+)?$/;
 
+/** A path of this machine as Linux names it, the way the runner's container and the run's events do (/ks/ws, /ks/out, a phone's /ws): Windows writes \ for /. */
+export const linuxPath = (p: string) => p.replaceAll('\\', '/');
+
 // A link in the last place is refused by the open itself (no swap between a check and the open), and a FIFO swapped in
 // does not block it.
 const READ = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;

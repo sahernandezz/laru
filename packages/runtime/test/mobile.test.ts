@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { adbArg, adbText, phoneSteps, type MaestroCommand } from '../src/mobile.ts';
+import { fileURLToPath } from 'node:url';
+import { adbArg, adbText, launch, phoneSteps, type MaestroCommand } from '../src/mobile.ts';
 
 // Maestro's debug output (commands.json) of a real play on an iOS simulator, its fields as Laru reads them: a launchApp
 // with a label, a runFlow with a label and two commands inside it, then an assertion with a label that failed.
@@ -28,4 +33,37 @@ test("what the person types reaches an emulator as adb types it: a space is %s, 
 
 test("an address reaches the emulator's shell as one quoted word: & ; $( ) and quotes run nothing there", () => {
   assert.equal(adbArg("http://frontend.app.localhost:4180/a&b;c$(reboot)'d"), "'http://frontend.app.localhost:4180/a&b;c$(reboot)'\\''d'");
+});
+
+test('Maestro on Windows is a maestro.bat, which only cmd.exe starts: each argument reaches it as written, " & % ! and all', () => {
+  assert.deepEqual(launch('/opt/homebrew/bin/maestro', ['test', 'a b']), { file: '/opt/homebrew/bin/maestro', args: ['test', 'a b'], verbatim: false });
+  const bat = launch('C:\\Users\\Ana María\\.maestro\\bin\\maestro.bat', ['test', 'C:\\ws\\f.maestro.yaml', '-e', 'PASSWORD=a"b&c%d!\\']);
+  assert.deepEqual([bat.file, ...bat.args.slice(0, 3), bat.verbatim], [process.env.ComSpec ?? 'cmd.exe', '/d', '/s', '/c', true]);
+  // cmd takes off one ^ of each pair, the .bat the other when it reads %*; the quotes and backslashes are Windows' own splitting
+  assert.equal(bat.args[3], '"C:\\Users\\Ana^ María\\.maestro\\bin\\maestro.bat ^^^"test^^^" ^^^"C:\\ws\\f.maestro.yaml^^^" ^^^"-e^^^" ^^^"PASSWORD=a\\^^^"b^^^&c^^^%d^^^!\\\\^^^""');
+  assert.equal(launch('C:\\maestro\\bin\\MAESTRO.CMD', []).verbatim, true);
+});
+
+test("a phone's play writes the events a runner writes: its file as Linux names it (Windows' \\ too), Maestro's steps with their screenshot, its result", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-phone-'));
+  // no phone here: an SDK whose adb answers nothing, so the screen is not recorded
+  mkdirSync(join(dir, 'sdk', 'platform-tools'), { recursive: true });
+  writeFileSync(join(dir, 'sdk', 'platform-tools', 'adb'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  // Maestro writes the play's commands where --debug-output says: «Abrir» passed, «Ver» failed with its screenshot
+  const cmds = [{ command: { launchAppCommand: { label: 'Abrir' } }, metadata: { status: 'COMPLETED', timestamp: 1000, duration: 50, depth: 0 } },
+    { command: { assertConditionCommand: { label: 'Ver' } }, metadata: { status: 'FAILED', timestamp: 1100, duration: 20, depth: 0, error: { message: 'Assertion is false' }, artifacts: [{ type: 'SCREENSHOT', path: 'shots/ver.png' }] } }];
+  writeFileSync(join(dir, 'maestro.cjs'), `const fs = require('fs'), a = process.argv, d = a[a.indexOf('--debug-output') + 1];\nfs.mkdirSync(d + '/shots', { recursive: true });\nfs.writeFileSync(d + '/shots/ver.png', 'png');\nfs.writeFileSync(d + '/commands.json', ${JSON.stringify(JSON.stringify(cmds))});\nprocess.exit(1);\n`);
+  writeFileSync(join(dir, 'maestro'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(join(dir, 'maestro.cjs'))} "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(dir, 'f.maestro.yaml'), '');
+  const plays = [{ test: 'f-0-0-0', title: 'F', yaml: join(dir, 'f.maestro.yaml'), file: '/ws/docs\\modules\\m\\flows\\f\\f.maestro.yaml', vars: { BASE_URL: 'http://localhost:4180' } }];
+  const play = `const { playOnPhone } = await import(${JSON.stringify(fileURLToPath(new URL('../src/mobile.ts', import.meta.url)))});
+    process.stdout.write(String(await playOnPhone({ device: { platform: 'android', id: 'emulator-none', name: 'none' }, out: ${JSON.stringify(join(dir, 'out'))}, events: 'events-0.jsonl', results: 'results-900', plays: ${JSON.stringify(plays)}, ffmpeg: 'ffmpeg', maestro: ${JSON.stringify(join(dir, 'maestro'))}, log: () => undefined })));`;
+  const exit = execFileSync(process.execPath, ['--input-type=module', '-e', play], { env: { ...process.env, ANDROID_HOME: join(dir, 'sdk') }, encoding: 'utf8' });
+  assert.equal(exit, '1', 'a step failed');
+  const ev = readFileSync(join(dir, 'out', 'events-0.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(ev.map((e) => [e.e, e.title ?? e.status, e.status ?? '']), [['test-begin', 'F', ''], ['step-begin', 'Abrir', ''], ['step-end', 'Abrir', 'passed'], ['step-begin', 'Ver', ''], ['step-end', 'Ver', 'failed'], ['test-end', 'failed', 'failed']]);
+  assert.equal(ev[0].file, '/ws/docs/modules/m/flows/f/f.maestro.yaml', 'the run finds the flow\'s tests by this name');
+  assert.equal(ev.at(-1).error, 'Assertion is false');
+  assert.equal(ev.at(-1).video, undefined, 'nothing recorded, no video named');
+  assert.ok(existsSync(join(dir, 'out', 'results-900', 'f-0-0-0', 's2.png')), "Maestro's screenshot of the failure is the step's");
 });

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { stripTypeScriptTypes } from 'node:module';
 import { checkFlowSpec, codeOnly, lintSpec, maestroSteps, provesOnScreen, scaffoldSpec, specPath, specSteps } from '../src/flows.ts';
+import { coverage } from '../src/knowledge/coverage.ts';
 import type { Row } from '../src/knowledge/piece.ts';
 import type { Loaded } from '../src/knowledge/store.ts';
 import type { Workspace } from '../src/workspace.ts';
@@ -714,4 +715,15 @@ test("a flow on a phone is Maestro's: its spec is <slug>.maestro.yaml, its steps
   const todo = checkFlowSpec({ root } as Workspace, f);
   assert.deepEqual(todo.map((c) => c.key), ['flow-e2e-todo', 'flow-e2e-todo']);
   assert.deepEqual(todo.map((c) => draft.split('\n')[c.line! - 1].trim()), ['- assertVisible: "…"  # todo: what the person does, then what they see: Ve el formulario', '- assertVisible: "…"  # todo: what the person does, then what they see: Ve su explorador']);
+});
+
+test("a phone's flow is tested by its Maestro file: the module's coverage never says it has no spec", () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-flows-'));
+  const mod = { id: 'mod:m', type: 'module', title: 'M', dir: 'docs/modules/m', parent: null, anchors: [], fields: {} } as unknown as Loaded;
+  const phone = { id: 'flow:f', type: 'flow', title: 'F', dir: 'docs/modules/m/flows/f', parent: 'mod:m', meta: { device: 'android' }, fields: {} } as unknown as Loaded;
+  const said = () => coverage({ root } as Workspace, { pieces: [mod, phone], byId: new Map([[mod.id, mod], [phone.id, phone]]), issues: [] }, null, mod).find((c) => c.stage === 'test')!.reasons.map((r) => r.key);
+  assert.deepEqual(said(), ['flow-no-spec']);
+  mkdirSync(join(root, phone.dir), { recursive: true });
+  writeFileSync(join(root, phone.dir, 'f.maestro.yaml'), '');
+  assert.deepEqual(said(), ['flow-not-run'], 'its spec is there; what it lacks is a run');
 });

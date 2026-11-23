@@ -28,13 +28,13 @@ const plainFiles = (base: string, ...parts: string[]) => {
 };
 const seen = (ws: Pick<Workspace, 'root'>) => readJson<Record<string, string>>(seenFile(ws)) ?? {};
 const remember = (ws: Pick<Workspace, 'root'>, key: string, id: string) => { mkdirSync(runsOf(ws), { recursive: true }); writeFileSync(seenFile(ws), JSON.stringify({ ...seen(ws), [key]: id }, null, 2)); };
-/** The run's events of one flow: those of its spec's tests, and those of no test. */
+/** The run's events of one flow: those of its spec's tests (its .spec.ts, or a phone's .maestro.yaml), and those of no test. */
 const eventsOf = (text: string, slug: string) => {
   const mine = new Set<string>();
   return text.split('\n').filter(Boolean).filter((l) => {
     let e: { e?: string; test?: string; file?: string } = {};
     try { e = JSON.parse(l); } catch { /* a torn line says nothing */ }
-    if (e.e === 'test-begin' && e.test && e.file?.endsWith(`/${slug}.spec.ts`)) mine.add(e.test);
+    if (e.e === 'test-begin' && e.test && [`/${slug}.spec.ts`, `/${slug}.maestro.yaml`].some((f) => e.file?.endsWith(f))) mine.add(e.test);
     return !e.test || mine.has(e.test);
   }).map((l) => l + '\n').join('');
 };
