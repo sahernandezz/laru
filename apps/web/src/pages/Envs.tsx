@@ -7,7 +7,7 @@ import { openStudio } from './Live.tsx';
 import { AppWindow, ArrowLeftRight, ArrowDown, CircleX, Container, Database, FlaskConical, GitBranch, Globe, Hammer, HardDrive, KeyRound, Laptop, Play, Plus, RotateCcw, Square, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, useApi, type Address, type Admission, type DestroyReport, type EnvDetail, type EnvEvent, type EnvSummary, type JointProposal, type RepoStatus, type ServiceStatus, type WorkspaceRow, apiUrl, type Indexed } from '../api.ts';
-import { ActionButton, Code, CodeBlock, CopyButton, Dialog, Dot, Level, PathChip, Segmented, Skeleton, Status, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, Code, CodeBlock, CopyButton, Dialog, Dot, Level, MoreMenu, PathChip, Segmented, Skeleton, Status, toast, type DotState } from '../components/ui.tsx';
 import { askFirst, Cancelled } from '../lib/ask.ts';
 import { admissionText, BUILT, ENV_STATE, STATE_DOT, HEALTH, laruLine, MODE, PHASE, phaseNote, plural, secs, upError } from '../lib/es.ts';
 import { HOME, href } from '../lib/route.ts';
@@ -15,6 +15,7 @@ import { appsOf } from '../lib/sysmap.ts';
 import { MountAll } from '../components/MountAll.tsx';
 import { EnvMocks } from '../components/EnvMocks.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
 
 const HEALTH_DOT: Record<ServiceStatus['health'], DotState> = {
   healthy: 'ok', running: 'ok', host: 'ok', done: 'ok', starting: 'run', waiting: 'run', unhealthy: 'err', exited: 'err', oom: 'err', absent: 'idle',
@@ -323,19 +324,21 @@ function EnvView({ name, onChange, g }: { name: string; onChange: () => void; g?
         </div>
         <div className="actions">
           <ActionButton icon={Play} primary disabled={blocked} run={() => startUp()} done={() => tr('Levantando {name}', { name })}>{tr('Levantar')}</ActionButton>
-          <ActionButton icon={GitBranch} disabled={!ready} title={ready ? tr('Construye desde tus copias de trabajo, también lo que no has commiteado: solo se reconstruye y se reemplaza lo que cambió') : tr('{name} tiene que estar listo', { name })} run={() => startUp(true)} done={() => tr('Recargando {name} desde tu copia', { name })}>{tr('Recargar desde mi copia')}</ActionButton>
-          <button className="btn" aria-disabled={!ready || undefined} title={ready ? tr('Construye de nuevo, sin la caché de Docker, los servicios que elijas, y vuelve a crear sus contenedores') : tr('{name} tiene que estar listo', { name })} onClick={() => ready && setRebuilding(true)}><Hammer />{tr('Reconstruir sin caché')}</button>
-          <button className="btn" aria-disabled={!ready || undefined} title={ready ? undefined : tr('{name} tiene que estar listo', { name })} onClick={() => ready && setResetting(true)}><RotateCcw />{tr('Resetear datos')}</button>
           <ActionButton icon={AppWindow} disabled={!ready} title={ready ? tr('Usa la aplicación en el estudio: tu navegador, la arquitectura, cada mensaje y su línea de tiempo, mientras lo haces') : tr('{name} tiene que estar listo', { name })} run={() => openStudio(name)}>{tr('Abrir en el estudio')}</ActionButton>
           <ActionButton icon={FlaskConical} disabled={!ready} title={ready ? tr('Ejecuta los flujos sobre este entorno, sin crear otro') : tr('{name} tiene que estar listo', { name })}
             run={() => askFirst((confirm) => api<{ id: string }>('/api/runs/start', { method: 'POST', body: { env: name, confirm } }).then((r) => { location.hash = href('runs', r.id); }), tr('Ejecutar'))}>{tr('Probar aquí')}</ActionButton>
-          <button className="btn danger" aria-disabled={blocked || undefined} onClick={() => !blocked && setDestroying(true)}><Trash2 />{tr('Destruir')}</button>
+          <MoreMenu items={[
+            { icon: GitBranch, label: tr('Recargar desde mi copia'), disabled: !ready, title: ready ? tr('Construye desde tus copias de trabajo, también lo que no has commiteado: solo se reconstruye y se reemplaza lo que cambió') : tr('{name} tiene que estar listo', { name }), run: () => startUp(true), done: tr('Recargando {name} desde tu copia', { name }) },
+            { icon: Hammer, label: tr('Reconstruir sin caché'), disabled: !ready, title: ready ? tr('Construye de nuevo, sin la caché de Docker, los servicios que elijas, y vuelve a crear sus contenedores') : tr('{name} tiene que estar listo', { name }), run: () => setRebuilding(true) },
+            { icon: RotateCcw, label: tr('Resetear datos'), disabled: !ready, title: ready ? undefined : tr('{name} tiene que estar listo', { name }), run: () => setResetting(true) },
+            { icon: Trash2, label: tr('Destruir'), danger: true, disabled: blocked, run: () => setDestroying(true) },
+          ]} />
         </div>
       </div>
 
       {d.specError && <div className="notice" role="alert"><CircleX /><div><b>envs/{name}{tr('.yaml no es válido.')}</b> <span className="mono">{d.specError}</span></div></div>}
       {failure && <Failure name={name} e={failure} onForce={async () => { clearEvents(); await api('/api/env/up', { method: 'POST', body: { env: name, force: true } }); reload(); onChange(); }} />}
-      {d.op?.kind === 'down' && d.op.done && d.op.error && <div className="notice" role="alert"><CircleX /><div><b>{tr('No se pudo destruir')}{' '}{name}.</b> {d.op.error}</div></div>}
+      {d.op?.kind === 'down' && d.op.done && d.op.error && <div className="notice" role="alert"><CircleX /><div><b>{tr('No se pudo destruir')}{' '}{name}.</b> {fromService(d.op.error)}</div></div>}
       {(upRunning || failure) && <Progress events={events} failed={Boolean(failure)} />}
 
       {d.state === 'absent' && !upRunning ? (

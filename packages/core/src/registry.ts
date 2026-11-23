@@ -135,7 +135,7 @@ function rootFor(o: { dir?: string; ws?: string; env?: string; cwd: string }): s
   for (const named of [o.ws, o.env]) {
     if (!named) continue;
     const r = resolveId(named, all) ?? (isWorkspace(resolve(o.cwd, named)) ? resolve(o.cwd, named) : null);
-    if (!r) throw new WorkspaceError(`no workspace "${named}"${all.length ? `; known: ${known()}` : ''}`);
+    if (!r) throw new WorkspaceError(`no workspace "${named}"${all.length ? `; known ones: ${known()}` : ''}`);
     return r;
   }
   const up = findWorkspace(o.cwd);

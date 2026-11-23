@@ -3,7 +3,7 @@
  * whole application by hand. It says, flow by flow, what was put in and who can sign in; the environment is local, so
  * the passwords are shown with the rest.
  */
-import { AppWindow, Boxes } from 'lucide-react';
+import { Boxes } from 'lucide-react';
 import { openStudio } from '../pages/Live.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, useApi, type EnvSummary, type Mounted } from '../api.ts';
@@ -11,6 +11,7 @@ import { plural } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { ActionButton, Dialog, Status, toast } from './ui.tsx';
 import { tr } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
 
 const WORD = { seeded: ['ok', tr('con datos')], 'no-scenario': ['idle', tr('sin escenario: parte de lo que haya')], exclusive: ['run', tr('exclusivo: necesita el entorno entero')], failed: ['err', tr('falló')] } as const;
 
@@ -29,18 +30,17 @@ export function MountAll() {
   // While it works, ask again; when it ends, read what it left (and say if it failed).
   useEffect(() => {
     if (busy) { was.current = true; const t = setInterval(() => envs.reload(), 2500); return () => clearInterval(t); }
-    if (was.current) { was.current = false; if (op?.error) toast(tr('No se pudo montar: {error}', { error: op.error })); else void read()?.then(() => setOpen(true)); }
+    if (was.current) { was.current = false; if (op?.error) toast(tr('No se pudo montar: {error}', { error: fromService(op.error) })); else void read()?.then(() => setOpen(true)); }
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = mounted;
   if (!env) return null;
   return (
     <>
-      <ActionButton icon={Boxes} primary disabled={busy} title={tr('Levanta {env} si está parado y siembra en él el escenario de cada flujo', { env })}
+      <ActionButton icon={Boxes} disabled={busy} title={tr('Levanta {env} si está parado y siembra en él el escenario de cada flujo', { env })}
         run={() => api('/api/env/mount', { method: 'POST', body: { env } }).then(() => envs.reload())}>
         {busy ? tr('Montando…') : tr('Montar todo el entorno con datos')}
       </ActionButton>
       {m && !busy && <button className="btn" onClick={() => setOpen(true)}>{tr('Ver lo montado')}</button>}
-      {m && !busy && <ActionButton icon={AppWindow} run={() => openStudio(m.env)}>{tr('Abrir en el estudio')}</ActionButton>}
       {open && m && (
         <Dialog title={tr('Todo montado en {env}', { env: m.env })} onClose={() => setOpen(false)} wide>
           <div className="dlg-body">

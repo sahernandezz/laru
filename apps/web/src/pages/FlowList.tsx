@@ -49,7 +49,7 @@ export function FlowList({ embedded }: { embedded?: boolean }) {
           </div>
           <section className="panel" style={{ marginTop: 16 }}>
             <div className="scroll-x"><table className={`t flows${embedded ? ' compact' : ''}`}>
-              <thead><tr><th className="pick" /><th>{tr('Flujo')}</th><th className="c-last">{tr('Último')}</th><th className="c-spark">{tr('Últimos 10')}</th><th>{tr('Escenario')}</th><th className="c-env">{tr('Su entorno')}</th><th className="r">{tr('Acciones')}</th></tr></thead>
+              <thead><tr><th className="pick" /><th>{tr('Flujo')}</th><th className="c-last">{tr('Último')}</th><th className="c-spark">{tr('Últimos 10')}</th><th>{tr('Escenario')}</th><th className="c-env">{tr('Su entorno')}</th><th className="r c-act">{tr('Acciones')}</th></tr></thead>
               {groups.map(({ id, piece, list }) => {
                 const I = piece ? iconOf(piece) : Workflow;
                 return (
@@ -66,8 +66,8 @@ export function FlowList({ embedded }: { embedded?: boolean }) {
                           <td className="c-spark"><Spark history={f.history} /></td>
                           <td>{f.scenario ? <a className="rowlink mono" href={pageOf(f.scenario)}>{f.scenario.replace(/^scn:/, '')}</a> : <span className="faint">{tr('ninguno')}</span>}</td>
                           <td className="c-env">{inst ? <a className="rowlink" href={href('envs', inst.env)}><Status state={inst.state === 'ready' ? 'ok' : inst.state === 'starting' ? 'run' : 'idle'}>{inst.state === 'ready' ? tr('listo') : inst.state === 'starting' ? tr('levantándose') : tr('parado')}</Status></a> : <span className="faint">{tr('sin aprovisionar')}</span>}</td>
-                          <td className="r"><span className="row-actions" style={{ justifyContent: 'flex-end' }}>
-                            <a className="btn sm primary" href={href('docs', f.id, 't', 'live')}><Radio />{tr('Probar en vivo')}</a>
+                          <td className="r c-act"><span className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                            <a className="btn sm" href={href('docs', f.id, 't', 'live')}><Radio />{tr('Probar en vivo')}</a>
                             <a className="btn sm" href={pageOf(f.id)}><Play />{tr('Abrir')}</a>
                           </span></td>
                         </tr>

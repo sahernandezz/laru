@@ -20,6 +20,12 @@ test('a piece of the application lights its kind up in the main menu; a module\'
   assert.equal(m.kind === 'scope' && m.active, 'p-guide');
 });
 
+test('the flows\' and the scenarios\' pages light up the application\'s «Escenarios y flujos», which holds both', () => {
+  assert.deepEqual(menuOf(['flows'], {}), { kind: 'main', active: 'flows', app: 'flows' });
+  assert.deepEqual(menuOf(['scenarios'], { k }), { kind: 'main', active: 'scenarios', app: 'flows' });
+  assert.deepEqual(menuOf(['live'], {}), { kind: 'main', active: 'live' }, '«En vivo» is an entry of its own');
+});
+
 test('a flow\'s data are its last run\'s recording, in the flow\'s menu; its environment\'s live data keep the environment\'s menu', () => {
   const doc = menuOf(['docs', 'flow:buy', 't', 'live'], { k });
   assert.equal(doc.kind === 'scope' && doc.card.title, 'Comprar');

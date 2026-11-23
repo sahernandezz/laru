@@ -199,10 +199,10 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
   const groups = new Map<string, { repo: string; checkout: string; jvm: boolean; files: Array<{ file: string; path: string; abs: string }> }>();
   for (const file of files) {
     const i = file.indexOf(':'), repo = file.slice(0, i), path = file.slice(i + 1), checkout = i > 0 ? ws.checkouts[repo] : undefined;
-    if (!checkout || !existsSync(checkout)) throw new Error(`${repo || file} no está clonado en esta máquina`);
+    if (!checkout || !existsSync(checkout)) throw new Error(`${repo || file} is not cloned on this machine`);
     const abs = join(checkout, path), jvm = JVM_TEST.test(path);
     const project = projectOf(checkout, abs, jvm ? JAVA_BUILD : ['package.json']);
-    if (!project) throw new Error(jvm ? `${path} no está en ningún proyecto Maven o Gradle` : `${path} no está en ningún proyecto con package.json`);
+    if (!project) throw new Error(jvm ? `${path} is in no Maven or Gradle project` : `${path} is in no project with a package.json`);
     const g = groups.get(project) ?? groups.set(project, { repo, checkout, jvm, files: [] }).get(project)!;
     g.files.push({ file, path, abs });
   }
@@ -253,7 +253,7 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
       return { ...base, tool: 'vitest', steps: [...install, { cmd: 'npx', args: ['vitest', 'run', `--config=${config}`] }], write: { path: config, text }, reports, ...(ng?.builder.startsWith('@analogjs/') ? { env: { TEST: 'true' } } : {}) };
     }
     if (deps.jest) return { ...base, tool: 'jest', steps: [...install, { cmd: 'npx', args: ['jest', '--ci', '--json', `--outputFile=${report}.json`, ...rels] }], reports };
-    throw new Error(`${base.name} no usa Vitest ni Jest: Laru todavía no sabe ejecutar sus pruebas`);
+    throw new Error(`${base.name} uses neither Vitest nor Jest: Laru cannot run its tests yet`);
   });
 }
 

@@ -496,7 +496,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       if (b.link) { const r = await addRepo(w, b.link, { ...b, name: b.name }); return finish(r.name); }
       // A clone takes a while: it runs detached, and the row says «Clonando…» until it lands.
       const name = b.name ?? b.source.replace(/\.git$/, '').split(/[/:]/).pop()!.toLowerCase();
-      detach(`repo:${name}`, 'up', () => addRepo(w, b.source, b).then(() => writeAgentFiles(w)).catch((e: Error) => { throw new Error(/auth|denied|could not read/i.test(e.message) ? 'git no pudo autenticarse; clónalo tú y añádelo con «Ya lo tengo en»' : e.message); }));
+      detach(`repo:${name}`, 'up', () => addRepo(w, b.source, b).then(() => writeAgentFiles(w)).catch((e: Error) => { throw new Error(/auth|denied|could not read/i.test(e.message) ? 'git could not authenticate: clone it yourself and add it with «Ya lo tengo en»' : e.message); }));
       return { ok: true, name, cloning: true };
     },
     'POST /api/repos/sync': async () => { const w = ws(); const st = await syncRepos(w); writeAgentFiles(w); return st; },
@@ -518,7 +518,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     }); },
     'GET /api/live': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const d = liveOf(w, k, graph(w), p); return { ...d, tests: withStates(w, d.tests) }; },
     // what changed in a piece's anchored code, file by file and hunk by hunk, as a pull request shows it
-    'GET /api/changes': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p); },
+    'GET /api/changes': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p, k.byId); },
     'GET /api/service-tests': async (_req, url) => { const w = ws(), g = graph(w); return g ? withStates(w, serviceTests(w, g, url.searchParams.get('id') ?? '')) : []; },
     // A project's tests, run with its own tool: detached, one run per project at a time; the page asks for /api/tests/runs while one goes.
     'POST /api/tests/run': async (_req, _url, b: { files?: unknown }) => {
@@ -527,7 +527,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       if (!files.length || testFiles(w, files).unknown.length) throw new WorkspaceError('files must be test files Laru read from the code', 'files');
       const plans = testPlan(w, files);
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
-      if (going) throw new Error(`ya se están ejecutando las pruebas de ${going.name}`);
+      if (going) throw new Error(`the tests of ${going.name} are running already`);
       return plans.map((p) => {
         const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, startedAt: new Date().toISOString(), tail: [], errors: [] };
         testRuns.push(r);
@@ -853,12 +853,12 @@ function recordedApi(ws: () => Workspace): Record<string, Stream> {
     let hit = cache.get(id);
     if (!hit || hit.mtime !== mtime) {
       const rec = recordingOf(dir);
-      if (!rec) throw new HttpError(404, `El run ${id} no grabó sus datos.`);
+      if (!rec) throw new HttpError(404, `run ${id} recorded no data`);
       hit = { mtime, rec };
       cache.set(id, hit);
       if (cache.size > 4) cache.delete(cache.keys().next().value!);
     }
-    if (hit.rec.error) throw new HttpError(404, `El run ${id} no pudo grabar sus datos: ${hit.rec.error}`);
+    if (hit.rec.error) throw new HttpError(404, `run ${id} could not record its data: ${hit.rec.error}`);
     return { rec: hit.rec, dir };
   };
   const answer = (rec: Recording, key: string) => {
@@ -902,7 +902,7 @@ function recordedApi(ws: () => Workspace): Record<string, Stream> {
   out['POST /api/mongo/find'] = reply((url, b: { service?: string; db: string; collection: string; filter?: string; sort?: string; projection?: string; limit?: number; skip?: number }) => {
     const { rec } = recordingFor(url);
     const asked = (x?: string) => Boolean(x && x.trim() && x.trim() !== '{}');
-    if (asked(b.filter) || asked(b.sort) || asked(b.projection)) throw new HttpError(409, 'Una grabación se recorre tal como quedó: filtrar, ordenar o elegir campos necesita el entorno en vivo.');
+    if (asked(b.filter) || asked(b.sort) || asked(b.projection)) throw new HttpError(409, 'a recording is walked as it was left: filtering, sorting or choosing fields needs the live env');
     const service = b.service || (answer(rec, 'mongo/stores') as Array<{ service: string }>)[0]?.service;
     const d = rec.docs[`${service}|${b.db}.${b.collection}`];
     if (!d) throw new HttpError(404, NOT_RECORDED);

@@ -255,9 +255,9 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           return failed ? 1 : 0;
         }
         if (args[0] === 'changes' && args[1]) {
-          const p = loadKnowledge(w).byId.get(args[1]);
+          const k = loadKnowledge(w), p = k.byId.get(args[1]);
           if (!p) { io.err(`no piece ${args[1]}`); return 1; }
-          io.log(reviewText(await codeReview(w, p), Number(o.budget ?? 6000)));
+          io.log(reviewText(await codeReview(w, p, k.byId), Number(o.budget ?? 6000)));
           return 0;
         }
         if (args[0] === 'verify' && args[1]) { const r = verifyPiece(w, args[1]); if (!r.ok) { io.err(r.issues[0].message); return 1; } io.log(`${r.id} verified against the code as it is now`); return 0; }

@@ -159,10 +159,10 @@ function FlowVarTable({ env, rows, issues, reload }: { env: string; rows: VarRow
   return (
     <div className="scroll-x">
       <table className="t vt">
-        <thead><tr><th>{tr('Clave')}</th><th>{tr('Valor en')}{' '}{env}</th><th>{tr('Lo leen')}</th></tr></thead>
+        <thead><tr><th className="c-key">{tr('Clave')}</th><th>{tr('Valor en')}{' '}{env}</th><th>{tr('Lo leen')}</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.key} className={missing.has(r.key) ? 'missing' : undefined}>
-            <td className="key">{r.key}{r.secret && <Lock aria-label={tr('Secreto')} style={{ marginLeft: 6 }} />}</td>
+            <td className="key c-key">{r.key}{r.secret && <Lock aria-label={tr('Secreto')} style={{ marginLeft: 6 }} />}</td>
             <td className="cell set"><ValueCell keyName={r.key} secret={r.secret} section={mine} env={env} value={r.levels.includes(mine) ? vals.value(mine, r.key) ?? (vals.loaded ? undefined : '…') : undefined}
               inherited={r.effective && r.effective !== 'compose' && r.effective !== mine ? vals.value(r.effective, r.key) : undefined} onSaved={saved} /></td>
             <td className="readers">{r.readers.length ? r.readers.join(', ') : <span className="faint">{tr('Nadie, según el código')}</span>}</td>
@@ -185,13 +185,13 @@ function GlobalVarTable({ env, rows, issues, reload }: TableProps) {
   return (
     <div className="scroll-x">
       <table className="t vt">
-        <thead><tr><th>{tr('Clave')}</th><th>{tr('Compose')}</th>{COLUMNS.map(([l]) => <th key={l}>{l}</th>)}<th>{tr('Lo leen')}</th></tr></thead>
+        <thead><tr><th className="c-key">{tr('Clave')}</th><th>{tr('Compose')}</th>{COLUMNS.map(([l]) => <th key={l}>{l}</th>)}<th>{tr('Lo leen')}</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const composeWins = r.effective === 'compose';
             return (
               <tr key={r.key} className={missing.has(r.key) ? 'missing' : unused.has(r.key) ? 'unused' : undefined}>
-                <td className="key">{r.key}{r.secret && <Lock aria-label={tr('Secreto')} style={{ marginLeft: 6 }} />}</td>
+                <td className="key c-key">{r.key}{r.secret && <Lock aria-label={tr('Secreto')} style={{ marginLeft: 6 }} />}</td>
                 <td className={`cell${r.compose.length ? ' set' : ''}${composeWins ? ' win' : ''}`} title={r.compose.join(', ') || undefined}>
                   {r.compose.length === 0 ? '—' : r.compose.length === 1 ? r.compose[0] : plural(r.compose.length, tr('servicio'), tr('servicios'))}
                   {composeWins && <span className="sr-only">{' '}{tr('(gana)')}</span>}

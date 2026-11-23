@@ -1,15 +1,17 @@
 /**
  * «Código»: what changed in a piece's anchored code, as a pull request shows it. The files beside, each one's hunks with
  * its line before and after, the words that changed inside a changed line. A file marked as seen folds, and opens again
- * when it changes after. A line's number copies `repo:path:line`, for an agent.
+ * when it changes after. A line's number copies `repo:path:line`, for an agent. A ticket's piece reads its own branch, and
+ * when this machine lacks it the tab says where the linked copy is and the commands that bring the branch.
  */
 import { Check, ChevronDown, ChevronRight, FileDiff as Changed, FileMinus, FilePlus, RefreshCw } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
-import { useApi, type CodeReview, type DiffLine, type DocPiece, type FileDiff } from '../api.ts';
+import { useApi, type CodeReview, type DiffLine, type DocPiece, type FileDiff, type ReviewSide } from '../api.ts';
 import { plural } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
 import { highlight, langOfPath, toLines, type Lang, type Token } from '../lib/syntax.ts';
-import { copy, CopyButton, Skeleton, slashed, tokenClass } from './ui.tsx';
+import { copy, CopyButton, PathChip, Skeleton, slashed, tokenClass } from './ui.tsx';
 
 const STATUS = { M: [tr('Modificado'), Changed], A: [tr('Nuevo'), FilePlus], D: [tr('Borrado'), FileMinus] } as const;
 const keyOf = (f: FileDiff) => `${f.repo}:${f.path}`;
@@ -105,19 +107,60 @@ function Body({ f }: { f: FileDiff }) {
   );
 }
 
-/** Where each project is compared from and to, in words. */
+/** The linked copy, when it stands in for the piece's branch or that branch is missing: where it is, and whose work it holds. */
+function Copy({ s }: { s: ReviewSide }) {
+  return (
+    <>
+      {s.on ? tr('La copia enlazada está en {on}', { on: s.on }) : tr('La copia enlazada no tiene ninguna rama')}
+      {s.behind ? tr(', {n} commits detrás de {ref}', { n: s.behind, ref: s.ref ?? '' }) : ''}.
+      {s.other && <>{' '}{tr('Es la rama de otro ticket: lo que ves es su trabajo.')}</>}
+      {s.managed && <>{' '}{tr('Es el clon de Laru, que no tiene el trabajo de nadie: si la rama ya está en el remoto, sincronizar la trae; si está en tu equipo, enlaza una vez tu clon y Laru encontrará el worktree de cada ticket.')}</>}
+    </>
+  );
+}
+
+/** The commands that bring the piece's branch here, each to copy: the person's clone in the interface's words. */
+function Fix({ s }: { s: ReviewSide }) {
+  if (!s.fix?.length) return null;
+  return (
+    <div className="review-fix">{s.fix.map((c) => {
+      const cmd = c.replace('<folder>', tr('<carpeta de tu clon>'));
+      return <div key={c} className="fix-line"><code>{cmd}</code><CopyButton value={cmd} label={tr('Copiar el comando')} /></div>;
+    })}</div>
+  );
+}
+
+/** Where each project is compared from and to, in words; a ticket's branch, or why it is not there and how to bring it. */
 function Ends({ r, p }: { r: CodeReview; p: DocPiece }) {
   return (
-    <ul className="review-ends">{r.sides.map((s) => (
-      <li key={s.repo}><code>{s.repo}</code> <span className="mono">{s.base} → {s.to === 'map' ? s.head : s.laru ? tr('el clon de Laru') : tr('tu copia de trabajo')}</span>{' · '}
-        {s.since === 'verified' ? tr('Desde el código contra el que se verificó la pieza, el {at}.', { at: p.verified?.at ?? '' })
-          : p.verified ? tr('Desde lo que leyó el mapa: esta copia no tiene el código de la verificación ({sha}).', { sha: p.verified.commits[s.repo] ?? '' })
-          : tr('Desde lo que leyó el mapa: la pieza no está verificada.')}
-        {s.from && <>{' '}{tr('Tu rama se separó de él antes, en {base}.', { base: s.base })}</>}
-        {s.to === 'map' && <>{' '}{tr('Hasta lo que leyó el mapa: el clon de Laru no tiene trabajo encima.')}</>}
-        {s.laru && <>{' '}{tr('Hay trabajo en el clon de Laru: se compara lo que tiene ahora.')}</>}
-      </li>
-    ))}</ul>
+    <ul className="review-ends">{r.sides.map((s) => {
+      if (s.since === 'branch' && s.missing) return (
+        <li key={s.repo} className="notice warn review-miss">
+          <div><b>{s.repo}</b>{': '}{tr('su rama {branch} no está en esta máquina, así que no se compara nada.', { branch: s.missing })}{' '}<Copy s={s} /><Fix s={s} /></div>
+        </li>
+      );
+      if (s.since === 'branch') return (
+        <li key={s.repo}><code>{s.repo}</code> <span className="mono">{s.base} → {s.to === 'work' ? tr('su worktree') : s.head}</span>{' · '}
+          {tr('La rama {branch}, desde donde salió de {ref}.', { branch: s.branch ?? '', ref: s.ref ?? tr('su rama de referencia') })}
+          {s.key && <>{' '}{tr('La encontró la clave {key} de su ticket.', { key: s.key })}</>}
+          {s.to === 'branch' && <>{' '}{tr('Se compara lo que tienen sus commits: esta máquina no tiene ningún worktree con ella.')}</>}
+          {s.at && <> {tr('Su trabajo está en')} <PathChip path={s.at} /></>}
+        </li>
+      );
+      return (
+        <li key={s.repo}><code>{s.repo}</code> <span className="mono">{s.base} → {s.to === 'map' ? s.head : s.laru ? tr('el clon de Laru') : tr('tu copia de trabajo')}</span>{' · '}
+          {s.since === 'verified' ? tr('Desde el código contra el que se verificó la pieza, el {at}.', { at: p.verified?.at ?? '' })
+            : p.verified ? tr('Desde lo que leyó el mapa: esta copia no tiene el código de la verificación ({sha}).', { sha: p.verified.commits[s.repo] ?? '' })
+            : tr('Desde lo que leyó el mapa: la pieza no está verificada.')}
+          {s.from && <>{' '}{tr('Tu rama se separó de él antes, en {base}.', { base: s.base })}</>}
+          {s.to === 'map' && <>{' '}{tr('Hasta lo que leyó el mapa: el clon de Laru no tiene trabajo encima.')}</>}
+          {s.laru && <>{' '}{tr('Hay trabajo en el clon de Laru: se compara lo que tiene ahora.')}</>}
+          {s.missing && (
+            <div className="notice warn review-miss"><div>{tr('Ninguna rama de {repo} lleva {key} en esta máquina, así que se compara la copia enlazada.', { repo: s.repo, key: s.missing })}{' '}<Copy s={s} /><Fix s={s} /></div></div>
+          )}
+        </li>
+      );
+    })}</ul>
   );
 }
 
@@ -154,7 +197,7 @@ export function Review({ p }: { p: DocPiece }) {
       </header>
       <Ends r={r.data} p={p} />
       {files.length > 0 && <p className="review-hint">{tr('El número de una línea copia su referencia (proyecto:ruta:línea), la que entiende un agente.')}</p>}
-      {r.data.problems.map((x) => <p key={x} className="notice warn">{x}</p>)}
+      {r.data.problems.map((x) => <p key={x} className="notice warn">{fromService(x)}</p>)}
       {files.length > 0 && (
         <div className="review-body">
           <nav className="review-files" aria-label={tr('Ficheros cambiados')}>

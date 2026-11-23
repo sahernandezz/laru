@@ -11,6 +11,7 @@ import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
 import { ago, ENV_STATE, size } from '../lib/es.ts';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
 import { Ring } from '../components/TestList.tsx';
 
@@ -81,7 +82,7 @@ export function Repos({ g, selected, tab, reloadMap }: { g: Indexed | null; sele
                         <div className="faint mono" style={{ fontSize: 11.5 }}>{folder ? tr('sin git') : r.url}</div>
                       </td>
                       <td className="mono wrap" style={{ minWidth: 200 }}>
-                        {r.checkout ? <PathChip path={r.checkout} reveal={{ what: 'project', id: r.name }} /> : <span className="faint">{r.problem}</span>}
+                        {r.checkout ? <PathChip path={r.checkout} reveal={{ what: 'project', id: r.name }} /> : <span className="faint">{fromService(r.problem ?? '')}</span>}
                         {r.checkout && <div className="faint" style={{ fontSize: 11.5, fontFamily: 'var(--sans)' }}>{folder ? tr('tu carpeta') : r.managed ? tr('clon de Laru') : tr('tu clon')}</div>}
                       </td>
                       <td className="mono">

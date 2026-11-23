@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VarIssue } from '@laru/runtime';
 import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, laruLine, probeText, twinText, workspaceError, faultText, findingText, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
+import { toSpanish } from '../src/lib/service-es.ts';
 
 const issue = (code: VarIssue['code'], key: string): VarIssue => ({ level: 'error', code, key, service: 'api', at: 'compose.yml:12', message: `${key}: english` });
 
@@ -73,11 +74,12 @@ test('a refused RabbitMQ read says why in Spanish, from the runtime\'s own reaso
   assert.match(why([['x-delivery-limit', 'long', 5], ['x-dead-letter-exchange', 'longstr', 'shop.dlx']]), /^No se lee desde aquí: audit\.events es una cola quorum con un límite de 5 entregas\. .* lo manda a shop\.dlx como mensaje muerto\. Léela con un consumidor propio\.$/);
   assert.match(why([['x-delivery-limit', 'long', 5]]), /pasado el límite RabbitMQ lo descarta\./);
   assert.match(why([['x-delivery-limit', 'long', 5], ['x-dead-letter-exchange', 'longstr', '']]), /lo manda al intercambio por defecto como mensaje muerto/);
-  assert.equal(rabbitText('ledger is a stream queue: a stream consumer reads it from an offset, nothing takes a message and puts it back'), 'No se lee desde aquí: ledger es una cola stream. Un consumidor de streams la lee desde un offset; nada saca un mensaje para devolverlo.');
   assert.equal(rabbitText('no exchange nope'), 'No existe el intercambio nope.');
-  assert.equal(rabbitText('no queue orders'), 'La cola orders ya no existe.');
-  assert.equal(rabbitText('RabbitMQ refused it (400): PRECONDITION_FAILED'), 'RabbitMQ lo rechazó (400): PRECONDITION_FAILED', 'the broker\'s own reason, said in Spanish');
-  assert.equal(rabbitText('boom'), 'boom', 'anything else in the runtime\'s words');
+  assert.equal(rabbitText('boom'), 'boom', 'anything else as it came');
+  // the rest of its reasons are the service's messages, said by lib/service-es.ts on their way in
+  assert.equal(toSpanish('ledger is a stream queue: a stream consumer reads it from an offset, nothing takes a message and puts it back'), 'No se lee desde aquí: ledger es una cola stream. Un consumidor de streams la lee desde un offset; nada saca un mensaje para devolverlo.');
+  assert.equal(toSpanish('no queue orders'), 'La cola orders ya no existe.');
+  assert.equal(toSpanish('RabbitMQ refused it (400): PRECONDITION_FAILED'), 'RabbitMQ lo rechazó (400): PRECONDITION_FAILED', 'the broker\'s own reason, said in Spanish');
 });
 
 /** A sentence in parts as read: a broker's value as itself. */
@@ -137,7 +139,7 @@ test('a binding says what it matches by its exchange\'s type: only fanout and he
 });
 
 test('a quorum peek refused for want of a confirmation says why in Spanish', () => {
-  assert.equal(rabbitText('qq is a quorum queue: a peek puts what it reads back at the end of the queue, behind the rest, so the order changes, and marks it redelivered. Ask for it with reorder'),
+  assert.equal(toSpanish('qq is a quorum queue: a peek puts what it reads back at the end of the queue, behind the rest, so the order changes, and marks it redelivered. Ask for it with reorder'),
     'qq es una cola quorum: leer devuelve los mensajes al final de la cola, detrás de los demás, y el orden cambia. Hay que confirmarlo para leerla.');
 });
 

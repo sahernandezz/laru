@@ -26,6 +26,7 @@ export const NAV: Array<[string, NavItem[]]> = [
     { route: 'map', icon: Network, label: tr('Mapa y servicios') },
     { route: 'envs', icon: Container, label: tr('Entornos') },
     { route: 'runs', icon: PlayCircle, label: 'Runs' },
+    { route: 'live', icon: Radio, label: tr('En vivo') },
     { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') },
     { route: 'repos', icon: GitBranch, label: tr('Proyectos') },
   ]],
@@ -41,7 +42,7 @@ export const NAV: Array<[string, NavItem[]]> = [
   ]],
 ];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
-const PARENT: Record<string, string> = { data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', live: 'docs', flows: 'docs', scenarios: 'docs' };
+const PARENT: Record<string, string> = { data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
 export interface Jump { label: string; hint?: string; icon: LucideIcon; to: string }
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */
@@ -53,7 +54,6 @@ const SCREENS: Jump[] = [
   { label: tr('Colas'), hint: tr('Datos'), icon: ArrowLeftRight, to: href('queues') },
   { label: tr('Almacenamiento'), hint: tr('Datos'), icon: HardDrive, to: href('storage') },
   { label: tr('Correo y mensajes de texto'), hint: tr('Datos'), icon: Mail, to: href('mail') },
-  { label: tr('Sesiones en vivo'), hint: tr('Probar en vivo'), icon: Radio, to: href('live') },
   { label: tr('Flujos'), hint: tr('Documentación'), icon: Workflow, to: href('flows') },
   { label: tr('Escenarios'), hint: tr('Flujos'), icon: DatabaseBackup, to: href('scenarios') },
 ];

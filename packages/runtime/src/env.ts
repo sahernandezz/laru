@@ -235,7 +235,7 @@ export function envFor(ws: Workspace, g: Graph | null, flows: Array<{ id: string
   if (fit[0]) return fit[0];
   const own = need.map((r) => envs.filter((e) => projects.get(e)!.length === 1 && projects.get(e)![0] === r).sort((a, b) => Number(b === 'local') - Number(a === 'local') || a.localeCompare(b))[0] ?? `${r}-local`);
   const who = flows.filter((f) => flowProjects(g, f).length).map((f) => f.id);
-  throw new WorkspaceError(`${who.join(', ') || 'these flows'} ${who.length > 1 ? 'need' : 'needs'} ${and(need)}; no env has ${need.length > 2 ? 'them all' : 'both'}: laru env init all --join ${own.join(',')}`);
+  throw new WorkspaceError(`the env of ${who.join(', ') || 'these flows'} needs ${and(need)}; no env has ${need.length > 2 ? 'them all' : 'both'}: laru env init all --join ${own.join(',')}`);
 }
 
 /** Machine-local state of an env: the subnet and ports it was given, kept so they never move between ups. */

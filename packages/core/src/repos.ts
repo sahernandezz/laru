@@ -197,7 +197,7 @@ export async function repoStatus(ws: Workspace, repo: RepoConfig): Promise<RepoS
 
 /** A folder: the tree the map read and when, how many files changed since (map tree → now) and since it was verified. */
 async function folderStatus(ws: Workspace, repo: RepoConfig, base: RepoStatus): Promise<RepoStatus> {
-  if (!base.checkout || !existsSync(base.checkout)) return { ...base, checkout: null, problem: `carpeta sin enlazar en esta máquina: laru repo link ${repo.name} <carpeta>` };
+  if (!base.checkout || !existsSync(base.checkout)) return { ...base, checkout: null, problem: `folder not linked on this machine: laru repo link ${repo.name} <folder>` };
   const { cwd, env } = gitOf(ws, repo.name);
   const scan = await scanFolder(ws, repo.name);
   const extract = join(stateDir(ws), 'extract', `${repo.name}.json`);

@@ -38,7 +38,7 @@ export function Scenarios({ embedded }: { embedded?: boolean }) {
   const ready2 = rows.filter((s) => s.state && !s.state.broken).length, broken = rows.filter((s) => s.state?.broken).length;
   return (
     <div className={embedded ? undefined : 'page'}>
-      <div className="head"><div>{embedded ? <h2 className="section-h">{tr('Escenarios')}</h2> : <h1>{tr('Escenarios')}</h1>}<p className={embedded ? 'faint scn-lead' : undefined}>{tr('Estados del sistema con nombre: quién puede entrar, qué datos hay, cómo responden los mocks y qué falla. Un flujo arranca desde uno, «Aplicar» lo pone en el entorno en segundos y «Probarlo en vivo» abre el aplicativo ya en él.')}</p></div></div>
+      <div className="head"><div>{embedded ? <h2 className="section-h">{tr('Escenarios')}</h2> : <h1>{tr('Escenarios')}</h1>}<p className={embedded ? 'faint scn-lead' : undefined}>{tr('Estados del sistema con nombre: quién puede entrar, qué datos hay, cómo responden los mocks y qué falla. Un flujo arranca desde uno, «Aplicar» lo pone en el entorno en segundos y «Probar en vivo» abre el aplicativo ya en él.')}</p></div></div>
       {envs.error ? <div className="notice" role="alert"><CircleX />{envs.error}</div> : !envs.data ? <Skeleton lines={4} /> : !ready.length ? (
         <section className="panel"><div className="empty">{tr('Ningún entorno está arriba. Levanta uno en')}{' '}<a className="rowlink" href={href('envs')}>{tr('Entornos')}</a>{tr(', o con')}{' '}<code>laru up local</code>.</div></section>
       ) : (
@@ -126,7 +126,7 @@ function Card({ s, env, on, users, flows, base, children, onApplied }: { s: Scen
         <div className="scn-btns">
           <ActionButton icon={DatabaseBackup} disabled={!s.setup && !s.extends} run={apply}>{tr('Aplicar')}</ActionButton>
           <ActionButton icon={DatabaseBackup} disabled={!s.setup} run={provision} title={tr('Vuelve a jugar su preparación desde «base» y guarda lo que pueda como instantáneas')}>{tr('Aprovisionar')}</ActionButton>
-          <ActionButton icon={Play} primary disabled={!s.setup && !s.extends} run={live}>{tr('Probarlo en vivo')}</ActionButton>
+          <ActionButton icon={Play} disabled={!s.setup && !s.extends} run={live}>{tr('Probar en vivo')}</ActionButton>
         </div>
       </div>
     </section>
@@ -150,7 +150,7 @@ function Steps({ s }: { s: ScenarioRow }) {
 function AppliedNotice({ a }: { a: AppliedShown }) {
   return (
     <div className={`notice ${a.keeps.length ? 'warn' : 'info'}`} role="status" style={{ marginBottom: 16, display: 'grid', gap: 8 }}>
-      <div><b>{a.slug}{' '}{tr('aplicado en')}{' '}{a.env}</b>{' '}{tr('en')}{' '}{secs(a.ms)}{a.provisioned ? tr(', jugando su preparación') : tr(', desde sus instantáneas')}.{a.keeps.length ? tr(' {join} conservan lo que tenían.', { join: a.keeps.join(', ') }) : ''}{a.signedIn ? tr(' «Probarlo en vivo» abre el aplicativo con la sesión iniciada.') : ''}</div>
+      <div><b>{a.slug}{' '}{tr('aplicado en')}{' '}{a.env}</b>{' '}{tr('en')}{' '}{secs(a.ms)}{a.provisioned ? tr(', jugando su preparación') : tr(', desde sus instantáneas')}.{a.keeps.length ? tr(' {join} conservan lo que tenían.', { join: a.keeps.join(', ') }) : ''}{a.signedIn ? tr(' «Probar en vivo» abre el aplicativo con la sesión iniciada.') : ''}</div>
       {a.identities.map((i) => (
         <div key={i.name} className="who"><span>{i.name}</span>{(i.username ?? i.email) && <><code>{i.username ?? i.email}</code><CopyButton value={i.username ?? i.email!} label={tr('Copiar el usuario')} /></>}</div>
       ))}

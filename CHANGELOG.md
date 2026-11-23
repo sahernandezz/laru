@@ -6,9 +6,31 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+## [0.1.0-beta.23] - 2026-11-23
+
+### Añadido
+
+- **El «Código» de un módulo lee la rama de su ticket, sin tocar el enlace del proyecto.** Antes comparaba la única copia enlazada de cada proyecto: si estaba en main o en la rama de otro ticket, el módulo salía vacío o enseñaba el trabajo ajeno, y para verlo había que reenlazar el proyecto entero.
+  - Un módulo encuentra su rama por la clave del ticket de su título o su id (`SHOP-1107`), o por la que nombra en `branch` (`shop-api:SHOP-1107-…`, o un nombre para todos sus proyectos). Sus piezas, como un contrato o un modelo de datos, la leen también.
+  - La lee donde está: en el worktree que la tiene, con lo que aún no está en un commit; si no, en la rama, o en la del remoto. Compara desde donde salió de la rama de referencia del proyecto, como un pull request.
+  - Dos tickets del mismo proyecto se ven a la vez, y el enlace no se mueve nunca.
+  - Cuando esa rama no está en esta máquina, lo dice: en qué rama está la copia enlazada, cuántos commits va detrás de la referencia y si es la rama de otro ticket. También da los comandos exactos, listos para copiar: traer la rama, crear su worktree o, si la copia es el clon de Laru, sincronizar o enlazar una vez tu clon.
+  - `laru docs changes` y la herramienta `code_changes` del agente dicen lo mismo, y la guía del agente lo explica.
+
+### Cambiado
+
+- **Un solo botón principal por pantalla.** «Probar en vivo» en cada flujo y en cada escenario, «Abrir» en cada entorno del mapa y «Montar todo el entorno con datos» pasan a ser botones secundarios: el color del botón principal vuelve a señalar la acción de la pantalla. El botón de los escenarios se llama «Probar en vivo», como en el resto.
+- **Las acciones de un entorno caben en una fila.** Se ven «Levantar», «Abrir en el estudio» y «Probar aquí»; «Más» guarda «Recargar desde mi copia», «Reconstruir sin caché», «Resetear datos» y, al final, aparte y en rojo, «Destruir». El menú se usa con las flechas y se cierra con Escape. La cabecera ya no repite «Abrir en el estudio».
+
 ### Corregido
 
 - **Un entorno con una réplica de Postgres en standby ya no termina `laru up` con error.** Laru creaba su rol de solo lectura en cada base del entorno, también en la réplica, que no admite escrituras: el arranque acababa en «cannot execute GRANT ROLE in a read-only transaction» y «Entornos» lo mostraba como fallido aunque todo estuviera sano. Ahora Laru reconoce la réplica (`pg_is_in_recovery()`) y no le escribe: no le crea el rol, ni la siembra, ni le toma la instantánea «base», ni la restaura al aplicar un escenario. Sigue el primario, que ya le pasa el rol y los datos, y se consulta como cualquier otra base.
+- **A 1024 px de ancho ya no se pierde nada.**
+  - En Flujos, los botones de cada fila se quedan fijos en el borde derecho de la tabla, y en Variables la clave en el izquierdo. Las columnas que no caben pasan por debajo con una sombra.
+  - Una tabla que no cabe se difumina en el borde por el que tiene más columnas, porque en un Mac la barra de desplazamiento no se ve hasta que se usa.
+  - En Entornos y en Mocks, la lista pasa encima del detalle en filas que se reparten, en vez de una tira que se salía de la ventana y escondía entornos y botones.
+- **El menú marca siempre dónde estás.** Flujos y Escenarios marcan «Escenarios y flujos», que los contiene, y «En vivo» tiene su propia entrada en Sistema, junto a Runs.
+- **Los errores del servicio salen en español.** El servicio escribe en inglés, como su CLI, y la web enseñaba sus errores tal cual: «repo "vaultflow" is not cloned on this machine…». Ahora los 278 mensajes que puede enviar a la web (sus errores y los problemas de un proyecto) se leen en el idioma de la interfaz, con sus datos en su sitio. Una prueba comprueba que cada mensaje nuevo del servicio tenga su traducción.
 
 ## [0.1.0-beta.22] - 2026-11-23
 
@@ -645,7 +667,8 @@ Primera beta pública.
   - `CLAUDE.md` y `AGENTS.md` generados.
   - Hooks para Claude Code.
 
-[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.22...HEAD
+[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.23...HEAD
+[0.1.0-beta.23]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.22...v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.21...v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.20...v0.1.0-beta.21
 [0.1.0-beta.20]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.19...v0.1.0-beta.20

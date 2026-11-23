@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
 import { toast } from './components/ui.tsx';
 import { apiUrlFor, queryOf, wsOf } from './lib/route.ts';
-import type { CodeReview, DiffLine, FileDiff, Impact, TopicContract, LiveData, OwedItem, SheetNote, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
+import type { CodeReview, DiffLine, FileDiff, ReviewSide, Impact, TopicContract, LiveData, OwedItem, SheetNote, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
 import type { Mounted, Fidelity, Applied, Scenario, ScenarioState, Shown, Address, Admission, Browse, Column, Connection, DestroyReport, DiskReport, EnvEvent, EnvSpec, PruneReport, EnvStatus, FaultRule, Filter, FlowSpec, kafka, Level, MockContract, MockOperation, MockSpec, mongo, rabbit, redis, RowUpdate, ServiceStatus, storage, Store, Table, TapRoute, TapRules, TrafficRecord, VarIssue, VarRow, WorkspacesDisk } from '@laru/runtime';
 import type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace } from '@laru/trace';
 import { tr } from './lib/i18n.ts';
+import { fromService } from './lib/service-es.ts';
 type S3Entry = storage.S3Entry;
 
 export type { Impact, TopicContract, Fact, Finding, FindingType, Issue, MapNode, PieceType, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult };
@@ -29,7 +30,7 @@ export interface Comparison { exchanges: Array<{ flow: string; from: string; to:
 export type Shape = NonNullable<ReturnType<typeof knowledgeShape>>;
 /** `homes`: the services and projects its anchored code lives in, as the map says (map ids). */
 export type DocPiece = Omit<Loaded, 'source'> & { freshness: Freshness; coverage?: StageCoverage[]; note: DocNote; sheet?: SheetNote; homes?: { services: string[]; projects: string[] } };
-export type { CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, SheetNote };
+export type { CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, ReviewSide, SheetNote };
 export interface DerivedInfo { id: string; kind: string; title: string }
 export interface StandardData { lang: 'en' | 'es'; types: Shape[] }
 export interface KnowledgeData { lang: 'en' | 'es'; issues: FileIssue[]; shapes: Record<PieceType, Shape>; containers: string[]; conventions: Record<string, ConventionResult>; pieces: DocPiece[] }
@@ -130,7 +131,8 @@ async function request<T>(path: string, init?: { method?: 'GET' | 'POST'; body?:
   const res = await fetch(apiUrl(path), { method: init?.method ?? 'GET', headers, body: post ? JSON.stringify(init?.body ?? {}) : undefined, cache: 'no-store' });
   if (res.status === 304 && had) return had.body as T;
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((body as { error?: string }).error ?? `${res.status}`, res.status, (body as { workspace?: string }).workspace);
+  // the service speaks English: what it answers is said in the person's language (lib/service-es.ts)
+  if (!res.ok) throw new ApiError(fromService((body as { error?: string }).error ?? `${res.status}`), res.status, (body as { workspace?: string }).workspace);
   const tag = res.headers.get('etag');
   if (!post && tag) tagged.set(path, { tag, body });
   return body as T;

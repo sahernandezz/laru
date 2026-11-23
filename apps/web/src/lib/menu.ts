@@ -171,6 +171,8 @@ export function menuOf(route: string[], d: MenuData): Menu {
     if (node && NODE_ICON[node.type]) return nodeMenu(d.g, node, b === 't' ? c : undefined, d);
   }
   if (screen === 'standard' && a && d.std) return standardMenu(a, d.std);
+  // the flows' and the scenarios' pages are the application's «Escenarios y flujos», each whole: that entry lights up
+  if (screen === 'flows' || screen === 'scenarios') return { kind: 'main', active: screen, app: 'flows' };
   return { kind: 'main', active: screen };
 }
 

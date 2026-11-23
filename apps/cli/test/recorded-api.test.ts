@@ -56,7 +56,7 @@ test('a recording answers the data screens with the env off, browses what it kep
     assert.equal((await failed.json()).error, 'f-gone has no running Kafka');
     // what the recording does not hold, or a run with none, says so
     assert.equal((await call('GET', '/mongo/stores?env=f-gone&run=7')).status, 404);
-    assert.match((await (await call('GET', '/db/stores?env=f-gone&run=8')).json()).error, /no grabó sus datos/);
+    assert.match((await (await call('GET', '/db/stores?env=f-gone&run=8')).json()).error, /recorded no data/);
     // nothing changes data from a recording
     for (const [path, body] of [['/db/query?run=7', { sql: 'delete from users' }], ['/db/update/apply?run=7', {}], ['/queue/publish?run=7', { topic: 'pedidos', value: '{}' }], ['/vars/set?run=7', { key: 'X', value: 'y', level: 'app' }], ['/mail/clear?run=7', {}]] as const) {
       const r = await call('POST', path, body);

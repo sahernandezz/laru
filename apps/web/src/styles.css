@@ -382,6 +382,12 @@ main { overflow: auto; min-width: 0; background: var(--bg-100); }
 
 /* tables: the default for lists */
 .scroll-x { overflow-x: auto; }
+/* While a table scrolls sideways its actions (.c-act) stay on its right edge and a grid's key (.c-key) on its left. How
+   the edges show what they hide is in «depth and motion». */
+.t .c-act, .t .c-key { position: sticky; background: var(--bg-100); z-index: 1; }
+.t .c-act { right: 0; }
+.t .c-key { left: 0; }
+.t th:is(.c-act, .c-key) { z-index: 2; }
 table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .t th {
   text-align: left; font-weight: 500; color: var(--ink-3); height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line-1);
@@ -716,6 +722,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; fon
 .vt .readers { font-size: var(--t-12); color: var(--ink-3); white-space: normal; min-width: 150px; line-height: 16px; }
 .vt td.cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .vt tr.missing td { background: var(--err-soft); }
+/* the key stays on the left over the rest of the row: its tint goes on the page's own ground, or the row shows through */
+.vt tr.missing td.c-key { background: linear-gradient(var(--err-soft) 0 0), var(--bg-100); }
 .vt tr.unused td.key { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-3); }
 .notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border: 1px solid var(--line-1); border-left: 3px solid var(--err); border-radius: var(--r-md); margin-bottom: 16px; font-size: var(--t-13); }
 .notice.warn { border-left-color: var(--run); }
@@ -1003,10 +1011,15 @@ dialog.dlg::backdrop { background: rgb(0 0 0 / .6); }
 .places dd code { color: var(--ink-1); overflow-wrap: anywhere; }
 .places dd span { font-size: var(--t-12); color: var(--ink-3); line-height: 18px; }
 
-/* Below this width the env list would squeeze the logs: it becomes a row above the env. */
+/* Below this width the env list would squeeze the logs: it goes above the env, its cards in rows that wrap (a row
+   that scrolled hid the envs and the buttons past its edge) */
 @media (max-width: 1200px) {
   .envs { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .env-list { grid-auto-flow: column; grid-auto-columns: minmax(200px, max-content); justify-content: start; overflow-x: auto; }
+  .envs > .env-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; }
+  .envs .env-group { display: flex; flex-wrap: wrap; }
+  .envs .env-group + .env-group { margin-top: 0; }
+  .envs .env-group-h, .envs .env-list > p { flex-basis: 100%; }
+  .envs .env-list > .btn { margin: 0; }
 }
 @media (max-width: 860px) {
   .progress { grid-template-columns: minmax(0, 1fr); }
@@ -1015,7 +1028,6 @@ dialog.dlg::backdrop { background: rgb(0 0 0 / .6); }
   .places dt { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
-  .env-list { grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible; }
   .logs div { grid-template-columns: 92px minmax(0, 1fr); }
   .logs .ts, .logs .lv { display: none; }
 }
@@ -1343,7 +1355,7 @@ a.stat:hover { background: var(--bg-200); }
 @media (max-width: 1100px) {
   .run-bottom { grid-template-columns: minmax(0, 1fr); }
   .mocks { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .mocks .dep-list { grid-auto-flow: column; grid-auto-columns: minmax(200px, max-content); justify-content: start; overflow-x: auto; }
+  .mocks .dep-list { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
 @media (max-width: 860px) {
   .dbx { height: auto; }
@@ -1721,8 +1733,15 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 45; min-width: 120px; list-style: none; margin: 0; padding: 4px;
   background: var(--bg-100); border: 1px solid var(--line-2); border-radius: var(--r-md); box-shadow: var(--shadow-float);
 }
-.menu button { display: block; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-1); text-align: left; cursor: pointer; font-size: var(--t-13); }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-1); text-align: left; cursor: pointer; font-size: var(--t-13); white-space: nowrap; }
 .menu button:hover, .menu button:focus-visible, .menu button[aria-checked="true"] { background: var(--fill-1); }
+.menu button svg { width: 14px; height: 14px; color: var(--ink-2); }
+.menu button.danger, .menu button.danger svg { color: var(--err-ink); }
+.menu button[aria-disabled="true"] { opacity: .5; cursor: default; }
+.menu button[aria-disabled="true"]:hover { background: none; }
+.menu li.apart { border-top: 1px solid var(--line-1); margin-top: 4px; padding-top: 4px; }
+/* a menu at the end of a row opens leftwards, under its button, inside the page */
+.menu.end { left: auto; right: 0; }
 .places .acts { display: flex; gap: 2px; align-items: center; }
 .places dd .row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .places dd .row .num { color: var(--ink-2); font-size: var(--t-12); }
@@ -2419,7 +2438,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 
 /* ---------- depth and motion (D5) ---------- */
 .flow-map .packet { fill: var(--accent); stroke: var(--bg-100); stroke-width: 1.5; }
-/* Reduced motion stops all of it: no packet, no drifting title, no changing shadow. */
+/* Reduced motion stops all of it: no packet, no drifting title, no changing shadow or fade. */
 @media (prefers-reduced-motion: reduce) { .flow-map .packet { display: none; } }
 /* The header casts a shadow once the page has scrolled, and a long page's title drifts at half the speed of the page while it fades.
    Scroll-driven, so nothing runs in script; where the browser has no scroll timelines the page is simply flat. */
@@ -2429,11 +2448,24 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
     main { scroll-timeline: --page block; }
     .top { animation: top-shadow linear both; animation-timeline: --page; animation-range: 0 48px; }
     .page > .head:first-child h1 { animation: title-drift linear both; animation-timeline: --page; animation-range: 0 240px; }
+    /* A box that scrolls sideways shows at its edges what it hides: a fade where there is more (a Mac shows no
+       scrollbar until it is used, and a cut column read as the table's end), and a shade on the column that stays while
+       others pass under it. None of it while everything fits: the timeline of a box that does not scroll is inactive. */
+    .scroll-x { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent); animation: edge-fade linear both; animation-timeline: scroll(self x); }
+    .scroll-x:has(.c-act) { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l)); }
+    .scroll-x:has(.c-key) { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade-r)), transparent); }
+    .t .c-act { animation: edge-shade-r linear both; animation-timeline: scroll(nearest x); }
+    .t .c-key { animation: edge-shade-l linear both; animation-timeline: scroll(nearest x); }
   }
 }
 @keyframes top-shadow { to { box-shadow: 0 6px 16px -10px rgb(0 0 0 / .7); } }
 /* 120px of travel over 240px of scroll: half the page's speed */
 @keyframes title-drift { to { transform: translateY(120px); opacity: 0; } }
+@property --fade-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes edge-fade { from { --fade-l: 0px; --fade-r: 32px; } 2% { --fade-l: 32px; } 98% { --fade-r: 32px; } to { --fade-l: 32px; --fade-r: 0px; } }
+@keyframes edge-shade-r { from, 98% { box-shadow: -12px 0 12px -12px rgb(0 0 0 / .55); } to { box-shadow: none; } }
+@keyframes edge-shade-l { from { box-shadow: none; } 2%, to { box-shadow: 12px 0 12px -12px rgb(0 0 0 / .55); } }
 
 /* Correo y mensajes: the list, the message and where it came from; a sister of .dbx */
 .mbx-head { padding: 24px 24px 0; }
@@ -2927,6 +2959,11 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .review-bar .section-h { margin: 0; }
 .review-hint { margin: -8px 0 14px; color: var(--ink-3); font-size: var(--t-12); }
 .review-ends { list-style: none; margin: 6px 0 14px; padding: 0; color: var(--ink-3); font-size: var(--t-13); display: grid; gap: 2px; }
+/* a ticket's branch that is not here: why, where the linked copy is, and each command to copy */
+.review-ends .review-miss { margin: 6px 0 2px; color: var(--ink-2); }
+.review-fix { display: grid; gap: 4px; margin-top: 8px; }
+.review-fix .fix-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.review-fix code { flex: 1; min-width: 0; padding: 4px 8px; border-radius: var(--r-sm); background: var(--sunk); color: var(--ink-1); overflow-wrap: anywhere; }
 .review-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
 .review-files { position: sticky; top: 8px; max-height: calc(100vh - var(--top) - 32px); overflow-y: auto; font-size: var(--t-13); padding-bottom: 8px; }
 /* one line, cut at its start: the end of a folder is what tells it apart */

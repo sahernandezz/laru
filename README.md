@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.22-22D3EE">
+  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.23-22D3EE">
   <img alt="Licencia" src="https://img.shields.io/badge/licencia-FSL--1.1--ALv2-0E3B45">
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2024-3c873a">
   <img alt="Local" src="https://img.shields.io/badge/todo%20corre-en%20tu%20m%C3%A1quina-444">
@@ -87,6 +87,11 @@ El aplicativo, sus módulos, flujos, escenarios, decisiones, modelos de datos, g
   con cómo se dibuja cada uno, y un diagrama sube la nota.
 
 Los diagramas se editan en un lienzo (Excalidraw) o como texto (Mermaid).
+
+Su pestaña **«Código»** muestra, como un pull request, qué cambió en el código anclado de cada pieza. El módulo de un
+ticket lee su propia rama, en el worktree que la tiene, aunque la copia enlazada del proyecto esté en otra: basta la clave
+del ticket en su título (`SHOP-1107 …`) o su rama en `branch`. Dos tickets del mismo proyecto se ven a la vez, sin
+reenlazar nada.
 
 El agente escribe el contrato de cada endpoint al escanear, y `laru check` señala los que ningún contrato documenta.
 Una pieza que sobra se elimina desde su cabecera o con `laru docs delete`; antes, Laru avisa de qué piezas la nombran.

@@ -85,7 +85,7 @@ test('the registry: two processes writing at once lose nothing; ids; resolution 
     assert.equal(resolveRoot({ ws: 'finanzas', env: idOf(shopB)!, cwd: '/' }), fin);
     assert.equal(resolveRoot({ ws: shopB, cwd: '/' }), shopB);
     assert.equal(resolveRoot({ env: 'finanzas', cwd: shopA }), fin);
-    assert.throws(() => resolveRoot({ ws: 'nope', cwd: '/' }), /no workspace "nope"; known: .*finanzas \(/);
+    assert.throws(() => resolveRoot({ ws: 'nope', cwd: '/' }), /no workspace "nope"; known ones: .*finanzas \(/);
     // 4. a laru.yaml above the current folder
     assert.equal(resolveRoot({ cwd: join(shopA, 'envs') }), shopA);
     // 5. inside a project of exactly one registered workspace (its clone or folder, wherever it is)

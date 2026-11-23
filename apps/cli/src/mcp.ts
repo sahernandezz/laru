@@ -82,11 +82,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ id }) => text(JSON.stringify(verifyPiece(ws(), id), null, 2)));
 
   server.registerTool('code_changes', {
-    description: "What changed in a piece's code since it was verified (or since the map read it), as a pull request shows it: each file its anchors cover, with its hunks and line numbers. Before updating a STALE piece, or to review a change. The person sees the same in the piece's «Código».",
+    description: "What changed in a piece's code since it was verified (or since the map read it), as a pull request shows it: each file its anchors cover, with its hunks and line numbers. A ticket's piece reads its own branch whatever the project's linked copy has out: the one its meta `branch` names (repo:name), else the one carrying the ticket key of its title or id (SHOP-1107), in the worktree that has it out or as the branch, from where it left the reference branch; when this machine lacks it, it says so and how to bring it. Before updating a STALE piece, or to review a change. The person sees the same in the piece's «Código».",
     inputSchema: { id: z.string().describe('the piece: mod:<x>, svc:<y>, flow:<z>…'), budget: z.number().int().min(500).max(30_000).default(6000).describe('characters of hunks at most; what is left is counted') },
   }, async ({ id, budget }) => {
-    const w = ws(), p = loadKnowledge(w).byId.get(id);
-    return text(p ? reviewText(await codeReview(w, p), budget) : `no piece ${id}`);
+    const w = ws(), k = loadKnowledge(w), p = k.byId.get(id);
+    return text(p ? reviewText(await codeReview(w, p, k.byId), budget) : `no piece ${id}`);
   });
 
   server.registerTool('tests_run', {

@@ -33,7 +33,7 @@ export function RunningEnvs({ envs, g }: { envs?: EnvSummary[]; g: Indexed | nul
                 <Dot state={STATE_DOT[e.state]} />
                 <a className="rowlink mono" href={href('envs', e.env)}>{e.env}</a>
                 <span className="faint">{flow ? tr('de un flujo') : e.state === 'ready' ? tr('listo') : tr('levantándose')}</span>
-                {open && <a className="btn sm primary" href={open.url} target="_blank" rel="noreferrer"><ExternalLink />{tr('Abrir')}{' '}{open.service}</a>}
+                {open && <a className="btn sm" href={open.url} target="_blank" rel="noreferrer"><ExternalLink />{tr('Abrir')}{' '}{open.service}</a>}
               </div>
               <ul className="ports">
                 {e.addresses.map((a) => (

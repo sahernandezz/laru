@@ -1,5 +1,5 @@
 /** Small pieces shared by every screen. The vocabulary — origin marks, status dots — is the one the reference fixed. */
-import { Activity, Copy, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
+import { Activity, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { api, WS, type ApiError, type Fact } from '../api.ts';
 import { Cancelled, setAskHost } from '../lib/ask.ts';
@@ -90,6 +90,42 @@ export function ActionButton({ icon: Icon, children, run, primary, sm, disabled,
     }}>
       <Icon className={busy ? 'spin' : undefined} />{children}
     </button>
+  );
+}
+
+export interface MoreItem { icon: LucideIcon; label: string; run: () => unknown; disabled?: boolean; title?: string; done?: string; danger?: boolean }
+/**
+ * «Más»: the actions a row of buttons keeps out of sight, in a menu at its end, the destructive one last and apart. The
+ * arrows move through it; Escape, or the focus leaving it, closes it and the focus goes back to its button.
+ */
+export function MoreMenu({ items }: { items: MoreItem[] }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null);
+  useEffect(() => { if (open) list.current?.querySelector<HTMLElement>('button')?.focus(); }, [open]);
+  const close = () => { setOpen(false); btn.current?.focus(); };
+  const pick = async (x: MoreItem) => {
+    if (x.disabled) return;
+    close();
+    try { await x.run(); if (x.done) toast(x.done); } catch (e) { if (!(e instanceof Cancelled)) toast((e as Error).message); }
+  };
+  return (
+    <span className="menu-wrap" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      <button ref={btn} type="button" className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Ellipsis />{tr('Más')}</button>
+      {open && (
+        <ul className="menu end" role="menu" ref={list} onKeyDown={(e) => {
+          const all = [...(list.current?.querySelectorAll<HTMLElement>('button') ?? [])], i = all.indexOf(document.activeElement as HTMLElement);
+          if (e.key === 'Escape') { e.preventDefault(); close(); }
+          if (e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length]?.focus(); }
+          if (e.key === 'ArrowUp') { e.preventDefault(); all[(i - 1 + all.length) % all.length]?.focus(); }
+        }}>
+          {items.map((x) => (
+            <li key={x.label} role="none" className={x.danger ? 'apart' : undefined}>
+              <button type="button" role="menuitem" className={x.danger ? 'danger' : undefined} aria-disabled={x.disabled || undefined} title={x.title} onClick={() => void pick(x)}><x.icon />{x.label}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
   );
 }
 

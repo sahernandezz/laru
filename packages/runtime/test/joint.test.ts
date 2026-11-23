@@ -215,7 +215,7 @@ test('which env a flow runs on: the smallest that runs its projects; ready, then
   assert.equal(envFor(ws, g, [shop, cross], new Set(['zz'])), 'zz');
   writeFileSync(join(root, 'envs', 'both.yaml'), 'from: app:c.yml\n');
   writeFileSync(join(root, 'envs', 'zz.yaml'), 'from: app:c.yml\n');
-  assert.throws(() => envFor(ws, g, [cross]), /flow:comprar-y-asentar needs app and ledger; no env has both: laru env init all --join local,ledger-local/);
+  assert.throws(() => envFor(ws, g, [cross]), /the env of flow:comprar-y-asentar needs app and ledger; no env has both: laru env init all --join local,ledger-local/);
   const single = { ...ws, repos: [repo('app')] } as Workspace;
   assert.equal(envFor(single, null, [cross], new Set(['fast'])), 'local', 'one project: today\'s choice');
 });

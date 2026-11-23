@@ -6,6 +6,7 @@
 import type { DotState } from '../components/ui.tsx';
 import type { FlowInfo } from '../api.ts';
 import { LANG, LOCALE, tr } from './i18n.ts';
+import { fromService } from './service-es.ts';
 import { fold } from './search.ts';
 
 type P = Record<string, string | number> | undefined;
@@ -154,24 +155,19 @@ export function upError(message: string, env: string, service?: string): { title
   if (slow) return { title: tr('{env} no estuvo listo en {p1} s.', { env, p1: slow[1] }), detail: slow[2].split(', ').map((x) => { const [s, h] = x.split(' '); return `${s}: ${(HEALTH[h] ?? h).toLowerCase()}`; }).join('\n') };
   const missing = message.match(/^(\d+) values? (?:are|is) missing:\n/);
   if (missing) return { title: Number(missing[1]) === 1 ? tr('Falta un valor para arrancar.') : tr('Faltan {p0} valores para arrancar.', { p0: missing[1] }), vars: true };
-  return { title: service ? tr('{service} no arrancó.', { service }) : tr('No se pudo levantar {env}.', { env }), detail: message };
+  return { title: service ? tr('{service} no arrancó.', { service }) : tr('No se pudo levantar {env}.', { env }), detail: fromService(message) };
 }
 
-/** The runtime's reasons, in Spanish: why a read is refused, or why reading and publishing cannot reach the broker. */
+/**
+ * The two reasons of RabbitMQ's explorer that lib/service-es.ts cannot list, as the runtime builds them away from where it
+ * throws them: a quorum queue a peek would push past its delivery limit, and an exchange that is gone.
+ */
 export function rabbitText(msg: string): string {
   if (LANG === 'en') return msg;
   const x = /^(.+) is a quorum queue with a delivery limit of (\d+): .* RabbitMQ (?:drops it|dead-letters it to (.+))\. Read it with a consumer of your own$/s.exec(msg);
   if (x) return `No se lee desde aquí: ${x[1]} es una cola quorum con un límite de ${x[2]} entregas. Leer y devolver un mensaje cuenta como una entrega más, y pasado el límite RabbitMQ ${x[3] ? `lo manda ${x[3] === 'the default exchange' ? 'al intercambio por defecto' : `a ${x[3]}`} como mensaje muerto` : 'lo descarta'}. Léela con un consumidor propio.`;
-  if (/management port is not published/.test(msg)) return 'El puerto de gestión de RabbitMQ no está publicado en esta máquina: leer y publicar necesitan un entorno persistente.';
-  if (/refuses guest outside localhost/.test(msg)) return 'RabbitMQ no deja entrar a guest desde fuera del contenedor: arráncalo con RABBITMQ_DEFAULT_USER y RABBITMQ_DEFAULT_PASS.';
-  const reorder = /^(.+) is a quorum queue: a peek puts what it reads back at the end of the queue/s.exec(msg);
-  if (reorder) return `${reorder[1]} es una cola quorum: leer devuelve los mensajes al final de la cola, detrás de los demás, y el orden cambia. Hay que confirmarlo para leerla.`;
-  const stream = /^(.+) is a stream queue: /s.exec(msg);
-  if (stream) return `No se lee desde aquí: ${stream[1]} es una cola stream. Un consumidor de streams la lee desde un offset; nada saca un mensaje para devolverlo.`;
-  const missing = /^no (queue|exchange) (.*)$/s.exec(msg);
-  if (missing) return missing[1] === 'queue' ? `La cola ${missing[2]} ya no existe.` : `No existe el intercambio ${missing[2]}.`;
-  const refused = /^RabbitMQ refused it \((\d+)\): (.*)$/s.exec(msg);
-  if (refused) return `RabbitMQ lo rechazó (${refused[1]}): ${refused[2]}`;
+  const gone = /^no exchange (.*)$/s.exec(msg);
+  if (gone) return `No existe el intercambio ${gone[1]}.`;
   return msg;
 }
 

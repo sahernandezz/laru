@@ -127,9 +127,9 @@ test("each project's tests run with its own tool: Maven (surefire and failsafe),
   assert.equal(jest.steps.length, 1, 'already installed');
   assert.deepEqual(jest.steps[0].args.filter((a) => !a.startsWith('--outputFile')), ['jest', '--ci', '--json', 'src/cart.test.js']);
 
-  assert.throws(() => testPlan(ws, ['shop:bare/x.test.js']), /shop:bare no usa Vitest ni Jest/);
-  assert.throws(() => testPlan(ws, ['other:src/test/java/X.java']), /other no está clonado/);
-  assert.throws(() => testPlan(ws, ['shop:../../etc/src/test/java/X.java']), /no está en ningún proyecto/, 'nothing outside the checkout');
+  assert.throws(() => testPlan(ws, ['shop:bare/x.test.js']), /shop:bare uses neither Vitest nor Jest/);
+  assert.throws(() => testPlan(ws, ['other:src/test/java/X.java']), /other is not cloned/);
+  assert.throws(() => testPlan(ws, ['shop:../../etc/src/test/java/X.java']), /is in no (Maven or Gradle )?project/, 'nothing outside the checkout');
 });
 
 test("a run's first errors say why it failed: not a build's help nor npm's usage", () => {

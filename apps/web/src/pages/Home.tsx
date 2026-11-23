@@ -11,6 +11,7 @@ import { ago, plural, probeText, RUN_DOT, RUN_STATUS, size, twinText, workspaceE
 import { HOME, homeRedirect, wsPage } from '../lib/route.ts';
 import { Destroy } from './Envs.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
 
 /** A workspace's colour, from its id: the same one every time, to tell the cards apart at a glance. */
 const hue = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
@@ -53,7 +54,7 @@ export function Home() {
                     <span className="ws-mark" aria-hidden="true" style={{ ['--h' as string]: hue(w.id) }}>{(w.title ?? w.id).slice(0, 1).toUpperCase()}</span>
                     <div style={{ minWidth: 0 }}><a className="rowlink ws-title" href={wsPage(w.id)}>{w.title ?? w.id}</a><div className="faint mono ws-id">{w.id}</div></div>
                   </div>
-                  {w.error ? <span className="faint">{w.error}</span> : <PathChip path={w.root} reveal={{ what: 'workspace' }} ws={w.id} />}
+                  {w.error ? <span className="faint">{fromService(w.error)}</span> : <PathChip path={w.root} reveal={{ what: 'workspace' }} ws={w.id} />}
                   <dl className="ws-facts">
                     <div><dt>{tr('Proyectos')}</dt><dd className="num">{w.projects ?? '—'}</dd></div>
                     <div><dt>{tr('Entornos')}</dt><dd>{w.envs?.length ? <Status state="ok">{w.envs.join(', ')}</Status> : <span className="faint">{tr('parados')}</span>}</dd></div>

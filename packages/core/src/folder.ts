@@ -44,7 +44,7 @@ export function gitOf(ws: Workspace, repo: string): { cwd: string; env: Record<s
   const r = repoOf(ws, repo);
   const dir = ws.checkouts[repo];
   if (!dir || !existsSync(dir)) {
-    throw new WorkspaceError(r.source === 'folder' ? `carpeta sin enlazar en esta máquina: laru repo link ${repo} <carpeta>` : `repo "${repo}" is not cloned on this machine; run \`laru sync\``);
+    throw new WorkspaceError(r.source === 'folder' ? `folder not linked on this machine: laru repo link ${repo} <folder>` : `repo "${repo}" is not cloned on this machine; run \`laru sync\``);
   }
   return r.source === 'folder' ? { cwd: dir, env: shadowEnv(shadowDir(ws, repo), dir) } : { cwd: dir, env: {} };
 }
