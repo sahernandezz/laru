@@ -19,7 +19,10 @@
     "packages/*/tap",
     "apps/cli/src",
     "apps/cli/test",
-    "scripts"
+    "scripts",
+    "apps/desktop/src",
+    "apps/desktop/test",
+    "apps/desktop/scripts"
   ],
   "exclude": [
     "apps/web"

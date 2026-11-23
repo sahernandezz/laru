@@ -51,7 +51,7 @@ function readExchanges(ws: Workspace): Map<string, { endpoints: Set<string>; bro
   for (const [flow, run] of last) {
     const dir = join(stateDir(ws), 'runs', run, 'flows', flow);
     const traces: Array<{ exchanges?: Array<{ from: string; endpoint?: string; method?: string; path?: string; label?: string }> }> = [];
-    for (const f of ['trace.json', 'cases.json']) if (existsSync(join(dir, f))) { const t = JSON.parse(readFileSync(join(dir, f), 'utf8')); traces.push(...(Array.isArray(t) ? t : [t])); }
+    for (const f of ['trace.json', 'variants.json']) if (existsSync(join(dir, f))) { const t = JSON.parse(readFileSync(join(dir, f), 'utf8')); traces.push(...(Array.isArray(t) ? t : [t])); }
     if (!traces.length) continue;
     const e = { endpoints: new Set<string>(), browser: new Set<string>() };
     for (const t of traces) for (const x of t.exchanges ?? []) {

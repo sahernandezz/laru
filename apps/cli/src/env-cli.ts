@@ -652,10 +652,11 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       const [sub, id] = args;
       if (sub === 'start') {
         const env = pickEnv(w, o.env as string | undefined);
-        const r = await confirmable(io, `laru session start --env ${env} --scenario ${o.scenario}${o.title ? ` --title ${JSON.stringify(o.title)}` : ''}${o.browser ? ' --browser' : ''} --yes`, startSession(w, { env, title: o.title as string | undefined, scenario: o.scenario as string | undefined, confirm: Boolean(o.yes) }));
+        const phone = typeof o.phone === 'string' ? o.phone : undefined;
+        const r = await confirmable(io, `laru session start --env ${env} --scenario ${o.scenario}${o.title ? ` --title ${JSON.stringify(o.title)}` : ''}${o.browser ? ' --browser' : ''}${phone ? ` --phone ${JSON.stringify(phone)}` : ''} --yes`, startSession(w, { env, title: o.title as string | undefined, scenario: o.scenario as string | undefined, phone, confirm: Boolean(o.yes) }));
         if (!r) return 1;
-        if (o.browser) openSessionBrowser(w, r.id);
-        io.log(`session ${r.id} open on ${r.env}: ${o.browser ? 'the app opens inside «En vivo» (laru open; laru session browser reopens it)' : `use the app through its addresses (laru env status ${r.env}), or open its browser: laru session browser ${r.id}`}`);
+        if (o.browser || phone) openSessionBrowser(w, r.id);
+        io.log(`session ${r.id} open on ${r.env}: ${phone ? `the app opens on the phone ${phone}, its screen inside «En vivo» (laru open)` : o.browser ? 'the app opens inside «En vivo» (laru open; laru session browser reopens it)' : `use the app through its addresses (laru env status ${r.env}), or open its browser: laru session browser ${r.id}`}`);
         io.log(`  mark what you do:  laru session mark ${r.id} "<what>"\n  see it so far:     laru session show ${r.id}\n  keep it:           laru session stop ${r.id}`);
         return 0;
       }
@@ -685,7 +686,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         io.log(`session ${id} kept: ${r.results.session?.steps ?? 0} marks, ${secs(r.results.session?.ms ?? 0)}; laru runs show ${id} · ${join(runsDir(w), id)}`);
         return 0;
       }
-      io.err('usage: laru session start [--env e] [--title t] [--browser] | browser <id> | to-flow <id> --in <container> | mark <id> "<what>" | show <id> [--since ms] | stop <id>'); return 2;
+      io.err('usage: laru session start [--env e] [--title t] [--browser | --phone ios|android|<name>] | browser <id> | to-flow <id> --in <container> | mark <id> "<what>" | show <id> [--since ms] | stop <id>'); return 2;
     }
     case 'runs': {
       const w = ws();

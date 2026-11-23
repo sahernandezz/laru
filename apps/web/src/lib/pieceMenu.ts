@@ -15,7 +15,7 @@ import { typeColor } from './typeColor.ts';
 import { tr } from './i18n.ts';
 
 export const TYPE_ICON: Record<string, LucideIcon> = {
-  application: Box, module: Layers, process: Workflow, repository: GitBranch, service: Server, datastore: Database, external: Globe,
+  application: Box, module: Layers, process: Workflow, project: GitBranch, service: Server, datastore: Database, external: Globe,
   agreement: Handshake, plan: CalendarRange, decision: Scale, contract: Braces, 'data-model': Table, convention: Ruler, guide: BookOpen, 'test-plan': ListChecks, flow: Route, scenario: DatabaseBackup, artifact: Archive, architecture: Network, versioning: Tag, stack: Package, infrastructure: Cloud, secrets: KeyRound, glossary: BookText,
 };
 const SECTION_ICON: Record<string, LucideIcon> = {
@@ -33,7 +33,7 @@ export const iconOf = (p: { type: string; kind?: string }): LucideIcon => {
   if (!T) byColor.set(color, (T = forwardRef<SVGSVGElement, Parameters<LucideIcon>[0]>((props, ref) => createElement(Base, { ref, color, ...props })) as unknown as LucideIcon));
   return T;
 };
-export const CONTAINERS = ['application', 'module', 'process', 'repository', 'service', 'datastore', 'external'];
+export const CONTAINERS = ['application', 'module', 'process', 'project', 'service', 'datastore', 'external'];
 
 /** A container's own flows: the ones below it, and the ones that say they walk it (`realizes`). */
 export function ownFlows(k: KnowledgeData, id: string): string[] {
@@ -49,9 +49,9 @@ export const FLOW_TABS: Array<[string, string]> = [['summary', tr('Resumen')], [
 
 /** The tabs of the classes that have their own sheet (as the approved mock has them): key and label. ⌘K reaches each one. */
 export const TABS_OF: Record<string, Array<[string, string]>> = {
-  application: [['summary', tr('Resumen')], ['arch', tr('Diagramas')], ['modules', tr('Módulos')], ['processes', tr('Procesos')], ['fronts', tr('Clientes')], ['flows', tr('Escenarios y flujos')], ['envs', tr('Entornos')], ['doc', tr('Documento')]],
+  application: [['summary', tr('Resumen')], ['arch', tr('Diagramas')], ['modules', tr('Módulos')], ['processes', tr('Procesos')], ['fronts', tr('Clientes')], ['flows', tr('Escenarios y flujos')], ['envs', tr('Entornos')]],
   flow: FLOW_TABS,
-  module: [['summary', tr('Resumen')], ['flows', tr('Escenarios y flujos')], ['doc', tr('Documento')], ['code', tr('Código')]],
+  module: [['summary', tr('Resumen')], ['flows', tr('Escenarios y flujos')], ['code', tr('Código')]],
 };
 
 /**
@@ -60,7 +60,7 @@ export const TABS_OF: Record<string, Array<[string, string]>> = {
  */
 export const CODE_OF: Record<string, string> = { contract: 'interfaces', 'data-model': 'data', 'test-plan': 'tests', secrets: 'vars' };
 /** What a piece does not list among its pieces: these have their own place (the tree, the map, the scenarios and flows tab). */
-const NOT_HERE = ['module', 'process', 'repository', 'service', 'datastore', 'external', 'flow', 'scenario'];
+const NOT_HERE = ['module', 'process', 'project', 'service', 'datastore', 'external', 'flow', 'scenario'];
 
 /** The kinds of piece that may live in a container, with how many there are under it. */
 /** A kind with nothing in it is not listed (the «Añadir» menu still creates one); the one open stays, so its page does not vanish under the person. */

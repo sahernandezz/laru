@@ -2,27 +2,42 @@
  * Projects: git repos by URL and branch, or plain folders. Where each one stands, where it lives on this machine, and
  * the sheet extracted from what the map read (a repo's reference branch, a folder's content now).
  */
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { FileCode, Folder, FolderOpen, GitBranch, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
-import { api, useApi, type DiskReport, type EnvSummary, type Indexed, type RepoStatus } from '../api.ts';
-import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, toast } from '../components/ui.tsx';
-import { STATE_DOT } from '../lib/es.ts';
-import { href } from '../lib/route.ts';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
+import { api, useApi, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoStatus } from '../api.ts';
+import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
+import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
+import { Inline } from '../lib/md.tsx';
+import { href, pageOf } from '../lib/route.ts';
 import { ago, ENV_STATE, size } from '../lib/es.ts';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
+import { Ring } from '../components/TestList.tsx';
 
 const ROLE: Record<string, string> = { service: tr('Servicio'), frontend: tr('Front'), library: tr('Librería'), infra: tr('Infraestructura'), docs: tr('Documentación') };
 
-/** A path as people read it: the home folder as ~. */
-const tilde = (p: string | null | undefined, home?: string) => (p && home && p.startsWith(home + '/') ? `~${p.slice(home.length)}` : p ?? '');
 
-export function Repos({ g, selected, reloadMap }: { g: Indexed | null; selected?: string; reloadMap: () => void }) {
+export function Repos({ g, selected, tab, reloadMap }: { g: Indexed | null; selected?: string; tab?: string; reloadMap: () => void }) {
   const repos = useApi<RepoStatus[]>('/api/repos');
+  const kd = useApi<KnowledgeData>('/api/knowledge');
+  const docOf = (name: string) => kd.data?.pieces.find((p) => p.id === `repo:${name}`);
   const envs = useApi<EnvSummary[]>('/api/envs'), disk = useApi<DiskReport>('/api/disk');
   const list = repos.data ?? [];
-  const sel = list.find((r) => r.name === selected) ?? list[0];
   const [adding, setAdding] = useState(false);
-  const home = list.map((r) => r.checkout?.match(/^(\/Users\/[^/]+|\/home\/[^/]+)/)?.[1]).find(Boolean);
+  const refresh = (primary: boolean) => <ActionButton icon={ScanText} primary={primary} run={() => api<{ ms: number }>('/api/map/refresh', { method: 'POST' }).then((r) => { reloadMap(); repos.reload(); return r; })} done={(r) => tr('Código releído en {ms} ms', { ms: (r as { ms: number }).ms })}>{tr('Releer el código')}</ActionButton>;
+
+  // One project: its own page, so a workspace of many projects never puts one under the list of all of them.
+  if (selected) {
+    const sel = list.find((r) => r.name === selected);
+    return (
+      <div className="page wide">
+        <nav className="crumbs" aria-label={tr('Ruta')}><a href={href('repos')}>{tr('Proyectos')}</a><ChevronRight /><span>{selected}</span></nav>
+        {repos.loading && !repos.data ? <Skeleton lines={5} /> : repos.error ? <div className="notice">{repos.error}</div>
+          : !sel ? <section className="panel"><div className="empty">{tr('Este workspace no tiene un proyecto llamado {name}.', { name: selected })}{' '}<a className="rowlink" href={href('repos')}>{tr('Ver los proyectos')}</a></div></section>
+          : !g ? <Skeleton lines={5} /> : <RepoSheet key={sel.name} g={g} k={kd.data} repo={sel} tab={tab} refresh={refresh(false)} snapshots={(disk.data?.snapshots ?? []).filter((s) => s.repo === sel.name)} />}
+      </div>
+    );
+  }
 
   return (
     <div className="page wide">
@@ -34,7 +49,7 @@ export function Repos({ g, selected, reloadMap }: { g: Indexed | null; selected?
         <div className="actions">
           <button className="btn" onClick={() => setAdding(true)}><Plus />{tr('Añadir proyecto')}</button>
           <ActionButton icon={RefreshCw} run={async () => { await api('/api/repos/sync', { method: 'POST' }); repos.reload(); }} done={() => tr('Proyectos sincronizados')}>{tr('Sincronizar')}</ActionButton>
-          <ActionButton icon={ScanText} primary run={() => api<{ ms: number }>('/api/map/refresh', { method: 'POST' }).then((r) => { reloadMap(); repos.reload(); return r; })} done={(r) => tr('Código releído en {ms} ms', { ms: (r as { ms: number }).ms })}>{tr('Releer el código')}</ActionButton>
+          {refresh(true)}
         </div>
       </div>
 
@@ -42,6 +57,7 @@ export function Repos({ g, selected, reloadMap }: { g: Indexed | null; selected?
         <section className="panel"><div className="empty">{tr('Este workspace no tiene proyectos. Añade un repositorio o una carpeta —')}{' '}<code>{tr('laru repo add <url|carpeta>')}</code></div></section>
       ) : (
         <section className="panel">
+          <ReposSummary list={list} services={g ? list.reduce((n, r) => n + g.out(`repo:${r.name}`).filter((f) => f.p === 'contains').length, 0) : undefined} />
           <div className="scroll-x">
             <table className="t">
               <thead><tr><th>{tr('Proyecto')}</th><th>{tr('Origen')}</th><th>{tr('Dónde está')}</th><th>{tr('Referencia')}</th><th className="r">{tr('Cambios')}</th><th>{tr('Servicios')}</th></tr></thead>
@@ -52,11 +68,12 @@ export function Repos({ g, selected, reloadMap }: { g: Indexed | null; selected?
                   const own = (envs.data ?? []).filter((e) => !e.join?.length && e.projects?.length === 1 && e.projects[0] === r.name);
                   const warnings = [...(r.nested ?? []).map((d) => tr('subcarpeta con su propio git: {d}/ — no se incluye', { d })), ...(r.skipped ?? []).map((f) => tr('más de 50 MB: {f} — no se incluye', { f }))];
                   return (
-                    <tr key={r.name} className={list.length > 1 && r === sel ? 'sel' : undefined}>
+                    <tr key={r.name}>
                       <td>
                         <a className="rowlink" href={href('repos', r.name)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontWeight: 500 }}>{folder ? <FolderOpen /> : <GitBranch />}{r.name}</a>{' '}
                         <span className="chip">{ROLE[r.role] ?? r.role}</span>
                         {r.title && r.title !== r.name && <div className="faint" style={{ fontSize: 12 }}>{r.title}</div>}
+                        {kd.data && (docOf(r.name) ? <div className="repo-doc">{docOf(r.name)!.summary}</div> : <div><a className="chip" href={href('repos', r.name)}>{tr('Sin documentar')}</a></div>)}
                         {warnings.map((w) => <div key={w} className="faint" style={{ fontSize: 11.5, display: 'flex', gap: 4, alignItems: 'center' }}><TriangleAlert size={12} aria-label={tr('Aviso')} />{w}</div>)}
                       </td>
                       <td className="wrap" style={{ overflowWrap: 'anywhere', minWidth: 160 }}>
@@ -69,13 +86,13 @@ export function Repos({ g, selected, reloadMap }: { g: Indexed | null; selected?
                       </td>
                       <td className="mono">
                         {folder ? <>{r.tree ? <>{tr('árbol')}{' '}<span className="faint">{r.tree.slice(0, 7)}</span></> : <span className="faint">{tr('sin leer')}</span>}<div className="faint" style={{ fontSize: 11.5, fontFamily: 'var(--sans)' }}>{r.readAt ? tr('leído {ago}', { ago: ago(r.readAt) }) : tr('pulsa «Releer el código»')}</div></>
-                          : <>{r.refName ?? r.branch} <span className="faint">{r.ref?.slice(0, 7)}</span><div className={`${r.sinceVerified ? 'ahead' : 'faint'}`} style={{ fontSize: 11.5, fontFamily: 'var(--sans)' }}>{r.sinceVerified === null ? tr('Sin verificar') : r.sinceVerified ? tr('+{sinceVerified} commits desde lo verificado', { sinceVerified: r.sinceVerified }) : tr('Al día')}</div></>}
+                          : <>{r.refName ?? r.branch} <span className="faint">{r.ref?.slice(0, 7)}</span><div><RepoState r={r} /></div></>}
                       </td>
                       <td className={`r num ${(folder ? r.changed : r.dirty) ? '' : 'faint'}`}>
                         {folder ? (r.changed ? tr('{changed} fich.', { changed: r.changed }) : '—') : r.problem ? '' : <>{r.dirty ? tr('{dirty} sin commitear', { dirty: r.dirty }) : '—'}{r.localBranch !== r.branch && <div className="chip accent">{r.localBranch ?? tr('detached')}</div>}{r.ahead || r.behind ? <div className="faint">{r.ahead}↑ {r.behind}↓</div> : null}</>}
                       </td>
                       <td className="wrap" style={{ minWidth: 280 }}>{services.length ? <span className="chips-inline">{services.map((s) => <a key={s.id} className="chip" href={href('map', s.id)}>{s.name}</a>)}</span> : <span className="faint">{r.role === 'library' ? tr('No se despliega') : tr('Ninguno detectado')}</span>}
-                        {own.length > 0 && <div className="faint" style={{ fontSize: 11.5, display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>{tr('Entorno propio:')}{' '}{own.map((e) => <a key={e.env} href={href('envs', e.env)} title={ENV_STATE[e.state]}><Status state={STATE_DOT[e.state]}>{e.env}</Status></a>)}</div>}
+                        {own.length > 0 && <div className="faint" style={{ fontSize: 11.5, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}><span style={{ whiteSpace: 'nowrap' }}>{tr('Entorno propio:')}</span>{own.map((e) => <a key={e.env} href={href('envs', e.env)} title={ENV_STATE[e.state]}><Status state={STATE_DOT[e.state]}>{e.env}</Status></a>)}</div>}
                       </td>
                     </tr>
                   );
@@ -86,7 +103,6 @@ export function Repos({ g, selected, reloadMap }: { g: Indexed | null; selected?
         </section>
       )}
 
-      {sel && g && <RepoSheet g={g} repo={sel} snapshots={(disk.data?.snapshots ?? []).filter((s) => s.repo === sel.name)} />}
       {adding && <AddProject onClose={() => setAdding(false)} onDone={() => { repos.reload(); toast(tr('Añadido. Pulsa «Releer el código»')); }} />}
     </div>
   );
@@ -159,49 +175,149 @@ function AddProject({ onClose, onDone }: { onClose: () => void; onDone: () => vo
   );
 }
 
-function RepoSheet({ g, repo, snapshots }: { g: Indexed; repo: RepoStatus; snapshots: DiskReport['snapshots'] }) {
+/**
+ * A project: what its documentation says of it (why it exists, how to work in it, how it ships, what must pass, how its
+ * code is organised, its traps), what its code holds by the map, the features whose code lives in it, and the pieces
+ * that live in it (its conventions, guides, versioning, artifacts, stack). Its documentation is a piece whose id is the
+ * project's own, as a service's is: written from here, read by the agents with the rest.
+ */
+/** A project's sections, each a step of the history (`#/repos/<name>/t/<tab>`), «Documentación» at the project's own address. */
+const REPO_TABS = ['doc', 'features', 'code'];
+
+function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed; k?: KnowledgeData; repo: RepoStatus; snapshots: DiskReport['snapshots']; refresh: ReactNode; tab?: string }) {
   const tree = useApi<{ dirs: string[]; commit: string }>(`/api/repo-tree?repo=${encodeURIComponent(repo.name)}`);
+  const tab = REPO_TABS.includes(asked ?? '') ? asked! : 'doc';
+  const setTab = (t: string) => { location.hash = t === 'doc' ? href('repos', repo.name) : href('repos', repo.name, 't', t); };
   const node = g.nodes.get(`repo:${repo.name}`);
   if (!node) return <section className="panel repo-sheet"><div className="empty">{tr('Aún no se ha leído el código de')}{' '}{repo.name}{tr('. Pulsa «Releer el código».')}</div></section>;
+  const piece = k?.pieces.find((p) => p.id === node.id), app = k?.pieces.find((p) => p.type === 'application');
   const services = g.out(node.id).filter((f) => f.p === 'contains').map((f) => g.nodes.get(f.o)!);
+  // the documented features whose anchored code is in this project, each with the services of it that hold that code
+  const features = (k?.pieces ?? []).filter((p) => (p.type === 'module' || p.type === 'process') && p.homes?.projects.includes(node.id));
+  const facets = piece && k ? k.pieces.filter((p) => p.parent === piece.id) : [];
   const sum = (p: string) => services.reduce((n, s) => n + g.out(s.id).filter((f) => f.p === p).length, 0);
   const tests = services.reduce((n, s) => n + Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0), 0);
   const roots = new Map(services.map((s) => [String(s.attrs?.dir), s]));
-  const facts: Array<[number, string]> = [[services.length, tr('Servicios')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')]];
+  const facts: Array<[number, string]> = [[services.length, tr('Servicios')], [features.length, tr('Funcionalidades')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')]];
   const anchor = `repo:${repo.name}@${String(node.attrs?.commit).slice(0, 7)}`;
+  const kinds = [...new Set(facets.map((f) => f.type))];
+  const write = href('docs', 'new', 'project', app?.id ?? '-', node.id);
 
   return (
+    <>
+    <div className="head">
+      <div style={{ minWidth: 0 }}>
+        <span className="type-badge">{repo.source === 'folder' ? <FolderOpen /> : <GitBranch />}{tr('Proyecto')}{ROLE[repo.role] ? `, ${ROLE[repo.role].toLowerCase()}` : ''}</span>
+        <h1 style={{ marginTop: 10 }}>{repo.name}</h1>
+        <p>{piece ? <Inline text={piece.summary} /> : <span className="faint">{tr('Sin documentar todavía.')}</span>}</p>
+        <div className="idline"><span className="mono">{anchor}</span><CopyButton value={anchor} label={tr('Copiar el ancla')} /><Origin of="extracted" /><span className="mono">{repo.checkout}</span></div>
+      </div>
+      <div className="actions">
+        {k && (piece ? <><a className="btn" href={href('docs', piece.id, 'edit')}><Pencil />{tr('Editar la documentación')}</a><AddMenu k={k} p={piece} /></>
+          : <a className="btn primary" href={write}><Pencil />{tr('Documentar')}</a>)}
+        {refresh}
+      </div>
+    </div>
     <section className="panel repo-sheet">
-      <header>{repo.source === 'folder' ? <FolderOpen /> : <GitBranch />}<h3>{repo.name}</h3><span className="faint mono">{anchor}</span><CopyButton value={anchor} label={tr('Copiar el ancla')} /><div className="meta"><Origin of="extracted" /><span className="mono">{repo.checkout}</span></div></header>
       {snapshots.length > 0 && <div className="faint" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center', padding: '6px 16px', fontSize: 12 }}>{tr('Instantáneas (lo que se construyó):')}{' '}{snapshots.map((s) => <span key={s.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><span className="mono">{s.id}</span> · {size(s.bytes)}<PathChip path={s.path} reveal={{ what: 'snapshot', id: s.id }} hide /></span>)}</div>}
       <div className="facts">{facts.map(([n, l]) => <div key={l}><b className="num">{n}</b><span>{l}</span></div>)}</div>
-      <div className="grid cols-2" style={{ gap: 0 }}>
-        <div style={{ borderRight: '1px solid var(--line-1)' }}>
-          {tree.loading ? <div className="body"><div className="sk" style={{ height: 120 }} /></div> : (
-            <ul className="dirs" aria-label={tr('Estructura del proyecto')}>
-              {(tree.data?.dirs ?? []).map((d) => {
-                const depth = d.split('/').length - 1;
-                const svc = roots.get(d);
-                return <li key={d} style={{ paddingLeft: depth * 16 }}><Folder size={13} />{d.split('/').pop()}/{svc && <a className="chip accent svc" href={href('map', svc.id)}><Server size={12} />{svc.name}</a>}</li>;
-              })}
-            </ul>
-          )}
-        </div>
-        <div>
-          <table className="t">
-            <thead><tr><th>{tr('Servicio')}</th><th>{tr('Tecnología')}</th><th className="r">Endpoints</th><th className="r">{tr('Pruebas')}</th></tr></thead>
-            <tbody>{services.map((s) => (
-              <tr key={s.id}>
-                <td><a className="rowlink" href={href('map', s.id)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Server />{s.name}</a></td>
-                <td>{s.kind}</td>
-                <td className="r num">{g.out(s.id).filter((f) => f.p === 'exposes').length}</td>
-                <td className="r num">{Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0) || <span className="faint">0</span>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-          {!services.length && <div className="empty"><FileCode size={14} />{tr('Ningún servicio detectado: si este proyecto despliega algo, decláralo en')}{' '}<code>services:</code>{' '}{tr('de laru.yaml.')}</div>}
-        </div>
-      </div>
     </section>
+
+    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Funcionalidades'), n: features.length }, { key: 'code', label: tr('Código') }]} />
+    <div role="tabpanel" id="project-panel" aria-labelledby={`project-tab-${tab}`}>
+      {tab === 'doc' && (!k ? <section className="panel"><div className="body"><Skeleton lines={4} /></div></section> : piece ? (
+        <>
+          <PieceFields k={k} p={piece} />
+          {kinds.map((t) => (
+            <section key={t} className="panel" style={{ marginTop: 16 }}><header><h3>{piecesLabel(t)}</h3></header>
+              <ul className="feed">{facets.filter((f) => f.type === t).map((x) => <PieceRow key={x.id} k={k} x={x} />)}</ul>
+            </section>
+          ))}
+        </>
+      ) : (
+        <section className="panel"><div className="empty repo-undoc">
+          <p>{tr('Este proyecto todavía no tiene documentación: lo que su código no dice de sí mismo, para quien trabaja en él y para los agentes.')}</p>
+          <p className="faint">{tr('Se escribe en estas secciones:')}{' '}{(k.shapes.project?.fields ?? []).filter((f) => f.name !== 'diagrams').map((f) => f.heading).join(', ')}.</p>
+          <a className="btn primary" href={write}><Pencil />{tr('Documentar')}</a>
+        </div></section>
+      ))}
+      {tab === 'features' && (
+        <section className="panel" aria-labelledby="feat-h">
+          <header><h3 id="feat-h">{tr('Funcionalidades en su código')}</h3><div className="meta"><Origin of="declared" /></div></header>
+          <p className="api-note">{tr('Los módulos y procesos documentados cuyo código vive en este proyecto, por sus anclas, y el servicio que guarda cada uno: lo que Laru une del mapa y de la documentación.')}</p>
+          {!k ? <div className="body"><Skeleton lines={3} /></div> : features.length ? (
+            <ul className="feed">{features.map((p) => (
+              <li key={p.id} className="feed-2 piece-row">
+                <span className="piece-row-h"><a className="main rowlink" href={pageOf(p.id)}>{p.title}</a><span className="faint">{pieceLabel(p.type)}{p.kind ? `, ${KIND[p.kind] ?? p.kind}` : ''}</span></span>
+                {p.summary && <span className="piece-row-d"><Inline text={p.summary} /></span>}
+                {(p.homes?.services ?? []).some((id) => services.some((s) => s.id === id)) && <span className="chips-inline">{(p.homes?.services ?? []).flatMap((id) => services.find((s) => s.id === id) ?? []).map((s) => <a key={s.id} className="chip" href={href('map', s.id)}><Server size={12} />{s.name}</a>)}</span>}
+              </li>
+            ))}</ul>
+          ) : <div className="empty">{tr('Ninguna funcionalidad documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
+        </section>
+      )}
+      {tab === 'code' && (
+        <section className="panel">
+          <div className="grid cols-2" style={{ gap: 0 }}>
+            <div style={{ borderRight: '1px solid var(--line-1)' }}>
+              {tree.loading ? <div className="body"><div className="sk" style={{ height: 120 }} /></div> : (
+                <ul className="dirs" aria-label={tr('Estructura del proyecto')}>
+                  {(tree.data?.dirs ?? []).map((d) => {
+                    const depth = d.split('/').length - 1;
+                    const svc = roots.get(d);
+                    return <li key={d} style={{ paddingLeft: depth * 16 }}><Folder size={13} />{d.split('/').pop()}/{svc && <a className="chip accent svc" href={href('map', svc.id)}><Server size={12} />{svc.name}</a>}</li>;
+                  })}
+                </ul>
+              )}
+            </div>
+            <div>
+              <table className="t">
+                <thead><tr><th>{tr('Servicio')}</th><th>{tr('Tecnología')}</th><th className="r">Endpoints</th><th className="r">{tr('Pruebas')}</th></tr></thead>
+                <tbody>{services.map((s) => (
+                  <tr key={s.id}>
+                    <td><a className="rowlink" href={href('map', s.id)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Server />{s.name}</a></td>
+                    <td>{s.kind}</td>
+                    <td className="r num">{g.out(s.id).filter((f) => f.p === 'exposes').length}</td>
+                    <td className="r num">{Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0) || <span className="faint">0</span>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              {!services.length && <div className="empty"><FileCode size={14} />{tr('Ningún servicio detectado: si este proyecto despliega algo, decláralo en')}{' '}<code>services:</code>{' '}{tr('de laru.yaml.')}</div>}
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+    </>
+  );
+}
+
+/** Where a project stands against what Laru read of it: up to date, with new code to read, never verified, or unreadable here. */
+const stateOf = (r: RepoStatus): 'ok' | 'new' | 'none' | 'err' =>
+  r.problem || !r.checkout ? 'err' : r.source === 'folder' ? (!r.readAt ? 'none' : r.changed ? 'new' : 'ok') : r.sinceVerified === null ? 'none' : r.sinceVerified ? 'new' : 'ok';
+
+/** A project's state in a few words beside its icon. */
+function RepoState({ r }: { r: RepoStatus }) {
+  const st = stateOf(r);
+  const [Icon, text] = st === 'ok' ? [CircleCheck, tr('Al día')] : st === 'new' ? [RefreshCw, r.source === 'folder' ? tr('{changed} fich. cambiaron desde que se leyó', { changed: r.changed ?? 0 }) : tr('+{sinceVerified} commits desde lo verificado', { sinceVerified: r.sinceVerified ?? 0 })]
+    : st === 'none' ? [CircleDashed, tr('Sin verificar')] : [CircleX, r.problem ?? tr('No está en esta máquina')];
+  return <span className={`tstat ${st === 'ok' ? 'ok' : st === 'new' ? 'run' : st === 'err' ? 'err' : ''}`}><Icon aria-hidden="true" />{text}</span>;
+}
+
+/**
+ * The projects as one line: a ring of where they stand against what Laru read (up to date, new code to read or never
+ * verified, unreadable here), what it says in words, and what they hold.
+ */
+function ReposSummary({ list, services }: { list: RepoStatus[]; services?: number }) {
+  const states = list.map(stateOf), dirty = list.filter((r) => r.dirty > 0).length;
+  const t = { passed: states.filter((x) => x === 'ok').length, failed: states.filter((x) => x === 'err').length, skipped: 0, none: states.filter((x) => x === 'new' || x === 'none').length };
+  return (
+    <div className="tsum">
+      <Ring t={t} size={34} />
+      <div className="tsum-text">
+        <p className="tsum-h">{t.failed ? tr('{n} de {all} no están en esta máquina', { n: t.failed, all: list.length }) : t.none ? tr('{n} de {all} con código que Laru no ha leído', { n: t.none, all: list.length }) : tr('Laru está al día con su código')}</p>
+        <p className="tsum-sub"><span>{plural(list.length, tr('proyecto'), tr('proyectos'))}</span>{services !== undefined && <span>{plural(services, tr('servicio'), tr('servicios'))}</span>}{dirty > 0 && <span>{tr('{n} con cambios sin commitear', { n: dirty })}</span>}</p>
+      </div>
+    </div>
   );
 }

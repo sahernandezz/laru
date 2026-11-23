@@ -268,7 +268,7 @@ export function RedisView({ env, nav, store, keyArg }: { env: string; nav: React
         <div className="gridfoot"><span>{tr('Patrón de Redis:')}{' '}<span className="mono">*</span>{' '}{tr('cualquier cosa,')}{' '}<span className="mono">?</span>{' '}{tr('un carácter,')}{' '}<span className="mono">[ab]</span>{' '}{tr('uno de ellos')}</span><span className="grow" /><span className="mono">{applied}</span></div>
       </div>
       <aside className="right" aria-label={tr('Valor y conexión')}>
-        {name !== undefined ? <Value key={name} env={env} store={store} name={name} masked={masked} ready={listed.current} onDeleted={() => { deleted.current = true; keys.reload(); location.hash = href('data', env, store.service); }} />
+        {name !== undefined ? <Value key={name} env={env} store={store} name={name} masked={masked} ready={listed.current} onDeleted={() => { deleted.current = true; keys.reload(); location.replace(href('data', env, store.service)); }} />
           : <p className="faint aside-note">{tr('Elige una clave para ver su valor.')}</p>}
         <Connect env={env} service={store.service} fields={[[tr('Host y puerto'), c.port ? `${c.host}:${c.port}` : undefined], ['URL', c.url], [tr('Shell en el contenedor'), c.shell]]}
           note={c.port ? tr('La URL no lleva la contraseña; el shell entra con la del propio contenedor, si tiene una.') : tr('Sin puerto publicado en esta máquina: entra con el shell del contenedor, que usa su contraseña si tiene una.')} />

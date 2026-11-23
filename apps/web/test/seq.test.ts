@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Exchange, LogLine, Participant, Trace } from '@laru/trace';
 import { chain } from '@laru/trace/chain';
-import { CH, curl, expectedTrace, failTime, fit, hopLogs, labelRoom, laneOrder, layoutSeq, revealBy, route, rowState, sameStop, stepAt, stepOf, stepStop, stopId, stopOf, walk } from '../src/lib/seq.ts';
+import { actSpan, CH, curl, expectedTrace, failTime, fit, hopLogs, labelRoom, laneOrder, layoutSeq, revealBy, route, rowState, sameStop, stepAt, stepOf, stepStop, stopId, stopOf, walk } from '../src/lib/seq.ts';
 
 const P: Participant[] = [
   { id: 'postgres', name: 'postgres', type: 'datastore', kind: 'postgres' },
@@ -283,4 +283,13 @@ test('a hop’s logs are its actor’s within its own span: the consumer’s lin
   assert.deepEqual(hopLogs(ex('del', 'file-service', 'minio', 1728, 1728), logs).map((x) => x.line), ['[kafka-1] consumer', '[kafka-1] moved']);
   assert.deepEqual(hopLogs(ex('kafka:file.clean:0:1>file-service', 'kafka', 'file-service', 1715, undefined, { kind: 'kafka', origin: 'derived' }), logs).map((x) => x.line), ['[kafka-1] consumer']);
   assert.equal(hopLogs(fwd, [...logs, ...logs, ...logs]).length, 5, 'at most five');
+});
+
+test('an act is drawn over what it did: a stream it left open to the end of the run does not stretch it', () => {
+  const x = (id: string, t0: number, t1?: number) => ({ id, t0, t1 }) as Exchange;
+  const act = { t0: 100, marks: [{ t0: 120, t1: 130, kind: 'click' as const }] };
+  const login = x('a', 140, 200), stream = x('b', 150, 9000);
+  assert.deepEqual(actSpan(act, [login, stream], (id) => id === 'b'), [100, 200]);
+  assert.deepEqual(actSpan(act, [stream], () => true), [100, 9000], 'with nothing else, the folded is what it did');
+  assert.deepEqual(actSpan({ ...act, marks: [{ t0: 120, t1: 400, kind: 'click' as const }] }, [login, x('c', 150)], () => false), [100, 400], 'a mark that ends later, and a message with no end');
 });

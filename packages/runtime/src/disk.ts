@@ -87,7 +87,7 @@ export function runRows(ws: Pick<Workspace, 'root'>): RunRow[] {
     try { r = JSON.parse(readFileSync(f, 'utf8')); } catch { return []; }
     return [{
       id, env: r.env, status: r.status, startedAt: r.startedAt, flows: (r.flows ?? []).length, slugs: r.flows ?? [], running: r.status === 'running' && alive(r.pid), bytes: dirBytes(join(dir, id)),
-      raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^(video\.webm|s\d+\.png|trace(-\d+)?\.zip)$/),
+      raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^(video\.(webm|mp4)|s\d+\.png|trace(-\d+)?\.zip)$/),
       results: r.results ?? {}, ...(r.pruned ? { pruned: r.pruned } : {}),
     }];
   });
@@ -191,7 +191,7 @@ function forgetMedia(dir: string): void {
   const flows = join(dir, 'flows');
   for (const slug of existsSync(flows) ? readdirSync(flows) : []) {
     rewrite(join(flows, slug, 'trace.json'), (t) => JSON.stringify(bare(t)));
-    rewrite(join(flows, slug, 'cases.json'), (ts) => JSON.stringify(Array.isArray(ts) ? ts.map(bare) : ts));
+    rewrite(join(flows, slug, 'variants.json'), (ts) => JSON.stringify(Array.isArray(ts) ? ts.map(bare) : ts));
   }
   rewrite(join(dir, 'run.json'), (r) => JSON.stringify({
     ...r, results: Object.fromEntries(Object.entries(r.results ?? {}).map(([k, { video: _v, ...x }]: [string, any]) => [k, x])), pruned: { at: new Date().toISOString(), what: 'media' },
@@ -406,7 +406,7 @@ export async function diskReport(ws: Workspace) {
     snapshots: snapshotRows(ws).map(({ mtime: _m, ...s }) => s),
     runs: {
       path: runs, count: rows.length, bytes: existsSync(runs) ? dirBytes(runs) : 0,
-      videoBytes: rows.reduce((n, r) => n + sum(r.media.filter((m) => m.path.endsWith('.webm'))) + sum(r.raw.filter((m) => m.path.endsWith('.webm'))), 0),
+      videoBytes: rows.reduce((n, r) => n + sum(r.media.filter((m) => /\.(webm|mp4)$/.test(m.path))) + sum(r.raw.filter((m) => /\.(webm|mp4)$/.test(m.path))), 0),
       rawBytes: rows.reduce((n, r) => n + sum(r.raw), 0),
       policy, ...(last ? { lastPrune: last } : {}),
       rows: rows.reverse().map((r) => ({ id: r.id, startedAt: r.startedAt, env: r.env, status: r.status, flows: r.flows, bytes: r.bytes, videoBytes: sum(r.media.filter((m) => m.path.endsWith('.webm'))), rawBytes: sum(r.raw), path: join(runs, r.id), ...(r.pruned ? { pruned: r.pruned } : {}) })),

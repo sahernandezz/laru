@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.21-22D3EE">
+  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.22-22D3EE">
   <img alt="Licencia" src="https://img.shields.io/badge/licencia-FSL--1.1--ALv2-0E3B45">
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2024-3c873a">
   <img alt="Local" src="https://img.shields.io/badge/todo%20corre-en%20tu%20m%C3%A1quina-444">
@@ -71,6 +71,7 @@ Cada servicio, almacén y externo lleva el logo de su tecnología, como en Docke
 La ficha de un servicio da el contrato de cada endpoint: para qué sirve, qué recibe y qué responde.
 Y el de cada evento que publica o consume: para qué es, qué lleva y por qué clave va, con lo que dice su código.
 También explica el resto: qué comprueba cada prueba, para qué es cada librería y cada variable, y con quién habla.
+Las pruebas del propio proyecto (JUnit con Maven o Gradle, Vitest, Jest) dicen si pasan, caso por caso, y se ejecutan desde allí con su herramienta.
 Aparte, en «Datos reales», está lo que vieron los runs y en qué se aparta del contrato.
 
 <img src="docs/images/mapa.png" alt="El mapa del sistema: frontend, gateway, servicios, almacenes y las llamadas entre ellos">
@@ -118,6 +119,8 @@ Cada flujo es una prueba de extremo a extremo con Playwright. Cada run guarda:
   y las variables. Se ven en las mismas pantallas que en vivo, aunque el entorno esté apagado.
 
 Cada flujo elige el tamaño de su pantalla (`screen: 1920x1080` o `390x844` para un móvil en su `flow.md`).
+Con `device: ios` o `device: android`, Maestro lo juega en un simulador de iOS o un emulador de Android de tu máquina, con su vídeo, sus pasos y la traza de lo que pidió el teléfono.
+Sus «Variantes» juegan la misma historia entera otra vez, con otros datos o desde otro escenario, cada una con su vídeo y su resultado.
 `laru test --affected` corre solo los flujos que toca tu cambio. Si un flujo se comporta distinto del comportamiento aprobado, Laru te lo dice.
 
 ### El estudio: un run como en un editor de vídeo
@@ -133,7 +136,7 @@ La imagen de arriba del todo es el estudio.
 
 ### En vivo
 
-Usas el aplicativo tú mismo, dentro de Laru o en tu navegador, mientras Laru lee la traza del sistema entero.
+Usas el aplicativo tú mismo, dentro de Laru, en tu navegador o en un teléfono (un simulador de iOS o un emulador de Android), mientras Laru lee la traza del sistema entero.
 Marcas lo que vas haciendo con `M`, y cada acción aparece con todo lo que provocó.
 
 Al terminar, la sesión se guarda como un run y se convierte en el borrador de un flujo o de un escenario.
@@ -240,10 +243,12 @@ grabar las sesiones en vivo y unir en un solo vídeo las pantallas de una prueba
 git clone https://github.com/sahernandezz/laru.git
 cd laru
 pnpm install
-pnpm build                                                     # la interfaz web
-ln -s "$PWD/apps/cli/bin/laru.js" "$(npm prefix -g)/bin/laru"   # deja `laru` en tu PATH
-laru doctor                                                    # comprueba Docker, Compose y lo demás
+pnpm build                           # la interfaz web
+pnpm --dir apps/cli link --global    # deja `laru` en tu PATH, en macOS, Linux y Windows
+laru doctor                          # comprueba Docker, Compose y lo demás
 ```
+
+Si pnpm dice que no tiene carpeta de comandos globales, ejecuta antes `pnpm setup` y abre otra terminal.
 
 ### Primeros pasos
 
@@ -297,6 +302,15 @@ laru session start --browser                        # usar el aplicativo en vivo
 ```
 
 `laru --help` lista todos los comandos.
+
+### Formas de arrancarlo
+
+Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/arrancar.md](docs/arrancar.md):
+
+- en el navegador (`laru open`);
+- en una terminal (`laru serve`);
+- con la interfaz en recarga en caliente (`pnpm dev`);
+- como app de escritorio, desde el código (`pnpm desktop`) o construida para tu sistema (`pnpm desktop:pack`).
 
 ## Privacidad y seguridad
 

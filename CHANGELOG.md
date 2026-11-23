@@ -6,6 +6,164 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+## [0.1.0-beta.22] - 2026-11-23
+
+### Añadido
+
+- **«Probar en vivo» en un teléfono: un simulador de iOS o un emulador de Android de tu máquina.** Al empezar una sesión, «Dónde se abre» lista los iPhone del simulador y los emuladores Android, y dice cuáles están encendidos. El elegido arranca si está apagado y abre el aplicativo en su navegador, por la entrada del entorno.
+  - Laru graba su pantalla y todo lo que envía, que se ve en vivo como lo de su Chrome. El participante lleva el nombre del teléfono («iPhone 17 Pro», «laru-pixel»), y la sesión guardada es un run con su vídeo.
+  - «En vivo» muestra su pantalla unas dos veces por segundo. En Android se usa desde ahí: un clic es un toque, mantenerlo una pulsación larga, arrastrar desliza, la rueda desplaza, el teclado escribe (tildes y ñ incluidas) y «Atrás» es su botón.
+  - En iOS se usa en la ventana del Simulador, que se abre sola, porque Xcode no deja enviarle toques desde fuera. La imagen de Laru lo sigue.
+  - «Convertir en flujo» deja un flujo con `device` (ios o android) y su `<slug>.maestro.yaml`, con un `runFlow` por marca. `laru check` señala cada `"…"` que queda por escribir.
+  - También desde la CLI (`laru session start --phone ios|android|<nombre>`) y el MCP (`session_start` con `phone`).
+  - Sobre un entorno por URL, el teléfono va directo a la aplicación: se graban su pantalla y tus marcas, no lo que envía.
+  - El emulador graba a la mitad de su tamaño y a 10 fps. Se lee igual y ocupa una décima parte: grababa a 6 Mbps aunque se le pidieran 2, y una sesión de 5 minutos ocupaba 219 MB.
+
+- **Flujos en teléfonos: simuladores de iOS y emuladores de Android, con todo lo que trae un flujo.** Un `flow.md` con `device: ios`, `device: android`, `device: ios, android` o el nombre de un dispositivo se juega con Maestro sobre `<slug>.maestro.yaml`, que tiene cada fila de Pasos como un comando o `runFlow` con esa `label`.
+  - Sirve para la web en el navegador del teléfono (`openLink: ${BASE_URL}`, en Safari o Chrome) y para apps nativas (`app:` con la .app o la .apk, que Laru instala antes).
+  - Laru arranca el dispositivo si está apagado y lo conecta con la entrada del entorno: el simulador comparte la red del Mac y el emulador pasa por `adb reverse`. Graba su pantalla y le pasa la URL del entorno, las cuentas del escenario (`USER`, `PASSWORD`, `EMAIL`) y los datos de cada variante.
+  - El run, el Estudio y la evidencia lo muestran como cualquier flujo: vídeo, pasos con su estado y su captura (sacada del vídeo al terminar cada paso, o la de Maestro si falló), la secuencia de lo que el teléfono pidió a cada servicio, variantes y resultado. Con varios dispositivos, la historia se juega entera en cada uno.
+  - `laru flow scaffold` escribe el YAML con un `runFlow` por paso, y `laru check` avisa si sus `label` no son los Pasos de `flow.md`.
+
+- **Un escenario dice cómo se prepara, paso a paso, en palabras.** Su `scenario.md` tiene una tabla «Preparación» (Paso, Servicio): lo que hace su preparación para llegar a su estado, en orden, con el servicio por el que pasa cada cosa. En «Escenarios» su tarjeta la enseña como pasos numerados, cada uno con su servicio enlazado al mapa, antes de lo que deja («Quién entra», «Datos»). Ya no enseña el código de su `setup.ts`. Un escenario sacado de una sesión de «Probar en vivo» la trae escrita, un paso por marca; el MCP la cuenta al listar los escenarios.
+
+- **Las pruebas del código dicen si pasan, y se ejecutan desde Laru.** En la pestaña «Pruebas» de un servicio y en «Pruebas de su código» de un módulo, un anillo resume cómo salieron todas: cuántos casos pasan, cuántos fallan y cuántos no tienen resultado, con el último resultado y su antigüedad.
+  - Cada fichero tiene su tarjeta, su anillo y su estado («Todos pasan», «1 de 7 falla», «Sin ejecutar»), y avisa si el fichero cambió después de ese resultado. Cada caso lleva su círculo: ✓ si pasa, ✗ si falla (con el mensaje del fallo debajo), omitido o sin resultado, y su tiempo. Los que fallan salen primero.
+  - El resultado sale del informe que deja la herramienta del proyecto: el JUnit de Maven (surefire y failsafe) o de Gradle junto al código, o el que Laru pide a Vitest o a Jest cuando los ejecuta.
+  - «Ejecutar» en un fichero y «Ejecutar todas» en el resumen las lanzan en esta máquina con la herramienta de cada proyecto: Maven, Gradle (por conjunto de fuentes), Vitest (directamente, o con `ng test` si el proyecto usa el constructor `unit-test` de Angular) o Jest. Si al proyecto le faltan las dependencias, se instalan antes sin tocar su lock (`npm install --no-save`), porque `npm ci` se niega cuando el lock no está al día.
+  - Mientras corren, el anillo gira, una barra cuenta los ficheros que ya terminaron y cada caso muestra un círculo de carga hasta que llega su resultado; la salida se puede abrir debajo.
+  - Un proyecto Java se ejecuta con el JDK que pide su `pom.xml` o su `build.gradle`, si la máquina lo tiene: con otro, Lombok puede no generar el código y nada compila.
+  - Si una ejecución no da resultado (no compila, falta la herramienta), sus primeros errores lo explican (no la ayuda de Maven ni la de npm) y cada fichero afectado lo dice.
+
+- **Variantes de un flujo: el mismo recorrido, entero, con otros datos o desde otro estado.** Un `flow.md` declara sus «Variantes» en una tabla: Variante, Qué cambia, Datos (`clave: valor; clave: valor`), Escenario y Se espera.
+  - Laru juega la historia completa una vez por variante. Cada una tiene su vídeo, su traza, sus capturas y su resultado, y el flujo pasa cuando pasan todas. No son casos cortos ni trozos de la historia.
+  - El spec sigue teniendo una sola `story()`: lee lo que cambia en `variant.data.<clave>`, y `variant.name` dice qué variante es.
+  - Una variante puede partir de su propio escenario: Laru lo aplica (o lo siembra) antes de ella, con su sesión, y `given` dice quién entra en él. Las que no nombran ninguno parten del escenario del flujo. Cada variante que parte de un escenario lo tiene para ella sola, sembrado o aplicado de nuevo, porque una historia cambia lo que su escenario dejó (la contraseña de Ana, un fichero movido) y la siguiente partiría de ahí. Un run pregunta antes de restaurar un escenario exclusivo, también si lo nombra una variante.
+  - En el run, en la página del flujo y en el Estudio, una barra elige la variante, con su resultado y su duración. Cada variante tiene su dirección (`…/editar-perfil/Solo la contraseña`).
+  - El último resultado del flujo dice qué variante falló y en qué paso, y «Ver dónde falló» lleva a ella.
+  - `laru test`, el resumen de un run y `run_evidence` dan una línea por variante, y `run_evidence` baja a una con `variant`.
+  - La evidencia compartida por git lleva todas las variantes.
+  - `laru check` avisa (`flow-variants-unread`) si un flujo declara variantes y su historia nunca lee `variant`, porque todas jugarían lo mismo.
+  - Los ficheros de un run que guardaban los antiguos casos cortos (`cases.json`) pasan a ser los de las variantes (`variants.json`).
+
+- **Laru como app de macOS, todavía sin firmar.** `node apps/desktop/scripts/pack.ts` construye `Laru.app`, que lleva Laru dentro: no necesita Node ni compilar nada.
+  - Al abrirla arranca el servicio, o usa el que ya corre, y lo muestra en su ventana con la sesión iniciada, sin token en la dirección.
+  - Desde su menú instala el comando `laru` para los agentes, como Docker Desktop con `docker`. Antes de sustituir otro `laru` pregunta.
+  - Busca actualizaciones en los releases de GitHub y las instala cuando no hay runs ni sesiones abiertos.
+  - Al salir para el servicio solo si lo arrancó ella, y nunca con runs abiertos sin preguntar.
+  - Mientras no vaya firmada con un Developer ID de Apple, macOS la bloquea si llega descargada; en el Mac que la construye se abre sin más.
+- **«Código» de un módulo, como la revisión de un pull request.** Muestra cada fichero que sus anclas cubren y que cambió, con sus hunks, el número de línea de antes y de después y las palabras cambiadas resaltadas.
+  - Compara desde el código contra el que se verificó la pieza (o, si no lo está, el que leyó el mapa) hasta tu copia de trabajo, desde donde tu rama se separó, como un pull request. El clon propio de Laru cuenta como copia de trabajo cuando alguien cambió algo en él; si no, se compara hasta lo que leyó el mapa, porque su árbol se queda atrás.
+  - Al lado, la lista de ficheros por carpeta, con el final de cada carpeta a la vista. «Visto» pliega un fichero, y se vuelve a abrir si cambia después.
+  - Se adapta al ancho que le queda, no al de la ventana. La lista se oculta cuando no cabe, y una ruta larga se parte entre carpetas, nunca letra a letra.
+  - El número de una línea copia su referencia (`proyecto:ruta:línea`) para pasársela a un agente.
+  - Un fichero de secretos (`.env`) sale en la lista, pero su contenido no se muestra.
+- **La app de escritorio, también para Windows y Linux.** `pnpm desktop:pack` construye la del sistema en el que corre: `Laru.app` en macOS, `Laru.exe` en Windows y `Laru` en Linux, cada una con el archivo que llevaría una versión (`.zip`, o `.tar.gz` en Linux).
+  - En Windows, «Instalar el comando laru…» deja `laru.cmd` en `%LOCALAPPDATA%\Laru\bin` y ofrece ponerla la primera en tu PATH de usuario. En Linux, el script va al PATH y, si su carpeta no está, la línea a tu `.profile`.
+  - En Windows y Linux, cerrar la ventana sale de la app, como hacen sus otras apps. Antes pregunta si hay runs o sesiones abiertos.
+  - En macOS las actualizaciones se instalan solas. En Windows y Linux la app avisa de la versión nueva y lleva a su página.
+  - Va sin firmar: en Windows, SmartScreen avisa la primera vez.
+- **Todas las formas de arrancar Laru, en una página:** [docs/arrancar.md](docs/arrancar.md). Cubre el navegador, la terminal, la recarga en caliente y la app, en macOS, Linux y Windows, con lo que un agente debe saber.
+  - Desde la carpeta de Laru: `pnpm start` (la interfaz), `pnpm dev` (con recarga en caliente, en el 5180), `pnpm desktop` (la app desde el código) y `pnpm desktop:pack` (construirla).
+  - `LARU_API` apunta `pnpm dev` a otro servicio que el del 4100.
+
+### Seguridad
+
+- **La app de escritorio solo abre fuera páginas web y correos.** Un enlace a `file:`, `smb:` o a otra app (de una página del aplicativo bajo prueba, de un correo que mandó o de un log) iba al sistema, que abría lo que lo maneja. Ahora se ignora. Sus actualizaciones solo descargan y abren direcciones de Laru en GitHub, nunca otra que nombre una versión.
+- **«Código» no sigue enlaces.** Un fichero sin seguimiento que fuera un enlace (hecho en esta máquina, apuntando a una clave o a unas credenciales fuera del proyecto) se leía y se veía en la revisión. Ahora sale como binario, sin su contenido.
+- **Una sesión en Android abre las direcciones entre comillas en el emulador.** `adb shell` pasa sus argumentos a la shell del emulador, y un enlace con `&`, `;` o `$( )` (de un correo abierto con «Abrir en la sesión») ejecutaba allí lo que llevaba detrás.
+- **La pantalla de una sesión compara su token en tiempo constante**, como el servicio compara el suyo.
+- **Dependencias sin avisos conocidos.** `hono` y `@hono/node-server`, que el SDK de MCP trae para su transporte HTTP, pasan a versiones con sus arreglos (7 avisos, ninguno alcanzable: el servidor MCP de Laru solo usa stdio). `pnpm audit` no encuentra ninguno.
+
+### Cambiado
+
+- **Las variantes de un flujo, como tarjetas.** En la ficha del flujo y en su run, cada variante es una tarjeta con:
+  - cómo salió (✓ o ✗) y cuánto tardó;
+  - qué cambia, de su tabla «Variantes»;
+  - si falló, el paso donde falló de verdad, no una de sus desviaciones conocidas;
+  - su escenario, si parte de uno propio.
+
+  La que se está viendo lleva el color de acento, y encima se ve cuántas pasan («2 de 3 pasan»). Antes eran botones con un punto, el nombre y el tiempo; lo demás solo salía en un aviso al pasar el ratón, que se cortaba.
+
+  En el estudio, las variantes están en su barra, junto al título del flujo: una píldora por variante, con su ✓ o ✗. Al pulsar una, el estudio pasa a ella sin salir; antes había que salir del estudio para cambiar de variante.
+
+- **Un contrato se ve con sus estados, en un solo sitio.** Al abrir una operación se ven su contrato y sus estados en una columna, ya no «Contrato» y «Datos reales» por separado.
+  - Cada parte lleva su etiqueta: para qué sirve, qué recibe (lo que dice el contrato, lo que lee su código y un ejemplo real), su respuesta, sus estados y las diferencias.
+  - Los estados reúnen, por código de respuesta, lo que el contrato dice de su éxito y de sus errores, si su código lo responde y cuántas veces se vio, con un ejemplo de cada uno. Un estado que el contrato no lista lo dice.
+  - Se acabó «Lo explica el contrato, abajo»: lo que explica el contrato sigue debajo, plegable.
+- **En Mapa y servicios, un servicio tiene una pestaña «Contratos»** en lugar de «Endpoints» y «Eventos». Lo que expone y lo que publica o consume va contrato a contrato, cada evento dentro de su contrato y diciendo si lo publica o lo consume. Lo que su código envía y ningún contrato declara va aparte, en «Eventos sin contrato». Las direcciones antiguas `…/t/endpoints` y `…/t/events` abren «Contratos».
+- **En Mocks y fallos, cada servicio muestra los contratos que expone, con los estados de ese entorno.** El interceptor guarda su diario por entorno, y ahora sus peticiones se leen agrupadas en endpoints y contratos, no como rutas sueltas con sus identificadores. Cada operación dice cuántas veces respondió cada estado en ese entorno, con un ejemplo, y si algo se sale de su contrato. «Datos reales» de Mapa y servicios sigue siendo lo de los runs de todos los entornos. Lo que no llega a ningún endpoint queda aparte. Una dependencia que no es un servicio del mapa (una base de datos, un almacén, un externo) sigue con su tabla «Lo que respondió».
+
+- **La cadena de un run y «Este mensaje» tienen color, y la acción tiene su línea de tiempo.** Antes casi todo era texto blanco.
+  - En «Este mensaje», cada acción se ve en el tiempo: un carril por servicio, una barra por mensaje del color de su tipo (HTTP, SQL, Kafka, avisos), lo que falló en rojo con rayas y lo plegado tenue. Encima van en verde los gestos de la persona. Al pulsar una barra se abre su mensaje, y el mensaje elegido sale con un anillo. Una conexión que queda abierta hasta el final del run llega al borde y se desvanece, sin aplastar la escala.
+  - Los nombres entre «» van en verde, como las cadenas del código de la prueba: el campo en el que escribió la persona, el botón que pulsó, una entidad. Una petición lleva el color de su método y su ruta en monoespaciada.
+  - Las rutas se leen mejor: las flechas van atenuadas y el servicio al que llega, resaltado. Un salto lleva su verbo («lee», «publica») del color de su tipo, y una consulta repetida, su ×N y el SQL coloreado.
+  - Las marcas van en un carril de puntos, con su hora y su localizador coloreado como código. El resumen dice por qué servicios pasa, con un círculo verde o rojo para los fallos.
+
+- **Los escenarios cuentan todo lo que dejan y cómo están.** Van agrupados por el módulo o proceso donde viven, con una línea de cuántos hay y cuántos están preparados en el entorno elegido. Cada escenario dice:
+  - su estado en la cabecera;
+  - quién entra, con las cuentas que dejó su preparación (usuario, nunca contraseña);
+  - sus datos, cómo responden sus mocks, sus fallos, qué hace con el buzón y qué servicios reinicia;
+  - qué flujos arrancan de él y cómo les fue;
+  - qué tiene que estar en marcha;
+  - de qué escenario parte y cuáles parten de él;
+  - cómo se pone en ese entorno: desde instantáneas o volviendo a prepararse, desde cuándo y cuánto tarda;
+  - su guion de preparación, coloreado. La API lo sirve con cualquier contraseña escrita en él tapada.
+  - Antes era una tarjeta con su resumen, unas líneas de estado y los botones.
+- **Cada proyecto tiene su propia página**, como un servicio en Mapa y servicios. Proyectos es ahora la lista, con el resumen de cada uno o «Sin documentar». Al abrir uno, su página tiene la ruta para volver, su cabecera (tipo, nombre, lo que dice su documentación, su ancla y sus botones), sus cifras y las pestañas «Documentación», «Funcionalidades» y «Código». Antes la ficha del proyecto iba debajo de la tabla de todos, y con muchos repos había que bajar mucho.
+- **El contrato de un mock se ve entero**, en la ficha del sistema externo y en «Mocks y fallos»:
+  - qué hace, según los comentarios que abren su `mock.yaml` y su guion;
+  - sus operaciones OpenAPI con sus ejemplos;
+  - sus ficheros, coloreados como código. Un mock de guion tiene el contrato en ese guion, que sale abierto.
+  - Antes solo se veía la carpeta y «lo que responde está escrito en su guion». Un entorno que aún no se ha levantado ya enseña los mocks que declara y sus contratos.
+- **La pieza «Repositorio» desaparece: cada proyecto se documenta en Proyectos.** Nadie la usaba, en una pieza aparte del árbol.
+  - **Qué se escribe de un proyecto**: para qué existe, **cómo se trabaja en él** (cómo se construye, se arranca y se prueba en una máquina, una sección nueva), su configuración y despliegue, sus puertas de calidad, su estructura y capas, y sus trampas conocidas.
+  - **Dónde se ve**: en la ficha de cada proyecto, que tiene «Documentar» y «Editar la documentación» como la de un servicio. Ahí también viven sus convenciones, guías, versionamiento, artefactos y stack.
+  - **Las funcionalidades unidas a proyectos y servicios**: cada módulo o proceso sabe, por sus anclas, en qué proyectos y servicios vive su código. La ficha del proyecto las lista con el servicio que guarda cada una. La ficha del servicio en Mapa y servicios dice qué funcionalidades viven en él, y «Código» de un módulo enlaza a su proyecto.
+  - **Los agentes lo leen igual**: el contexto de un proyecto lista sus funcionalidades, el de un servicio las que guarda, y el de un módulo dónde vive su código.
+- **El código se ve con los colores de Lusitania en todo Laru**, como en VS Code: palabras clave y anotaciones en morado, tipos y clases en amarillo, funciones y métodos en azul, cadenas en verde, números y argumentos de anotación en naranja, `this` en rojo, comentarios en cursiva y la puntuación en cian.
+  - Lenguajes nuevos: Java, Kotlin, TypeScript y JavaScript, Go, Python, la familia C (C, C++, C#, Rust, Swift, Dart, Scala, Groovy, PHP), YAML, XML y HTML, properties y .env, Dockerfile, CSS y SCSS, y diff. Hasta ahora solo se coloreaban JSON, SQL, HTTP, los logs y la shell.
+  - **Dónde**: los bloques de código de la documentación (por el lenguaje que nombra su bloque), la revisión de cambios de «Código» (por la extensión del fichero, sin perder la marca de lo que cambió en cada línea), los cuerpos de los runs y de los mocks, y los fragmentos de configuración de los mocks y del correo.
+  - Las claves de un JSON van en morado y las de YAML y properties en coral, como en el tema. Ajustes › Tema enseña en cada tarjeta un trozo de código con la paleta de esa variante.
+  - En los temas claros, y en Steel y Oceanic, los colores son algo más oscuros o claros que los del tema para que el texto pase el contraste AA sobre los fondos de Laru.
+- **«Resumen» y «Documento» son una sola pestaña** en el aplicativo y en los módulos. El Resumen trae el documento entero, con su índice, lo que lo referencia y, en un módulo, sus facetas. Una dirección vieja a «Documento» abre el Resumen.
+- **Contratos, planes de pruebas y secretos de un módulo dicen qué son**, como la ficha de su servicio en Mapa y servicios, y con los mismos componentes:
+  - **«Contratos»** agrupa los endpoints de su código por el contrato que los documenta. Cada contrato dice para qué sirve, cómo se identifica quien llama y sus eventos. Cada operación se abre con lo que recibe, lo que responde, sus errores, lo que dice su código y lo que vieron los runs. Aparte quedan lo que su código expone sin contrato y lo que un contrato suyo declara y el código no tiene. Antes era una lista de nombres y una tabla de rutas con su fichero.
+  - **«Planes de pruebas»** muestra lo que cada plan pide de ese módulo, de sus submódulos o del área que lo contiene: niveles y mínimo, aunque el plan viva en el aplicativo. Debajo van las pruebas de su código por nivel y los flujos que lo recorren. Antes decía «Todavía no hay planes de pruebas aquí» con el plan escrito un nivel más arriba.
+  - **«Secretos»** muestra cada variable que lee su código: para qué es, dónde vive, quién la rota y cada cuánto (según la pieza «Secretos», esté donde esté), dónde la lee y su valor en cada entorno. Un secreto solo se ve si lo pides.
+  - **«Código»**, debajo de las anclas, dice en qué servicios vive el código, con su ficha en Mapa y servicios, y cuánto de él está en cada pestaña. Ya no repite la tabla de endpoints.
+  - En cualquier otra lista de piezas, cada una lleva su resumen y lo que contiene: operaciones, objetivos de prueba, secretos o entidades.
+- **Una operación cuyo contrato la explica en su propia sección** muestra esa explicación abierta, y «Petición» y «Respuesta» remiten a ella en vez de decir que el contrato no lo dice.
+- **El comando `laru` se instala desde el código con `pnpm --dir apps/cli link --global`**, que vale en macOS, Linux y Windows. El enlace a mano del README solo valía en macOS y Linux.
+- **El buscador del árbol de documentación encuentra lo que buscas aunque no lo escribas igual.**
+  - No importan las tildes ni el orden de las palabras: «sesion» encuentra «Iniciar sesión» y «fichero subir» encuentra «Subir un fichero». Tiene que estar cada palabra, no la frase entera.
+  - Busca también en la descripción, el id y el código anclado de cada pieza. Debajo de lo que encuentra así sale dónde: «jwt» encuentra Autenticación y muestra «…sesión con JWT».
+  - Si nada coincide tal cual, admite una errata: «archvos» encuentra «Archivos».
+  - Lo encontrado sale dentro de lo que lo contiene, que se ve atenuado.
+  - Intro abre el mejor resultado, marcado con ↵. La flecha abajo entra en el árbol y Escape borra la búsqueda.
+- **⌘K busca igual:** sin importar tildes ni el orden de las palabras, con una errata y con lo mejor primero.
+
+### Corregido
+
+- **Los textos largos ya no se salen de su caja.**
+  - **«En curso» y los avisos de Docker:** un nombre largo (de flujo, de entorno, de sesión, de fichero) termina en «…» y el tiempo sigue a la vista. Antes ensanchaba la tarjeta, que se salía de la ventana y escondía el tiempo.
+  - **La ruta de «Este mensaje» y la del Recorrido:** ya no se desplazan de lado. Los dos extremos del mensaje se ven enteros, y las demás paradas se acortan con «…» y dan su nombre al pasar el ratón.
+  - **Pestañas que no caben:** pasan a una segunda fila en vez de esconderse a la derecha. Vale para las de la evidencia del estudio, las de un documento y las variantes de un flujo.
+  - **Logs en un panel estrecho:** ponen la hora, el servicio y el nivel en una línea, y el texto debajo a todo el ancho; antes quedaba en una columna de pocas letras. El filtro de servicios pasa a otra fila.
+
+- **Una prueba falla donde falló de verdad.** Si un paso solo incumplió una desviación conocida (un `expect.soft` marcado `// app:`) y otro posterior falló sin estar previsto, el fallo es el posterior: «falló en el paso 10, Abrir el perfil de otro usuario», y no en el paso 1 por la desviación anotada. El resumen de un run, `laru test` y los agentes marcan con ✓ la prueba que solo incumplió sus desviaciones conocidas, como ya la contaba el resultado, y dicen cuántas.
+- **Atrás y Adelante, también en la app de escritorio.** La app no tenía cómo volver: ni botón, ni menú, ni atajo, así que desde ciertas partes había que cerrarla y abrirla otra vez. Ahora la barra de arriba tiene ← y →, apagados cuando no hay a dónde ir. La app suma el menú «Ir» con ⌘[ y ⌘] (Alt+← y Alt+→ en Windows y Linux) y los botones de atrás y adelante del ratón.
+  - Cada lugar tiene su dirección y es un paso del historial. Las pestañas de un proyecto (`#/repos/<nombre>/t/<pestaña>`) y las de cualquier pieza de la documentación lo son ya, como las de una ficha del mapa. Atrás vuelve a la pestaña anterior y no te saca de la página; al recargar sigues en la misma. El título de la ventana dice la sección y el nombre: «Código · vaultflow · Proyectos».
+  - Cerrar una ficha del mapa o salir del estudio vuelve al paso anterior en vez de añadir otro, así que Atrás no la vuelve a abrir. Guardar un formulario, o eliminar una pieza o una clave, sustituye su dirección: Atrás nunca vuelve a un formulario guardado ni a algo borrado.
+  - Una dirección a una pantalla que no existe lo dice aunque el código aún no se haya leído; antes pedía «Releer el código». Una prueba comprueba que cada dirección escrita en la web abre una pantalla que existe.
+
+- **Una página abierta antes de una versión nueva de Laru ya no se queda vieja sin que se note.** El aviso «Laru se actualizó» salía una sola vez por página: si se cerraba, la ventana (la de la app de escritorio también) seguía horas con lo de antes. Ahora una barra se queda arriba, con «Recargar», hasta que se recarga, y el aviso vuelve con cada versión nueva. Laru sigue sin recargar por su cuenta, para no perder lo que se esté escribiendo.
+- **Proyectos enseña la documentación de cada proyecto a la vista.** Su ficha abre en «Documentación», con «Funcionalidades» y «Código» al lado; antes la documentación quedaba al final, debajo del árbol de carpetas. La tabla dice el resumen de cada proyecto o «Sin documentar». «Entorno propio» ya no se parte en una columna de letras cuando la tabla es estrecha.
+- **Una pieza nombrada entre paréntesis, «(sec:secretos)», se lee como su título y se abre**, igual que nombrada suelta. Antes quedaba como id en crudo. El destino de un enlace escrito a mano, `[texto](mod:x)`, sigue intacto.
+- **Buscar en el árbol encuentra también lo que está en una rama plegada.** Antes quedaba escondido. Mientras buscas, las ramas se abren, y al borrar la búsqueda vuelven como las dejaste.
+- **Las anclas se distinguen aunque sean largas.** Se recortan por el principio, así que siempre se ve su final: el fichero y, si lo tiene, el método. Antes se cortaban por el final y varias parecían la misma.
+- **El aviso «Laru se actualizó» sale también cuando la versión no cambia.** Antes solo salía con un número de versión nuevo. Ahora sale también cuando el servicio pasa a servir otra build de la página: un arreglo encima de una versión, o un Laru que corre desde su código y se recompila. Una página abierta desde antes dejaba de recibir los cambios sin decir nada. Pulsar el aviso la recarga con lo nuevo.
+
 ## [0.1.0-beta.21] - 2026-11-17
 
 ### Añadido
@@ -474,7 +632,8 @@ Primera beta pública.
   - `CLAUDE.md` y `AGENTS.md` generados.
   - Hooks para Claude Code.
 
-[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.21...HEAD
+[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.22...HEAD
+[0.1.0-beta.22]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.21...v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.20...v0.1.0-beta.21
 [0.1.0-beta.20]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.19...v0.1.0-beta.20
 [0.1.0-beta.19]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.18...v0.1.0-beta.19

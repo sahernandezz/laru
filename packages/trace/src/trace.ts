@@ -34,6 +34,8 @@ export interface Step {
   status: StepStatus;
   /** masked error message of a failed step */
   error?: string;
+  /** what failed it is a known deviation (a soft check the spec marks `// app:`), not an unexpected failure */
+  known?: true;
   /** what flow.md says should happen in this step */
   expected?: string;
   screenshot?: string;
@@ -126,8 +128,10 @@ export interface Trace {
   t0: number;
   durationMs: number;
   status: 'passed' | 'failed' | 'skipped';
-  /** the recorded journey; the others are the flow's short cases */
+  /** a recorded journey: the flow's story, played once, or once for each of its variants */
   story?: boolean;
+  /** the variant of the flow this play of its story is (a row of its Variantes) */
+  variant?: string;
   /** the number of rows in flow.md's Pasos */
   stepsTotal?: number;
   participants: Participant[];
@@ -150,11 +154,11 @@ export interface Trace {
 
 /** What the reporter writes to out/events.jsonl while the runner works. */
 export type RunnerEvent =
-  | { e: 'test-begin'; t: number; test: string; title: string; file: string; story: boolean }
+  | { e: 'test-begin'; t: number; test: string; title: string; file: string; story: boolean; /** the flow's variant this play of its story is */ variant?: string; /** the phone it played on (a flow with a `device`) */ device?: string }
   | { e: 'video-t0'; t: number; test: string }
   | { e: 'marker'; t: number; test: string }
   | { e: 'step-begin'; t: number; test: string; title: string }
-  | { e: 'step-end'; t: number; test: string; title: string; t0: number; status: StepStatus; error?: string }
+  | { e: 'step-end'; t: number; test: string; title: string; t0: number; status: StepStatus; error?: string; /** what failed it is a known deviation (`// app:`) */ known?: boolean }
   | { e: 'action'; t: number; test: string; t0: number; ms: number; kind: ActionKind; target?: string; key?: string; path?: string }
   | { e: 'test-end'; t: number; test: string; /** the other screens of the test, each with its own video */ screens?: Array<{ name: string; t0?: number; marker?: number; video?: string }>; status: 'passed' | 'failed' | 'skipped' | 'timedOut' | 'interrupted'; error?: string; errors?: string[]; /** how many of the errors sit on a line the app is known to deviate on (`// app:`), and how many do not */ known?: number; unexpected?: number; video?: string; /** Playwright's trace.zip of this test, when the run asked for it */ pwTrace?: string; durationMs: number }
   | { e: 'end'; t: number; status: string };
@@ -170,6 +174,8 @@ export interface RunInfo {
   /** a session: which front it opened on (a service of the env) and whether it shows it as a phone */
   front?: string;
   device?: 'phone';
+  /** a session on a phone instead of Chrome: the one asked for (ios, android or the name of a simulator or emulator) */
+  phone?: string;
   /** a session: the scenario applied before it began */
   scenario?: string;
   /** a session: the flow (slug) it was opened from, to show it in that flow's sheet */
@@ -188,7 +194,7 @@ export interface RunInfo {
   pid: number;
   error?: string;
   /** flow slug → its result in this run */
-  results: Record<string, { status: 'passed' | 'failed' | 'skipped' | 'cached' | 'error'; ms?: number; steps?: number; failedStep?: number; trace?: string; video?: string; cachedFrom?: string; /** hops that differ from the flow's approved behavior */ drift?: number; /** known deviations it passed with (`// app:`): green, not clean */ known?: number; /** steps and cases whose known deviation stopped failing since the run before */ fixed?: string[] }>;
+  results: Record<string, { status: 'passed' | 'failed' | 'skipped' | 'cached' | 'error'; ms?: number; steps?: number; failedStep?: number; trace?: string; video?: string; cachedFrom?: string; /** hops that differ from the flow's approved behavior */ drift?: number; /** known deviations it passed with (`// app:`): green, not clean */ known?: number; /** steps and cases whose known deviation stopped failing since the run before */ fixed?: string[]; /** how each of its variants went, when its flow.md has Variantes */ variants?: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; ms: number; failedStep?: number }> }>;
   /** the commits (or folder trees) the env ran, `vaultflow@cb83e92` */
   sources?: string[];
   clockSkewMs?: number;

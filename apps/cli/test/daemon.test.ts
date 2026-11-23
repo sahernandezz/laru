@@ -8,7 +8,7 @@ import { appHome, idOf, initWorkspace, laruHome, knowledgeWrite, loadRegistry, l
 import { envLock, hold } from '@laru/runtime';
 import { makeFixture } from '../../../packages/core/test/fixture.ts';
 import { run } from '../src/cli.ts';
-import { daemonFile, liveDaemon, olderLaru, PROBE_CAP, probeFolder, readDaemonFile, removeDaemonFile, serveOptions, sessionSecret, startDaemon, writeDaemonFile } from '../src/daemon.ts';
+import { daemonFile, liveDaemon, olderLaru, PROBE_CAP, probeFolder, readDaemonFile, removeDaemonFile, serveOptions, sessionSecret, startDaemon, VERSION, writeDaemonFile } from '../src/daemon.ts';
 
 /** fetch() cannot set Host, so the rebinding check is exercised with node:http. */
 const get = (url: string, headers: Record<string, string> = {}) => new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((ok, fail) => {
@@ -141,10 +141,16 @@ test('the local service by default: no sign-in asked, and the walls that keep a 
   await run(['init', root, '--app', 'comercio'], quiet);
   const dist = join(fx.tmp, 'dist');
   mkdirSync(dist, { recursive: true });
-  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Laru</title>');
+  const writeIndex = (entry: string) => writeFileSync(join(dist, 'index.html'), `<!doctype html><title>Laru</title><script type="module" crossorigin src="/assets/${entry}"></script>`);
+  writeIndex('index-a1.js');
   const d = await startDaemon(0, dist);
   try {
     const base = new URL(d.url).origin, api = `${base}/api/w/comercio`;
+    // which build of the page it serves, for an open page to tell it loaded another; one built while it runs, at once
+    const built = async () => (JSON.parse((await get(`${base}/api/ping`)).body) as { web?: string }).web;
+    assert.equal(await built(), '/assets/index-a1.js');
+    writeIndex('index-b2.js');
+    assert.equal(await built(), '/assets/index-b2.js');
     assert.equal(d.token, null);
     assert.equal(d.url, `${base}/`, 'the address has nothing to copy: a bookmark is enough');
     const page = await get(`${base}/w/comercio/`);
@@ -187,7 +193,8 @@ test('one service, several workspaces: each under its id, the machine beside the
   try {
     const base = new URL(d.url).origin;
     const ping = await get(`${base}/api/ping`);
-    assert.deepEqual([ping.status, JSON.parse(ping.body)], [200, { laru: '0.1.0-beta.21', pid: process.pid }], 'ping needs no session and says only the version and whose it is');
+    const { web: _, ...pinged } = JSON.parse(ping.body) as Record<string, unknown>;
+    assert.deepEqual([ping.status, pinged], [200, { laru: VERSION, pid: process.pid }], 'ping needs no session and says only the version, whose it is and which build of the page');
     const cookie = String((await get(d.url.replace('/?', '/w/finanzas/?'))).headers['set-cookie']).split(';')[0];
     const call = async (method: string, path: string, body?: unknown) => new Promise<{ status: number; json: any }>((ok, fail) => {
       const req = request(`${base}${path}`, { method, headers: { cookie, ...(body ? { 'content-type': 'application/json' } : {}) } }, (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => ok({ status: res.statusCode!, json: t ? JSON.parse(t) : null })); });

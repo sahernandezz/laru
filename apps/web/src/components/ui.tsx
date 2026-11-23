@@ -1,6 +1,6 @@
 /** Small pieces shared by every screen. The vocabulary — origin marks, status dots — is the one the reference fixed. */
 import { Activity, Copy, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { api, WS, type ApiError, type Fact } from '../api.ts';
 import { Cancelled, setAskHost } from '../lib/ask.ts';
 import { highlight, statusClass, toLines, type Lang, type Token } from '../lib/syntax.ts';
@@ -254,9 +254,10 @@ export const shortPath = (p: string) => p.split('/').pop() ?? p;
 
 // ---------- code, and the colour language ----------
 
-const cls = (t: Token) => (t.t === 'method' ? `m-${t.x}` : t.t === 'status' ? `st-${t.x}` : t.t === 'level' ? `syn-lv lv-${t.x}` : `syn-${t.t}`);
+/** A token's class: its colour in the theme. */
+export const tokenClass = (t: Token) => (t.t === 'method' ? `m-${t.x}` : t.t === 'status' ? `st-${t.x}` : t.t === 'level' ? `syn-lv lv-${t.x}` : `syn-${t.t}`);
 
-const span = (t: Token, key: number | string) => (!t.t ? t.v : <span key={key} className={cls(t)} title={t.t === 'mask' ? tr('Enmascarado al capturar') : undefined}>{t.v}</span>);
+const span = (t: Token, key: number | string) => (!t.t ? t.v : <span key={key} className={tokenClass(t)} title={t.t === 'mask' ? tr('Enmascarado al capturar') : undefined}>{t.v}</span>);
 
 /** Code as coloured spans. The characters are the text's own; `format` only re-indents JSON and SQL. */
 export const Code = memo(function Code({ text, lang, format = false }: { text: string; lang: Lang; format?: boolean }) {
@@ -280,7 +281,7 @@ const Lines = memo(function Lines({ text, lang, format = false }: { text: string
 export function CodeBlock({ text, lang, format, className = 'json', label, autoFocus }: { text: string; lang: Lang; format?: boolean; className?: string; label?: string; autoFocus?: boolean }) {
   return (
     <div className="code-block">
-      <pre className={className} tabIndex={0} aria-label={label} data-autofocus={autoFocus || undefined}><Lines text={text} lang={lang} format={format} /></pre>
+      <pre className={className} data-lang={lang} tabIndex={0} aria-label={label} data-autofocus={autoFocus || undefined}><Lines text={text} lang={lang} format={format} /></pre>
       <CopyButton value={text} label={tr('Copiar el original')} done={tr('Copiado el original')} />
     </div>
   );
@@ -289,6 +290,8 @@ export function CodeBlock({ text, lang, format, className = 'json', label, autoF
 /** http, sql, kafka…: always written, the colour only repeats it. */
 export const Kind = ({ k }: { k: string }) => <span className={`kind k-${k}`}>{k}</span>;
 export const Method = ({ m }: { m: string }) => <span className={`method m-${m.toLowerCase()}`}>{m}</span>;
+/** A path that breaks between its parts when it does not fit, never inside one (where it must, `overflow-wrap: break-word`). */
+export const slashed = (path: string) => path.split('/').map((x, i, all) => (i < all.length - 1 ? <Fragment key={i}>{x}/<wbr /></Fragment> : x));
 export const HttpStatus = ({ n }: { n: number }) => <span className={`mono num st-${statusClass(n)}`}>{n}</span>;
 /** ERROR, WARN, INFO, DEBUG as a small tag. */
 export const Level = ({ lv }: { lv: string }) => <span className="lv">{lv && <span className={`lv-tag lv-${lv.toLowerCase()}`}>{lv.toUpperCase()}</span>}</span>;

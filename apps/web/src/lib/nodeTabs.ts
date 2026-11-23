@@ -6,7 +6,7 @@ import type { FlowInfo, Indexed, KnowledgeData, MapNode } from '../api.ts';
 import { eventsOf } from './contracts.ts';
 import { tr } from './i18n.ts';
 
-export type NodeTab = 'endpoints' | 'events' | 'contract' | 'content' | 'links' | 'data' | 'vars' | 'libs' | 'tests' | 'flows' | 'docs';
+export type NodeTab = 'contracts' | 'contract' | 'content' | 'links' | 'data' | 'vars' | 'libs' | 'tests' | 'flows' | 'docs';
 
 /** The flows whose last run touched this node. */
 export const through = (flows: FlowInfo[], id: string) => flows.filter((f) => f.last?.nodes.includes(id));
@@ -29,8 +29,8 @@ export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: 
   const tests = (node.attrs?.tests ?? {}) as Record<string, number>;
   const mine = flows ? through(flows, node.id) : [];
   const tabs: Array<{ key: NodeTab; label: string; n?: number }> = [
-    ...(svc ? [{ key: 'endpoints' as const, label: 'Endpoints', n: endpoints.length }] : []),
-    ...(svc && events.size ? [{ key: 'events' as const, label: tr('Eventos'), n: events.size }] : []),
+    // what it exposes and what it publishes or consumes, contract by contract
+    ...(svc ? [{ key: 'contracts' as const, label: tr('Contratos'), n: endpoints.length + events.size }] : []),
     ...(node.type === 'external' ? [{ key: 'contract' as const, label: tr('Contrato') }] : []),
     ...(node.type === 'datastore' ? [{ key: 'content' as const, label: tr('Contenido'), n: held.length }] : []),
     { key: 'links', label: tr('Conexiones'), n: links.length },
@@ -39,8 +39,7 @@ export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: 
     { key: 'flows', label: tr('Flujos'), n: flows ? mine.length : undefined },
     { key: 'docs', label: tr('Documentación') },
   ];
-  // a service with no HTTP endpoints (a consumer) opens on its events
-  const first: NodeTab = svc ? (out.some((f) => f.p === 'exposes') || !out.some((f) => f.p === 'publishes' || f.p === 'consumes') ? 'endpoints' : 'events') : node.type === 'datastore' ? 'content' : 'contract';
+  const first: NodeTab = svc ? 'contracts' : node.type === 'datastore' ? 'content' : 'contract';
   return { svc, out, inn, endpoints, links, tables, events, vars, libs, held, tests, mine, tabs, first };
 }
 

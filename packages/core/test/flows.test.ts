@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { stripTypeScriptTypes } from 'node:module';
-import { checkFlowSpec, codeOnly, lintSpec, provesOnScreen, scaffoldSpec, specSteps } from '../src/flows.ts';
+import { checkFlowSpec, codeOnly, lintSpec, maestroSteps, provesOnScreen, scaffoldSpec, specPath, specSteps } from '../src/flows.ts';
 import type { Row } from '../src/knowledge/piece.ts';
 import type { Loaded } from '../src/knowledge/store.ts';
 import type { Workspace } from '../src/workspace.ts';
@@ -302,6 +302,15 @@ test('flow-e2e-validation: the story fills a form and Pasos has no validation st
 test('flow-e2e-case: a test() or an apiCase() beside the story is a short case, which a flow no longer has', () => {
   const apart = `${GOOD}\ntest('Nombre vacío', async ({ page }) => {\n  await page.getByRole('button', { name: 'Subir' }).click();\n  await expect(page.getByText('Falta el nombre')).toBeVisible();\n});\n\napiCase('Subir sin sesión', 'la pantalla no deja subir sin sesión', async ({ api }) => {\n  expect((await (await api('gateway', 8080)).post('/api/files/upload')).status()).toBe(401);\n});\n`;
   assert.deepEqual(lint(apart).map((f) => [f.key, f.line]), [['flow-e2e-case', lineOf(apart, "test('Nombre vacío'")], ['flow-e2e-case', lineOf(apart, 'apiCase(')]]);
+});
+
+test('flow-variants-unread: a flow with Variantes whose story never reads variant plays the same journey for each', () => {
+  const two = withFlow({ variants: [{ variant: 'PDF', what: 'un PDF', data: 'fichero: informe.pdf' }, { variant: 'Imagen', what: 'una imagen', data: 'fichero: foto.png' }] });
+  assert.deepEqual(lint(GOOD, two).filter((f) => f.key === 'flow-variants-unread').map((f) => f.line), [lineOf(GOOD, "story(")], 'said on the story');
+  const reads = GOOD.replace("async ({ page", "async ({ variant, page").replace(".fill('informe')", ".fill(variant.data.fichero)");
+  assert.notEqual(reads, GOOD);
+  assert.deepEqual(lint(reads, two).filter((f) => f.key === 'flow-variants-unread'), [], 'a story that reads its variant');
+  assert.deepEqual(lint(GOOD).filter((f) => f.key === 'flow-variants-unread'), [], 'a flow with no Variantes');
 });
 
 test('the scaffold is UI first, and all the check says of it is what is left to write', () => {
@@ -684,4 +693,25 @@ ${body}
   assert.match(nav(`  await page.goto('/');\n  await step('Guardar', async () => { await page.reload(); await expect(page.getByText('x')).toBeVisible(); });`).join(), /reload\(\) outside a step about reloading/);
   assert.deepEqual(nav(`  await page.goto('/');\n  await step('Recargar y ver que se mantiene', async () => { await page.reload(); await expect(page.getByText('x')).toBeVisible(); });`), [], 'a step about reloading reloads');
   assert.match(nav(`  await page.goto('/');\n  await step('Ir', async () => { await page.evaluate(() => { location.href = '/admin'; }); await expect(page.getByText('x')).toBeVisible(); });`).join(), /setting location/);
+});
+
+test("a flow on a phone is Maestro's: its spec is <slug>.maestro.yaml, its steps its top-level labels, checked against Pasos without the browser's rules", () => {
+  const { root, put } = workspace();
+  const f = { id: 'flow:entrar-movil', type: 'flow', dir: 'docs/flows/entrar-movil', title: 'Entrar en el móvil', meta: { device: 'ios, android' }, fields: { preconditions: [], steps: [{ step: 'Abrir el acceso', expected: 'Ve el formulario' }, { step: 'Entrar', expected: 'Ve su explorador' }] } } as unknown as Loaded;
+  assert.equal(specPath(f), 'docs/flows/entrar-movil/entrar-movil.maestro.yaml');
+  assert.equal(specPath({ ...f, meta: {} }), 'docs/flows/entrar-movil/entrar-movil.spec.ts', 'a flow with no device is the browser\'s');
+  // the scaffold: a runFlow per Pasos row with its label, the web opened in the phone's browser
+  const draft = scaffoldSpec(f);
+  assert.deepEqual(maestroSteps(draft), ['Abrir el acceso', 'Entrar']);
+  assert.match(draft, /- openLink: \$\{BASE_URL\}/);
+  assert.match(scaffoldSpec({ ...f, meta: { device: 'android', app: 'app/app-debug.apk' } } as unknown as Loaded), /- launchApp/, 'a native app is launched');
+  put('docs/flows/entrar-movil/entrar-movil.maestro.yaml', 'appId: x\n---\n- openLink:\n    link: ${BASE_URL}\n    label: Abrir el acceso\n- tapOn:\n    text: "Cerrar"\n    optional: true\n- runFlow:\n    label: Entrar\n    commands:\n      - tapOn:\n          text: a\n          label: dentro\n');
+  assert.deepEqual(checkFlowSpec({ root } as Workspace, f), [], 'its labels are its Pasos, in order: unlabelled and nested commands are no step');
+  put('docs/flows/entrar-movil/entrar-movil.maestro.yaml', 'appId: x\n---\n- tapOn: { text: "Entrar", label: "Entrar" }\n');
+  assert.deepEqual(checkFlowSpec({ root } as Workspace, f).map((c) => c.message), ['Pasos has «Abrir el acceso» and the spec has no command with label «Abrir el acceso»']);
+  // the scaffold as it was written: each '…' it left is to write, on its line
+  put('docs/flows/entrar-movil/entrar-movil.maestro.yaml', draft);
+  const todo = checkFlowSpec({ root } as Workspace, f);
+  assert.deepEqual(todo.map((c) => c.key), ['flow-e2e-todo', 'flow-e2e-todo']);
+  assert.deepEqual(todo.map((c) => draft.split('\n')[c.line! - 1].trim()), ['- assertVisible: "…"  # todo: what the person does, then what they see: Ve el formulario', '- assertVisible: "…"  # todo: what the person does, then what they see: Ve su explorador']);
 });

@@ -17,14 +17,23 @@ import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { CLEANUP_EVERY_MS, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
-import { mail, sqs, vaultServices, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
-import { endpointMatcher, flowLast, seenIn, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
+import { mail, sqs, vaultServices, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
+import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, shareEvidence, addRepo, queueContracts, CONTAINERS, coverage, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, serviceShapes, serviceTests, sheetNote, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, withEvidence, shareEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
+import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+/**
+ * Which build of the page this service serves: the entry script its index.html loads. Its name is a hash that changes with
+ * any change of the page, its styles and the parts it loads later included; read at each ask, for a build made while the
+ * service runs is served at once. An open page compares it with its own (Shell.tsx).
+ */
+const webBuild = (dist: string): { web?: string } => {
+  try { const m = /<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/.exec(readFileSync(join(dist, 'index.html'), 'utf8')); return m ? { web: m[1] } : {}; } catch { return {}; }
+};
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json' };
 
 /**
@@ -41,7 +50,7 @@ export function traceViewerDir(): string | null {
   } catch { viewerDir = null; }
   return viewerDir;
 }
-export const VERSION = '0.1.0-beta.21';
+export { VERSION };
 
 
 export interface Daemon { url: string; port: number; token: string | null; close: () => Promise<void> }
@@ -171,8 +180,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   const lastRow = (rows: Row[] = []) => rows.findLast((x) => x.status !== 'error');
   const evidenceRun = (w: Workspace, slug: string, row: Row) => (row.status === 'cached' ? readRun(w, row.run)?.results[slug]?.cachedFrom : undefined) ?? row.run;
   const testsOf = (w: Workspace, run: string, slug: string) => {
-    const f = join(flowDir(w, run, slug), 'cases.json');
-    return { story: readTrace(w, run, slug), cases: existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Trace[]) : [] };
+    const f = join(flowDir(w, run, slug), 'variants.json');
+    return { story: readTrace(w, run, slug), variants: existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Trace[]) : [] };
   };
 
   // Known limit: memo per run/slug; precompute at run end if /api/flows gets slow
@@ -182,8 +191,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     const run = evidenceRun(w, slug, row);
     const key = `${run}/${slug}`;
     if (!lastMemo.has(key)) {
-      const { story, cases } = testsOf(w, run, slug);
-      lastMemo.set(key, story ? flowLast(story, cases, match) : { cases: cases.map((c) => ({ test: c.test, status: c.status })), nodes: [], endpoints: [] });
+      const { story, variants } = testsOf(w, run, slug);
+      lastMemo.set(key, story ? flowLast(story, variants, match) : { variants: [], nodes: [], endpoints: [] });
     }
     return { run, at: row.at, status: row.status as FlowLast['status'], ...lastMemo.get(key)! };
   };
@@ -200,6 +209,21 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     ops.set(env, op);
     fn().then(() => { op.done = true; }, (e: Error & { admission?: unknown }) => { op.done = true; op.error = e.message; if (e.admission) op.admission = e.admission; });
     return op;
+  };
+  // The project test runs this service started, newest last: what each runs, how it ended, its output's last lines and its first errors.
+  type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
+  const testRuns: TestRun[] = [];
+  let testRunIds = 0;
+  const shownRun = ({ root: _root, project: _project, ...r }: TestRun) => r;
+  /** The newest `max` bytes of an env's interceptor journal as whole lines (none when it has none), and whether it holds more. */
+  const journalTail = (w: Workspace, env: string, max: number): { lines?: string[]; partial: boolean } => {
+    const f = join(envDir(w, env), 'tap', 'traffic.jsonl');
+    if (!existsSync(f)) return { partial: false };
+    const size = statSync(f).size, take = Math.min(size, max), buf = Buffer.alloc(take), fd = openSync(f, 'r');
+    try { readSync(fd, buf, 0, take, size - take); } finally { closeSync(fd); }
+    const lines = buf.toString('utf8').split('\n');
+    if (take < size) lines.shift(); // cut in half by where the read began
+    return { lines, partial: take < size };
   };
   const envName = (url: URL, b?: { env?: string }) => {
     const e = b?.env ?? url.searchParams.get('env') ?? '';
@@ -489,11 +513,36 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
         shapes: Object.fromEntries(PIECE_TYPES.map((t) => [t, knowledgeShape(w, t, false)])),
         containers: CONTAINERS,
         conventions: Object.fromEntries(conventions),
-        pieces: k.pieces.map((p) => { const { source: _s, ...rest } = p; return { ...rest, note: documentNote(p, endpoint), sheet: isContainer(p.type) ? sheetNote(w, k, g, p, conventions, memo) : undefined, freshness: freshness(w, p), coverage: isContainer(p.type) ? coverage(w, k, g, p, conventions) : undefined }; }),
+        pieces: k.pieces.map((p) => { const { source: _s, ...rest } = p; return { ...rest, note: documentNote(p, endpoint), sheet: isContainer(p.type) ? sheetNote(w, k, g, p, conventions, memo) : undefined, freshness: freshness(w, p), coverage: isContainer(p.type) ? coverage(w, k, g, p, conventions) : undefined, homes: g && p.anchors?.length ? homesOf(g, p.anchors) : undefined }; }),
       };
     }); },
-    'GET /api/live': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return liveOf(w, k, graph(w), p); },
-    'GET /api/service-tests': async (_req, url) => { const g = graph(ws()); return g ? serviceTests(ws(), g, url.searchParams.get('id') ?? '') : []; },
+    'GET /api/live': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const d = liveOf(w, k, graph(w), p); return { ...d, tests: withStates(w, d.tests) }; },
+    // what changed in a piece's anchored code, file by file and hunk by hunk, as a pull request shows it
+    'GET /api/changes': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p); },
+    'GET /api/service-tests': async (_req, url) => { const w = ws(), g = graph(w); return g ? withStates(w, serviceTests(w, g, url.searchParams.get('id') ?? '')) : []; },
+    // A project's tests, run with its own tool: detached, one run per project at a time; the page asks for /api/tests/runs while one goes.
+    'POST /api/tests/run': async (_req, _url, b: { files?: unknown }) => {
+      const w = ws(), files = Array.isArray(b.files) ? b.files.filter((f): f is string => typeof f === 'string') : [];
+      // only test files Laru read from the code: what runs is the project's own tool on them, never a path the page made up
+      const known = (f: string) => { const i = f.indexOf(':'); return i > 0 && Boolean(loadExtraction(w, f.slice(0, i))?.files[f.slice(i + 1)]?.findings.some((x) => x.kind === 'tests')); };
+      if (!files.length || !files.every(known)) throw new WorkspaceError('files must be test files Laru read from the code', 'files');
+      const plans = testPlan(w, files);
+      const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
+      if (going) throw new Error(`ya se están ejecutando las pruebas de ${going.name}`);
+      return plans.map((p) => {
+        const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, startedAt: new Date().toISOString(), tail: [], errors: [] };
+        testRuns.push(r);
+        const old = testRuns.length > 50 ? testRuns.findIndex((x) => x.code !== undefined) : -1;
+        if (old >= 0) testRuns.splice(old, 1);
+        const errors = firstErrors();
+        r.errors = errors.lines;
+        runPlan(p, (line) => { r.tail.push(line.slice(0, 400)); if (r.tail.length > 80) r.tail.shift(); errors.push(line); })
+          .catch((e: Error) => { r.tail.push(e.message); return 1; })
+          .then((code) => { r.code = code; r.endedAt = new Date().toISOString(); });
+        return shownRun(r);
+      });
+    },
+    'GET /api/tests/runs': async () => { const w = ws(); return testRuns.filter((r) => r.root === w.root).map(shownRun); },
     // its code's data classes by name: what its messages and bodies carry, field by field
     'GET /api/service-shapes': async (_req, url) => { const g = graph(ws()); return g ? serviceShapes(ws(), g, url.searchParams.get('id') ?? '') : {}; },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
@@ -587,7 +636,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       const last = Object.entries(history(w)).flatMap(([slug, rows]) => { const row = lastRow(rows); return row ? [{ slug, row, run: evidenceRun(w, slug, row) }] : []; });
       const key = last.map((x) => `${x.slug}@${x.run}@${x.row.at}`).join(',');
       if (seenMemo?.key !== key || seenMemo.g !== g) {
-        const tests = last.flatMap(({ slug, row, run }) => { const { story, cases } = testsOf(w, run, slug); return [...(story ? [story] : []), ...cases].map((trace) => ({ trace, at: row.at })); });
+        const tests = last.flatMap(({ slug, row, run }) => { const { story, variants } = testsOf(w, run, slug); return [...(story ? [story] : []), ...variants].map((trace) => ({ trace, at: row.at })); });
         seenMemo = { key, g, seen: seenIn(tests, endpointMatcher(g?.map.nodes ?? [])) };
       }
       return seenMemo.seen;
@@ -617,8 +666,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     },
     'GET /api/run/trace': async (_req, url) => {
       const w = ws(), id = url.searchParams.get('id') ?? '', flow = url.searchParams.get('flow') ?? '';
-      const cases = join(flowDir(w, id, flow), 'cases.json');
-      return { trace: readTrace(w, id, flow), cases: existsSync(cases) ? JSON.parse(readFileSync(cases, 'utf8')) : [] };
+      const variants = join(flowDir(w, id, flow), 'variants.json');
+      return { trace: readTrace(w, id, flow), variants: existsSync(variants) ? JSON.parse(readFileSync(variants, 'utf8')) : [] };
     },
     // The story of a run against the flow's approved behavior, for the Run screen's «Comportamiento».
     'GET /api/behavior': async (_req, url) => {
@@ -640,9 +689,12 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'POST /api/scenarios/apply': async (_req, url, b: { name: string; env?: string; confirm?: boolean }) => shown(await asked(applyScenario(ws(), b.name, { env: envName(url, b), confirm: b.confirm === true }))),
     // every screen of a flow in one video, side by side (made the first time, kept after)
     'POST /api/run/video': async (_req, _url, b: { id: string; flow: string }) => ({ file: await combineScreens(ws(), b.id, b.flow) }),
-    'POST /api/session/start': async (_req, url, b: { env?: string; title?: string; browser?: boolean; scenario?: string; flow?: string; front?: string; device?: string; confirm?: boolean }) => {
-      const w = ws(), run = await asked(startSession(w, { env: envName(url, b), title: b.title, scenario: b.scenario, flow: b.flow, front: b.front, device: b.device === 'phone' ? 'phone' : undefined, confirm: b.confirm === true }));
-      if (b.browser) openSessionBrowser(w, run.id);
+    // the phones a session or a flow can use: this machine's iPhone simulators and Android emulators
+    'GET /api/phones': async () => phonesOf(),
+    'POST /api/session/start': async (_req, url, b: { env?: string; title?: string; browser?: boolean; scenario?: string; flow?: string; front?: string; device?: string; phone?: string; confirm?: boolean }) => {
+      const phone = typeof b.phone === 'string' && b.phone.trim() ? b.phone.trim().slice(0, 80) : undefined;
+      const w = ws(), run = await asked(startSession(w, { env: envName(url, b), title: b.title, scenario: b.scenario, flow: b.flow, front: b.front, device: b.device === 'phone' ? 'phone' : undefined, phone, confirm: b.confirm === true }));
+      if (b.browser || phone) openSessionBrowser(w, run.id);
       return { run };
     },
     'POST /api/session/input': async (_req, _url, b: { id: string; input: unknown }) => {
@@ -688,25 +740,20 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     // already masked) and, by endpoint, how often and with which statuses. Read from the journal's end only: it can be 100 MB.
     'GET /api/mocks/traffic': async (_req, url) => {
       const w = ws(), env = envName(url), svc = url.searchParams.get('service') ?? '', limit = Math.min(200, Number(url.searchParams.get('limit')) || 60);
-      const f = join(envDir(w, env), 'tap', 'traffic.jsonl');
-      if (!existsSync(f)) return { records: [], operations: [], scanned: 0 };
-      const size = statSync(f).size, take = Math.min(size, 16 * 2 ** 20), buf = Buffer.alloc(take), fd = openSync(f, 'r');
-      try { readSync(fd, buf, 0, take, size - take); } finally { closeSync(fd); }
-      const lines = buf.toString('utf8').split('\n');
-      if (take < size) lines.shift(); // cut in half by where the read began
+      const { lines, partial } = journalTail(w, env, 16 * 2 ** 20);
+      if (!lines) return { records: [], operations: [], scanned: 0 };
       const mine: TrafficRecord[] = [];
       for (const l of lines) { if (!l.includes(`"svc":${JSON.stringify(svc)}`)) continue; try { mine.push(JSON.parse(l)); } catch { /* a line cut by rotation */ } }
-      const ops = new Map<string, { method?: string; path: string; kind: string; count: number; statuses: Record<string, number>; lastAt: number; ms: number[] }>();
-      for (const r of mine) {
-        const path = r.path ?? `:${r.port}`, key = `${r.method ?? r.kind} ${path}`;
-        const o = ops.get(key) ?? ops.set(key, { method: r.method, path, kind: r.kind, count: 0, statuses: {}, lastAt: 0, ms: [] }).get(key)!;
-        o.count++; o.lastAt = Math.max(o.lastAt, r.t0);
-        const st = r.error ? 'error' : r.status !== undefined ? String(r.status) : '—';
-        o.statuses[st] = (o.statuses[st] ?? 0) + 1;
-        if (r.t1 !== undefined) o.ms.push(r.t1 - r.t0);
-      }
-      const operations = [...ops.values()].map(({ ms, ...o }) => ({ ...o, p50: ms.length ? ms.sort((a, b) => a - b)[Math.floor(ms.length / 2)] : undefined })).sort((a, b) => b.count - a.count).slice(0, 100);
-      return { records: mine.slice(-limit).reverse(), operations, scanned: mine.length, partial: take < size };
+      // its states said as the runs' are, by endpoint of the map, so its contracts show them; but only this env's
+      const { endpoints, other } = seenInJournal(mine, env, endpointMatcher(graph(w)?.map.nodes ?? []));
+      return { records: mine.slice(-limit).reverse(), endpoints, other: other.slice(0, 100), scanned: mine.length, partial };
+    },
+    // how each dependency of an env is being used, from the newest part of its journal: what the mocks list draws
+    'GET /api/mocks/pulse': async (_req, url) => {
+      const { lines } = journalTail(ws(), envName(url), 4 * 2 ** 20);
+      const records: TrafficRecord[] = [];
+      for (const l of lines ?? []) { if (!l) continue; try { records.push(JSON.parse(l)); } catch { /* a line cut by rotation */ } }
+      return pulseOf(records, Date.now());
     },
     'POST /api/mocks/mode': async (_req, url, b: { env: string; service: string; mode: never }) => setMockMode(ws(), envName(url, b), b.service, b.mode),
     'POST /api/mocks/faults': async (_req, url, b: { env: string; service: string; rules: never[] }) => setFaults(ws(), envName(url, b), b.service, b.rules, false),
@@ -933,7 +980,7 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
       const cookie = new RegExp(`(?:^|;\\s*)laru_${actual}=([^;]+)`).exec(req.headers.cookie ?? '')?.[1] ?? '';
       const authed = !token || same(cookie, session);
       // Whether a Laru answers here, and which (its pid: daemon.json's file is checked against it): no session needed.
-      if (url.pathname === '/api/ping') return json(res, 200, { laru: VERSION, pid: process.pid });
+      if (url.pathname === '/api/ping') return json(res, 200, { laru: VERSION, pid: process.pid, ...webBuild(webDist) });
 
       // The token is exchanged for the cookie. One from an earlier start is dropped for whoever has the cookie already
       // (an old address, a bookmark) and refused to anyone else; with no token asked, it is just dropped.

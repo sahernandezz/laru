@@ -60,6 +60,8 @@ async function defaultBranch(checkout: string): Promise<string> {
 const managedPath = (ws: Workspace, name: string) => join(appHome(ws.app), 'repos', name);
 
 const inside = (child: string, parent: string) => { const rel = relative(parent, child); return rel === '' || (!rel.startsWith('..') && !rel.startsWith('/')); };
+/** Whether a checkout is Laru's own clone under ~/.laru/<app>/repos: fetched, never checked out, so nobody's work is in it. */
+export const isManaged = (ws: Workspace, checkout: string | null | undefined): boolean => Boolean(checkout && inside(checkout, join(appHome(ws.app), 'repos')));
 const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
 /**
@@ -171,7 +173,7 @@ export async function syncRepos(ws: Workspace, opts: { fetch?: boolean } = {}): 
 
 export async function repoStatus(ws: Workspace, repo: RepoConfig): Promise<RepoStatus> {
   const checkout = ws.checkouts[repo.name] ?? null;
-  const managed = Boolean(checkout && inside(checkout, join(appHome(ws.app), 'repos')));
+  const managed = isManaged(ws, checkout);
   const base: RepoStatus = { name: repo.name, source: repo.source, title: repo.title ?? repo.name, url: repo.url, branch: repo.branch, role: repo.role, checkout, managed, ref: null, refName: null, localBranch: null, head: null, dirty: 0, ahead: 0, behind: 0, sinceVerified: null, verified: ws.lock[repo.name] ?? null };
   if (repo.source === 'folder') return folderStatus(ws, repo, base);
   if (!checkout || !existsSync(checkout)) return { ...base, checkout: null, problem: 'not cloned on this machine: run `laru sync`' };

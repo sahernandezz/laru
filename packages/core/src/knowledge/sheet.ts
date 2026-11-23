@@ -97,7 +97,7 @@ export function sheetNote(ws: Workspace, k: Knowledge, g: Graph | null, p: Loade
   }
   for (const i of items) if (i.kind !== 'structure') i.accept = acceptKey(p.id, i);
   const contrast = items.filter((i) => i.kind !== 'structure');
-  const sheet = p.type === 'application' || p.type === 'module' || p.type === 'process' || p.type === 'service' || p.type === 'repository' || p.type === 'datastore' || p.type === 'external'
+  const sheet = p.type === 'application' || p.type === 'module' || p.type === 'process' || p.type === 'service' || p.type === 'project' || p.type === 'datastore' || p.type === 'external'
     ? pct(contrast.reduce((n, i) => n + (i.ok ? i.weight : 0), 0), contrast.reduce((n, i) => n + i.weight, 0)) : null;
   const note: SheetNote = { doc: doc.score, sheet, shown: Math.min(doc.score, sheet ?? 100), items, owed: items.filter((i) => !i.ok) };
   memo.set(p.id, note);

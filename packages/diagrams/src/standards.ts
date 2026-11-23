@@ -26,7 +26,7 @@ const LAYERS = ['business', 'process', 'data', 'application', 'technology', 'inf
 type Layer = (typeof LAYERS)[number];
 type DataLevel = 'conceptual' | 'logical' | 'physical';
 type DocType = string;
-type NodeRole = 'repository' | 'application' | 'domain';
+type NodeRole = 'project' | 'application' | 'domain';
 
 /*
  * The list of classes lives in `@laru/diagrams` because the web needs it too and
@@ -455,7 +455,7 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
     label: 'Entity-relationship model',
     layer: 'data',
     question: 'Which entities and relations are there, at which level: conceptual, logical or physical?',
-    purpose: 'The entities, their keys and their cardinalities. The three levels are three different diagrams: the conceptual one is the shared language of a domain, the logical one belongs to the application and the physical one is the schema a repository really creates.',
+    purpose: 'The entities, their keys and their cardinalities. The three levels are three different diagrams: the conceptual one is the shared language of a domain, the logical one belongs to the application and the physical one is the schema a project really creates.',
     origin: 'authored',
     dialect: 'erDiagram',
     alsoAccepts: [],
@@ -468,7 +468,7 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
       { id: 'dialect', text: 'Written in `erDiagram`.', severity: 'error', check: (c) => /^\s*erDiagram\b/m.test(c) },
       { id: 'cardinality', text: 'Every relation carries cardinality at both ends and the verb that explains it.', severity: 'error', check: (c) => /\|\|--|\}o--|\|o--|\}\|--/.test(c) },
       { id: 'keys', text: 'The main entities declare their fields with `PK` and `FK` where it applies.', severity: 'warning', check: (c) => /\bPK\b/.test(c) },
-      { id: 'level', text: 'The level goes where it belongs: `level: physical` only in a repository —it is the schema the code creates— and `level: conceptual` only in the domain, which is where the shared language lives. The logical one belongs to the application.', severity: 'error' },
+      { id: 'level', text: 'The level goes where it belongs: `level: physical` only in a project —it is the schema the code creates— and `level: conceptual` only in the domain, which is where the shared language lives. The logical one belongs to the application.', severity: 'error' },
     ],
     maxNodes: 12,
     usedIn: ['data-model', 'datastore'],
@@ -750,7 +750,7 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
       { id: 'dependencies', text: 'The arrows go in the direction of the allowed dependency, and the domain depends on nothing.', severity: 'warning' },
     ],
     maxNodes: 15,
-    usedIn: ['architecture', 'repository', 'module'],
+    usedIn: ['architecture', 'project', 'module'],
     template: [
       'C4Component',
       '    title API · components',
@@ -877,10 +877,10 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
 
   packages: {
     kind: 'packages',
-    label: 'Packages of a repository',
+    label: 'Packages of a project',
     layer: 'application',
     question: 'How is the code organised, and what may depend on what?',
-    purpose: 'The layers of a repository and what may depend on what. It is what keeps infrastructure from creeping into the domain.',
+    purpose: 'The layers of a project and what may depend on what. It is what keeps infrastructure from creeping into the domain.',
     origin: 'authored',
     dialect: 'flowchart',
     alsoAccepts: ['C4Component', 'classDiagram'],
@@ -896,7 +896,7 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
       { id: 'table', text: 'The diagram comes with the "package → may depend on" table, which is the part that can be checked.', severity: 'warning' },
     ],
     maxNodes: 20,
-    usedIn: ['repository'],
+    usedIn: ['project'],
     template: [
       '---',
       'title: Packages',
@@ -1075,18 +1075,18 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
     label: 'Stack map',
     layer: 'technology',
     question: 'Who uses which technology, and in which version?',
-    purpose: 'Each technology with the applications and repositories that really use it and the version each one is on. It is the picture you look at before an upgrade or when a vulnerability appears, and it comes out of the `stack` documents.',
+    purpose: 'Each technology with the applications and projects that really use it and the version each one is on. It is the picture you look at before an upgrade or when a vulnerability appears, and it comes out of the `stack` documents.',
     origin: 'derived',
     dialect: 'flowchart',
     alsoAccepts: [],
     legend: [
       { shape: 'icon', means: 'A catalogue technology.' },
-      { shape: 'rect', means: 'An application or repository that uses it.' },
+      { shape: 'rect', means: 'An application or project that uses it.' },
       { shape: '-->', means: 'Which version that user is on: the arrow carries it. Different versions are different arrows.' },
     ],
     rules: [
       ...common(30),
-      derivedRule('the `stack` documents of every application and repository'),
+      derivedRule('the `stack` documents of every application and project'),
       { id: 'dialect', text: 'Written in `flowchart`, from the technology to the ones that use it.', severity: 'error', check: (c) => /^\s*(flowchart|graph)\b/m.test(c) },
       { id: 'versions', text: 'Every edge carries the version: without it the map does not answer who is left behind.', severity: 'error', check: everyEdgeLabelled },
       { id: 'grouping', text: 'One technology per group; the same application appears as many times as technologies it uses.', severity: 'warning' },
@@ -1274,7 +1274,7 @@ export interface DiagramIssue {
  * caller that only has the code still gets every rule that can be checked from the code.
  */
 export interface DiagramContext {
-  /** The role of the node the document belongs to: repository, application or domain. */
+  /** The role of the node the document belongs to: project, application or domain. */
   role?: NodeRole;
   /** The level a data model declares, when it declares one. */
   level?: DataLevel;
@@ -1307,8 +1307,8 @@ export function lintDiagram(code: string, kind: DiagramKind, ctx: DiagramContext
   // The level of a data model says where it belongs: the physical schema is what the code
   // creates, and the conceptual one is the shared language of the business.
   if (kind === 'data-model' && ctx.level && ctx.role) {
-    if (ctx.level === 'physical' && ctx.role !== 'repository') {
-      issues.push({ rule: 'data-model-level', severity: 'error', text: 'A `level: physical` data model is only accepted in a repository: it is the schema the code creates.', fix: 'move it to the repository that creates the schema, or lower the level to logical' });
+    if (ctx.level === 'physical' && ctx.role !== 'project') {
+      issues.push({ rule: 'data-model-level', severity: 'error', text: 'A `level: physical` data model is only accepted in a project: it is the schema the code creates.', fix: 'move it to the project that creates the schema, or lower the level to logical' });
     }
     if (ctx.level === 'conceptual' && ctx.role !== 'domain') {
       issues.push({ rule: 'data-model-level', severity: 'error', text: 'A `level: conceptual` data model is only accepted in the domain: it is the shared language of the business, not of one application.', fix: 'move it to the domain node, or raise the level to logical' });

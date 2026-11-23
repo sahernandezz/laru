@@ -1,6 +1,46 @@
 import { strict as assert } from 'node:assert';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { href, idOf, keyAddress, keyMasked, keyOf, moved, partsOf, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
+import { href, idOf, keyAddress, keyMasked, keyOf, leaveFor, moved, partsOf, SCREENS, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
+
+test('the route map: every address written in the web opens a screen App draws, and App draws every screen SCREENS lists', () => {
+  const src = new URL('../src/', import.meta.url).pathname;
+  const named = new Map<string, string>();
+  for (const f of (readdirSync(src, { recursive: true }) as string[]).filter((x) => /\.tsx?$/.test(x))) {
+    const text = readFileSync(join(src, f), 'utf8');
+    for (const m of text.matchAll(/\b(?:href|recordedHref|envDataHref)\(\s*['"]([a-z-]+)['"]|['"`]#\/([a-z-]+)|\broute: '([a-z-]+)'/g)) named.set(m[1] ?? m[2] ?? m[3], f);
+  }
+  const drawn = new Set([...readFileSync(join(src, 'App.tsx'), 'utf8').matchAll(/screen === '([a-z-]+)'/g)].map((m) => m[1]));
+  assert.deepEqual([...drawn].sort(), [...SCREENS].sort(), 'App draws the screens SCREENS lists, no more and no fewer');
+  assert.ok(named.size >= 20, `the addresses were found (${named.size})`);
+  // an old screen a link still names is sent to its new home before anything is drawn
+  for (const [screen, f] of named) assert.ok((SCREENS as readonly string[]).includes(screen) || moved([screen]) !== null, `${f} opens «${screen}», a screen App does not draw`);
+});
+
+test('a section of a sheet is a step of its own, on the map, in «Proyectos» and in the documentation; none of them moves', () => {
+  assert.equal(href('repos', 'vault flow', 't', 'code'), '#/repos/vault%20flow/t/code', 'a project name is written whole, a space too');
+  for (const parts of [['repos', 'vaultflow', 't', 'features'], ['map', 'svc:x', 't', 'tests'], ['docs', 'dec:x', 't', 'facets']]) assert.equal(moved(parts), null, parts.join('/'));
+});
+
+test('closing goes back when it was opened from the step before, so Back does not walk into it again; else forward to its place', () => {
+  const g = globalThis as Record<string, unknown>, page = { origin: 'http://127.0.0.1:4100', pathname: '/w/x/', search: '', hash: '#/studio/4/f' };
+  const at = (hash: string) => ({ url: `${page.origin}${page.pathname}${hash}` });
+  let backs = 0;
+  try {
+    Object.assign(g, { location: page, history: { back: () => { backs++; } }, navigation: { currentEntry: { index: 1 }, entries: () => [at('#/runs/4/f'), at('#/studio/4/f')] } });
+    leaveFor('#/runs/4/f');
+    assert.deepEqual([backs, page.hash], [1, '#/studio/4/f'], 'the run it was opened from is the step before: back to it');
+    leaveFor('#/runs/4');
+    assert.deepEqual([backs, page.hash], [1, '#/runs/4'], 'another place: a step forward');
+    Object.assign(g, { navigation: { currentEntry: { index: 0 }, entries: () => [at('#/studio/4/f')] } });
+    leaveFor('#/runs/4/f');
+    assert.deepEqual([backs, page.hash], [1, '#/runs/4/f'], 'opened first (a link from outside): a step forward');
+    delete g.navigation;
+    leaveFor('#/map');
+    assert.deepEqual([backs, page.hash], [1, '#/map'], 'without the Navigation API: a step forward');
+  } finally { for (const k of ['location', 'history', 'navigation']) delete g[k]; }
+});
 
 test('old addresses land on their new home; the rest stay', () => {
   assert.equal(moved(['services']), '#/map');
@@ -13,15 +53,19 @@ test('old addresses land on their new home; the rest stay', () => {
   assert.equal(moved(['docs', 'new', 'service', 'app:a', 'svc:x']), null);
   assert.equal(moved(['docs', 'mod:a']), null);
   assert.equal(moved(['map', 'svc:x']), null);
+  assert.equal(moved(['map', 'svc:x', 't', 'endpoints']), '#/map/svc%3Ax/t/contracts', 'a service\'s endpoints and events are its contracts');
+  assert.equal(moved(['map', 'svc:x', 't', 'events']), '#/map/svc%3Ax/t/contracts');
+  assert.equal(moved(['map', 'svc:x', 't', 'contracts']), null);
   assert.equal(moved([]), null);
 });
 
-test('«Ver dónde falló» says in its address which test failed: the story by default, else the case', () => {
+test('«Ver dónde falló» says in its address which play failed: the story, or the variant that did', () => {
   type Last = Parameters<typeof whereFailed>[0]['last'];
   const at = (last: Last) => whereFailed({ id: 'flow:x', last });
-  assert.equal(at({ status: 'failed', failure: { step: 4 }, cases: [{ test: 'Un caso', status: 'failed' }] }), '#/docs/flow%3Ax/map');
-  assert.equal(at({ status: 'failed', cases: [{ test: 'Pasa', status: 'passed' }, { test: 'Borrar un fichero', status: 'failed' }] }), '#/docs/flow%3Ax/map/Borrar%20un%20fichero');
-  assert.equal(at({ status: 'passed', cases: [] }), undefined);
+  assert.equal(at({ status: 'failed', failure: {}, variants: [] }), '#/docs/flow%3Ax/map');
+  assert.equal(at({ status: 'failed', failure: { variant: 'Con tarjeta' }, variants: [{ name: 'Con tarjeta', status: 'failed' }] }), '#/docs/flow%3Ax/map/Con%20tarjeta');
+  assert.equal(at({ status: 'failed', variants: [{ name: 'Raíz', status: 'passed' }, { name: 'Anidada', status: 'failed' }] }), '#/docs/flow%3Ax/map/Anidada');
+  assert.equal(at({ status: 'passed', variants: [] }), undefined);
   assert.equal(at(null), undefined);
 });
 

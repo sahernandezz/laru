@@ -2,7 +2,7 @@
  * `laru docs migrate`: brings a workspace written against the older standard to this one, losing nothing.
  *  - old headings and statuses are rewritten (a contract `implemented` is `active`, `proposed` is `draft`);
  *  - every `term` becomes a row of its container's glossary;
- *  - a `note` becomes a known trap of the service or repository it lives in (any other parent keeps it, said aloud).
+ *  - a `note` becomes a known trap of the service or project it lives in (any other parent keeps it, said aloud).
  * After it runs, every text segment of the old files must be found in the new ones: what is not, is reported as lost.
  */
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';

@@ -17,13 +17,13 @@ import { FieldView } from './Docs.tsx';
 import { iconOf } from '../lib/pieceMenu.ts';
 import { tr, LANG } from '../lib/i18n.ts';
 
-const CONTAINER = ['application', 'module', 'process', 'repository', 'service', 'datastore', 'external'];
+const CONTAINER = ['application', 'module', 'process', 'project', 'service', 'datastore', 'external'];
 
 const chip = (type: string) => { const I = iconOf({ type }); return <a key={type} className="tchip" style={{ '--c': typeColor(type) } as CSSProperties} href={href('standard', type)}><I />{pieceLabel(type)}</a>; };
 
 /** The model at a glance: every kind of piece as a coloured tile, in the group it belongs to. */
 const GROUPS: Array<[string, string[]]> = [
-  [tr('La aplicación'), ['application', 'module', 'repository', 'service', 'datastore', 'external']],
+  [tr('La aplicación'), ['application', 'module', 'project', 'service', 'datastore', 'external']],
   [tr('Procesos y pruebas'), ['process', 'flow', 'scenario', 'test-plan']],
   [tr('Diseño'), ['agreement', 'plan', 'decision', 'contract', 'data-model', 'convention', 'guide']],
   [tr('Construcción y operación'), ['architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary']],

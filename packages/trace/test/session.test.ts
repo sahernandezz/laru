@@ -62,6 +62,15 @@ test("with the session's browser its actions are the person's marks and its vide
   assert.equal(s.steps[0].t0, 500);
 });
 
+test('a session on a phone: what reaches the entrance from this machine is the phone, named as it is', () => {
+  const events = sessionEvents('S', T, [{ t: T + 1000, text: 'Entrar' }], T + 4000, false, { videoT0: T + 500, device: 'iPhone 17 Pro' });
+  // Safari's own requests, and an app's that says no Mozilla: both come from the phone through the entrance
+  const traffic = [rec('p1', host, 'frontend', 1200, 1300, { method: 'GET', path: '/api/files', status: 200, reqHeaders: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) Safari/604.1' } }), rec('p2', host, 'frontend', 1400, 1500, { method: 'GET', path: '/api/files/stats', status: 200, reqHeaders: { 'user-agent': 'VaultFlow/1 CFNetwork' } })];
+  const [s] = assemble({ run: '9', flow: 'session', env: 'local', events, traffic, peers: {}, gatewayIp: host, person: true, phone: true }).traces;
+  assert.deepEqual(s.exchanges.map((e) => e.from), ['browser', 'browser']);
+  assert.equal(s.participants.find((p) => p.id === 'browser')?.kind, 'iPhone 17 Pro');
+});
+
 test('a session drafts a flow: marks are its Pasos, actions its code, hops between services its observed.wait', async () => {
   const { draftFromSession } = await import('../src/draft.ts');
   const ux = (id: string, from: string, to: string, t0: number, step: number, extra = {}) => ({ id, kind: 'http' as const, from, to, t0, t1: t0 + 5, step, label: '', ok: true, origin: 'observed' as const, method: 'POST', path: '/api/auth/login', ...extra });
@@ -122,7 +131,7 @@ test("Laru's own statements over a store's local socket (a reset between groups)
   assert.deepEqual(s.exchanges.map((e) => [e.from, e.label]), [['file-service', 'SELECT file_service.files']]);
 });
 
-test('a session drafts a scenario: its marks are the state it leaves, its actions the preparation, and what was typed stays a …', async () => {
+test('a session drafts a scenario: its marks are the state it leaves and the steps of its preparation, its actions the setup, and what was typed stays a …', async () => {
   const { scenarioFromSession } = await import('../src/draft.ts');
   const trace = {
     v: 1, run: '9', flow: 'session', test: 'S', env: 'local', t0: 0, durationMs: 9000, status: 'passed', participants: [{ id: 'api-gateway', name: 'api-gateway', type: 'service', node: 'svc:api-gateway' }],
@@ -137,6 +146,7 @@ test('a session drafts a scenario: its marks are the state it leaves, its action
   const d = scenarioFromSession(trace, { session: '9', title: 'Ana con un informe', nodes: new Set(['svc:api-gateway']) });
   assert.deepEqual(d.fields.given.map((g) => g.kind), ['data', 'data']);
   assert.match(d.fields.given[1].what, /Subir un informe/);
+  assert.deepEqual(d.fields.steps.map((x) => x.step), ['Registrar a Ana', 'Subir un informe'], 'its «Preparación»: what the person did, mark by mark');
   assert.deepEqual(d.needs, ['svc:api-gateway']);
   const setup = d.setup('Ana con un informe');
   assert.match(setup, /scenario\('Ana con un informe', async \(\{ page, api, uniq \}\) => \{/);

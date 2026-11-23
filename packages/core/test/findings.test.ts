@@ -81,7 +81,7 @@ test('contract drift reads what the service sheet reads: cases, a cached result\
   writeFileSync(join(runs, '7', 'run.json'), JSON.stringify({ id: '7', results: { devolver: { status: 'cached', cachedFrom: '6' } } }));
   const http = (id: string, method: string, path: string, status: number) => ({ id, kind: 'http', from: 'portal', to: 'billing-api', label: `${method} ${path}`, method, path, status });
   writeFileSync(join(runs, '6', 'flows', 'devolver', 'trace.json'), JSON.stringify({ flow: 'devolver', test: 'Devolver', exchanges: [http('a', 'POST', '/refunds', 201)] }));
-  writeFileSync(join(runs, '6', 'flows', 'devolver', 'cases.json'), JSON.stringify([{ flow: 'devolver', test: 'Una pendiente', exchanges: [
+  writeFileSync(join(runs, '6', 'flows', 'devolver', 'variants.json'), JSON.stringify([{ flow: 'devolver', test: 'Una pendiente', exchanges: [
     http('b', 'GET', '/refunds/pending', 200), http('c', 'GET', '/refunds/9', 503), http('d', 'GET', '/refunds/9', 404),
   ] }]));
 

@@ -1,6 +1,6 @@
 {
   "name": "laru-monorepo",
-  "version": "0.1.0-beta.21",
+  "version": "0.1.0-beta.22",
   "private": true,
   "license": "FSL-1.1-ALv2",
   "author": "sahernandezz (https://github.com/sahernandezz)",
@@ -16,6 +16,10 @@
     "test": "LARU_DOCKER_CLEANUP=0 node --test --test-reporter=spec \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
     "laru": "node apps/cli/src/main.ts",
+    "start": "node apps/cli/src/main.ts open",
+    "dev": "pnpm --filter @laru/web dev",
+    "desktop": "pnpm --filter @laru/desktop start",
+    "desktop:pack": "node apps/desktop/scripts/pack.ts",
     "build": "pnpm --filter @laru/web build"
   },
   "devDependencies": {

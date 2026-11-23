@@ -22,7 +22,7 @@ const DERIVED_FROM: Record<string, string> = {
   dependency: 'las relaciones `depends_on` del catálogo',
   lifecycle: 'las facetas de la aplicación, etapa por etapa',
   capabilities: 'los documentos `module` de la aplicación y sus relaciones `serves`',
-  'stack-map': 'los documentos `stack` de cada aplicación y repositorio',
+  'stack-map': 'los documentos `stack` de cada aplicación y proyecto',
   'environment-map': 'las relaciones `runs_on` y los documentos `infrastructure`',
 };
 const derived = (from: string) => `Derivado: la página del paisaje lo construye a partir de ${from}. No lo escribas a mano: borra el bloque; la página del paisaje lo genera. Expórtalo como Mermaid si lo necesitas dentro de un documento.`;
@@ -67,8 +67,8 @@ export const DIAGRAM_ES: Record<string, Es> = {
   },
   'data-model': {
     label: 'Modelo entidad-relación', question: '¿Qué entidades y relaciones hay, y a qué nivel: conceptual, lógico o físico?',
-    purpose: 'Las entidades, sus claves y sus cardinalidades. Los tres niveles son tres diagramas distintos: el conceptual es el lenguaje compartido de un dominio, el lógico pertenece a la aplicación y el físico es el esquema que un repositorio crea de verdad.',
-    rules: { dialect: 'Escrito en `erDiagram`.', cardinality: 'Cada relación lleva la cardinalidad en los dos extremos y el verbo que la explica.', keys: 'Las entidades principales declaran sus campos con `PK` y `FK` donde corresponde.', level: 'Cada nivel va donde le corresponde: `level: physical` solo en un repositorio (es el esquema que crea el código) y `level: conceptual` solo en el dominio, donde vive el lenguaje compartido. El lógico pertenece a la aplicación.' },
+    purpose: 'Las entidades, sus claves y sus cardinalidades. Los tres niveles son tres diagramas distintos: el conceptual es el lenguaje compartido de un dominio, el lógico pertenece a la aplicación y el físico es el esquema que un proyecto crea de verdad.',
+    rules: { dialect: 'Escrito en `erDiagram`.', cardinality: 'Cada relación lleva la cardinalidad en los dos extremos y el verbo que la explica.', keys: 'Las entidades principales declaran sus campos con `PK` y `FK` donde corresponde.', level: 'Cada nivel va donde le corresponde: `level: physical` solo en un proyecto (es el esquema que crea el código) y `level: conceptual` solo en el dominio, donde vive el lenguaje compartido. El lógico pertenece a la aplicación.' },
   },
   'data-flow': {
     label: 'Flujo de datos', question: '¿Cómo se mueve un dato entre aplicaciones y almacenes?',
@@ -121,8 +121,8 @@ export const DIAGRAM_ES: Record<string, Es> = {
     rules: { dialect: 'Escrito en `flowchart`.', depth: 'Dos saltos como máximo desde la aplicación que se mira: más allá es el paisaje de aplicaciones.', direction: 'La flecha va de quien necesita a quien es necesitado, siempre en el mismo sentido, o el mapa no se puede leer.' },
   },
   packages: {
-    label: 'Paquetes de un repositorio', question: '¿Cómo está organizado el código, y qué puede depender de qué?',
-    purpose: 'Las capas de un repositorio y qué puede depender de qué. Es lo que evita que la infraestructura se cuele en el dominio.',
+    label: 'Paquetes de un proyecto', question: '¿Cómo está organizado el código, y qué puede depender de qué?',
+    purpose: 'Las capas de un proyecto y qué puede depender de qué. Es lo que evita que la infraestructura se cuele en el dominio.',
     rules: { dialect: 'Escrito en `flowchart` con un `subgraph` por capa.', layers: 'Cada capa es un `subgraph` con el nombre real de su paquete.', table: 'El diagrama viene con la tabla «paquete → puede depender de», que es la parte que se puede comprobar.' },
   },
   roadmap: {
@@ -147,7 +147,7 @@ export const DIAGRAM_ES: Record<string, Es> = {
   },
   'stack-map': {
     label: 'Mapa de tecnologías', question: '¿Quién usa qué tecnología, y en qué versión?',
-    purpose: 'Cada tecnología con las aplicaciones y repositorios que de verdad la usan y la versión en que está cada uno. Es la imagen que se mira antes de una actualización o cuando aparece una vulnerabilidad, y sale de los documentos `stack`.',
+    purpose: 'Cada tecnología con las aplicaciones y proyectos que de verdad la usan y la versión en que está cada uno. Es la imagen que se mira antes de una actualización o cuando aparece una vulnerabilidad, y sale de los documentos `stack`.',
     rules: { dialect: 'Escrito en `flowchart`, de la tecnología a quienes la usan.', versions: 'Cada arista lleva la versión: sin ella el mapa no responde quién se ha quedado atrás.', grouping: 'Una tecnología por grupo; la misma aplicación aparece tantas veces como tecnologías use.' },
   },
   deployment: {

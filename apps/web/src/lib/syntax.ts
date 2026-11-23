@@ -7,8 +7,9 @@
  * never changes.
  */
 
-export type Lang = 'json' | 'sql' | 'http' | 'log' | 'sh' | 'text';
-export type TokenType = 'key' | 'str' | 'num' | 'kw' | 'param' | 'comment' | 'punct' | 'mask' | 'method' | 'status' | 'level';
+export type Lang = 'json' | 'sql' | 'http' | 'log' | 'sh' | 'text' | 'java' | 'kotlin' | 'ts' | 'go' | 'py' | 'c' | 'yaml' | 'xml' | 'ini' | 'docker' | 'css' | 'diff';
+/** `fn` a function or method, `type` a class or type, `tag` a markup tag, `this` this or self, `arg` an annotation's argument, `added`/`removed` a diff's lines. */
+export type TokenType = 'key' | 'str' | 'num' | 'kw' | 'param' | 'comment' | 'punct' | 'mask' | 'method' | 'status' | 'level' | 'fn' | 'type' | 'tag' | 'this' | 'arg' | 'added' | 'removed';
 /** `t` absent is plain text; `x` is the method, the status class or the level. */
 export interface Token { v: string; t?: TokenType | 'ws'; x?: string }
 
@@ -385,6 +386,305 @@ function sh(s: string): Token[] {
   return out;
 }
 
+// ---------- code: Java, Kotlin, TypeScript, Go, Python and the C family ----------
+
+/** What a language's text holds: its keywords (its primitive types among them), `this`, its comments and its quotes. */
+interface Spec { kw: Set<string>; self: Set<string>; slash: boolean; hash: boolean; quotes: string; triple: boolean; ann: boolean; multi: string }
+const W = (s: string) => new Set(s.split(' '));
+const LITERAL = W('true false null undefined nil None True False NaN Infinity iota');
+const spec = (kw: string, o: Partial<Spec> = {}): Spec => ({ kw: W(kw), self: W('this super'), slash: true, hash: false, quotes: '"\'', triple: false, ann: false, multi: '', ...o });
+const JAVA = spec('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new non-sealed package permits private protected public record return sealed short static strictfp switch synchronized throw throws transient try var void volatile while yield', { triple: true, ann: true });
+const KOTLIN = spec('abstract actual annotation as break by catch class companion const constructor continue crossinline data do dynamic else enum expect external final finally for fun get if import in infix init inline inner interface internal is lateinit noinline object open operator out override package private protected public reified return sealed set suspend tailrec throw try typealias val var vararg when where while', { triple: true, ann: true });
+const TS = spec('abstract any as async await bigint boolean break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function get if implements import in infer instanceof interface is keyof let module namespace never new number object of package private protected public readonly return satisfies set static string switch symbol throw try type typeof unique unknown var void while with yield', { quotes: '"\'`', multi: '`', ann: true });
+const GO = spec('any bool break byte case chan complex128 complex64 const continue default defer else error fallthrough float32 float64 for func go goto if import int int16 int32 int64 int8 interface map package range return rune select string struct switch type uint uint16 uint32 uint64 uint8 uintptr var', { quotes: '"\'`', multi: '`' });
+const PY = spec('and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield', { self: W('self cls super'), slash: false, hash: true, triple: true, ann: true });
+const C = spec('abstract as async auto await bool break case catch char class const continue def default delete do double else enum explicit export extends extern final float fn for friend func goto if impl implements import in inline int interface let long loop match mod module mut namespace new operator override package private protected pub public ref return short signed sizeof static struct switch template throw trait try typedef typename union unsafe unsigned use using val var virtual void volatile where while yield', { self: W('this super self'), ann: true });
+/** Operators and punctuation, one colour as in the theme. */
+const MARKS = new Set([...'!%&*+-/:<=>?^|~()[]{},.;'].map((c) => c.charCodeAt(0)));
+const isBlank = (c: number) => c === 32 || c === 9;
+
+/** The end of a string from its quote: a triple quote at its close, a multi-line quote (`) at its close on any line, any other at its close or its line's end; a backslash escapes. */
+function quoted(s: string, i: number, p: Spec): number {
+  const q = s[i], n = s.length;
+  if (p.triple && s.startsWith(q + q + q, i)) { const e = s.indexOf(q + q + q, i + 3); return e < 0 ? n : e + 3; }
+  const multi = p.multi.includes(q);
+  let j = i + 1;
+  while (j < n) { const d = s.charCodeAt(j); if (d === 92) j += 2; else if (d === 10 && !multi) break; else { j++; if (s[j - 1] === q) break; } }
+  return Math.min(j, n);
+}
+
+/**
+ * A word by what it is, as the theme colours it: a keyword or a literal, `this`, a call or a declaration (a name before
+ * its parenthesis), an annotation's argument (a name before its = inside the annotation's parenthesis), a type (a
+ * capitalised name, or one in capitals that declares the name after it: `UUID fileId`); else plain. The look past it
+ * reads only blanks, read again right after.
+ */
+function word(w: string, s: string, j: number, p: Spec, arg: boolean): Token['t'] {
+  if (p.kw.has(w) || LITERAL.has(w)) return 'kw';
+  if (p.self.has(w)) return 'this';
+  const k = run(s, j, isBlank), next = s.charCodeAt(k);
+  if (next === 40) return 'fn';
+  if (arg && next === 61 && s.charCodeAt(k + 1) !== 61) return 'arg';
+  const c = w.charCodeAt(0);
+  if (c >= 65 && c <= 90 && (w !== w.toUpperCase() || (w.length > 1 && (isAlpha(next) || next === 60)))) return 'type';
+  return undefined;
+}
+
+/**
+ * Code in the C family or Python: comments, strings, numbers, annotations and decorators, each word by what it is
+ * ({@link word}), operators and punctuation. A line that opens with `* ` goes on a block comment (a Javadoc a diff's
+ * hunk starts inside of).
+ */
+function code(s: string, p: Spec): Token[] {
+  const out: Token[] = [];
+  const n = s.length;
+  // the parenthesis an annotation opened: the names before = inside it are its arguments
+  let depth = 0, argAt = 0, annotated = false, lineStart = true;
+  for (let i = 0; i < n;) {
+    const c = s.charCodeAt(i), d = s.charCodeAt(i + 1);
+    let j = i + 1;
+    if (isWs(c)) { j = run(s, j, isWs); const v = s.slice(i, j); out.push({ v, t: 'ws' }); if (v.includes('\n')) lineStart = true; i = j; continue; }
+    if (p.slash && c === 47 && d === 47) { j = eol(s, i); out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (p.slash && (c === 47 && d === 42)) { const e = s.indexOf('*/', i + 2); j = e < 0 ? n : e + 2; out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (p.slash && lineStart && c === 42 && (d === 47 || isWs(d) || Number.isNaN(d))) { const l = eol(s, i), e = s.slice(i, l).indexOf('*/'); j = e >= 0 ? i + e + 2 : l; out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (p.hash && c === 35) { j = eol(s, i); out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (p.quotes.includes(s[i])) { j = quoted(s, i, p); out.push({ v: s.slice(i, j), t: 'str' }); }
+    else if (isDigit(c) || (c === 46 && isDigit(d))) { j = run(s, j, (x) => isWord(x) || x === 46); out.push({ v: s.slice(i, j), t: 'num' }); }
+    else if (p.ann && c === 64 && isAlpha(d)) { j = run(s, j, (x) => isWord(x) || x === 46); out.push({ v: s.slice(i, j), t: 'kw' }); annotated = s.charCodeAt(run(s, j, isBlank)) === 40; }
+    else if (isAlpha(c) || c === 36 || c > 127) { j = run(s, j, (x) => isWord(x) || x > 127); out.push({ v: s.slice(i, j), t: word(s.slice(i, j), s, j, p, argAt > 0 && depth === argAt) }); }
+    else if (MARKS.has(c)) {
+      if (c === 40) { depth++; if (annotated) { argAt = depth; annotated = false; } }
+      else if (c === 41) { if (depth === argAt) argAt = 0; depth = Math.max(0, depth - 1); }
+      out.push({ v: s[i], t: 'punct' });
+    } else out.push({ v: s[i] });
+    lineStart = false;
+    i = j;
+  }
+  return out;
+}
+
+// ---------- YAML ----------
+
+const YAML_LITERAL = W('true false null yes no on off ~ True False Null TRUE FALSE NULL Yes No');
+const YAML_NUMBER = /^[-+]?(?:\d[\d_]*(?:\.\d*)?(?:[eE][-+]?\d+)?|\.\d+|0x[\da-fA-F]+|\.inf|\.nan)$/;
+
+/**
+ * Line by line: a key before its colon, a value as a string, a number or a literal, its anchors, tags and
+ * `${placeholders}`, # comments; a block scalar (| or >) runs as a string through the lines indented deeper than its key.
+ */
+function yaml(s: string): Token[] {
+  const out: Token[] = [];
+  let block = -1;
+  for (let i = 0; i < s.length;) {
+    const e = eol(s, i), lead = run(s, i, isBlank, e);
+    if (block >= 0 && (lead - i > block || lead === e)) { if (e > i) out.push({ v: s.slice(i, e), t: 'str' }); }
+    else block = yamlLine(s, i, lead, e, out) ? lead - i : -1;
+    if (e < s.length) out.push({ v: '\n', t: 'ws' });
+    i = e + 1;
+  }
+  return out;
+}
+
+/** One line of YAML; true when it opens a block scalar. */
+function yamlLine(s: string, i: number, lead: number, e: number, out: Token[]): boolean {
+  if (lead > i) out.push({ v: s.slice(i, lead), t: 'ws' });
+  let k = lead;
+  if (k === i && (s.startsWith('---', k) || s.startsWith('...', k))) { out.push({ v: s.slice(k, k + 3), t: 'punct' }); k += 3; }
+  // a list's dashes
+  while (s[k] === '-' && (k + 1 === e || isBlank(s.charCodeAt(k + 1)))) { out.push({ v: '-', t: 'punct' }); const b = run(s, k + 1, isBlank, e); if (b > k + 1) out.push({ v: s.slice(k + 1, b), t: 'ws' }); k = b; }
+  if (s[k] === '#') { out.push({ v: s.slice(k, e), t: 'comment' }); return false; }
+  const colon = keyEnd(s, k, e);
+  if (colon >= 0) { if (colon > k) out.push({ v: s.slice(k, colon), t: 'key' }); out.push({ v: ':', t: 'punct' }); k = colon + 1; }
+  return yamlValue(s, k, e, out);
+}
+
+/** Where a line's key ends: its first colon followed by a blank or the line's end, outside quotes and before a comment; -1 when it has none. */
+function keyEnd(s: string, k: number, e: number): number {
+  let j = k;
+  if (s[j] === '"' || s[j] === "'") { const q = s.indexOf(s[j], j + 1); if (q < 0 || q >= e) return -1; j = q + 1; }
+  else if ('[{&*!|>%@`'.includes(s[j] ?? '')) return -1;
+  for (; j < e; j++) {
+    const c = s.charCodeAt(j);
+    if (c === 58 && (j + 1 === e || isBlank(s.charCodeAt(j + 1)))) return j;
+    if (c === 35 && j > k && isBlank(s.charCodeAt(j - 1))) return -1;
+  }
+  return -1;
+}
+
+/** A value to the line's end; true when it is a block scalar's indicator. */
+function yamlValue(s: string, k: number, e: number, out: Token[]): boolean {
+  let flow = 0;
+  const b = run(s, k, isBlank, e);
+  if (b > k) { out.push({ v: s.slice(k, b), t: 'ws' }); k = b; }
+  for (let first = true; k < e; first = false) {
+    const c = s.charCodeAt(k);
+    let j = k + 1;
+    if (isBlank(c)) { j = run(s, j, isBlank, e); out.push({ v: s.slice(k, j), t: 'ws' }); k = j; continue; }
+    if (first && (c === 124 || c === 62)) {
+      const m = run(s, j, (x) => isDigit(x) || x === 43 || x === 45, e), r = run(s, m, isBlank, e);
+      if (r === e || s[r] === '#') { out.push({ v: s.slice(k, m), t: 'punct' }); if (r > m) out.push({ v: s.slice(m, r), t: 'ws' }); if (r < e) out.push({ v: s.slice(r, e), t: 'comment' }); return true; }
+    }
+    if (c === 35 && isBlank(s.charCodeAt(k - 1))) { j = e; out.push({ v: s.slice(k, j), t: 'comment' }); }
+    else if (c === 34 || c === 39) { while (j < e) { const d = s.charCodeAt(j); if (d === 92 && c === 34) j += 2; else { j++; if (d === c) break; } } j = Math.min(j, e); out.push({ v: s.slice(k, j), t: 'str' }); }
+    else if ((c === 38 || c === 42) && first) { j = run(s, j, (x) => !isWs(x) && x !== 44 && x !== 93 && x !== 125, e); out.push({ v: s.slice(k, j), t: 'param' }); }
+    else if (c === 33 && first) { j = run(s, j, (x) => !isWs(x), e); out.push({ v: s.slice(k, j), t: 'type' }); }
+    else if (c === 91 || c === 123) { flow++; out.push({ v: s[k], t: 'punct' }); }
+    else if ((c === 93 || c === 125) && flow) { flow--; out.push({ v: s[k], t: 'punct' }); }
+    else if (c === 44 && flow) out.push({ v: ',', t: 'punct' });
+    else if (c === 36 && s.charCodeAt(j) === 123) { let z = j; while (z < e && s.charCodeAt(z) !== 125) z++; j = z < e ? z + 1 : e; out.push({ v: s.slice(k, j), t: 'param' }); }
+    else {
+      // a plain scalar, to a comment, a placeholder or, in a flow, its next comma or close
+      while (j < e) { const d = s.charCodeAt(j); if ((d === 35 && isBlank(s.charCodeAt(j - 1))) || (d === 36 && s.charCodeAt(j + 1) === 123) || (flow && (d === 44 || d === 93 || d === 125))) break; j++; }
+      let v = j; while (v > k && isBlank(s.charCodeAt(v - 1))) v--;
+      const w = s.slice(k, v);
+      out.push({ v: w, t: YAML_LITERAL.has(w) ? 'kw' : YAML_NUMBER.test(w) ? 'num' : 'str' });
+      if (j > v) out.push({ v: s.slice(v, j), t: 'ws' });
+    }
+    k = j;
+  }
+  return false;
+}
+
+// ---------- XML and HTML ----------
+
+/** Tags with their attributes, comments, CDATA and entities; the text between tags stays plain. */
+function xml(s: string): Token[] {
+  const out: Token[] = [];
+  const n = s.length;
+  let tag = false;
+  for (let i = 0; i < n;) {
+    const c = s.charCodeAt(i);
+    let j = i + 1;
+    if (s.startsWith('<!--', i)) { const e = s.indexOf('-->', i + 4); j = e < 0 ? n : e + 3; out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (s.startsWith('<![CDATA[', i)) { const e = s.indexOf(']]>', i + 9); j = e < 0 ? n : e + 3; out.push({ v: s.slice(i, j), t: 'str' }); }
+    else if (!tag && c === 60 && (isAlpha(s.charCodeAt(j)) || '/?!'.includes(s[j] ?? ' '))) {
+      j = run(s, j, (x) => x === 47 || x === 63 || x === 33);
+      out.push({ v: s.slice(i, j), t: 'punct' });
+      const k = run(s, j, (x) => isWord(x) || x === 58 || x === 45 || x === 46);
+      if (k > j) out.push({ v: s.slice(j, k), t: 'tag' });
+      j = k;
+      tag = true;
+    } else if (tag && (c === 62 || ((c === 47 || c === 63) && s.charCodeAt(j) === 62))) { j = c === 62 ? j : j + 1; out.push({ v: s.slice(i, j), t: 'punct' }); tag = false; }
+    else if (tag && isWs(c)) { j = run(s, j, isWs); out.push({ v: s.slice(i, j), t: 'ws' }); }
+    else if (tag && (c === 34 || c === 39)) { const e = s.indexOf(s[i], j); j = e < 0 ? n : e + 1; out.push({ v: s.slice(i, j), t: 'str' }); }
+    else if (tag && c === 61) out.push({ v: '=', t: 'punct' });
+    else if (tag) { j = run(s, j, (x) => !isWs(x) && x !== 61 && x !== 62 && x !== 47 && x !== 34 && x !== 39); out.push({ v: s.slice(i, j), t: 'key' }); }
+    else if (c === 38) { const e = run(s, j, (x) => isWord(x) || x === 35); j = s[e] === ';' ? e + 1 : j; out.push({ v: s.slice(i, j), t: j > i + 1 ? 'kw' : undefined }); }
+    else { j = run(s, j, (x) => x !== 60 && x !== 38); out.push({ v: s.slice(i, j) }); }
+    i = j;
+  }
+  return out;
+}
+
+// ---------- properties, .env and INI ----------
+
+/** A value: its `${placeholders}`, and a literal or a number when it is only that; else a string. */
+function iniValue(v: string, out: Token[]) {
+  const w = v.trim();
+  if (YAML_LITERAL.has(w) || YAML_NUMBER.test(w)) { const a = v.indexOf(w); if (a) out.push({ v: v.slice(0, a), t: 'ws' }); out.push({ v: w, t: YAML_LITERAL.has(w) ? 'kw' : 'num' }); if (a + w.length < v.length) out.push({ v: v.slice(a + w.length), t: 'ws' }); return; }
+  for (const part of v.split(/(\$\{[^}\n]*\}?)/)) if (part) out.push({ v: part, t: part.startsWith('${') ? 'param' : 'str' });
+}
+
+/** Line by line: # ! ; comments, [sections], a key before its = or :, its value. */
+function ini(s: string): Token[] {
+  const out: Token[] = [];
+  for (let i = 0; i < s.length;) {
+    const e = eol(s, i), k = run(s, i, isBlank, e);
+    if (k > i) out.push({ v: s.slice(i, k), t: 'ws' });
+    const c = s[k];
+    if (c === '#' || c === '!' || c === ';') out.push({ v: s.slice(k, e), t: 'comment' });
+    else if (c === '[') out.push({ v: s.slice(k, e), t: 'type' });
+    else if (k < e) {
+      let a = k;
+      if (s.startsWith('export ', a)) { out.push({ v: 'export', t: 'kw' }, { v: ' ', t: 'ws' }); a += 7; }
+      let sep = a;
+      while (sep < e && s[sep] !== '=' && s[sep] !== ':') sep++;
+      if (sep === e) out.push({ v: s.slice(a, e) });
+      else { if (sep > a) out.push({ v: s.slice(a, sep), t: 'key' }); out.push({ v: s[sep], t: 'punct' }); if (sep + 1 < e) iniValue(s.slice(sep + 1, e), out); }
+    }
+    if (e < s.length) out.push({ v: '\n', t: 'ws' });
+    i = e + 1;
+  }
+  return out;
+}
+
+// ---------- Dockerfile ----------
+
+const DOCKER = W('ADD ARG CMD COPY ENTRYPOINT ENV EXPOSE FROM HEALTHCHECK LABEL MAINTAINER ONBUILD RUN SHELL STOPSIGNAL USER VOLUME WORKDIR');
+
+/** Each instruction as a keyword and the rest as the shell it runs; # comments. */
+function docker(s: string): Token[] {
+  const out: Token[] = [];
+  for (let i = 0; i < s.length;) {
+    const e = eol(s, i), k = run(s, i, isBlank, e), w = run(s, k, isAlpha, e);
+    if (k > i) out.push({ v: s.slice(i, k), t: 'ws' });
+    if (s[k] === '#') out.push({ v: s.slice(k, e), t: 'comment' });
+    else if (w > k && DOCKER.has(s.slice(k, w).toUpperCase())) {
+      out.push({ v: s.slice(k, w), t: 'kw' });
+      // what it runs is shell; the rest of an instruction is its arguments, the shell's command among them
+      const toks = sh(s.slice(w, e)), first = toks.findIndex((x) => x.t === 'kw');
+      out.push(...(/^(RUN|CMD|ENTRYPOINT|SHELL)$/i.test(s.slice(k, w)) ? toks : toks.map((x, n) => (n === first ? { v: x.v } : x.v === 'AS' || x.v === 'as' ? { v: x.v, t: 'kw' as const } : x))));
+    } else if (k < e) out.push(...sh(s.slice(k, e)));
+    if (e < s.length) out.push({ v: '\n', t: 'ws' });
+    i = e + 1;
+  }
+  return out;
+}
+
+// ---------- CSS ----------
+
+/**
+ * Selectors (a tag, a .class, an #id, a :pseudo-class, an @rule), declarations (a property before its colon, its value:
+ * numbers with their units, colours, keywords, strings, functions), $variables and comments.
+ */
+function css(s: string): Token[] {
+  const out: Token[] = [];
+  const n = s.length;
+  let depth = 0, value = false;
+  for (let i = 0; i < n;) {
+    const c = s.charCodeAt(i), d = s.charCodeAt(i + 1);
+    let j = i + 1;
+    if (isWs(c)) { j = run(s, j, isWs); out.push({ v: s.slice(i, j), t: 'ws' }); }
+    else if (c === 47 && d === 42) { const e = s.indexOf('*/', i + 2); j = e < 0 ? n : e + 2; out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (c === 47 && d === 47 && (i === 0 || isWs(s.charCodeAt(i - 1)))) { j = eol(s, i); out.push({ v: s.slice(i, j), t: 'comment' }); }
+    else if (c === 34 || c === 39) { while (j < n) { const x = s.charCodeAt(j); if (x === 92) j += 2; else if (x === 10) break; else { j++; if (x === c) break; } } j = Math.min(j, n); out.push({ v: s.slice(i, j), t: 'str' }); }
+    else if (c === 123 || c === 125 || c === 59) { depth = c === 123 ? depth + 1 : c === 125 ? Math.max(0, depth - 1) : depth; value = false; out.push({ v: s[i], t: 'punct' }); }
+    else if (c === 64) { j = run(s, j, (x) => isWord(x) || x === 45); out.push({ v: s.slice(i, j), t: 'kw' }); }
+    else if (c === 36) { j = run(s, j, (x) => isWord(x) || x === 45); out.push({ v: s.slice(i, j), t: 'param' }); }
+    else if (value && (isDigit(c) || ((c === 46 || c === 45) && isDigit(d)))) { j = run(s, j, (x) => isWord(x) || x === 46 || x === 37); out.push({ v: s.slice(i, j), t: 'num' }); }
+    else if (value && c === 35) { j = run(s, j, isWord); out.push({ v: s.slice(i, j), t: 'num' }); }
+    else if (c === 58) {
+      // the colon after a property starts its value; outside a value it opens a pseudo-class
+      if (out.findLast((x) => x.t !== 'ws')?.t === 'key') { value = true; out.push({ v: ':', t: 'punct' }); }
+      else if (!value) { j = run(s, run(s, j, (x) => x === 58), (x) => isWord(x) || x === 45); out.push({ v: s.slice(i, j), t: 'kw' }); }
+      else out.push({ v: ':', t: 'punct' });
+    } else if (!value && (c === 46 || c === 35) && (isAlpha(d) || d === 45)) { j = run(s, j, (x) => isWord(x) || x === 45); out.push({ v: s.slice(i, j), t: c === 46 ? 'type' : 'kw' }); }
+    else if (isAlpha(c) || c === 45) {
+      j = run(s, j, (x) => isWord(x) || x === 45);
+      const k = run(s, j, isBlank);
+      const prop = depth > 0 && !value && s[k] === ':' && (k + 1 >= n || isWs(s.charCodeAt(k + 1)));
+      out.push({ v: s.slice(i, j), t: prop ? 'key' : s[k] === '(' ? 'fn' : value ? 'num' : 'tag' });
+    } else if (c === 38) out.push({ v: '&', t: 'this' });
+    else out.push({ v: s[i], t: MARKS.has(c) ? 'punct' : undefined });
+    i = j;
+  }
+  return out;
+}
+
+// ---------- diff ----------
+
+/** Line by line: what was added and removed, each hunk's header and the files'. */
+function diff(s: string): Token[] {
+  const out: Token[] = [];
+  for (let i = 0; i < s.length;) {
+    const e = eol(s, i), v = s.slice(i, e);
+    if (v) out.push({ v, t: /^(\+\+\+|---|diff |index )/.test(v) ? 'comment' : v.startsWith('@@') ? 'param' : v[0] === '+' ? 'added' : v[0] === '-' ? 'removed' : undefined });
+    if (e < s.length) out.push({ v: '\n', t: 'ws' });
+    i = e + 1;
+  }
+  return out;
+}
+
 // ---------- marks, and all together ----------
 
 /**
@@ -418,7 +718,10 @@ function marks(s: string, toks: Token[]): Token[] {
   return out;
 }
 
-const SCAN: Record<Exclude<Lang, 'text'>, (s: string) => Token[]> = { json, sql, http, log, sh };
+const SCAN: Record<Exclude<Lang, 'text'>, (s: string) => Token[]> = {
+  json, sql, http, log, sh, yaml, xml, ini, docker, css, diff,
+  java: (s) => code(s, JAVA), kotlin: (s) => code(s, KOTLIN), ts: (s) => code(s, TS), go: (s) => code(s, GO), py: (s) => code(s, PY), c: (s) => code(s, C),
+};
 
 /** The text as tokens to colour; `format` re-indents JSON and SQL (whitespace only). Past CAP, plain text with its marks. */
 export function highlight(text: string, lang: Lang, format = false): Token[] {
@@ -454,4 +757,24 @@ export function langOf(text: string, type = ''): Lang {
   if (/json/i.test(type)) return 'json';
   const i = run(text, 0, isWs);
   return text[i] === '{' || text[i] === '[' ? 'json' : 'text';
+}
+
+const NAMED: Record<string, Lang> = {
+  json: 'json', jsonc: 'json', sql: 'sql', http: 'http', log: 'log', text: 'text', txt: 'text',
+  sh: 'sh', bash: 'sh', zsh: 'sh', shell: 'sh', console: 'sh', curl: 'sh', powershell: 'sh', ps1: 'sh', pwsh: 'sh', bat: 'sh', cmd: 'sh',
+  java: 'java', kotlin: 'kotlin', kt: 'kotlin', kts: 'kotlin', go: 'go', golang: 'go', py: 'py', python: 'py',
+  ts: 'ts', typescript: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', js: 'ts', javascript: 'ts', jsx: 'ts', mjs: 'ts', cjs: 'ts',
+  c: 'c', h: 'c', cpp: 'c', cc: 'c', hpp: 'c', 'c++': 'c', cs: 'c', csharp: 'c', rust: 'c', rs: 'c', swift: 'c', dart: 'c', scala: 'c', groovy: 'c', gradle: 'c', php: 'c',
+  yaml: 'yaml', yml: 'yaml', xml: 'xml', html: 'xml', htm: 'xml', svg: 'xml', xsd: 'xml', xhtml: 'xml', vue: 'xml',
+  properties: 'ini', ini: 'ini', env: 'ini', dotenv: 'ini', toml: 'ini', conf: 'ini', cfg: 'ini',
+  dockerfile: 'docker', docker: 'docker', containerfile: 'docker', css: 'css', scss: 'css', sass: 'css', less: 'css', diff: 'diff', patch: 'diff',
+};
+/** The language a fence names (```java, ```yml…), when Laru colours it. */
+export const langNamed = (name: string): Lang | undefined => (Object.hasOwn(NAMED, name.toLowerCase()) ? NAMED[name.toLowerCase()] : undefined);
+/** A file's language, by its extension or its name (`Dockerfile`, `.env.local`); plain text when Laru does not colour it. */
+export function langOfPath(path: string): Lang {
+  const base = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  if (base.startsWith('dockerfile') || base.endsWith('.dockerfile')) return 'docker';
+  if (base.startsWith('.env')) return 'ini';
+  return langNamed(base.slice(base.lastIndexOf('.') + 1)) ?? 'text';
 }

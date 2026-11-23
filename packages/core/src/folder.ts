@@ -16,7 +16,7 @@ export const DEFAULT_IGNORE = ['node_modules/', 'target/', 'build/', 'dist/', 'o
 export const BIG = 50 * 1024 * 1024;
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 /** A `.env` that is not an example: never hashed, archived or extracted, whatever the folder's own .gitignore says. */
-const SECRET_FILE = /(^|\/)\.env(\.(?!example$|sample$|template$)[^/]+)?$/;
+export const SECRET_FILE = /(^|\/)\.env(\.(?!example$|sample$|template$)[^/]+)?$/;
 
 export const shadowDir = (ws: Pick<Workspace, 'app'>, repo: string) => join(appHome(ws.app), 'shadow', `${repo}.git`);
 

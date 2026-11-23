@@ -2,7 +2,7 @@
 import type { Graph } from '../graph.ts';
 import type { Workspace } from '../workspace.ts';
 import { coverage, endpointOwner } from './coverage.ts';
-import { liveOf } from './live.ts';
+import { homesOf, liveOf } from './live.ts';
 import { owedLine, sheetNote } from './sheet.ts';
 import type { Row } from './piece.ts';
 import { anchorCovers, anchorResolver, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './store.ts';
@@ -76,9 +76,22 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Conventions inherited', lines: inherited },
       { title: 'Inside it', lines: kids },
       { title: 'Code anchored', lines: code },
+      { title: 'Where its code lives', lines: homesLines(g, p) },
       { title: 'Endpoints in its code', lines: eps },
     ],
   };
+}
+
+/** Each project a piece's code is in, with the services of it that hold that code. */
+function homesLines(g: Graph | null, p: Loaded): string[] {
+  if (!g || !p.anchors?.length) return [];
+  const h = homesOf(g, p.anchors);
+  return h.projects.map((r) => `- ${r}: ${h.services.filter((s) => `repo:${g.nodes.get(s)?.repo}` === r).join(', ') || 'no service of it'}`);
+}
+
+/** The documented features (modules and processes) whose code lives in a service or a project of the map. */
+export function featuresIn(k: Knowledge, g: Graph, id: string): Loaded[] {
+  return k.pieces.filter((p) => (p.type === 'module' || p.type === 'process') && p.anchors?.length && (({ services, projects }) => services.includes(id) || projects.includes(id))(homesOf(g, p.anchors)));
 }
 
 /** Pieces whose code anchors cover a file, innermost first. */

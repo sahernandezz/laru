@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addRepo, initWorkspace, knowledgeWrite, liveOf, loadGraph, loadKnowledge, refreshMap, serviceTests } from '../src/index.ts';
+import { addRepo, Graph, homesOf, initWorkspace, knowledgeWrite, liveOf, loadGraph, loadKnowledge, refreshMap, serviceTests } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('a module sheet reads its interfaces, variables, tables and tests from the code its anchors point at', async () => {
@@ -39,4 +39,17 @@ test('a flow lists its spec by name and line, and the places it records what the
   const live = liveOf(ws, k, null, k.byId.get('flow:pagar')!);
   assert.deepEqual(live.tests.map((t) => t.cases.map((c) => `${c.name}:${c.line}`)), [['paga con tarjeta:2', 'rechaza sin saldo:5']]);
   assert.deepEqual(live.deviations, [{ line: 3, text: 'acepta una tarjeta vencida' }]);
+});
+
+test('homesOf: the service whose folder holds an anchor, every service under a folder or a whole project, and their projects', () => {
+  const svc = (repo: string, name: string, dir: string) => ({ id: `svc:${name}`, type: 'service' as const, name, repo, attrs: { dir } });
+  const g = new Graph({ version: 1, app: 'vf', builtAt: '', repos: [], facts: [], nodes: [
+    { id: 'repo:vaultflow', type: 'repository', name: 'vaultflow' }, { id: 'repo:docs', type: 'repository', name: 'docs' },
+    svc('vaultflow', 'api-gateway', 'api-gateway'), svc('vaultflow', 'file-service', 'services/file-service'), svc('vaultflow', 'batch-service', 'services/batch-service'),
+  ] });
+  assert.deepEqual(homesOf(g, ['vaultflow:api-gateway/src/main/java/com/vaultflow/gateway/**']), { services: ['svc:api-gateway'], projects: ['repo:vaultflow'] });
+  assert.deepEqual(homesOf(g, ['vaultflow:services/**#FileService.upload']).services, ['svc:file-service', 'svc:batch-service'], 'a folder above two services holds both');
+  assert.deepEqual(homesOf(g, ['vaultflow:**']).services.length, 3, 'the whole project');
+  assert.deepEqual(homesOf(g, ['docs:guides/**']), { services: [], projects: ['repo:docs'] }, 'a project with no service still is one');
+  assert.deepEqual(homesOf(g, ['nowhere:x/**']), { services: [], projects: [] }, 'an anchor in no project of the map leads nowhere');
 });

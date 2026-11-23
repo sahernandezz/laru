@@ -4,7 +4,7 @@
  * documentation language; the content is written by whoever writes, in the workspace's language.
  */
 
-export const CONTAINERS = ['application', 'module', 'process', 'repository', 'service', 'datastore', 'external'] as const;
+export const CONTAINERS = ['application', 'module', 'process', 'project', 'service', 'datastore', 'external'] as const;
 export const FACETS = ['agreement', 'plan', 'decision', 'contract', 'data-model', 'convention', 'guide', 'test-plan', 'flow', 'scenario', 'architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary'] as const;
 export type ContainerType = (typeof CONTAINERS)[number];
 export type FacetType = (typeof FACETS)[number];
@@ -150,17 +150,19 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
       exceptions: [{ when: 'The card is declined', then: 'The order stays unpaid for 24 h and is then cancelled' }],
     } },
   },
-  repository: {
-    type: 'repository', prefix: 'repo', label: L('Repository', 'Repositorio'), question: L('What the code of this repository cannot say about itself', 'Lo que el código de este repositorio no dice de sí mismo'),
-    folder: 'repos', statuses: LIFECYCLE, livesIn: ['application'], anchors: 'no',
+  project: {
+    type: 'project', prefix: 'repo', label: L('Project', 'Proyecto'), question: L('What the code of this project cannot say about itself', 'Lo que el código de este proyecto no dice de sí mismo'),
+    // its id is the map's project (repo:<name>): Laru knows its services, its code and the features that live in it
+    folder: 'projects', statuses: LIFECYCLE, livesIn: ['application'], anchors: 'no',
     fields: [
-      { name: 'responsibility', label: L('Responsibility', 'Responsabilidad'), type: 'markdown', required: true, hint: 'Why this repository exists apart from the others.' },
-      { name: 'gotchas', label: L('Known traps', 'Trampas conocidas'), type: 'list', hint: 'What bites whoever works here for the first time.' },
+      { name: 'responsibility', label: L('Responsibility', 'Responsabilidad'), type: 'markdown', required: true, hint: 'Why this project exists apart from the others, and what it holds.' },
+      md('workflow', 'How to work in it', 'Cómo se trabaja en él', 'How it is built, started and tested on a machine: the commands, and what they need first (versions, services, variables).', 'Cómo se construye, se arranca y se prueba en una máquina: los comandos, y lo que necesitan antes (versiones, servicios, variables).', {}),
       md('config', 'Configuration and deployment', 'Configuración y despliegue', 'How it is configured and shipped: branches, pipelines, environments.', 'Cómo se configura y se despliega: ramas, pipelines, entornos.', {}),
       items('gates', 'Quality gates', 'Puertas de calidad', 'What must pass before a change lands: build, tests, lint, review.', 'Qué debe pasar antes de aceptar un cambio: build, pruebas, lint, revisión.', {}),
-      md('layers', 'Layers', 'Capas', 'When it is layered: its packages and what may depend on what (a fenced mermaid flowchart).', 'Si tiene capas: sus paquetes y qué puede depender de qué (un bloque mermaid flowchart).', { diagram: 'optional', kinds: ['packages'] }),
+      md('layers', 'Structure and layers', 'Estructura y capas', 'How its code is organised: its packages or folders and what may depend on what (a fenced mermaid flowchart).', 'Cómo está organizado su código: sus paquetes o carpetas y qué puede depender de qué (un bloque mermaid flowchart).', { diagram: 'optional', kinds: ['packages'] }),
+      { name: 'gotchas', label: L('Known traps', 'Trampas conocidas'), type: 'list', hint: 'What bites whoever works here for the first time.' },
     ],
-    example: { title: 'shop', status: 'active', summary: 'The back-end repository of the shop: every service that touches money lives here.', fields: { responsibility: 'Holds every service that touches money, so a security review covers one repository.', gotchas: ['Integration tests need Docker running'] } },
+    example: { title: 'shop', status: 'active', summary: 'The back end of the shop: every service that touches money lives here.', fields: { responsibility: 'Holds every service that touches money, so a security review covers one project.', workflow: '`./mvnw verify` builds it and runs its tests; the integration tests need Docker running.', gotchas: ['Integration tests need Docker running'] } },
   },
   service: {
     type: 'service', prefix: 'svc', label: L('Service', 'Servicio'), question: L('What the code of this service cannot say', 'Lo que el código de este servicio no dice'),
@@ -254,7 +256,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
   },
   convention: {
     type: 'convention', prefix: 'conv', label: L('Convention', 'Convención'), question: L('How is it done here?', '¿Cómo se hace aquí?'),
-    folder: 'conventions', statuses: LIFECYCLE, livesIn: ['application', 'module', 'repository'], stage: 'build', anchors: 'optional',
+    folder: 'conventions', statuses: LIFECYCLE, livesIn: ['application', 'module', 'project'], stage: 'build', anchors: 'optional',
     meta: [{ name: 'overrides', ref: ['conv:'], hint: 'A convention above that this one hardens or replaces in this branch.' }],
     fields: [
       { name: 'rule', label: L('Rule', 'Regla'), type: 'markdown', required: true, hint: 'The rule, in one or two sentences.' },
@@ -268,7 +270,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
   },
   guide: {
     type: 'guide', prefix: 'guide', label: L('Guide', 'Guía'), question: L('How do I do X here?', '¿Cómo hago X aquí?'),
-    folder: 'guides', statuses: LIFECYCLE, livesIn: ['application', 'repository'], stage: 'build', anchors: 'optional',
+    folder: 'guides', statuses: LIFECYCLE, livesIn: ['application', 'project'], stage: 'build', anchors: 'optional',
     fields: [
       { name: 'goal', label: L('Goal', 'Objetivo'), type: 'markdown', required: true, hint: 'What you can do once you have followed it.' },
       { name: 'steps', label: L('Steps', 'Pasos'), type: 'list', required: true, hint: 'In order, one action each.' },
@@ -297,12 +299,15 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
       { name: 'scenario', ref: ['scn:'], hint: 'The state it starts from: applied before it is played, once for every flow of a run that names it.' },
       { name: 'timeout', hint: 'How long it may run before it is cut: 30s, 2m, 1h (1 s to 2 h). Without it the runner\'s 5 minutes apply.' },
       { name: 'screen', hint: 'The size of its browser window, width x height in pixels: 1920x1080, 1366x768, 390x844 for a phone. The video is recorded at that size, whole. Without it, 1280x720. Set it when the app needs more room or is used on a phone, never with page.setViewportSize() in the spec (the video would stay 1280x720 and come out cut).' },
+      { name: 'device', hint: 'A phone it plays on instead of a browser: ios, android, or the name of a simulator or emulator of this machine (iPhone 17 Pro, laru-pixel). Its spec is then <slug>.maestro.yaml, played with Maestro: each Pasos row is a command or a runFlow with that label, in order; BASE_URL is the env\'s entrance as the phone reaches it, and a variant\'s data and the scenario\'s accounts (USER, PASSWORD, EMAIL) come as its variables. Laru boots the device when it is off and records its screen.' },
+      { name: 'app', hint: 'The native app to install on the device before it plays: a .app (iOS simulator) or .apk (Android emulator), as a workspace path or repo:path. Without it the flow opens the web in the phone\'s browser (openLink: ${BASE_URL}).' },
     ],
     fields: [
       { name: 'goal', label: L('Goal', 'Objetivo'), type: 'markdown', required: true, hint: 'What the journey proves.' },
       { name: 'actors', label: L('Actors', 'Actores'), type: 'list', required: true, hint: 'Who takes part.' },
       { name: 'preconditions', label: L('Preconditions', 'Precondiciones'), type: 'rows', hint: 'What exists before the journey: an account, a file. The spec makes each row in prepare(), before the story\'s first step; underneath (the API, a session) only when «Proven in» names a flow that walks that path on screen (its story plays its Steps, each step checking what the person sees), does not prepare that same data underneath itself and relies only on flows that do the same.', columns: [{ name: 'data', label: L('Data', 'Dato'), required: true }, { name: 'proven', label: L('Proven in', 'Probado en'), ref: ['flow:'] }] },
       { name: 'steps', label: L('Steps', 'Pasos'), type: 'rows', required: true, hint: 'The story, step by step: what a person does on screen and what they see there, the validations of each form it fills among them (empty, format, limits, permission, each checking the message shown; Type validation). These become the steps of the one recorded test, with no API call inside.', columns: [{ name: 'step', label: L('Step', 'Paso'), required: true }, { name: 'actor', label: L('Actor', 'Actor'), required: true }, { name: 'service', label: L('Service', 'Servicio'), ref: SERVICE }, { name: 'expected', label: L('Expected', 'Se espera'), required: true }, { name: 'kind', label: L('Type', 'Tipo'), enum: ['validation'] }] },
+      { name: 'variants', label: L('Variants', 'Variantes'), type: 'rows', hint: 'The same journey played again whole with other data, each a story of its own with its video and its result: a variant is not a step and not a fragment. Data: key: value pairs split by ;, which the spec reads as variant.data.<key>. Scenario: the state it starts from when it is not the flow\'s (scn:…), applied before it with its own session. The flow passes when every variant does.', columns: [{ name: 'variant', label: L('Variant', 'Variante'), required: true }, { name: 'what', label: L('What changes', 'Qué cambia'), required: true }, { name: 'data', label: L('Data', 'Datos') }, { name: 'scenario', label: L('Scenario', 'Escenario'), ref: ['scn:'] }, { name: 'expected', label: L('Expected', 'Se espera') }] },
       { name: 'validated', label: L('Validations in', 'Validaciones en'), type: 'refs', ref: ['flow:'], hint: 'The flows that hold the validation steps of the forms this story fills through a shared helper (sign-in, upload) and does not validate itself: each such form needs a flow here whose validation step, played on screen, fills it last itself, inline or with the function that fills it.' },
     ],
     example: { title: 'Return a paid order', status: 'active', summary: 'A customer returns a paid order and gets the money back.', meta: { needs: ['svc:shop-api'] }, fields: { goal: 'The money of a returned order goes back to the card.', actors: ['Customer'], preconditions: [{ data: 'A customer with a paid order' }], steps: [{ step: 'Open the order', actor: 'Customer', service: 'svc:shop-api', expected: 'The order shows as paid' }, { step: 'Ask for the return with no reason', actor: 'Customer', expected: 'The form says the reason is required', kind: 'validation' }, { step: 'Ask for the return', actor: 'Customer', service: 'svc:shop-api', expected: 'The return shows as pending' }] } },
@@ -317,13 +322,14 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
       { name: 'exclusive', hint: 'true when it needs a store that is empty, not only a fresh account: it runs alone, at the end of a run, restored from its snapshot. Without it a run seeds the scenario for each flow, with its own names, beside the others.' },
     ],
     fields: [
+      { name: 'steps', label: L('Preparation', 'Preparación'), type: 'rows', hint: 'What its setup does to get there, in order, one row each, in the words of whoever reads the scenario and not its code: who it registers and with what role, what it uploads or creates and for whom, what it waits for, and the service each goes through. With «Given» it says what applying it does; one that only `extends` has none.', columns: [{ name: 'step', label: L('Step', 'Paso'), required: true }, { name: 'service', label: L('Service', 'Servicio'), ref: SERVICE }] },
       { name: 'given', label: L('Given', 'Estado'), type: 'rows', required: true, hint: 'What is true once it is applied, one row each: the data, who can sign in, how an external answers.', columns: [{ name: 'kind', label: L('Kind', 'Clase'), required: true, enum: ['data', 'identity', 'mock', 'fault'] }, { name: 'what', label: L('What', 'Qué'), required: true }] },
       { name: 'mocks', label: L('Mocks', 'Mocks'), type: 'rows', hint: 'How each mocked dependency answers while it is applied.', columns: [{ name: 'service', label: L('Service', 'Servicio'), required: true }, { name: 'mode', label: L('Mode', 'Modo'), required: true, enum: ['contract', 'record', 'simulate', 'spy', 'script'] }] },
       { name: 'faults', label: L('Faults', 'Fallos'), type: 'rows', hint: 'Faults on an edge while it is applied: latency in ms, a status answered instead, a probability. On a mail or SMS mailbox the method is the stage (CONNECT, AUTH, MAIL, RCPT, DATA, DELIVERY, POST), the path the recipient and the code the provider\'s own.', columns: [{ name: 'service', label: L('Service', 'Servicio'), required: true }, { name: 'latency', label: L('Latency (ms)', 'Latencia (ms)') }, { name: 'status', label: L('Status', 'Estado HTTP') }, { name: 'p', label: L('Probability', 'Probabilidad') }, { name: 'method', label: L('Method or stage', 'Método o etapa') }, { name: 'path', label: L('Path or recipient', 'Ruta o destinatario') }, { name: 'code', label: L('Provider code', 'Código del proveedor') }] },
       { name: 'mailbox', label: L('Mailbox', 'Buzón'), type: 'rows', hint: 'What happens to the env\'s mailbox when it is applied: `clear` empties it; `inbound-sms` sends the app an incoming text once everything else is applied (detail: `+57300555…: STOP`, the number and the text).', columns: [{ name: 'action', label: L('Action', 'Acción'), required: true }, { name: 'detail', label: L('Detail', 'Detalle') }] },
       { name: 'restart', label: L('Restart', 'Reiniciar'), type: 'refs', ref: SERVICE, hint: 'Services that keep state in memory and are restarted when it is applied.' },
     ],
-    example: { title: 'A customer with a paid order', status: 'active', summary: 'One customer, one paid order, the card mocked.', meta: { needs: ['svc:shop-api'] }, fields: { given: [{ kind: 'identity', what: 'ana, a customer, signed in (password from vars.CUSTOMER_PASSWORD)' }, { kind: 'data', what: 'Order A-1042, paid with a card' }, { kind: 'mock', what: 'The card provider answers from its recordings' }], mocks: [{ service: 'stripe', mode: 'simulate' }] } },
+    example: { title: 'A customer with a paid order', status: 'active', summary: 'One customer, one paid order, the card mocked.', meta: { needs: ['svc:shop-api'] }, fields: { steps: [{ step: 'Registers ana, a customer', service: 'svc:shop-api' }, { step: 'Ana orders a book and pays it with the test card', service: 'svc:shop-api' }], given: [{ kind: 'identity', what: 'ana, a customer, signed in (password from vars.CUSTOMER_PASSWORD)' }, { kind: 'data', what: 'Order A-1042, paid with a card' }, { kind: 'mock', what: 'The card provider answers from its recordings' }], mocks: [{ service: 'stripe', mode: 'simulate' }] } },
   },
   architecture: {
     type: 'architecture', prefix: 'arch', label: L('Architecture', 'Arquitectura'), question: L('How is it built, and why in that shape?', '¿Cómo está construido y por qué con esa forma?'),
@@ -338,7 +344,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
   },
   versioning: {
     type: 'versioning', prefix: 'ver', label: L('Versioning', 'Versionamiento'), question: L('How do branches, versions and releases work here?', '¿Cómo funcionan aquí las ramas, las versiones y las entregas?'),
-    folder: 'versioning', statuses: LIFECYCLE, expects: ['relates_to'], livesIn: ['application', 'repository'], stage: 'build', anchors: 'no',
+    folder: 'versioning', statuses: LIFECYCLE, expects: ['relates_to'], livesIn: ['application', 'project'], stage: 'build', anchors: 'no',
     fields: [
       table('branches', 'Branch strategy', 'Estrategia de ramas', 'Each kind of branch: its pattern, what it is for, where it starts and how long it lives. Laru reads the live branches from git and checks them against this table.', 'Cada tipo de rama: su patrón, para qué sirve, de dónde sale y cuánto vive. Laru lee las ramas vivas de git y las contrasta con esta tabla.', [col('pattern', 'Pattern', 'Patrón', { required: true }), col('purpose', 'Purpose', 'Para qué', { required: true }), col('from', 'Starts from', 'Sale de'), col('lifetime', 'Lifetime', 'Vida máxima')], { required: true }),
       md('graph', 'Branches and releases', 'Ramas y entregas', 'The strategy drawn (a fenced mermaid gitGraph block): where each kind of branch starts and merges, where a release is tagged and how an urgent fix goes back.', 'La estrategia dibujada (un bloque mermaid gitGraph): de dónde sale y adónde vuelve cada tipo de rama, dónde se etiqueta una entrega y cómo regresa un arreglo urgente.', { required: true, diagram: 'required', kinds: ['versioning'] }),
@@ -347,11 +353,11 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
       md('changelog', 'Changelog', 'Changelog', 'Where changes are recorded and who writes them.', 'Dónde se anotan los cambios y quién los escribe.', { required: true }),
       md('support', 'Compatibility and support', 'Compatibilidad y soporte', 'Which versions are supported and for how long.', 'Qué versiones se soportan y por cuánto tiempo.', {}),
     ],
-    example: { title: 'Shop versioning', status: 'active', summary: 'Trunk-based branches and semantic versions for every repository.', relations: { relates_to: ['svc:shop-api'] }, fields: { branches: [{ pattern: 'main', purpose: 'Always releasable', from: '-', lifetime: 'permanent' }, { pattern: 'feature/*', purpose: 'One change', from: 'main', lifetime: '5 days' }], graph: '```mermaid\n---\ntitle: Shop branches\n---\ngitGraph\n  commit id: "start"\n  branch feature/returns\n  commit id: "partial returns"\n  checkout main\n  merge feature/returns tag: "v1.4.0"\n  branch hotfix/refund\n  commit id: "refund rounding"\n  checkout main\n  merge hotfix/refund tag: "v1.4.1"\n```', numbering: 'Semantic: a breaking API change bumps the major.', releases: 'A tag vX.Y.Z on main publishes the images.', changelog: 'CHANGELOG.md, written in the pull request.' } },
+    example: { title: 'Shop versioning', status: 'active', summary: 'Trunk-based branches and semantic versions for every project.', relations: { relates_to: ['svc:shop-api'] }, fields: { branches: [{ pattern: 'main', purpose: 'Always releasable', from: '-', lifetime: 'permanent' }, { pattern: 'feature/*', purpose: 'One change', from: 'main', lifetime: '5 days' }], graph: '```mermaid\n---\ntitle: Shop branches\n---\ngitGraph\n  commit id: "start"\n  branch feature/returns\n  commit id: "partial returns"\n  checkout main\n  merge feature/returns tag: "v1.4.0"\n  branch hotfix/refund\n  commit id: "refund rounding"\n  checkout main\n  merge hotfix/refund tag: "v1.4.1"\n```', numbering: 'Semantic: a breaking API change bumps the major.', releases: 'A tag vX.Y.Z on main publishes the images.', changelog: 'CHANGELOG.md, written in the pull request.' } },
   },
   artifact: {
     type: 'artifact', prefix: 'artifact', label: L('Artifact', 'Artefacto'), question: L('What does it publish for others to consume, and how?', '¿Qué publica para que otros lo consuman y cómo?'),
-    folder: 'artifacts', statuses: LIFECYCLE, livesIn: ['application', 'module', 'repository'], stage: 'build', anchors: 'optional',
+    folder: 'artifacts', statuses: LIFECYCLE, livesIn: ['application', 'module', 'project'], stage: 'build', anchors: 'optional',
     fields: [
       md('overview', 'What it is and what it solves', 'Qué es y qué resuelve', 'What it publishes (a library, a container image, a package, a reusable pipeline, a shared schema), for whom, and what it does NOT solve.', 'Qué publica (una librería, una imagen de contenedor, un paquete, un pipeline reutilizable, un esquema compartido), para quién y qué NO resuelve.', { required: true }),
       md('consumption', 'How it is consumed', 'Cómo se consume', 'The exact coordinate (group, name, version), the registry it lives in, and the smallest usage example.', 'La coordenada exacta (grupo, nombre, versión), el registro donde vive y el ejemplo de uso más pequeño.', { required: true }),
@@ -368,7 +374,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
   },
   stack: {
     type: 'stack', prefix: 'stack', label: L('Stack', 'Stack'), question: L('Which technologies does it run on, and how are they kept up to date?', '¿Sobre qué tecnologías corre y cómo se mantienen al día?'),
-    folder: 'stacks', statuses: LIFECYCLE, livesIn: ['application', 'repository'], stage: 'build', anchors: 'no',
+    folder: 'stacks', statuses: LIFECYCLE, livesIn: ['application', 'project'], stage: 'build', anchors: 'no',
     fields: [
       md('overview', 'Summary', 'Resumen', 'The stack in a paragraph. Versions are extracted from the repos.', 'El stack en un párrafo. Las versiones se extraen de los repos.', { required: true }),
       table('critical', 'Critical dependencies', 'Dependencias críticas', 'What the application cannot live without and why.', 'Sin qué no puede vivir la aplicación y por qué.', [col('dependency', 'Dependency', 'Dependencia', { required: true }), col('why', 'Why', 'Por qué')], {}),
@@ -432,7 +438,7 @@ const SUGGESTED: Record<PieceType, string[]> = {
   application: ['c4-context', 'c4-container', 'value-stream', 'c4-landscape'],
   module: ['c4-component', 'c4-container', 'process', 'sequence', 'data-flow'],
   process: ['process', 'sequence', 'state', 'value-stream'],
-  repository: ['packages', 'c4-component'],
+  project: ['packages', 'c4-component'],
   service: ['c4-component', 'integration', 'sequence', 'data-flow', 'state'],
   datastore: ['data-model', 'data-flow'],
   external: ['integration', 'sequence', 'c4-context'],

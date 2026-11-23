@@ -2,21 +2,22 @@
 import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
 import { toast } from './components/ui.tsx';
 import { apiUrlFor, queryOf, wsOf } from './lib/route.ts';
-import type { Impact, TopicContract, LiveData, OwedItem, SheetNote, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
+import type { CodeReview, DiffLine, FileDiff, Impact, TopicContract, LiveData, OwedItem, SheetNote, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
 import type { Mounted, Fidelity, Applied, Scenario, ScenarioState, Shown, Address, Admission, Browse, Column, Connection, DestroyReport, DiskReport, EnvEvent, EnvSpec, PruneReport, EnvStatus, FaultRule, Filter, FlowSpec, kafka, Level, MockContract, MockOperation, MockSpec, mongo, rabbit, redis, RowUpdate, ServiceStatus, storage, Store, Table, TapRoute, TapRules, TrafficRecord, VarIssue, VarRow, WorkspacesDisk } from '@laru/runtime';
-import type { Exchange, FlowLast, KafkaLine, LogLine, RunInfo, RunnerEvent, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace } from '@laru/trace';
+import type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace } from '@laru/trace';
 import { tr } from './lib/i18n.ts';
 type S3Entry = storage.S3Entry;
 
 export type { Impact, TopicContract, Fact, Finding, FindingType, Issue, MapNode, PieceType, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult };
 export type { Mounted, Address, Admission, Browse, Column, DestroyReport, DiskReport, EnvEvent, PruneReport, FaultRule, Filter, Level, MockSpec, RowUpdate, ServiceStatus, Table, TapRoute, TrafficRecord, VarIssue, VarRow, WorkspacesDisk };
-export type { Exchange, FlowLast, KafkaLine, LogLine, RunInfo, RunnerEvent, S3Entry, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace };
+export type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, S3Entry, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace };
 export type { MockContract, MockOperation };
 export type { Fidelity, Scenario, ScenarioState };
 export type { FidelityRow, Verdict } from '@laru/runtime';
 /** What the service answers about scenarios: nobody's password in the identities, ever. */
 export type AppliedShown = Shown<Applied>;
 /** A scenario on an env, as the service lists it. */
+/** `source`: its setup's text, a password written in it as a literal masked by the service. */
 export interface ScenarioRow extends Scenario { state: Shown<ScenarioState> | null }
 export interface ScenariosData { applied: { slug: string; at: string } | null; scenarios: ScenarioRow[] }
 export type StoreInfo = Store & { conn: Connection };
@@ -26,8 +27,9 @@ export interface JointProposal { name: string; members: Array<{ repo: string; en
 interface Side { count: number; statuses: number[]; p50?: number }
 export interface Comparison { exchanges: Array<{ flow: string; from: string; to: string; label: string; a?: Side; b?: Side }>; steps: { a: Record<string, string[]>; b: Record<string, string[]> } }
 export type Shape = NonNullable<ReturnType<typeof knowledgeShape>>;
-export type DocPiece = Omit<Loaded, 'source'> & { freshness: Freshness; coverage?: StageCoverage[]; note: DocNote; sheet?: SheetNote };
-export type { DocNote, LiveData, OwedItem, SheetNote };
+/** `homes`: the services and projects its anchored code lives in, as the map says (map ids). */
+export type DocPiece = Omit<Loaded, 'source'> & { freshness: Freshness; coverage?: StageCoverage[]; note: DocNote; sheet?: SheetNote; homes?: { services: string[]; projects: string[] } };
+export type { CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, SheetNote };
 export interface DerivedInfo { id: string; kind: string; title: string }
 export interface StandardData { lang: 'en' | 'es'; types: Shape[] }
 export interface KnowledgeData { lang: 'en' | 'es'; issues: FileIssue[]; shapes: Record<PieceType, Shape>; containers: string[]; conventions: Record<string, ConventionResult>; pieces: DocPiece[] }

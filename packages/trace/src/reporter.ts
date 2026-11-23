@@ -59,7 +59,8 @@ export default class LaruReporter implements Reporter {
     // The spec file, not where test() was called: a story() is declared inside @laru/flow.
     let suite: Suite | undefined = test.parent;
     while (suite && suite.type !== 'file') suite = suite.parent;
-    write({ e: 'test-begin', t: Date.now(), test: test.id, title: test.title, file: suite?.location?.file ?? test.location.file, story: test.tags.includes('@story') });
+    const variant = test.annotations.find((a) => a.type === 'variant')?.description;
+    write({ e: 'test-begin', t: Date.now(), test: test.id, title: test.title, file: suite?.location?.file ?? test.location.file, story: test.tags.includes('@story'), ...(variant ? { variant } : {}) });
   }
 
   onStepBegin(test: TestCase, _r: TestResult, step: TestStep) {
@@ -70,7 +71,8 @@ export default class LaruReporter implements Reporter {
     const action = actionOf(test.id, step);
     if (action) return write(action);
     if (step.category !== 'test.step' || step.parent) return;
-    write({ e: 'step-end', t: Date.now(), test: test.id, title: step.title, t0: step.startTime.getTime(), status: step.error ? 'failed' : 'passed', error: firstLine(step.error?.message) });
+    // a step that failed on a known deviation (a soft check marked `// app:`) says so: the play's failure is the first one that did not
+    write({ e: 'step-end', t: Date.now(), test: test.id, title: step.title, t0: step.startTime.getTime(), status: step.error ? 'failed' : 'passed', error: firstLine(step.error?.message), ...(step.error && onKnownDeviation(step.error) ? { known: true } : {}) });
   }
 
   /** Why a test was cut, in the words the interface shows: the limit it ran under, and where that comes from. */

@@ -112,7 +112,7 @@ export function RouteStrip({ way, at, reply, names }: { way: Exchange[]; at: num
           {i > 0 && <span className={`rs-wire${i - 1 < at ? ' past' : i - 1 === at ? ' now' : ''}${i - 1 === at && way[at].ok === false ? ' bad' : ''}`}>
             {i - 1 === at && <i className={`rs-packet${reply ? ' back' : ''}${answered && !reply ? ' round' : ''}`} />}
           </span>}
-          <span className={`rs-node${i === at || i === at + 1 ? ' on' : ''}`}>{name(p)}</span>
+          <span className={`rs-node${i === at || i === at + 1 ? ' on' : ''}`} title={name(p)}>{name(p)}</span>
         </Fragment>
       ))}
     </div>

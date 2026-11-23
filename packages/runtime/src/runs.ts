@@ -23,7 +23,8 @@ import { envDir, envMasker, envProjects, envUrl, flowProjects, forgetValues, isI
 import { appendRunnerFile, readRunnerFile, RESULTS, runnerFile, runnerFiles } from './runner-file.ts';
 import { applyPlan, applyScenario, isExclusive, ScenarioConfirm, seedScenario } from './scenarios.ts';
 import { behaviorDrift } from './behavior.ts';
-import { status, up } from './up.ts';
+import { entranceOf, status, up } from './up.ts';
+import { deviceFor, install, playOnPhone, reachHost } from './mobile.ts';
 import { flowsVars, injection } from './vault.ts';
 import { urlJournal, urlTap, type BrowserLogLine } from './urlenv.ts';
 import type { BrowserHit } from '@laru/trace';
@@ -36,17 +37,47 @@ export const runDir = (ws: Workspace, id: string) => { if (!NAME.test(id)) throw
 /** Where a run keeps one flow's evidence. */
 export const flowDir = (ws: Workspace, id: string, slug: string) => { if (!NAME.test(slug)) throw new Error(`no flow ${JSON.stringify(slug)}`); return join(runDir(ws, id), 'flows', slug); };
 
-export interface FlowSpec { slug: string; id: string; title: string; spec: string; dir: string; exists: boolean; steps: Row[]; needs: string[]; /** the scenario it starts from */ scenario?: string; /** its time limit (`timeout` in flow.md), in ms */ timeoutMs?: number; /** its browser window (`screen` in flow.md) */ screen?: { width: number; height: number } }
+/**
+ * A variant of a flow: its name, the data the spec reads as `variant.data` (`carpeta: Informes; nivel: 2`) and, when it
+ * is not the flow's, the scenario it starts from.
+ */
+export interface Variant { name: string; data: Record<string, string>; scenario?: string; /** its «Qué cambia» and «Se espera», as written */ what?: string; expected?: string }
+/** A flow's Variantes rows, as the runner hands them to its spec: each one's name, its Datos split into keys and values, its Escenario. */
+export const variantsOf = (rows: Row[]): Variant[] => rows.filter((r) => String(r.variant ?? '').trim()).map((r) => {
+  const scenario = /scn:[\w-]+/.exec(String(r.scenario ?? ''))?.[0];
+  return {
+    name: String(r.variant).trim(),
+    data: Object.fromEntries(String(r.data ?? '').split(';').map((x) => /^\s*([^:=]+?)\s*[:=]\s*(.*?)\s*$/.exec(x)).filter((m): m is RegExpExecArray => Boolean(m)).map((m) => [m[1], m[2]])),
+    ...(scenario ? { scenario } : {}),
+    ...(String(r.what ?? '').trim() ? { what: String(r.what).trim() } : {}),
+    ...(String(r.expected ?? '').trim() ? { expected: String(r.expected).trim() } : {}),
+  };
+});
+/**
+ * The flows as the runner plays them: whole, or a flow with Variantes in parts. A variant that starts from a scenario
+ * (its own, else the flow's) is a part of its own, so the scenario is seeded or applied again for it alone: a story
+ * changes what its scenario left (Ana's password, a file moved), and the next variant would start from that. The
+ * variants that start from none play together.
+ */
+export const partsOf = (flows: FlowSpec[]): FlowSpec[] => flows.flatMap((f) => {
+  if (!f.variants?.length) return [f];
+  const scn = (v: Variant) => v.scenario ?? f.scenario;
+  const none = f.variants.filter((v) => !scn(v));
+  return [...(none.length ? [{ ...f, scenario: undefined, variants: none }] : []), ...f.variants.filter((v) => scn(v)).map((v) => ({ ...f, scenario: scn(v), variants: [v] }))];
+});
+
+export interface FlowSpec { slug: string; id: string; title: string; spec: string; dir: string; exists: boolean; steps: Row[]; needs: string[]; /** the phone it plays on (ios, android, a device's name): its spec is then Maestro's */ device?: string; /** the native app installed before it plays */ app?: string; /** the scenario it starts from */ scenario?: string; /** its time limit (`timeout` in flow.md), in ms */ timeoutMs?: number; /** its browser window (`screen` in flow.md) */ screen?: { width: number; height: number }; /** its Variantes: the story played again whole with each one's data */ variants?: Variant[] }
 
 /** Every flow of the documentation with the spec that plays it (`<flow dir>/<slug>.spec.ts`). */
 export function listFlows(ws: Workspace): FlowSpec[] {
   return loadKnowledge(ws).pieces.filter((p) => p.type === 'flow').map((p) => {
     const slug = p.id.replace(/^flow:/, '');
-    const spec = join(p.dir, `${slug}.spec.ts`);
+    const device = p.meta?.device ? String(p.meta.device) : undefined, app = p.meta?.app ? String(p.meta.app) : undefined;
+    const spec = join(p.dir, `${slug}${device ? '.maestro.yaml' : '.spec.ts'}`);
     const needs = p.meta?.needs;
     const scenario = p.meta?.scenario;
     const limit = parseLimit(p.meta?.timeout), screen = parseScreen(p.meta?.screen);
-    return { slug, id: p.id, title: p.title, spec, dir: p.dir, exists: existsSync(join(ws.root, spec)), steps: (p.fields.steps ?? []) as Row[], needs: Array.isArray(needs) ? needs : needs ? [needs] : [], ...(scenario ? { scenario: String(Array.isArray(scenario) ? scenario[0] : scenario) } : {}), ...(limit ? { timeoutMs: limit } : {}), ...(screen ? { screen } : {}) };
+    return { slug, id: p.id, title: p.title, spec, dir: p.dir, exists: existsSync(join(ws.root, spec)), ...(device ? { device } : {}), ...(app ? { app } : {}), steps: (p.fields.steps ?? []) as Row[], needs: Array.isArray(needs) ? needs : needs ? [needs] : [], ...(scenario ? { scenario: String(Array.isArray(scenario) ? scenario[0] : scenario) } : {}), ...(limit ? { timeoutMs: limit } : {}), ...(screen ? { screen } : {}), ...(variantsOf((p.fields.variants ?? []) as Row[]).length ? { variants: variantsOf(p.fields.variants as Row[]) } : {}) };
   }).sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
@@ -89,14 +120,14 @@ export function readTrace(ws: Workspace, id: string, slug: string): Trace | null
   return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Trace) : null;
 }
 
-/** Every trace of a run: each flow's story and its short cases. */
+/** Every trace of a run: each flow's story and its other variants. */
 export function runTraces(ws: Workspace, id: string): Trace[] {
   const r = readRun(ws, id);
   return Object.keys(r?.results ?? {}).flatMap((slug) => {
     const story = readTrace(ws, id, slug);
-    const f = join(flowDir(ws, id, slug), 'cases.json');
-    const cases = existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Trace[]) : [];
-    return [...(story ? [{ ...story, story: story.story ?? true }] : []), ...cases];
+    const f = join(flowDir(ws, id, slug), 'variants.json');
+    const variants = existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Trace[]) : [];
+    return [...(story ? [{ ...story, story: story.story ?? true }] : []), ...variants];
   });
 }
 
@@ -264,14 +295,14 @@ export function failedFlows(ws: Workspace, env?: string): string[] {
   return [...last].filter(([f, st]) => (st === 'failed' || st === 'error') && have.has(f)).map(([f]) => f).sort();
 }
 
-/** The story and cases of the last run that played a flow (not an error, not a cached reuse). */
+/** The story and the other variants of the last run that played a flow (not an error, not a cached reuse). */
 function lastTraces(ws: Workspace, slug: string): Trace[] {
   const idx = join(runsDir(ws), 'index.jsonl');
   if (!existsSync(idx)) return [];
   const r = readFileSync(idx, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { run: string; flow: string; status: string }).filter((x) => x.flow === slug && (x.status === 'passed' || x.status === 'failed')).at(-1);
   if (!r) return [];
   const read = (f: string) => { try { return JSON.parse(readFileSync(join(runDir(ws, r.run), 'flows', slug, f), 'utf8')); } catch { return undefined; } };
-  return [...(read('trace.json') ? [read('trace.json') as Trace] : []), ...((read('cases.json') ?? []) as Trace[])];
+  return [...(read('trace.json') ? [read('trace.json') as Trace] : []), ...((read('variants.json') ?? []) as Trace[])];
 }
 
 /**
@@ -414,7 +445,7 @@ export async function confirmRun(ws: Workspace, o: Pick<RunOptions, 'env' | 'flo
   const all = listFlows(ws);
   const picked = o.flows?.length ? all.filter((f) => o.flows!.includes(f.slug) || o.flows!.includes(f.id)) : all;
   // only an exclusive scenario is restored (and loses the rows of today); the others are seeded beside what is there, and nothing is asked
-  const scns = [...new Set(picked.filter((f) => f.exists && f.scenario && isExclusive(ws, f.scenario)).map((f) => f.scenario!))];
+  const scns = [...new Set(partsOf(picked).filter((f) => f.exists && f.scenario && isExclusive(ws, f.scenario)).map((f) => f.scenario!))];
   if (!scns.length) return;
   const ready = (await status(ws, o.env)).state === 'ready';
   const said = ready ? await Promise.all(scns.map(async (s) => `${s}: ${(await applyPlan(ws, s, { env: o.env })).text}`))
@@ -461,7 +492,11 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   // An env by URL is the whole app at that address, whichever projects make it; its data live where it does, so no
   // scenario is put in them and a flow that starts from one is reported, not played.
   const byUrl = envUrl(ws, o.env);
-  if (byUrl) for (const f of picked.filter((x) => x.scenario)) { run.results[f.slug] = { status: 'error' }; run.error = [run.error, `${f.slug} starts from ${f.scenario}, and ${o.env} is the app at ${byUrl}, whose data Laru cannot put a scenario in`].filter(Boolean).join('. '); }
+  if (byUrl) for (const f of picked) {
+    // the flow's own scenario, or one its variants start from
+    const scns = [...new Set(partsOf([f]).flatMap((x) => (x.scenario ? [x.scenario] : [])))];
+    if (scns.length) { run.results[f.slug] = { status: 'error' }; run.error = [run.error, `${f.slug} starts from ${scns.join(', ')}, and ${o.env} is the app at ${byUrl}, whose data Laru cannot put a scenario in`].filter(Boolean).join('. '); }
+  }
   if (byUrl && picked.every((f) => run.results[f.slug])) { run.status = 'error'; run.phase = 'done'; run.endedAt = new Date().toISOString(); save(); return run; }
   if (ws.repos.length > 1 && !byUrl) {
     const has = (() => { try { return envProjects(ws, o.env); } catch { return []; } })();
@@ -503,15 +538,22 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       // whatever else is playing.
       // Known limit: a runner per scenario flow (a few seconds each); one per scenario when its flows no longer share what
       // they change. A setup played again between them shows as an unknown participant at the edge of a window.
-      const plain = toRun.filter((f) => !f.scenario), withScenario = toRun.filter((f) => f.scenario).sort((a, b) => a.scenario!.localeCompare(b.scenario!));
+      // a flow whose variants start from other scenarios plays as one part per scenario, each with its own variants
+      const parts = partsOf(toRun);
+      // a flow on a phone plays on its device, after the browser's, one at a time: a device plays one flow at once
+      const phone = parts.filter((f) => f.device), web = parts.filter((f) => !f.device);
+      const plain = web.filter((f) => !f.scenario), withScenario = web.filter((f) => f.scenario).sort((a, b) => a.scenario!.localeCompare(b.scenario!));
       const exclusive = withScenario.filter((f) => isExclusive(ws, f.scenario!)), seeded = withScenario.filter((f) => !isExclusive(ws, f.scenario!));
       if (o.ephemeral && exclusive.length) throw new Error(`${[...new Set(exclusive.map((f) => f.scenario))].join(', ')}: an exclusive scenario applies on a persistent env; run these flows without --ephemeral`);
       const shards = splitFlows(ws, plain, plain.length > 1 ? await workersFor(o.workers) : 1);
-      const units = [...shards.map((flows) => ({ scn: '', seed: false, flows })), ...seeded.map((f) => ({ scn: f.scenario!, seed: true, flows: [f] })), ...exclusive.map((f) => ({ scn: f.scenario!, seed: false, flows: [f] }))];
+      const units: Array<{ scn: string; seed: boolean; flows: FlowSpec[]; phone?: boolean }> = [...shards.map((flows) => ({ scn: '', seed: false, flows })), ...seeded.map((f) => ({ scn: f.scenario!, seed: true, flows: [f] })), ...exclusive.map((f) => ({ scn: f.scenario!, seed: false, flows: [f] })),
+        ...phone.map((f) => ({ scn: f.scenario ?? '', seed: Boolean(f.scenario && !isExclusive(ws, f.scenario)), flows: [f], phone: true }))];
       const perFlow = loadEnvSpec(ws, o.env).join ? baseUrls(ws, o.env, runLabel, toRun, graph?.map ?? null) : {};
       // each flow's own limit (`timeout` in flow.md), keyed by its spec file's name; a flow with none keeps KS_TIMEOUT_MS
       const limits = Object.fromEntries(toRun.filter((f) => f.timeoutMs).map((f) => [f.slug, f.timeoutMs]));
       const screens = Object.fromEntries(toRun.filter((f) => f.screen).map((f) => [f.slug, f.screen]));
+      // each runner's variants, keyed by its spec's name: its story is played once for each, whole, with the scenario that runner applies
+      const variantsOfUnit = (u: (typeof units)[number]) => Object.fromEntries(u.flows.filter((f) => f.variants?.length).map((f) => [f.slug, f.variants]));
       let masker = withFields(envMasker(ws, o.env, runLabel));
       // the runner can swap these two for links while it plays: they are only ever appended to through appendRunnerFile
       const out = join(dir, 'out');
@@ -539,18 +581,21 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       });
       let exit = 0;
       const play = async (i: number, u: (typeof units)[number]) => {
-        let given = '';
+        let given = '', ids: Array<{ name: string; username?: string; email?: string; password?: string }> = [];
         if (u.scn && u.seed) {
           log(`laru: seeding ${u.scn} for ${u.flows[0].slug}\n`);
           const a = await seedScenario(ws, u.scn, { env: o.env, run: runLabel, as: `${id}-seed${i}`, out: join(dir, 'seed', String(i)) });
           rmSync(join(dir, 'seed', String(i)), { recursive: true, force: true });
+          ids = a.identities;
           given = `KS_SCENARIO_JSON=${JSON.stringify({ scenario: u.scn, identities: a.identities })}\n`;
         } else if (u.scn) {
           log(`laru: applying ${u.scn} for ${u.flows.map((f) => f.slug).join(', ')}\n`);
           const a = await applyScenario(ws, u.scn, { env: o.env, confirm: true }); // said yes in `confirmRun`, or the env keeps nothing
+          ids = a.identities;
           given = `KS_SCENARIO_JSON=${JSON.stringify({ scenario: u.scn, identities: a.identities })}\n`;
         }
-        const runner = await startRunner(ws, o.env, runLabel, id, out, join(dir, `.runner-${i}.env`), `KS_RUN=${id}\nKS_BASE_URL=${baseUrl(ws, o.env, runLabel)}\n${Object.keys(perFlow).length ? `KS_BASE_URLS_JSON=${JSON.stringify(perFlow)}\n` : ''}${Object.keys(limits).length ? `KS_FLOW_TIMEOUTS_JSON=${JSON.stringify(limits)}\n` : ''}${Object.keys(screens).length ? `KS_FLOW_SCREENS_JSON=${JSON.stringify(screens)}\n` : ''}KS_FLOW_VARS_JSON=${JSON.stringify(await flowsVars(ws))}\nKS_RETRIES=${o.retries ?? 0}\n${hold ? `KS_STEP_HOLD_MS=${hold}\n` : ''}${pace !== undefined ? `KS_STORY_PACE_MS=${pace}\n` : ''}${o.pwTrace ? 'KS_PW_TRACE=1\n' : ''}KS_EVENTS=/ks/out/events-${i}.jsonl\n${i ? `KS_RESULTS=/ks/out/results-${i}\nKS_SHARD=${i}\n` : ''}${byUrl ? URL_RUNNER(i) : ''}${given}`, u.flows.map((f) => f.spec));
+        if (u.phone) { exit = Math.max(exit, await onPhone(i, u.flows[0], ids)); return; }
+        const runner = await startRunner(ws, o.env, runLabel, id, out, join(dir, `.runner-${i}.env`), `KS_RUN=${id}\nKS_BASE_URL=${baseUrl(ws, o.env, runLabel)}\n${Object.keys(perFlow).length ? `KS_BASE_URLS_JSON=${JSON.stringify(perFlow)}\n` : ''}${Object.keys(limits).length ? `KS_FLOW_TIMEOUTS_JSON=${JSON.stringify(limits)}\n` : ''}${Object.keys(screens).length ? `KS_FLOW_SCREENS_JSON=${JSON.stringify(screens)}\n` : ''}${Object.keys(variantsOfUnit(u)).length ? `KS_VARIANTS_JSON=${JSON.stringify(variantsOfUnit(u))}\n` : ''}KS_FLOW_VARS_JSON=${JSON.stringify(await flowsVars(ws))}\nKS_RETRIES=${o.retries ?? 0}\n${hold ? `KS_STEP_HOLD_MS=${hold}\n` : ''}${pace !== undefined ? `KS_STORY_PACE_MS=${pace}\n` : ''}${o.pwTrace ? 'KS_PW_TRACE=1\n' : ''}KS_EVENTS=/ks/out/events-${i}.jsonl\n${i ? `KS_RESULTS=/ks/out/results-${i}\nKS_SHARD=${i}\n` : ''}${byUrl ? URL_RUNNER(i) : ''}${given}`, u.flows.map((f) => f.spec));
         runners.add(runner);
         const [raw] = await dockerJson<any[]>(['inspect', runner]);
         runnerIps[i] = Object.values(raw.NetworkSettings?.Networks ?? {}).map((n: any) => n.IPAddress).find(Boolean) ?? '';
@@ -561,15 +606,52 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         await docker(['rm', '-f', runner]).catch(() => undefined);
         runners.delete(runner);
       };
+      /**
+       * A flow on its phone: the device ready (booted when off), its app installed when it names one, the env's entrance
+       * reachable from it, then each play (its story, or each variant) with BASE_URL, the scenario's accounts and the
+       * variant's data as Maestro's variables.
+       */
+      const onPhone = async (i: number, f: FlowSpec, ids: Array<{ username?: string; email?: string; password?: string }>) => {
+        const entrance = (byUrl ?? await entranceOf(ws, o.env)).replace(/\/$/, '');
+        // the scenario's accounts by number (USER_2…), the first as USER, PASSWORD and EMAIL
+        const accounts = Object.fromEntries(ids.flatMap((a, k) => {
+          const n = k ? `_${k + 1}` : '';
+          return [[`USER${n}`, a.username ?? a.email], [`PASSWORD${n}`, a.password], [`EMAIL${n}`, a.email]].filter((x): x is [string, string] => Boolean(x[1]));
+        }));
+        // `device: ios, android`: the whole story on each phone, each phone a play of its own (named like a variant)
+        const wants = f.device!.split(/\s*,\s*/).filter(Boolean);
+        let code = 0;
+        for (const [d, want] of wants.entries()) {
+          const device = await deviceFor(want, log);
+          log(`laru: ${f.slug} plays on ${device.name} (${device.platform})\n`);
+          if (f.app) {
+            const [repo, rest] = f.app.includes(':') ? [f.app.slice(0, f.app.indexOf(':')), f.app.slice(f.app.indexOf(':') + 1)] : ['', f.app];
+            const app = repo && ws.checkouts[repo] ? join(ws.checkouts[repo], rest) : join(ws.root, f.app);
+            log(`laru: installing ${f.app} on ${device.name}\n`);
+            await install(device, app);
+          }
+          await reachHost(device, entrance);
+          const plays = (f.variants?.length ? f.variants : [undefined]).map((v, k) => {
+            const name = [v?.name, wants.length > 1 ? device.name : undefined].filter(Boolean).join(' · ');
+            return {
+              test: `${f.slug}-${i}-${d}-${k}`, title: name ? `${f.title} · ${name}` : f.title, ...(name ? { variant: name } : {}),
+              yaml: join(ws.root, f.spec), file: `/ws/${f.spec}`, vars: { BASE_URL: entrance, PLATFORM: device.platform, ...accounts, ...(v?.data ?? {}) }, ...(f.timeoutMs ? { timeoutMs: f.timeoutMs } : {}),
+            };
+          });
+          code = Math.max(code, await playOnPhone({ device, out, events: `events-${i}.jsonl`, results: `results-${900 + i}`, plays, ffmpeg: FFMPEG, log }));
+        }
+        return code;
+      };
       const tick = setInterval(pump, 400);
       const t0 = Date.now();
       try {
         // plain and seeded units play at once, a few runners at a time; exclusive scenarios play alone, one after the other, at the end
-        const together = units.map((u, i) => [u, i] as const).filter(([u]) => !u.scn || u.seed);
+        const together = units.map((u, i) => [u, i] as const).filter(([u]) => !u.phone && (!u.scn || u.seed));
         const width = Math.max(shards.length, await workersFor(o.workers), 1);
         const queue = [...together];
         await Promise.all(Array.from({ length: Math.min(width, queue.length) }, async () => { for (let next = queue.shift(); next; next = queue.shift()) await play(next[1], next[0]); }));
-        for (const [i, u] of units.entries()) if (u.scn && !u.seed) await play(i, u);
+        for (const [i, u] of units.entries()) if (!u.phone && u.scn && !u.seed) await play(i, u);
+        for (const [i, u] of units.entries()) if (u.phone) await play(i, u);
       } finally {
         clearInterval(tick);
         // the last lines may have landed after the last tick; the raw per-runner files go once copied
@@ -617,6 +699,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         const frame = await firstMagenta(video).catch(() => null);
         if (frame) offsets[e.test] = Math.round(e.t - v0 - frame);
       }
+      for (const e of ev) if (e.e === 'test-begin' && e.file.endsWith('.maestro.yaml')) offsets[e.test] ??= 0;
       run.videoOffsets = offsets;
       // The test's other screens, each with its own video and marker: where its clock stands against the trace's, the same way.
       const screenOffsets: Record<string, number> = {};
@@ -631,12 +714,15 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       }
       const observed: Array<{ s: string; p: string; o: string }> = [];
       for (const f of toRun) {
-        const mine = new Set(ev.filter((b) => b.e === 'test-begin' && b.file.endsWith(`/${f.slug}.spec.ts`)).map((b) => (b as { test: string }).test));
+        const mine = new Set(ev.filter((b) => b.e === 'test-begin' && b.file.endsWith(`/${basename(f.spec)}`)).map((b) => (b as { test: string }).test));
         const fileEv = ev.filter((e) => !('test' in e) || mine.has(e.test));
         const expected = Object.fromEntries(f.steps.map((s, i) => [i + 1, String(s.expected ?? '')]));
         // Every test of the run bounds the windows; only this flow's become its traces.
-        const { traces, observed: obs } = assemble({ run: id, flow: f.slug, env: o.env, only: (t) => mine.has(t), stepsTotal: f.steps.length, concurrent: units.filter((u) => !u.scn || u.seed).length > 1, events: ev, traffic: captured.traffic, sql: captured.sql, kafka: captured.kafka, logs: captured.logs, peers: captured.peers, runnerIp: runnerIps[0], runnerIps, runnerIpOf: (t) => runnerIps[unitOf.get(t) ?? 0], gatewayIp: captured.gateways[0], gatewayIps: captured.gateways, hybrid: loadEnvSpec(ws, o.env).hybrid, map: map ?? undefined, videoOffsetMs: run.videoOffsetMs, offsets, screenOffsets, expected });
+        const { traces, observed: obs } = assemble({ run: id, flow: f.slug, env: o.env, only: (t) => mine.has(t), stepsTotal: f.steps.length, concurrent: units.filter((u) => !u.phone && (!u.scn || u.seed)).length > 1, phone: Boolean(f.device), events: ev, traffic: captured.traffic, sql: captured.sql, kafka: captured.kafka, logs: captured.logs, peers: captured.peers, runnerIp: runnerIps[0], runnerIps, runnerIpOf: (t) => runnerIps[unitOf.get(t) ?? 0], gatewayIp: captured.gateways[0], gatewayIps: captured.gateways, hybrid: loadEnvSpec(ws, o.env).hybrid, map: map ?? undefined, videoOffsetMs: run.videoOffsetMs, offsets, screenOffsets, expected });
         observed.push(...obs);
+        // variants played by several runners come back in the order they ran: they go in the order flow.md declares them
+        const declared = (t: Trace) => { const i = f.variants?.findIndex((v) => v.name === t.variant) ?? -1; return i < 0 ? Infinity : i; };
+        traces.sort((a, b) => declared(a) - declared(b));
         const story = traces.find((t) => fileEv.some((e) => e.e === 'test-begin' && e.title === t.test && e.story)) ?? traces[0];
         keepEvidence(dir, f.slug, traces, story);
         // the story against the flow's approved behavior, when it has one
@@ -646,7 +732,9 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         const known = traces.reduce((n, t) => n + (t.status === 'failed' ? (t.failure?.known ?? 0) : 0), 0);
         // how many mail or SMS the story's app sent: `laru check` asks a flow that provokes them to check them
         const msg = (story?.exchanges ?? []).filter((x) => x.msg && !x.msg.cb).length;
-        run.results[f.slug] = { status: !traces.length ? 'error' : traces.every(isGreen) ? 'passed' : 'failed', ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}), ms: traces.reduce((s, t) => s + t.durationMs, 0), steps: story?.steps.length, failedStep: story?.failure?.step, trace: story ? `flows/${f.slug}/trace.json` : undefined, video: story?.video ? `flows/${f.slug}/video.webm` : undefined, ...(drift ? { drift: drift.drifts.length } : {}) };
+        // a flow with Variantes passes when every one of them does; each says how it went
+        const played = traces.filter((t) => t.variant).map((t) => ({ name: t.variant!, status: isGreen(t) ? 'passed' as const : t.status, ms: t.durationMs, ...(t.failure ? { failedStep: t.failure.step } : {}) }));
+        run.results[f.slug] = { status: !traces.length ? 'error' : traces.every(isGreen) ? 'passed' : 'failed', ...(played.length ? { variants: played } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}), ms: traces.reduce((s, t) => s + t.durationMs, 0), steps: story?.steps.length, failedStep: story?.failure?.step, trace: story ? `flows/${f.slug}/trace.json` : undefined, video: story?.video ? `flows/${f.slug}/${story.video}` : undefined, ...(drift ? { drift: drift.drifts.length } : {}) };
         appendFileSync(join(runsDir(ws), 'index.jsonl'), JSON.stringify({ run: id, flow: f.slug, status: run.results[f.slug].status, ms: run.results[f.slug].ms, at: run.startedAt, key: keys[f.slug], env: o.env, ...(msg ? { msg } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}) }) + '\n');
       }
       recordObserved(ws, id, observed);
@@ -675,52 +763,52 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
 }
 
 /**
- * A flow's evidence in flows/<slug>/: the story's video and each step's screenshot moved, not copied, out of the
- * runner's results (the evidence keeps the one copy), then the story's trace and its cases naming them.
+ * A flow's evidence in flows/<slug>/: each play's video, Playwright trace and step screenshots moved, not copied, out of
+ * the runner's results (the evidence keeps the one copy), then the traces naming them: the story's (its first variant's)
+ * in trace.json, the other variants' in variants.json, each one's files under a prefix of its own (`v2-video.webm`).
  */
 export function keepEvidence(dir: string, slug: string, traces: Trace[], story: Trace | undefined): void {
   const out = join(dir, 'flows', slug), from = join(dir, 'out');
   mkdirSync(out, { recursive: true });
-  if (story?.video) {
-    // the path is the runner's word: only a real file of out/ moves
-    const host = runnerFile(from, relative('/ks/out', story.video));
-    if (host) { renameSync(host, join(out, 'video.webm')); story.video = 'video.webm'; } else story.video = undefined;
-  }
-  // The other screens' videos, the same way: `video-<screen>.webm` beside the story's.
-  for (const t of traces) for (const sc of t.screens ?? []) {
-    const host = t === story && sc.video ? runnerFile(from, relative('/ks/out', sc.video)) : undefined;
-    if (host) { renameSync(host, join(out, `video-${sc.name}.webm`)); sc.video = `video-${sc.name}.webm`; } else sc.video = undefined;
-  }
+  const others = traces.filter((t) => t !== story);
   let left = runnerFiles(from);
-  // Playwright's own trace (only when the run asked): the story's is trace.zip, the cases' trace-<n>.zip. It is not masked.
-  traces.forEach((t, i) => {
-    // the path is the runner's word, as the video's: only a real file of out/ moves
-    const host = t.pwTrace && runnerFile(from, relative('/ks/out', t.pwTrace));
-    if (!host) { t.pwTrace = undefined; return; }
-    const name = t === story ? 'trace.zip' : `trace-${i + 1}.zip`;
+  /** a file the runner names, moved under `name`: the path is the runner's word, so only a real file of out/ moves */
+  const keep = (path: string | undefined, name: string) => {
+    const host = path && runnerFile(from, relative('/ks/out', path));
+    if (!host) return undefined;
     renameSync(host, join(out, name));
-    t.pwTrace = name;
     left = left.filter((f) => f !== relative(from, host));
-  });
-  for (const t of traces) for (const s of t.steps) {
-    const shot = findFile(left, `s${s.n}.png`, t.test);
-    if (shot) { renameSync(join(from, shot), join(out, `s${s.n}.png`)); s.screenshot = `s${s.n}.png`; left = left.filter((f) => f !== shot); }
+    return name;
+  };
+  for (const t of [...(story ? [story] : []), ...others]) {
+    const p = t === story ? '' : `v${others.indexOf(t) + 2}-`;
+    // the test's own results folder, where its video and its screenshots are: by it one variant's never pass for another's
+    const home = t.video ? dirname(relative('/ks/out', t.video)) : undefined;
+    t.video = keep(t.video, `${p}video.${t.video?.endsWith('.mp4') ? 'mp4' : 'webm'}`);
+    // the test's other screens, `video-<screen>.webm` beside its own
+    for (const sc of t.screens ?? []) sc.video = keep(sc.video, `${p}video-${sc.name}.webm`);
+    // Playwright's own trace, only when the run asked; it is not masked
+    t.pwTrace = keep(t.pwTrace, `${p}trace.zip`);
+    for (const s of t.steps) {
+      const shot = findFile(left, `s${s.n}.png`, t.test, home);
+      if (shot) { renameSync(join(from, shot), join(out, `${p}s${s.n}.png`)); s.screenshot = `${p}s${s.n}.png`; left = left.filter((f) => f !== shot); }
+    }
   }
   if (story) writeFileSync(join(out, 'trace.json'), JSON.stringify(story));
-  const others = traces.filter((t) => t !== story);
-  if (others.length) writeFileSync(join(out, 'cases.json'), JSON.stringify(others));
+  if (others.length) writeFileSync(join(out, 'variants.json'), JSON.stringify(others));
 }
 
 /** Every video and screenshot under the runner's results folder: the evidence has moved its own into flows/. */
 export function dropRawMedia(results: string): void {
   const out = dirname(results);
-  for (const f of runnerFiles(out, basename(results))) if (/\.(webm|png|zip)$/.test(f)) unlinkSync(join(out, f));
+  for (const f of runnerFiles(out, basename(results))) if (/\.(webm|mp4|png|zip)$/.test(f)) unlinkSync(join(out, f));
 }
 
-/** The file called `name` among `files` (paths of out/): the one whose path holds the test's slug, else the only one. */
-function findFile(files: string[], name: string, hint: string): string | undefined {
+/** The file called `name` among `files` (paths of out/): the one in the test's own folder when it is known (`home`, where its video is); else the one whose path holds its slug, else the only one. */
+function findFile(files: string[], name: string, hint: string, home?: string): string | undefined {
   const slug = hint.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20);
   const hits = files.filter((f) => basename(f) === name);
+  if (home) return hits.find((h) => dirname(h) === home);
   return hits.find((h) => h.toLowerCase().includes(slug)) ?? (hits.length === 1 ? hits[0] : undefined);
 }
 

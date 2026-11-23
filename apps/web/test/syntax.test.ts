@@ -1,9 +1,9 @@
 /** Syntax colours and formatting: the text is kept, marks stay whole, and any 64 KB body costs one pass. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CAP, highlight, langOf, statusClass, toLines, type Lang } from '../src/lib/syntax.ts';
+import { CAP, highlight, langNamed, langOf, langOfPath, statusClass, toLines, type Lang } from '../src/lib/syntax.ts';
 
-const LANGS: Lang[] = ['json', 'sql', 'http', 'log', 'sh', 'text'];
+const LANGS: Lang[] = ['json', 'sql', 'http', 'log', 'sh', 'text', 'java', 'kotlin', 'ts', 'go', 'py', 'c', 'yaml', 'xml', 'ini', 'docker', 'css', 'diff'];
 const text = (lang: Lang, s: string, format = false) => highlight(s, lang, format).map((t) => t.v).join('');
 const noWs = (s: string) => s.replace(/\s+/g, '');
 const masksOf = (lang: Lang, s: string, format = false) => highlight(s, lang, format).filter((t) => t.t === 'mask').map((t) => t.v);
@@ -213,4 +213,65 @@ test('a 64 KB body costs one pass, however it is built', () => {
     for (let r = 0; r < 5; r++) runs.forEach((f, i) => { const t0 = cpu(); f(); best[i] = Math.min(best[i], cpu() - t0); });
     assert.ok(best[0] < 5 * best[1], `${name} as ${lang}: 64 KB ${best[0]} µs, 16 × 4 KB ${best[1]} µs`);
   }
+});
+
+/** What each kind of token holds, by its text: `kinds(lang, s).kw` lists the keywords. */
+const kinds = (lang: Lang, s: string) => {
+  const out: Record<string, string[]> = {};
+  for (const t of highlight(s, lang)) if (t.t) (out[t.t] ??= []).push(t.v);
+  return out;
+};
+
+test('code: keywords, types, calls, annotations with their arguments, strings, numbers and comments, as the theme colours them', () => {
+  const java = kinds('java', '// la identidad\n@GetMapping("/{fileId}/download")\npublic ResponseEntity<InputStreamResource> download(@RequestParam(value = "inline", defaultValue = "false") boolean inline, @RequestHeader("X-User-Id") UUID userId) {\n  return this.files.get(fileId, 3);\n}');
+  assert.deepEqual(java.comment, ['// la identidad']);
+  assert.ok(java.kw.includes('@GetMapping') && java.kw.includes('public') && java.kw.includes('boolean') && java.kw.includes('return'));
+  assert.deepEqual(java.type, ['ResponseEntity', 'InputStreamResource', 'UUID'], 'a capitalised name, or capitals declaring a name');
+  assert.deepEqual(java.fn, ['download', 'get']);
+  assert.deepEqual(java.arg, ['value', 'defaultValue'], 'the names before = inside an annotation');
+  assert.deepEqual(java.this, ['this']);
+  assert.ok(java.str.includes('"inline"') && java.num.includes('3'));
+  const ts = kinds('ts', 'const x: string = `a\n${b}`; /* c */ export async function f(y = null) { return y?.z ?? 1.5 }');
+  assert.ok(ts.kw.includes('const') && ts.kw.includes('string') && ts.kw.includes('null') && ts.kw.includes('async'));
+  assert.deepEqual(ts.str, ['`a\n${b}`'], 'a template runs across lines');
+  assert.deepEqual(ts.fn, ['f']);
+  const py = kinds('py', '@app.route("/x")\ndef f(self):\n    """doc\n    string"""\n    return None  # nada');
+  assert.ok(py.kw.includes('@app.route') && py.kw.includes('def') && py.kw.includes('None'));
+  assert.deepEqual(py.this, ['self']);
+  assert.ok(py.str.includes('"""doc\n    string"""') && py.comment.includes('# nada'));
+  assert.deepEqual(kinds('java', '   * un Javadoc que empieza antes\n   */\nint x;').comment, ['* un Javadoc que empieza antes', '*/'], 'a hunk that starts inside a comment');
+});
+
+test('YAML, XML, properties, Dockerfile, CSS and diff', () => {
+  const y = kinds('yaml', 'spring:\n  datasource:\n    url: jdbc:postgresql://db:5432/files # la base\n    password: ${DB_PASSWORD}\n  enabled: true\n  size: 100\n  list:\n    - "uno"\n    - &a dos\n  text: |\n    línea uno\n    línea dos\nnext: 1');
+  assert.deepEqual(y.key, ['spring', 'datasource', 'url', 'password', 'enabled', 'size', 'list', 'text', 'next']);
+  assert.ok(y.str.includes('jdbc:postgresql://db:5432/files') && y.str.includes('"uno"') && y.str.includes('    línea uno'));
+  assert.deepEqual(y.param, ['${DB_PASSWORD}', '&a']);
+  assert.deepEqual(y.kw, ['true']);
+  assert.deepEqual(y.num, ['100', '1']);
+  assert.deepEqual(y.comment, ['# la base']);
+  const x = kinds('xml', '<?xml version="1.0"?>\n<!-- c -->\n<dependency scope="test"><artifactId>junit</artifactId>&amp;</dependency>');
+  assert.deepEqual(x.tag, ['xml', 'dependency', 'artifactId', 'artifactId', 'dependency']);
+  assert.deepEqual(x.key, ['version', 'scope']);
+  assert.deepEqual(x.str, ['"1.0"', '"test"']);
+  assert.deepEqual(x.comment, ['<!-- c -->']);
+  assert.deepEqual(x.kw, ['&amp;']);
+  const p = kinds('ini', '# c\n[server]\nserver.port=8080\njwt.secret=${JWT_SECRET}\nexport FLAG=true');
+  assert.deepEqual(p.key, ['server.port', 'jwt.secret', 'FLAG']);
+  assert.deepEqual(p.type, ['[server]']);
+  assert.deepEqual(p.param, ['${JWT_SECRET}']);
+  assert.ok(p.num.includes('8080') && p.kw.includes('true') && p.kw.includes('export'));
+  const d = kinds('docker', 'FROM node:20 AS build\n# c\nRUN npm ci && npm run build\nCOPY --from=build /app /app');
+  assert.ok(['FROM', 'AS', 'RUN', 'COPY', 'npm'].every((w) => d.kw.includes(w)) && !d.kw.includes('node:20'));
+  const c = kinds('css', '.btn:hover { color: #fff; margin: 0 4px; } /* c */\n@media (width > 600px) { a { display: none } }');
+  assert.ok(c.type.includes('.btn') && c.kw.includes(':hover') && c.kw.includes('@media'));
+  assert.deepEqual(c.key, ['color', 'margin', 'display']);
+  assert.ok(c.num.includes('#fff') && c.num.includes('4px') && c.num.includes('none') && c.tag.includes('a'));
+  const f = kinds('diff', '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n same');
+  assert.deepEqual([f.removed, f.added, f.param], [['-old'], ['+new'], ['@@ -1 +1 @@']]);
+});
+
+test('a fence or a file names its language', () => {
+  assert.deepEqual(['java', 'YML', 'tsx', 'Dockerfile', 'properties', 'mermaid'].map(langNamed), ['java', 'yaml', 'ts', 'docker', 'ini', undefined]);
+  assert.deepEqual(['src/A.java', 'app/x.component.ts', 'Dockerfile.prod', '.env.local', 'pom.xml', 'a.scss', 'README.md', 'Makefile'].map(langOfPath), ['java', 'ts', 'docker', 'ini', 'xml', 'css', 'text', 'text']);
 });

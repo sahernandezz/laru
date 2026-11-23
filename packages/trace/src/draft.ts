@@ -43,8 +43,8 @@ function code(list: Action[]): string[] {
 }
 
 export interface ScenarioDraft {
-  /** scenario.md's `given` rows: one per mark of the session, the state each leaves */
-  fields: { given: Array<{ kind: 'data'; what: string }> };
+  /** scenario.md's `given` rows: one per mark of the session, the state each leaves; its `steps`, what the person did in each */
+  fields: { steps: Array<{ step: string; service?: string }>; given: Array<{ kind: 'data'; what: string }> };
   needs: string[];
   setup: (title: string) => string;
 }
@@ -59,7 +59,10 @@ export function scenarioFromSession(trace: Trace, o: { session: string; title: s
   const marks = trace.steps.length ? trace.steps : [{ n: 1, title: o.title }];
   const actions = (trace.actions ?? []).filter((a) => a.kind === 'navigate' || ACTS.has(a.kind));
   return {
-    fields: { given: marks.map((m) => ({ kind: 'data' as const, what: `${m.title} (de la sesión ${o.session})` })) },
+    fields: {
+      steps: flow.fields.steps.map(({ step, service }) => ({ step, ...(service ? { service } : {}) })),
+      given: marks.map((m) => ({ kind: 'data' as const, what: `${m.title} (de la sesión ${o.session})` })),
+    },
     needs: flow.needs,
     setup: (title) => [
       `// ${title}: drafted from session ${o.session}. It plays what the person did, as the preparation of the scenario. What was typed is never kept:`,

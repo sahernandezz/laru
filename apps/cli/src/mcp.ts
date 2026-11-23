@@ -2,6 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { VERSION } from './version.ts';
 import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, sessionSummary, summarize } from '@laru/trace';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   const guide = (!o.outside && (existsSync(join(w0.root, 'CLAUDE.md')) || existsSync(join(w0.root, 'AGENTS.md')))
     ? 'Laru: this workspace\'s guide (the loop, how the documentation is written, how flows are tested) is in CLAUDE.md and AGENTS.md at its root; follow it. Start with `context` on what you will change, and `impact` after it.'
     : agentGuide(w0)) + (agr ? `\n\n${agreementText(agr)}` : '') + (o.outside ? `\n\n${outsideNote(w0, o)}` : '');
-  const server = new McpServer({ name: 'laru', version: '0.1.0-beta.21' }, { instructions: guide });
+  const server = new McpServer({ name: 'laru', version: VERSION }, { instructions: guide });
   // Every tool is kept by name, so the ones for stores this application does not have can be left out of the list.
   const tools = new Map<string, ReturnType<McpServer['registerTool']>>();
   const register = server.registerTool.bind(server);
@@ -304,8 +305,8 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ run }) => text(await whereText(ws(), run)));
 
   server.registerTool('run_evidence', {
-    description: 'A run\'s evidence within a budget: results, the failed step vs flow.md, the first anomaly chain, error logs. Drill down by flow+step, exchange or service.',
-    inputSchema: { run: z.string(), flow: z.string().optional(), step: z.number().int().optional(), exchange: z.string().optional(), service: z.string().optional(), budget: z.number().int().min(200).max(4000).default(600) },
+    description: 'A run\'s evidence within a budget: results (each of a flow\'s Variantes on its own line), the failed step vs flow.md, the first anomaly chain, error logs. Drill down by flow+step (+variant), exchange or service.',
+    inputSchema: { run: z.string(), flow: z.string().optional(), variant: z.string().optional().describe('one of the flow\'s Variantes: its play, not the first'), step: z.number().int().optional(), exchange: z.string().optional(), service: z.string().optional(), budget: z.number().int().min(200).max(4000).default(600) },
     annotations: { readOnlyHint: true },
   }, async ({ run, ...q }) => {
     const w = ws(), r = readRun(w, run);
@@ -314,12 +315,12 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
 
   server.registerTool('session_start', {
     description: 'Open a live session: the person uses the app while every hop is read live. Read it with session_events, keep it with session_stop.',
-    inputSchema: { env: z.string().optional(), title: z.string().optional().describe('what the person is going to try'), scenario: z.string().optional().describe('scn:<x>: applied first, and the app opens signed in as its setup left it'), confirm: z.boolean().default(false).describe('the person agreed to what it deletes'), browser: z.boolean().default(true).describe("open the app inside Laru's «En vivo»; false: they use their own browser") },
-  }, async ({ env, title, browser, scenario, confirm }) => {
-    const w = ws(), e = pickEnv(w, env), r = await asking(`call session_start again with confirm: true`, startSession(w, { env: e, title, scenario, confirm }));
+    inputSchema: { env: z.string().optional(), title: z.string().optional().describe('what the person is going to try'), scenario: z.string().optional().describe('scn:<x>: applied first, and the app opens signed in as its setup left it'), confirm: z.boolean().default(false).describe('the person agreed to what it deletes'), browser: z.boolean().default(true).describe("open the app inside Laru's «En vivo»; false: they use their own browser"), phone: z.string().optional().describe('ios, android or the name of a simulator or emulator of this machine: the app opens in that phone\'s browser instead, its screen inside «En vivo»') },
+  }, async ({ env, title, browser, scenario, confirm, phone }) => {
+    const w = ws(), e = pickEnv(w, env), r = await asking(`call session_start again with confirm: true`, startSession(w, { env: e, title, scenario, phone, confirm }));
     if ('content' in r) return r;
-    if (browser) openSessionBrowser(w, r.id);
-    return text(`session ${r.id} open on ${r.env}. ${browser ? 'The app opens inside «En vivo» (Laru\'s interface)' : 'Ask the person to use the app through its addresses (env_status)'}; ask them to say what they do; read it with session_events({session:"${r.id}"}).`);
+    if (browser || phone) openSessionBrowser(w, r.id);
+    return text(`session ${r.id} open on ${r.env}. ${phone ? `The app opens on the phone ${phone}, its screen inside «En vivo» (Laru\'s interface)` : browser ? 'The app opens inside «En vivo» (Laru\'s interface)' : 'Ask the person to use the app through its addresses (env_status)'}; ask them to say what they do; read it with session_events({session:"${r.id}"}).`);
   });
 
   server.registerTool('session_mark', {
@@ -360,7 +361,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { env: z.string().optional() }, annotations: { readOnlyHint: true },
   }, async ({ env }) => {
     const w = ws(), e = pickEnv(w, env);
-    return text(listScenarios(w).map((s) => { const st = scenarioState(w, e, s.slug); return `${s.id} «${s.title}»${s.extends ? ` extends ${s.extends}` : ''}: ${s.given.map((g) => g.what).join('; ')}\n  on ${e}: ${!st ? 'never provisioned' : st.broken ? `broken (${st.broken.split('\n')[0]})` : st.mode === 'snapshot' ? 'from snapshots' : `setup again each time; ${st.keeps.join(', ')} keep what they had`}`; }).join('\n') || 'no scenarios yet: write one with knowledge_write type scenario, and its <slug>.setup.ts beside scenario.md');
+    return text(listScenarios(w).map((s) => { const st = scenarioState(w, e, s.slug); return `${s.id} «${s.title}»${s.extends ? ` extends ${s.extends}` : ''}: ${s.given.map((g) => g.what).join('; ')}${s.steps.length ? `\n  prepared by: ${s.steps.map((x, i) => `${i + 1}. ${x.step}${x.service ? ` (${x.service})` : ''}`).join(' ')}` : ''}\n  on ${e}: ${!st ? 'never provisioned' : st.broken ? `broken (${st.broken.split('\n')[0]})` : st.mode === 'snapshot' ? 'from snapshots' : `setup again each time; ${st.keeps.join(', ')} keep what they had`}`; }).join('\n') || 'no scenarios yet: write one with knowledge_write type scenario, and its <slug>.setup.ts beside scenario.md');
   });
 
   server.registerTool('scenario_apply', {

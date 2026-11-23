@@ -20,7 +20,9 @@ import { ExchangeTable, FlowMap, LogsTab, NetTab, SeqView, Splitter, Tracks, use
 import { devicesOf, onlyDevice } from '../lib/devices.ts';
 import { tr } from '../lib/i18n.ts';
 
-interface SessionBrowser { state: 'none' | 'opening' | 'open' | 'closed' | 'error'; url?: string; error?: string; outside: Array<{ t: number; url: string }> }
+interface SessionBrowser { state: 'none' | 'opening' | 'open' | 'closed' | 'error'; url?: string; error?: string; outside: Array<{ t: number; url: string }>; /** a session on a phone: its name and its system */ device?: string; platform?: 'ios' | 'android' }
+/** a phone of this machine a session can open on: an iPhone simulator or an Android emulator */
+interface Phone { platform: 'ios' | 'android'; name: string; on: boolean }
 interface Live { run: RunInfo; trace: Trace; browser: SessionBrowser }
 
 export function Live({ parts, g }: { parts: string[]; g: Indexed | null }) {
@@ -59,11 +61,14 @@ export function Start({ preset }: { preset?: Preset }) {
   const chosen = fronts.find((f) => f.service === front)?.service ?? fronts[0]?.service;
   // an app by URL is recorded by Laru's own browser only: in the person's, nothing stands between it and the app
   const byUrl = ready.find((e) => e.env === pick)?.url;
+  // or a phone of this machine opens it in its browser, through the same entrance
+  const phones = useApi<Phone[]>('/api/phones');
+  const [phone, setPhone] = useState('');
   // The person's own browser opens now, while the click still counts as theirs, and goes to the app once it is known.
   // An env that keeps its data asks first (409): the tab closes, and «Aplicar y empezar» opens it again with a click of its own.
   const start = (browser: boolean) => askFirst((confirm) => {
     const tab = browser ? null : window.open('about:blank', '_blank');
-    return api<{ run: RunInfo }>('/api/session/start', { method: 'POST', body: { env: pick, title: title.trim() || undefined, browser, scenario: (!byUrl && scenario) || undefined, flow: preset?.flow, ...(fronts.length > 1 ? { front: chosen, device: kindOf(chosen!) === 'mobile' ? 'phone' : undefined } : {}), confirm } })
+    return api<{ run: RunInfo }>('/api/session/start', { method: 'POST', body: { env: pick, title: title.trim() || undefined, browser, scenario: (!byUrl && scenario) || undefined, flow: preset?.flow, ...(fronts.length > 1 ? { front: chosen, device: !phone && kindOf(chosen!) === 'mobile' ? 'phone' : undefined } : {}), ...(phone ? { phone } : {}), confirm } })
       .then(({ run }) => { if (tab && run.entrance) tab.location.href = run.entrance; else tab?.close(); location.hash = preset ? preset.to(run.id) : href('live', run.id); }, (e) => { tab?.close(); throw e; });
   }, tr('Aplicar y empezar'));
   return (
@@ -86,12 +91,22 @@ export function Start({ preset }: { preset?: Preset }) {
                 </ul>
               </div>
             )}
+            {(phones.data?.length ?? 0) > 0 && (
+              <label className="field"><span>{tr('Dónde se abre')}</span>
+                <select value={phone} onChange={(e) => setPhone(e.target.value)}>
+                  <option value="">{tr('Aquí, en el Chrome de Laru')}</option>
+                  {phones.data!.map((p) => <option key={`${p.platform}:${p.name}`} value={p.name}>{p.name} ({p.platform === 'ios' ? 'iOS' : 'Android'}{p.on ? `, ${tr('encendido')}` : ''})</option>)}
+                </select>
+              </label>
+            )}
             <label className="field"><span>{tr('Qué vas a probar')}</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('Por ejemplo: subir un fichero infectado')} maxLength={120} /></label>
             <div className="row-actions">
               <ActionButton icon={Play} primary run={() => start(true)}>{tr('Empezar')}</ActionButton>
-              {!byUrl && <ActionButton icon={Globe} run={() => start(false)}>{tr('Empezar en mi navegador')}</ActionButton>}
+              {!byUrl && !phone && <ActionButton icon={Globe} run={() => start(false)}>{tr('Empezar en mi navegador')}</ActionButton>}
             </div>
-            <p className="faint">{byUrl ? tr('La aplicación de {url} se abre aquí mismo, en un Chrome sin ventana con un perfil aparte: Laru graba cada petición que hace la página, lo que dice en su consola, el vídeo y tus acciones, nunca lo que escribes.', { url: new URL(byUrl).host })
+            <p className="faint">{phone && byUrl ? tr('La aplicación de {url} se abre en el navegador de {phone}: Laru graba su pantalla y tus marcas, no lo que envía, que va directo a ella. En Android lo usas desde aquí mismo; en iOS, en la ventana del Simulador.', { url: new URL(byUrl).host, phone })
+              : phone ? tr('El aplicativo se abre en el navegador de {phone}, por la entrada del entorno: Laru graba su pantalla y todo lo que envía, y la ves aquí. En Android lo usas desde aquí mismo; en iOS, en la ventana del Simulador.', { phone })
+              : byUrl ? tr('La aplicación de {url} se abre aquí mismo, en un Chrome sin ventana con un perfil aparte: Laru graba cada petición que hace la página, lo que dice en su consola, el vídeo y tus acciones, nunca lo que escribes.', { url: new URL(byUrl).host })
               : tr('El aplicativo se abre aquí mismo, en un Chrome sin ventana con un perfil aparte, que graba el vídeo y tus acciones, nunca lo que escribes. En tu navegador se ve el mismo tráfico, sin vídeo; las marcas las pones tú.')}</p>
           </div>
         </section>
@@ -272,7 +287,7 @@ export function Session({ id, g, embedded }: { id: string; g: Indexed | null; em
       </header>
       <div className="st-video" hidden={lay.hide.video}>
         <div className="screen">
-          <Screen id={id} env={run.env} g={g} open={open} browser={browser} entrance={run.entrance ?? browser.url} wide={false} setWide={() => undefined} compact />
+          <Screen id={id} env={run.env} g={g} open={open} browser={browser} phone={run.phone} entrance={run.entrance ?? browser.url} wide={false} setWide={() => undefined} compact />
         </div>
       </div>
       <Splitter axis="x" area="vs" label={tr('Ancho del aplicativo')} onMove={(d) => resize('video', d)} panel={{ name: tr('Aplicativo'), hidden: Boolean(lay.hide.video), onFlip: () => flip('video'), side: 'left' }} />
@@ -281,7 +296,7 @@ export function Session({ id, g, embedded }: { id: string; g: Indexed | null; em
       <aside className="st-side" aria-label={tr('Evidencia')} hidden={lay.hide.side}>{evidence}</aside>
       <Splitter axis="y" area="ts" label={tr('Alto de las pistas')} onMove={(d) => resize('tracks', -d)} panel={{ name: tr('Pistas'), hidden: Boolean(lay.hide.tracks), onFlip: () => flip('tracks'), side: 'down' }} />
       {layout && <Tracks hidden={lay.hide.tracks} layout={layout} trace={trace} noise={noise} now={now} T={Math.max(1000, now, trace.durationMs)} sel={picked?.id} onSeek={(t) => setSel(layout.rows.findLastIndex((r) => !r.reply && r.t <= t))} onPick={setSel} />}
-      {drafting && <ToDraft kind={drafting} id={id} title={run.title ?? tr('Sesión {id}', { id: run.id })} onClose={() => setDrafting(false)} />}
+      {drafting && <ToDraft kind={drafting} id={id} title={run.title ?? tr('Sesión {id}', { id: run.id })} phone={Boolean(run.phone)} onClose={() => setDrafting(false)} />}
     </div>
   );
 
@@ -301,22 +316,22 @@ export function Session({ id, g, embedded }: { id: string; g: Indexed | null; em
       </div>
 
       <div className="phases live-sources" aria-label={tr('Qué se está leyendo')}>
-        <div className="phase"><span className="n"><Dot state={browser.state === 'open' ? 'ok' : browser.state === 'error' ? 'err' : 'idle'} />{tr('Navegador de la sesión')}</span><span className="d">{browser.state === 'error' ? browser.error : BROWSER[browser.state]}{browser.state === 'none' && open ? tr(': usa el tuyo por la entrada del entorno') : ''}</span></div>
+        <div className="phase"><span className="n"><Dot state={browser.state === 'open' ? 'ok' : browser.state === 'error' ? 'err' : 'idle'} />{browser.device ?? run.phone ?? tr('Navegador de la sesión')}</span><span className="d">{browser.state === 'error' ? browser.error : BROWSER[browser.state]}{browser.state === 'none' && open ? tr(': usa el tuyo por la entrada del entorno') : ''}</span></div>
         <div className="phase"><span className="n"><Dot state={error ? 'err' : 'ok'} />{tr('HTTP y SQL')}</span><span className="d">{error ? tr('No se pudo leer: {error}', { error }) : read ? tr('leído {ago}, en {ms} ms', { ago: ago(read.at), ms: read.ms }) : '—'}</span></div>
         <div className="phase"><span className="n"><Dot state="ok" />Kafka</span><span className="d">{tr('cada 3 lecturas: llega con ese retraso; leído')}{' '}{ago(read?.kafkaAt)}</span></div>
         <div className="phase"><span className="n"><Dot state={trace.logs.some((l) => l.level === 'error') ? 'err' : 'ok'} />{tr('Logs')}</span><span className="d">{plural(new Set(trace.logs.map((l) => l.service)).size, tr('servicio'), tr('servicios'))}{' '}{tr('con líneas')}</span></div>
-        <div className="phase"><span className="n"><Dot state={outsideHosts.length ? 'run' : 'ok'} />{tr('Fuera del tap')}</span><span className="d" title={outsideHosts.join(', ')}>{browser.state === 'none' ? tr('solo lo sabe el navegador de la sesión') : outsideHosts.length ? tr('{plural} a {join}{p2}', { plural: plural(browser.outside.length, tr('petición'), tr('peticiones')), join: outsideHosts.slice(0, 2).join(', '), p2: outsideHosts.length > 2 ? '…' : '' }) : tr('nada')}</span></div>
+        <div className="phase"><span className="n"><Dot state={outsideHosts.length ? 'run' : 'ok'} />{tr('Fuera del tap')}</span><span className="d" title={outsideHosts.join(', ')}>{browser.state === 'none' ? tr('solo lo sabe el navegador de la sesión') : run.phone ? tr('un teléfono no lo dice') : outsideHosts.length ? tr('{plural} a {join}{p2}', { plural: plural(browser.outside.length, tr('petición'), tr('peticiones')), join: outsideHosts.slice(0, 2).join(', '), p2: outsideHosts.length > 2 ? '…' : '' }) : tr('nada')}</span></div>
       </div>
 
       <section className={`stage-live${wide ? ' wide' : ''}`}>
         <div className="screen">
-          <Screen id={id} env={run.env} g={g} open={open} browser={browser} entrance={run.entrance ?? browser.url} wide={wide} setWide={setWide} />
+          <Screen id={id} env={run.env} g={g} open={open} browser={browser} phone={run.phone} entrance={run.entrance ?? browser.url} wide={wide} setWide={setWide} />
         </div>
         <LiveViews trace={trace} g={g} base={base} open={open} sel={sel} setSel={setSel} />
       </section>
 
       <section className="panel live-evidence" aria-label={tr('Evidencia')}>{evidence}</section>
-      {drafting && <ToDraft kind={drafting} id={id} title={run.title ?? tr('Sesión {id}', { id: run.id })} onClose={() => setDrafting(false)} />}
+      {drafting && <ToDraft kind={drafting} id={id} title={run.title ?? tr('Sesión {id}', { id: run.id })} phone={Boolean(run.phone)} onClose={() => setDrafting(false)} />}
     </div>
   );
 }
@@ -402,8 +417,10 @@ const BUTTON = ['left', 'middle', 'right'] as const;
 /**
  * The session's browser as a picture that answers: Chrome's frames, and the person's mouse, keys, pasted text and
  * picked files sent back to it. Keys go to the app while the picture has the focus; a click elsewhere gives them back.
+ * On a phone, its screen: an Android emulator answers the same way (a click is a tap, a drag a swipe); a simulator only
+ * shows, and is used in the Simulator's window.
  */
-function Screen({ id, env, g, open, browser, entrance, wide, setWide, compact }: { id: string; env: string; g: Indexed | null; open: boolean; browser: SessionBrowser; entrance?: string; wide: boolean; setWide: (b: boolean) => void; /** the studio's column: the address keeps the room, the buttons go as icons */ compact?: boolean }) {
+function Screen({ id, env, g, open, browser, phone, entrance, wide, setWide, compact }: { id: string; env: string; g: Indexed | null; open: boolean; browser: SessionBrowser; phone?: string; entrance?: string; wide: boolean; setWide: (b: boolean) => void; /** the studio's column: the address keeps the room, the buttons go as icons */ compact?: boolean }) {
   const envs = useApi<EnvSummary[]>('/api/envs');
   // The web fronts of this env: several when it joins projects (a flow that enters by one and calls the other's back can be seen from the other's front)
   const kindOf = (svc: string) => g?.nodes.get(`svc:${svc}`)?.kind;
@@ -418,6 +435,8 @@ function Screen({ id, env, g, open, browser, entrance, wide, setWide, compact }:
   const [asks, setAsks] = useState<{ multiple: boolean } | null>(null);
   const [focus, setFocus] = useState(false);
   const live = open && browser.state === 'open';
+  // what the person does on the picture reaches it: Chrome's, an Android emulator's; a simulator's only shows
+  const ios = browser.platform === 'ios', touch = live && !ios;
   useEffect(() => {
     if (!live) return;
     const es = new EventSource(apiUrl(`/api/session/screen?id=${encodeURIComponent(id)}`));
@@ -457,9 +476,9 @@ function Screen({ id, env, g, open, browser, entrance, wide, setWide, compact }:
   return (
     <>
       <div className="screen-bar">
-        <button className="icon-btn" disabled={!live} onClick={() => send({ t: 'nav', to: 'back' })} aria-label={tr('Atrás')} title={tr('Atrás')}><ArrowLeft /></button>
-        <button className="icon-btn" disabled={!live} onClick={() => send({ t: 'nav', to: 'forward' })} aria-label={tr('Adelante')} title={tr('Adelante')}><ArrowRight /></button>
-        <button className="icon-btn" disabled={!live} onClick={() => send({ t: 'nav', to: 'reload' })} aria-label={tr('Recargar')} title={tr('Recargar')}><RotateCw /></button>
+        <button className="icon-btn" disabled={!touch} onClick={() => send({ t: 'nav', to: 'back' })} aria-label={tr('Atrás')} title={tr('Atrás')}><ArrowLeft /></button>
+        {!phone && <button className="icon-btn" disabled={!live} onClick={() => send({ t: 'nav', to: 'forward' })} aria-label={tr('Adelante')} title={tr('Adelante')}><ArrowRight /></button>}
+        {!phone && <button className="icon-btn" disabled={!live} onClick={() => send({ t: 'nav', to: 'reload' })} aria-label={tr('Recargar')} title={tr('Recargar')}><RotateCw /></button>}
         <button className="icon-btn" disabled={!live} onClick={() => send({ t: 'nav', to: 'home' })} aria-label={tr('Volver a la entrada')} title={tr('Volver a la entrada')}><HomeIcon /></button>
         {fronts.length > 1 && (
           <select className="front-pick" aria-label={tr('Cliente que se muestra')} title={tr('Cambia a otro cliente de este entorno: la sesión sigue grabando todo el tráfico')} disabled={!live}
@@ -478,30 +497,30 @@ function Screen({ id, env, g, open, browser, entrance, wide, setWide, compact }:
           <button className="btn sm" onClick={() => picker.current?.click()}>{tr('Elegir')}</button><button className="btn sm" onClick={() => { send({ t: 'files', files: [] }); setAsks(null); }}>{tr('Ninguno')}</button>
           <input ref={picker} type="file" hidden multiple={asks.multiple} onChange={(e) => pick(e.target.files)} /></div>
       )}
-      <div className={`screen-box${focus ? ' focus' : ''}`} role="application" aria-label={tr('El aplicativo: el teclado y el ratón van a él mientras tenga el foco')}
-        onMouseDown={(e) => { if (!live) return; e.preventDefault(); keys.current?.focus({ preventScroll: true }); send({ t: 'down', ...at(e), button: BUTTON[e.button] ?? 'left', clicks: e.detail || 1 }); }}
-        onMouseUp={(e) => { if (live) send({ t: 'up', ...at(e), button: BUTTON[e.button] ?? 'left', clicks: e.detail || 1 }); }}
-        onMouseMove={(e) => { if (!live || performance.now() - lastMove.current < 50) return; lastMove.current = performance.now(); send({ t: 'move', ...at(e) }); }}
-        onWheel={(e) => { if (live) send({ t: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY }); }}
+      <div className={`screen-box${focus ? ' focus' : ''}${phone ? ' tall' : ''}`} role="application" aria-label={tr('El aplicativo: el teclado y el ratón van a él mientras tenga el foco')}
+        onMouseDown={(e) => { if (!touch) return; e.preventDefault(); keys.current?.focus({ preventScroll: true }); send({ t: 'down', ...at(e), button: BUTTON[e.button] ?? 'left', clicks: e.detail || 1 }); }}
+        onMouseUp={(e) => { if (touch) send({ t: 'up', ...at(e), button: BUTTON[e.button] ?? 'left', clicks: e.detail || 1 }); }}
+        onMouseMove={(e) => { if (!touch || performance.now() - lastMove.current < 50) return; lastMove.current = performance.now(); send({ t: 'move', ...at(e) }); }}
+        onWheel={(e) => { if (touch) send({ t: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY }); }}
         onContextMenu={(e) => e.preventDefault()}>
         {/* What is typed lands here first, so accents, ñ, dictation and paste arrive whole as text; a named key or a
             combination goes as a key. */}
-        <textarea ref={keys} className="screen-keys" aria-label={tr('Escribir en el aplicativo')} tabIndex={live ? 0 : -1} autoComplete="off" spellCheck={false}
+        <textarea ref={keys} className="screen-keys" aria-label={tr('Escribir en el aplicativo')} tabIndex={touch ? 0 : -1} autoComplete="off" spellCheck={false}
           onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
           onKeyDown={(e) => {
-            if (!live || MODS.has(e.key) || e.nativeEvent.isComposing || e.key === 'Dead' || e.key === 'Process') return;
+            if (!touch || MODS.has(e.key) || e.nativeEvent.isComposing || e.key === 'Dead' || e.key === 'Process') return;
             const combo = e.ctrlKey || e.metaKey || e.altKey;
             if (combo && e.key.toLowerCase() === 'v') return; // the paste lands in the field and goes as text
             if (e.key.length > 1 || combo) { e.preventDefault(); send({ t: 'key', down: true, key: keyOf(e) }); }
           }}
-          onKeyUp={(e) => { if (live && !MODS.has(e.key) && e.key.length > 1 && e.key !== 'Dead' && !e.metaKey && !e.ctrlKey && !e.altKey) send({ t: 'key', down: false, key: e.key }); }}
-          onInput={(e) => { const el = e.currentTarget; if ((e.nativeEvent as InputEvent).isComposing) return; if (el.value) send({ t: 'text', text: el.value }); el.value = ''; }}
-          onCompositionEnd={(e) => { const el = e.currentTarget; if (el.value) send({ t: 'text', text: el.value }); el.value = ''; }} />
+          onKeyUp={(e) => { if (touch && !MODS.has(e.key) && e.key.length > 1 && e.key !== 'Dead' && !e.metaKey && !e.ctrlKey && !e.altKey) send({ t: 'key', down: false, key: e.key }); }}
+          onInput={(e) => { const el = e.currentTarget; if ((e.nativeEvent as InputEvent).isComposing) return; if (el.value && touch) send({ t: 'text', text: el.value }); el.value = ''; }}
+          onCompositionEnd={(e) => { const el = e.currentTarget; if (el.value && touch) send({ t: 'text', text: el.value }); el.value = ''; }} />
         <img ref={img} alt="" draggable={false} style={{ visibility: shown && live ? 'visible' : 'hidden' }} />
         {!(shown && live) && (
           <div className="screen-empty">
             {!open ? <span>{tr('La sesión está guardada: su vídeo está en el run.')}</span>
-              : browser.state === 'opening' ? <span>{tr('Abriendo el aplicativo…')}</span>
+              : browser.state === 'opening' ? <span>{phone ? tr('Abriendo el aplicativo en {phone}…', { phone }) : tr('Abriendo el aplicativo…')}</span>
               : browser.state === 'error' ? <span className="err-ink">{tr('No se pudo abrir:')}{' '}{browser.error}</span>
               : browser.state === 'open' ? <span>{tr('Esperando la primera imagen…')}</span>
               : <span>{browser.state === 'closed' ? tr('El navegador de la sesión se cerró.') : tr('Lo estás usando en tu navegador.')}</span>}
@@ -509,7 +528,7 @@ function Screen({ id, env, g, open, browser, entrance, wide, setWide, compact }:
           </div>
         )}
       </div>
-      <div className="screen-meta"><span>{live ? (focus ? tr('El teclado va al aplicativo; pulsa fuera para recuperarlo') : tr('Pulsa sobre el aplicativo para usarlo')) : ''}</span><span className="num">{W} × {H}</span></div>
+      <div className="screen-meta"><span>{live ? (ios ? tr('Úsalo en la ventana del Simulador: aquí ves lo que pasa en él') : focus ? tr('El teclado va al aplicativo; pulsa fuera para recuperarlo') : tr('Pulsa sobre el aplicativo para usarlo')) : ''}</span>{browser.device ? <span>{browser.device}</span> : <span className="num">{W} × {H}</span>}</div>
     </>
   );
 }
@@ -520,7 +539,7 @@ interface Drafted { ok: boolean; id?: string; spec?: string; setup?: string; iss
 
 /** Where the draft lives (a module or a process) and what it is called; then what is left to write in it. */
 /** «Convertir en flujo» and «Guardar como escenario»: the same session written as the draft of one or the other. */
-function ToDraft({ kind, id, title: first, onClose }: { kind: 'flow' | 'scenario'; id: string; title: string; onClose: () => void }) {
+function ToDraft({ kind, id, title: first, phone, onClose }: { kind: 'flow' | 'scenario'; id: string; title: string; phone?: boolean; onClose: () => void }) {
   const flow = kind === 'flow';
   const k = useApi<KnowledgeData>('/api/knowledge');
   const places = (k.data?.pieces ?? []).filter((p) => p.type === 'module' || (flow ? p.type === 'process' : p.type === 'application'));
@@ -549,7 +568,7 @@ function ToDraft({ kind, id, title: first, onClose }: { kind: 'flow' | 'scenario
               ))}</ul>
             )}
           </div>
-          <p className="faint">{flow ? <>{tr('Tus marcas serán sus Pasos, tus acciones el código de cada paso y lo que hicieron los servicios, sus')}{' '}<code>observed.wait</code>.</> : <>{tr('Tus marcas serán el estado que deja, y tus acciones, su preparación: se juega para ponerlo.')}</>}</p>
+          <p className="faint">{flow && phone ? tr('Tus marcas serán sus Pasos, y su prueba un fichero de Maestro con un runFlow por paso que queda por escribir.') : flow ? <>{tr('Tus marcas serán sus Pasos, tus acciones el código de cada paso y lo que hicieron los servicios, sus')}{' '}<code>observed.wait</code>.</> : <>{tr('Tus marcas serán el estado que deja, y tus acciones, su preparación: se juega para ponerlo.')}</>}</p>
           <div className="row-actions"><ActionButton icon={flow ? Workflow : DatabaseBackup} primary disabled={!where || !title.trim()} run={make}>{tr('Escribir el borrador')}</ActionButton><button className="btn" onClick={onClose}>{tr('Cancelar')}</button></div>
         </div>
       )}

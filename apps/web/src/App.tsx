@@ -4,10 +4,10 @@ import { Component, createElement, lazy, Suspense, useEffect, useMemo, type Comp
 import { indexMap, recordedFlow, useApi, useRecorded, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type RunInfo, type StandardData, type SystemMap, type WorkspaceInfo } from './api.ts';
 import { NAV, Shell, type Jump } from './components/Shell.tsx';
 import { Skeleton } from './components/ui.tsx';
-import { FINDING, pieceLabel } from './lib/es.ts';
+import { FINDING, pieceLabel, piecesLabel } from './lib/es.ts';
 import { knowPieces } from './lib/titles.ts';
-import { addRouteFix, HOME, href, pageOf, splitStop, useRoute } from './lib/route.ts';
-import { EXPLORERS, menuOf, type Menu } from './lib/menu.ts';
+import { addRouteFix, HOME, href, pageOf, SCREENS, splitStop, useRoute } from './lib/route.ts';
+import { docsTab, EXPLORERS, menuOf, type Menu } from './lib/menu.ts';
 import { FromFlow } from './components/FromFlow.tsx';
 import { frontNodes } from './lib/fronts.ts';
 import { appMenuOf, iconOf, TABS_OF } from './lib/pieceMenu.ts';
@@ -54,6 +54,8 @@ const RunData = page(() => import('./pages/RunData.tsx'), 'RunData');
 
 /** Path words that name a view rather than a thing: `#/docs/flow:x/map`. */
 const VIEW: Record<string, string> = { map: tr('Mapa'), seq: tr('Secuencia'), op: tr('Operación') };
+/** Sections no menu lists: a project's, and those of a piece without sections of its own. */
+const SECTION: Record<string, string> = { doc: tr('Documentación'), features: tr('Funcionalidades'), code: tr('Código'), facets: tr('Facetas'), summary: tr('Resumen') };
 
 export function App() {
   const route = useRoute();
@@ -64,30 +66,37 @@ export function App() {
   // a piece's id in any text of the documentation reads as its title (lib/md.tsx), before the page under it draws
   if (pieces.data) knowPieces(pieces.data.pieces);
   const g = useMemo(() => (map.data ? indexMap(map.data) : null), [map.data]);
+  const fronts = g ? frontNodes(g).length : 0;
+  const nav = useMenu(route, g, pieces.data, fronts);
   // The browser tab, from the specific to the general: «invoices · public · postgres · local · Bases · Comercio — Laru».
   const screenName = NAV.flatMap(([, items]) => items).find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run') } as Record<string, string>)[screen] ?? screen;
   // Parts that are words rather than names read in Spanish: «Variable sin uso», «Decisión · Nueva pieza», «Editar».
   // «Paso a paso»'s stop moves, and goes, without a hashchange: the tab names the screen, not the stop it opened on
   const parts = splitStop(route.slice(1))[0];
+  // a piece's section as its sheet reads the address: an old one folded into another names the one it opens
+  const piece = screen === 'docs' ? pieces.data?.pieces.find((x) => x.id === parts[0]) : undefined;
+  const section = piece && parts[1] === 't' ? docsTab(piece, parts[2]) ?? 'summary' : parts[2];
+  // a thing by its name and a section by its label, «Código · vaultflow» rather than «code · t · vaultflow»: as the menu lists it, else as a sheet's tabs do
+  const thing = piece?.title ?? g?.nodes.get(parts[0] ?? '')?.name ?? parts[0];
+  const sectionName = (key = 'summary') => (nav.kind === 'scope' ? nav.sections.find((x) => x.key === key)?.label : undefined)
+    ?? (piece && TABS_OF[piece.type]?.find(([x]) => x === key)?.[1]) ?? SECTION[key] ?? Object.values(TABS_OF).flat().find(([x]) => x === key)?.[1] ?? (key.startsWith('p-') ? piecesLabel(key.slice(2)) : key);
   const said = screen === 'docs' && parts[0] === 'new' ? [tr('Nueva pieza'), pieceLabel(parts[1] ?? ''), ...parts.slice(2).filter((p) => p !== '-')]
     : screen === 'standard' || screen === 'diagrams' ? parts.map(pieceLabel)
-    : screen === 'docs' && parts[1] === 't' ? [parts[0], Object.values(TABS_OF).flat().find(([key]) => key === parts[2])?.[1] ?? parts[2]]
-    : screen === 'docs' && parts[1] === 'edit' ? [parts[0], tr('Editar')]
+    : parts[1] === 't' ? [thing, sectionName(section)]
+    : screen === 'docs' && parts[1] === 'edit' ? [thing, tr('Editar')]
     : screen === 'flowdata' ? [parts[0], ({ data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), mail: tr('Correo y mensajes'), vars: tr('Variables y secretos') } as Record<string, string>)[parts[1] ?? 'data'] ?? parts[1]]
-    : parts.map((p) => VIEW[p] ?? p);
+    : parts.map((p, i) => (i === 0 ? thing : VIEW[p] ?? p));
   const title = [...said.reverse(), screenName, ws.data?.title].filter(Boolean).join(' · ');
   useEffect(() => { document.title = `${title} — Laru`; }, [title]);
   useEffect(() => { const t = setTimeout(preload, 1500); return () => clearTimeout(t); }, []);
 
   // A table or a topic lives at its store's address, an endpoint at its service's: put right before anything is drawn.
   useEffect(() => g ? addRouteFix(([s, id]) => { const home = s === 'map' && id ? homeOf(g, id) : id; return home !== id ? href('map', home) : null; }) : undefined, [g]);
-  const fronts = g ? frontNodes(g).length : 0;
-  const nav = useMenu(route, g, pieces.data, fronts);
   if (ws.gone) return <div className="page"><div className="notice" role="alert"><div><b>{tr('Este workspace ya no está registrado en esta máquina.')}</b> <a className="rowlink" href={HOME}>{tr('Ir a todos los workspaces')}</a></div></div></div>;
   if (ws.error) return <div className="page"><div className="notice">{ws.error}</div></div>;
   const jumps: Jump[] = g ? g.map.nodes.flatMap((n): Jump[] => {
     if (n.type === 'service') return [{ label: n.name, hint: tr('Servicio'), icon: Server, to: href('map', n.id) }];
-    if (n.type === 'repository') return [{ label: n.name, hint: tr('Repositorio'), icon: GitBranch, to: `#/repos/${n.name}` }];
+    if (n.type === 'repository') return [{ label: n.name, hint: tr('Proyecto'), icon: GitBranch, to: href('repos', n.name) }];
     if (n.type === 'endpoint') return [{ label: `${n.name}`, hint: g.nodes.get(n.service ?? '')?.name, icon: Waypoints, to: href('map', n.service ?? '') }];
     if (n.type === 'datastore' || n.type === 'external' || n.type === 'table' || n.type === 'topic') return [{ label: n.name, hint: n.type === 'table' ? tr('Tabla') : n.type === 'topic' ? tr('Tema@@Kafka') : n.kind, icon: n.type === 'external' ? Globe : Database, to: href('map', homeOf(g, n.id)) }];
     return [];
@@ -101,11 +110,11 @@ export function App() {
 
   let body;
   if (screen === 'overview') body = <Overview title={ws.data?.title} g={g} />;
-  else if (screen === 'mocks') body = <Mocks parts={route.slice(1)} />;
+  else if (screen === 'mocks') body = <Mocks parts={route.slice(1)} g={g} />;
   else if (screen === 'queues') body = <Queues parts={route.slice(1)} />;
   else if (screen === 'mail') body = <Mail parts={route.slice(1)} />;
   else if (screen === 'storage') body = <Storage parts={route.slice(1)} />;
-  else if (screen === 'repos') body = <Repos g={g} selected={arg} reloadMap={map.reload} />;
+  else if (screen === 'repos') body = <Repos g={g} selected={arg} tab={route[2] === 't' ? route[3] : undefined} reloadMap={map.reload} />;
   else if (screen === 'docs') body = <Docs g={g} parts={route.slice(1)} />;
   else if (screen === 'standard') body = <Standard parts={route.slice(1)} />;
   else if (screen === 'diagrams') body = <DiagramsManual parts={route.slice(1)} />;
@@ -121,10 +130,10 @@ export function App() {
   else if (screen === 'files') body = <Files />;
   else if (screen === 'theme') body = <Theme />;
   else if (screen === 'language') body = <Language />;
+  else if (!(SCREENS as readonly string[]).includes(screen)) body = <div className="page"><div className="notice">{tr('No existe la pantalla «')}{screen}». <a className="rowlink" href="#/overview">{tr('Ir al resumen')}</a></div></div>;
   else if (map.loading && !map.data) body = <div className="page"><Skeleton lines={6} /></div>;
   else if (!g) body = <NoMap />;
   else if (screen === 'map') body = <MapView g={g} selected={arg} tabArg={route[2] === 't' ? route[3] : undefined} />;
-  else body = <div className="page"><div className="notice">{tr('No existe la pantalla «')}{screen}». <a className="rowlink" href="#/overview">{tr('Ir al resumen')}</a></div></div>;
 
   // The studio is a screen of its own, on the whole window: no shell, no menu, nothing of the page it came from.
   if (screen === 'studio') return <div className="studio-page"><Guard at={route.join('/')}><Suspense fallback={<div className="page"><Skeleton lines={10} /></div>}><Studio parts={route.slice(1)} g={g} /></Suspense></Guard></div>;

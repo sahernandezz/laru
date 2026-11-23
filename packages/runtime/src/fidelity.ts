@@ -235,7 +235,7 @@ const ms = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`;
 export function tapCost(ws: Workspace, run: string): Record<string, { n: number; p50: number; p95: number }> {
   const by = new Map<string, number[]>();
   const dir = join(runDir(ws, run), 'flows');
-  for (const flow of existsSync(dir) ? readdirSync(dir) : []) for (const f of ['trace.json', 'cases.json']) {
+  for (const flow of existsSync(dir) ? readdirSync(dir) : []) for (const f of ['trace.json', 'variants.json']) {
     const file = join(dir, flow, f);
     if (!existsSync(file)) continue;
     const traces = ([] as any[]).concat(JSON.parse(readFileSync(file, 'utf8')));

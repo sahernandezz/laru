@@ -60,6 +60,8 @@ export interface AssembleInput {
   only?: (test: string) => boolean;
   /** a session: what a browser sends from the host is the person using the app, not someone else's traffic */
   person?: boolean;
+  /** a flow played on a phone: whatever reaches the env from the host is the phone's browser or app */
+  phone?: boolean;
 }
 
 /** A fact a run saw. `via`: the endpoints whose requests did it (its service was serving them when it happened). */
@@ -165,8 +167,8 @@ export function endpointMatcher(nodes: MapLike['nodes']): EndpointMatch {
   return (svc, method, path) => (method && path ? eps.find((e) => e.service === `svc:${svc}` && e.method === method && e.re.test(path))?.id : undefined);
 }
 
-/** What the session's own browser recorded: the person's actions (never what they typed) and when its video began. */
-export interface SessionBrowserLog { actions?: Array<{ t0: number; kind: Action['kind']; target?: string; key?: string; path?: string }>; videoT0?: number }
+/** What the session's own browser recorded: the person's actions (never what they typed), when its video began and, on a phone, which. */
+export interface SessionBrowserLog { actions?: Array<{ t0: number; kind: Action['kind']; target?: string; key?: string; path?: string }>; videoT0?: number; device?: string }
 
 /**
  * A session as the runner's events, so it assembles like a run: one story from its start to `end`, and a step from
@@ -182,7 +184,7 @@ export function sessionEvents(title: string, t0: number, marks: Array<{ t: numbe
   });
   const acts = (b.actions ?? []).map((a): RunnerEvent => ({ e: 'action', t: a.t0, test, t0: a.t0, ms: 0, kind: a.kind, ...(a.target ? { target: a.target } : {}), ...(a.key ? { key: a.key } : {}), ...(a.path ? { path: a.path } : {}) }));
   const video: RunnerEvent[] = b.videoT0 === undefined ? [] : [{ e: 'video-t0', t: b.videoT0, test }];
-  return [{ e: 'test-begin', t: t0, test, title, file: 'session', story: true }, ...video, ...steps, ...acts, { e: 'test-end', t: end, test, status: 'passed', durationMs: end - t0 }];
+  return [{ e: 'test-begin', t: t0, test, title, file: 'session', story: true, ...(b.device ? { device: b.device } : {}) }, ...video, ...steps, ...acts, { e: 'test-end', t: end, test, status: 'passed', durationMs: end - t0 }];
 }
 
 export function assemble(input: AssembleInput): { traces: Trace[]; observed: Observed[] } {
@@ -199,7 +201,7 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
   /** Who sent a request from this IP: a service, the browser or the test itself in the runner, or the host. */
   const who = (ip: string, ua = ''): string => {
     if ((input.runnerIp && ip === input.runnerIp) || input.runnerIps?.includes(ip)) return /HeadlessChrome|Chrome\//.test(ua) ? 'browser' : 'runner';
-    if ((input.gatewayIp && ip === input.gatewayIp) || input.gatewayIps?.includes(ip)) return input.person && /Mozilla\//.test(ua) ? 'browser' : hostName;
+    if ((input.gatewayIp && ip === input.gatewayIp) || input.gatewayIps?.includes(ip)) return input.phone || (input.person && /Mozilla\//.test(ua)) ? 'browser' : hostName;
     return input.peers[ip] ?? (ip ? `?${ip}` : 'unknown');
   };
 
@@ -234,7 +236,7 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
     const steps: Step[] = input.events
       .filter((e): e is Extract<RunnerEvent, { e: 'step-end' }> => e.e === 'step-end' && e.test === b.test)
       .sort((x, y) => x.t0 - y.t0)
-      .map((e, n) => ({ n: n + 1, title: e.title, t0: rel(e.t0), t1: rel(e.t), status: e.status, error: e.error, expected: input.expected?.[n + 1] }));
+      .map((e, n) => ({ n: n + 1, title: e.title, t0: rel(e.t0), t1: rel(e.t), status: e.status, error: e.error, ...(e.known ? { known: true as const } : {}), expected: input.expected?.[n + 1] }));
     const stepAt = (t: number) => steps.find((s) => t >= s.t0 && t < s.t1)?.n;
 
     const ex: Exchange[] = [];
@@ -356,7 +358,7 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
     const rank: Record<ParticipantType, number> = { browser: 0, runner: 1, host: 2, service: 3, tap: 4, datastore: 5, external: 6 };
     const participants: Participant[] = names.map((n) => {
       const node = nodeOf(n);
-      return { id: n, name: n === 'browser' ? 'Navegador' : n.startsWith('browser:') ? `Navegador de ${n.slice(8)}` : n === 'runner' ? 'Prueba' : n === 'host' ? 'Tu máquina' : n, type: typeOf(n), node: node?.id, kind: isBrowser(n) ? (input.person ? undefined : 'chromium') : (node?.kind ?? String(node?.attrs?.tech ?? '')) || undefined, where: input.hybrid?.includes(n) ? ('host' as const) : undefined, ...(several && node?.repo ? { project: node.repo } : {}) };
+      return { id: n, name: n === 'browser' ? 'Navegador' : n.startsWith('browser:') ? `Navegador de ${n.slice(8)}` : n === 'runner' ? 'Prueba' : n === 'host' ? 'Tu máquina' : n, type: typeOf(n), node: node?.id, kind: isBrowser(n) ? (b.device ?? (input.person ? undefined : 'chromium')) : (node?.kind ?? String(node?.attrs?.tech ?? '')) || undefined, where: input.hybrid?.includes(n) ? ('host' as const) : undefined, ...(several && node?.repo ? { project: node.repo } : {}) };
     }).sort((a, x) => rank[a.type] - rank[x.type] || names.indexOf(a.id) - names.indexOf(x.id));
 
     const logs: LogLine[] = [];
@@ -371,7 +373,8 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
     logs.sort((x, y) => x.t - y.t);
 
     const status = end?.status === 'passed' ? 'passed' : end?.status === 'skipped' ? 'skipped' : 'failed';
-    const failedStep = steps.find((s) => s.status === 'failed');
+    // the failure is the first step that failed unexpectedly; one that only failed its known deviations comes after
+    const failedStep = steps.find((s) => s.status === 'failed' && !s.known) ?? steps.find((s) => s.status === 'failed');
     const failure = status === 'failed' ? {
       step: failedStep?.n ?? steps.length,
       message: failedStep?.error ?? end?.error ?? 'failed',
@@ -380,7 +383,7 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
       ...(end?.unexpected !== undefined ? { known: end.known ?? 0, unexpected: end.unexpected } : {}),
     } : undefined;
     traces.push({
-      v: 1, run: input.run, flow: input.flow, test: b.title, story: b.story, env: input.env, t0: v0, durationMs: Math.max(0, rel(end?.t ?? b.t)), status, stepsTotal: input.stepsTotal,
+      v: 1, run: input.run, flow: input.flow, test: b.title, story: b.story, ...(b.variant ? { variant: b.variant } : {}), env: input.env, t0: v0, durationMs: Math.max(0, rel(end?.t ?? b.t)), status, stepsTotal: input.stepsTotal,
       participants, steps, exchanges: collapsed, logs, failure, ...(foreign ? { foreign } : {}), ...(end?.screens?.length ? { screens: end.screens.map((s) => { const off = input.screenOffsets?.[`${b.test}|${s.name}`]; return { name: s.name, video: s.video, offsetMs: off, startMs: s.t0 !== undefined ? Math.round(s.t0 + (off ?? offset) - v0) : undefined }; }) } : {}), ...(input.concurrent ? { concurrent: true } : {}), video: end?.video, ...(end?.pwTrace ? { pwTrace: end.pwTrace } : {}), ...(actions.length ? { actions } : {}),
     });
   });

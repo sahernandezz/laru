@@ -103,14 +103,27 @@ export interface ApiRow { key: string; method: string; path: string; ep?: MapNod
  */
 export function serviceApi(svc: string, endpoints: MapNode[], ops: Op[], forwardsOf: (ep: MapNode) => string[] = () => []): ApiRow[] {
   const mine = ops.filter((o) => o.service === svc);
-  const out: ApiRow[] = endpoints.map((ep) => {
-    const op = opOfEndpoint(ep, mine), forward = forwardsOf(ep);
-    // a wildcard route (`/**`) is no operation: a pass-through, or a fallback
-    return { key: ep.id, method: String(ep.attrs?.method), path: String(ep.attrs?.path), ep, op, ...(forward.length ? { forward } : {}), drift: !op && !forward.length && !ep.attrs?.contract && !String(ep.attrs?.path).endsWith('/**') ? 'no-contract' : undefined };
-  });
-  for (const o of mine) if (!endpoints.some((ep) => opOfEndpoint(ep, [o]))) out.push({ key: `${o.contract.id} ${opKey(o)}`, method: o.method, path: o.path, op: o, drift: 'not-in-code' });
-  return out;
+  return [...endpoints.map((ep) => rowOf(ep, mine, forwardsOf)), ...missing(mine, endpoints)];
 }
+
+/**
+ * A module's API, as its service's is: the endpoints in its code and those its own contracts document wherever their
+ * code is (`all`: every endpoint of the map), each with the operation that documents it, then its contracts' operations
+ * no code has.
+ */
+export function moduleApi(endpoints: MapNode[], all: MapNode[], ops: Op[], own: Set<string>, forwardsOf: (ep: MapNode) => string[] = () => []): ApiRow[] {
+  const mine = ops.filter((o) => own.has(o.contract.id));
+  const eps = [...new Set([...endpoints, ...all.filter((ep) => mine.some((o) => opOfEndpoint(ep, [o])))])];
+  return [...eps.map((ep) => rowOf(ep, ops, forwardsOf)), ...missing(mine, all)];
+}
+
+function rowOf(ep: MapNode, ops: Op[], forwardsOf: (ep: MapNode) => string[]): ApiRow {
+  const op = opOfEndpoint(ep, ops), forward = forwardsOf(ep);
+  // a wildcard route (`/**`) is no operation: a pass-through, or a fallback
+  return { key: ep.id, method: String(ep.attrs?.method), path: String(ep.attrs?.path), ep, op, ...(forward.length ? { forward } : {}), drift: !op && !forward.length && !ep.attrs?.contract && !String(ep.attrs?.path).endsWith('/**') ? 'no-contract' : undefined };
+}
+const missing = (ops: Op[], endpoints: MapNode[]): ApiRow[] => ops.filter((o) => !endpoints.some((ep) => opOfEndpoint(ep, [o])))
+  .map((o) => ({ key: `${o.contract.id} ${opKey(o)}`, method: o.method, path: o.path, op: o, drift: 'not-in-code' }));
 
 /** Whether a contract's errors list a status: `403` itself, or a class written as `4xx`. */
 export const listed = (status: string, errors: Array<{ status: string }>) => errors.some((e) => e.status === status || (/^\dxx$/i.test(e.status) && e.status[0] === status[0]));

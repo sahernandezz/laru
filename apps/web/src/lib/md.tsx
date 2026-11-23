@@ -8,17 +8,14 @@ import remarkGfm from 'remark-gfm';
 import { CodeBlock } from '../components/ui.tsx';
 import { pageOf } from './route.ts';
 import { refLinks, titles } from './titles.ts';
-import { langOf, type Lang } from './syntax.ts';
+import { langNamed, langOf } from './syntax.ts';
 import { tr } from './i18n.ts';
-
-/** The language a fence names (```json, ```sql…); without one, JSON when it looks like it. */
-const FENCE: Record<string, Lang> = { json: 'json', sql: 'sql', http: 'http', log: 'log', sh: 'sh', bash: 'sh', shell: 'sh', console: 'sh', curl: 'sh', text: 'text' };
 
 const ref = (id: string, key: string, shown: ReactNode = titles.get(id) ?? id) => <a key={key} className={titles.has(id) ? 'rowlink pref' : 'rowlink mono'} href={pageOf(id)} title={titles.has(id) ? id : undefined}>{shown}</a>;
 
 function inline(text: string, key = 0): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|(?<![\w[(/:.@-])([a-z][a-z0-9]*:[a-z0-9][a-z0-9-]*)(?![\w-])/g;
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|(?<![\w[/:.@-])(?<!\]\()([a-z][a-z0-9]*:[a-z0-9][a-z0-9-]*)(?![\w-])/g;
   let last = 0, m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     if (m[4] !== undefined && !titles.has(m[4])) continue; // a word with a colon that names no piece is just text
@@ -60,7 +57,8 @@ const COMPONENTS: Components = {
     const named = /language-(\S+)/.exec(c?.props.className ?? '')?.[1]?.toLowerCase() ?? '';
     const code = plain(c?.props.children).replace(/\n$/, '');
     if (named === 'mermaid') return <Diagram code={code} />;
-    return <CodeBlock className="md-code" text={code} lang={Object.hasOwn(FENCE, named) ? FENCE[named] : langOf(code)} />;
+    // the language its fence names (```java, ```yml…); without one, JSON when it looks like it
+    return <CodeBlock className="md-code" text={code} lang={langNamed(named) ?? langOf(code)} />;
   },
   a: ({ href, children }) => {
     if (!href?.startsWith('laru:')) return <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>;

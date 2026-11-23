@@ -4,10 +4,13 @@
  * reach envs/<env>.yaml only through «Guardar en el entorno».
  */
 import { ArrowLeftRight, CircleX, Pause, Play, Plug, Plus, Save, Trash2, Zap } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { api, useApi, type EnvSummary, type FaultRule, type MocksData, type TapRoute, type TrafficRecord, apiUrl } from '../api.ts';
-import { ActionButton, CopyButton, HttpStatus, Kind, Skeleton, Status, toast } from '../components/ui.tsx';
-import { faultText, MOCK_MODE, plural, secs, faultLabel } from '../lib/es.ts';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { api, useApi, type EnvSummary, type FaultRule, type FlowInfo, type Indexed, type JournalEndpoint, type JournalOther, type Pulse, type KnowledgeData, type MockContract, type MocksData, type Seen, type TapRoute, type TrafficRecord, apiUrl } from '../api.ts';
+import { AllButton, MockContractView, useOpen } from '../components/Contract.tsx';
+import { ServiceContracts } from './Service.tsx';
+import { ActionButton, Code, CopyButton, HttpStatus, Kind, Skeleton, Status, toast } from '../components/ui.tsx';
+import { langOf } from '../lib/syntax.ts';
+import { ago, faultText, MOCK_MODE, plural, secs, faultLabel } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 
@@ -40,13 +43,16 @@ const KEEP = 200;
 const canon = (faults: Record<string, FaultRule[]> = {}) =>
   JSON.stringify(Object.entries(faults).filter(([, v]) => v?.length).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, v.map((r) => Object.entries(r).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b)))]));
 
-export function Mocks({ parts }: { parts: string[] }) {
+export function Mocks({ parts, g }: { parts: string[]; g: Indexed | null }) {
   const [envArg, svcArg] = parts;
   const envs = useApi<EnvSummary[]>('/api/envs');
   const list = envs.data ?? [];
   const env = list.find((e) => e.env === envArg)?.env ?? list.find((e) => e.state === 'ready')?.env ?? list[0]?.env;
   const m = useApi<MocksData>(env ? `/api/mocks?env=${encodeURIComponent(env)}` : null);
   const d = m.data;
+  // how each dependency is being used, from the journal: asked again every 10 s while the page is open
+  const pulse = useApi<Record<string, Pulse>>(env ? `/api/mocks/pulse?env=${encodeURIComponent(env)}` : null);
+  useEffect(() => { const t = setInterval(() => document.visibilityState === 'visible' && pulse.reload(), 10_000); return () => clearInterval(t); }, [pulse.reload]);
   const route = d?.routes.find((r) => r.svc === svcArg) ?? d?.routes[0];
 
   const head = (
@@ -63,6 +69,7 @@ export function Mocks({ parts }: { parts: string[] }) {
       <div className="page wide">{head}
         {fresh ? <section className="panel"><div className="empty"><span>{env}{' '}{tr('no se ha levantado todavía: el interceptor y sus reglas nacen con el primer arranque.')}</span><span>{tr('Levántalo en')}{' '}<a className="rowlink" href={href('envs', env!)}>{tr('Entornos')}</a>{' '}{tr('o con')}{' '}<code>laru up {env}</code>.</span></div></section>
           : <div className="notice" role="alert"><CircleX />{m.error}</div>}
+        {fresh && <DeclaredMocks env={env!} />}
       </div>
     );
   }
@@ -95,21 +102,31 @@ export function Mocks({ parts }: { parts: string[] }) {
                   <Icon className={n ? 'ic-fault' : undefined} aria-hidden="true" />
                   <b className="mono">{r.svc}</b>
                   <span>{r.proto.toUpperCase()} · {mock ? tr('mock: {p0}', { p0: MOCK_MODE[mock.mode]?.label.toLowerCase() ?? mock.mode }) : tr('real')}{n ? ` · ${plural(n, tr('fallo'), tr('fallos'))}` : ''}</span>
+                  <PulseLine p={pulse.data?.[r.svc]} />
                 </a>
               );
             })}
           </nav>
-          {route && <Dependency key={`${env}/${route.svc}`} env={env!} route={route} data={d} peers={peers} reload={m.reload} />}
+          {route && <Dependency key={`${env}/${route.svc}`} env={env!} route={route} data={d} peers={peers} reload={m.reload} g={g} />}
         </div>
       )}
     </div>
   );
 }
 
-function Dependency({ env, route, data, peers, reload }: { env: string; route: TapRoute; data: MocksData; peers: string[]; reload: () => void }) {
+function Dependency({ env, route, data, peers, reload, g }: { env: string; route: TapRoute; data: MocksData; peers: string[]; reload: () => void; g: Indexed | null }) {
   const svc = route.svc;
   const mock = data.rules.mocks[svc];
   const startMode = data.spec.mocks[svc]?.mode;
+  // what its mock answers from: its OpenAPI operations, or its script, with what its files say it does
+  const mc = useApi<Record<string, MockContract>>('/api/mock-contracts');
+  const contract = mc.data?.[svc];
+  const o = useOpen();
+  // what it exposes, when the map knows it as a service: its contracts, with the states only this env's interceptor saw
+  const node = g?.nodes.get(`svc:${svc}`);
+  const k = useApi<KnowledgeData>(node ? '/api/knowledge' : null), flows = useApi<FlowInfo[]>(node ? '/api/flows' : null);
+  const t = useTraffic(env, svc);
+  const seen = useMemo(() => ({ data: t.data ? { endpoints: t.data.endpoints, topics: {}, targets: {} } as Seen : undefined, error: t.error }), [t.data, t.error]);
   return (
     <div style={{ minWidth: 0 }}>
       <div className="dep-head">
@@ -126,15 +143,45 @@ function Dependency({ env, route, data, peers, reload }: { env: string; route: T
           <div className="mk-none">
             <p>{tr('Sin mock: el interceptor pasa cada petición a')}{' '}<span className="mono">{route.upstream}</span>{' '}{tr('y la registra (abajo, lo que recibió y respondió).')}</p>
             <p className="faint">{tr('Para simularlo, añade esto a')}{' '}<span className="mono">envs/{env}.yaml</span>{' '}{tr('y vuelve a levantar')}{' '}{env}: <b>{tr('record')}</b>{' '}{tr('graba lo que responde el real y')}{' '}<b>{tr('simulate')}</b>{' '}{tr('lo repite sin él. Si es correo o mensajería, usa el buzón en')}{' '}<a className="rowlink" href={href('mail', env)}>{tr('Correo y mensajes')}</a>.</p>
-            <pre className="mono mk-snippet">{tr('mocks:\n  {svc}:\n    mode: record', { svc })}<CopyButton value={`mocks:\n  ${svc}:\n    mode: record\n`} label={tr('Copiar')} /></pre>
+            <pre className="mono mk-snippet" data-lang="yaml"><Code text={tr('mocks:\n  {svc}:\n    mode: record', { svc })} lang="yaml" /><CopyButton value={`mocks:\n  ${svc}:\n    mode: record\n`} label={tr('Copiar')} /></pre>
           </div>
         )}
       </section>
 
-      <Answered env={env} svc={svc} />
+      {node && g && (
+        <div className="block">
+          <ServiceContracts g={g} node={node} k={k.data} seen={seen} flows={flows.data} env={env} title={tr('Contratos que expone')}
+            lead={tr('Lo que {svc} expone, contrato a contrato, con los estados que vio el interceptor de {env}: cuántas veces respondió cada uno, un ejemplo y lo que se sale de su contrato. Solo de este entorno; lo de los runs de todos está en Mapa y servicios.', { svc, env })} />
+        </div>
+      )}
+      {contract && (contract.operations || contract.sources?.length || contract.error) && (
+        <section className="panel block" aria-labelledby="mctr-h">
+          <header><h3 id="mctr-h">{node ? tr('Cómo responde su mock') : tr('Contrato')}</h3><div className="meta"><span className="mono">{contract.dir}/</span><AllButton o={o} keys={contract.operations?.map((x) => `${x.method} ${x.path}`) ?? []} /></div></header>
+          <MockContractView m={contract} o={o} />
+        </section>
+      )}
+
+      <Answered env={env} svc={svc} t={t} apart={Boolean(node)} />
       <FaultEditor env={env} svc={svc} live={data.rules.faults[svc] ?? []} peers={peers} onApplied={reload} sink={mock?.mode === 'sink' && mock.sink !== 'api' ? mock.sink : undefined} />
       <Live env={env} svc={svc} peers={data.rules.peers} />
     </div>
+  );
+}
+
+/** What an env not started yet will mock: each service it declares a mock for, with the contract its mock answers from. */
+function DeclaredMocks({ env }: { env: string }) {
+  const mc = useApi<Record<string, MockContract>>('/api/mock-contracts');
+  return <>{Object.entries(mc.data ?? {}).filter(([, c]) => c.envs.some((e) => e.env === env)).map(([name, c]) => <DeclaredMock key={name} name={name} c={c} env={env} />)}</>;
+}
+
+function DeclaredMock({ name, c, env }: { name: string; c: MockContract; env: string }) {
+  const o = useOpen();
+  const mode = c.envs.find((e) => e.env === env)?.mode;
+  return (
+    <section className="panel block" aria-labelledby={`dm-${name}`} style={{ marginTop: 16 }}>
+      <header><h3 id={`dm-${name}`} className="mono">{name}</h3><div className="meta">{mode && <span className="chip">{MOCK_MODE[mode]?.label ?? mode}</span>}<span className="mono">{c.dir}/</span><AllButton o={o} keys={c.operations?.map((x) => `${x.method} ${x.path}`) ?? []} /></div></header>
+      <MockContractView m={c} o={o} />
+    </section>
   );
 }
 
@@ -280,17 +327,24 @@ function FaultRow({ n, r, peers, peersId, ids, put, remove, sink }: { sink?: 'sm
 
 const time = (t: number) => { const d = new Date(t); return `${d.toTimeString().slice(0, 8)}.${String(d.getMilliseconds()).padStart(3, '0')}`; };
 
-/** What reaches the dependency from now on, newest first. The stream starts at the end of the journal. */
-interface Traffic { records: TrafficRecord[]; operations: Array<{ method?: string; path: string; kind: string; count: number; statuses: Record<string, number>; lastAt: number; p50?: number }>; scanned: number; partial?: boolean }
+/**
+ * What the env's interceptor kept of a dependency: its newest requests whole, and, said as the runs' are, each endpoint
+ * of the map they reached (`endpoints`) and apart, by method and path, what reached none (`other`). Only this env's.
+ */
+interface Traffic { records: TrafficRecord[]; endpoints: Record<string, JournalEndpoint>; other: JournalOther[]; scanned: number; partial?: boolean }
 const useTraffic = (env: string, svc: string) => useApi<Traffic>(`/api/mocks/traffic?env=${encodeURIComponent(env)}&service=${encodeURIComponent(svc)}&limit=80`);
 
-/** What the dependency answered, by endpoint: how often it was called, with which statuses, how long it usually takes. */
-function Answered({ env, svc }: { env: string; svc: string }) {
-  const t = useTraffic(env, svc);
-  const ops = t.data?.operations ?? [];
+/**
+ * What the dependency answered in this env, by method and path: how often, with which statuses, how long it usually took.
+ * Beside its contracts (`apart`), only what reached none of its endpoints; with no map of it, everything it received.
+ */
+function Answered({ env, svc, t, apart }: { env: string; svc: string; t: ReturnType<typeof useTraffic>; apart: boolean }) {
+  const ops = t.data?.other ?? [];
+  if (apart && t.data && !ops.length) return null;
   return (
     <section className="panel block" aria-labelledby="ans-h">
-      <header><h3 id="ans-h">{tr('Lo que respondió')}</h3><div className="meta">{t.data ? tr('{plural} grabadas{p1}', { plural: plural(t.data.scanned, tr('petición'), tr('peticiones')), p1: t.data.partial ? tr(', de lo último') : '' }) : ''}</div></header>
+      <header><h3 id="ans-h">{apart ? tr('Lo que no llega a ningún endpoint') : tr('Lo que respondió')}</h3><div className="meta">{t.data ? tr('{plural} grabadas{p1}', { plural: plural(t.data.scanned, tr('petición'), tr('peticiones')), p1: t.data.partial ? tr(', de lo último') : '' }) : ''}</div></header>
+      {apart && <p className="api-note">{tr('Peticiones que {svc} recibió en {env} y que no corresponden a ningún endpoint que su código exponga.', { svc, env })}</p>}
       {!t.data ? <div className="body"><Skeleton lines={3} /></div> : !ops.length ? (
         <div className="empty"><span>{tr('Todavía nadie la ha llamado en')}{' '}{env}{tr(': cuando un flujo, el navegador u otro servicio lo haga, aquí sale cada endpoint con lo que respondió.')}</span></div>
       ) : (
@@ -316,8 +370,8 @@ function Exchange({ r }: { r: TrafficRecord }) {
   const head = (h?: Record<string, string>) => (h ? Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\n') : '');
   return (
     <div className="mk-ex">
-      <div><h4>{tr('Petición')}</h4>{r.reqHeaders && <pre className="mono">{head(r.reqHeaders)}</pre>}{r.req?.text ? <pre className="mono">{r.req.text}</pre> : r.req?.note ? <p className="faint">{r.req.note}</p> : r.req?.bytes ? <p className="faint">{r.req.bytes}{' '}{tr('bytes sin texto')}</p> : <p className="faint">{tr('Sin cuerpo.')}</p>}</div>
-      <div><h4>{tr('Respuesta')}{' '}{r.status !== undefined && <HttpStatus n={r.status} />}</h4>{r.resHeaders && <pre className="mono">{head(r.resHeaders)}</pre>}{r.res?.text ? <pre className="mono">{r.res.text}</pre> : r.res?.note ? <p className="faint">{r.res.note}</p> : r.res?.bytes ? <p className="faint">{r.res.bytes}{' '}{tr('bytes sin texto')}</p> : r.peek ? <pre className="mono">{[r.peek.up, r.peek.down].filter(Boolean).join('\n…\n')}</pre> : <p className="faint">{tr('Sin cuerpo.')}</p>}</div>
+      <div><h4>{tr('Petición')}</h4>{r.reqHeaders && <pre className="mono" data-lang="http"><Code text={head(r.reqHeaders)} lang="http" /></pre>}{r.req?.text ? <pre className="mono" data-lang={langOf(r.req.text)}><Code text={r.req.text} lang={langOf(r.req.text)} /></pre> : r.req?.note ? <p className="faint">{r.req.note}</p> : r.req?.bytes ? <p className="faint">{r.req.bytes}{' '}{tr('bytes sin texto')}</p> : <p className="faint">{tr('Sin cuerpo.')}</p>}</div>
+      <div><h4>{tr('Respuesta')}{' '}{r.status !== undefined && <HttpStatus n={r.status} />}</h4>{r.resHeaders && <pre className="mono" data-lang="http"><Code text={head(r.resHeaders)} lang="http" /></pre>}{r.res?.text ? <pre className="mono" data-lang={langOf(r.res.text)}><Code text={r.res.text} lang={langOf(r.res.text)} /></pre> : r.res?.note ? <p className="faint">{r.res.note}</p> : r.res?.bytes ? <p className="faint">{r.res.bytes}{' '}{tr('bytes sin texto')}</p> : r.peek ? <pre className="mono">{[r.peek.up, r.peek.down].filter(Boolean).join('\n…\n')}</pre> : <p className="faint">{tr('Sin cuerpo.')}</p>}</div>
     </div>
   );
 }
@@ -389,5 +443,21 @@ function Live({ env, svc, peers }: { env: string; svc: string; peers: Record<str
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * A dependency's last hour in its journal: twelve bars of five minutes, as tall as the busiest, red where errors went;
+ * how many requests and errors, or when the newest came when none came in the hour.
+ */
+function PulseLine({ p }: { p?: Pulse }) {
+  if (!p) return <span className="dep-pulse faint">{tr('sin tráfico')}</span>;
+  const max = Math.max(1, ...p.buckets);
+  return (
+    <span className="dep-pulse" title={tr('Peticiones en la última hora, de cinco en cinco minutos')}>
+      <span className="dep-bars" aria-hidden="true">{p.buckets.map((n, i) => <i key={i} className={n ? undefined : 'nil'} style={{ height: `${n ? Math.max(3, Math.round((n / max) * 14)) : 2}px` }} />)}</span>
+      <span className={p.n ? undefined : 'faint'}>{p.n ? tr('{n} en la última hora', { n: p.n }) : tr('la última {when}', { when: ago(new Date(p.lastAt).toISOString()) })}</span>
+      {p.errors > 0 && <span className="err-ink">{plural(p.errors, tr('error'), tr('errores'))}</span>}
+    </span>
   );
 }

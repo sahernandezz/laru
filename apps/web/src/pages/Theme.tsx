@@ -2,6 +2,10 @@
 import { useState } from 'react';
 import { currentTheme, setTheme, THEMES } from '../lib/theme.ts';
 import { tr } from '../lib/i18n.ts';
+import { Code } from '../components/ui.tsx';
+
+/** A few lines of code, coloured as Laru colours code: each card shows its own theme's syntax. */
+const SAMPLE = `${tr('// el flujo pasa')}\n@Get("/x") Run go() {\n  return this.ok(84);\n}`;
 
 export function Theme() {
   const [at, setAt] = useState(currentTheme);
@@ -11,7 +15,7 @@ export function Theme() {
       <div className="themes" role="radiogroup" aria-label={tr('Tema')}>
         {THEMES.map((t) => (
           <button key={t.id} type="button" role="radio" aria-checked={at === t.id} className="theme-card" data-theme={t.id} onClick={() => { setTheme(t.id); setAt(t.id); }}>
-            <span className="shot" aria-hidden="true"><i /><pre>{'{\n  '}<span style={{ color: 'var(--syn-key)' }}>{tr('"estado"')}</span>{': '}<span style={{ color: 'var(--syn-str)' }}>{tr('"pasa"')}</span>{',\n  '}<span style={{ color: 'var(--syn-key)' }}>{tr('"ms"')}</span>{': '}<span style={{ color: 'var(--syn-num)' }}>84</span>{'\n}'}</pre></span>
+            <span className="shot" aria-hidden="true"><i /><pre data-lang="ts"><Code text={SAMPLE} lang="ts" /></pre></span>
             <span className="name">{t.name}<span>{t.light ? tr('claro') : tr('oscuro')}</span></span>
           </button>
         ))}

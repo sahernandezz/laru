@@ -6,11 +6,12 @@
 import type { DotState } from '../components/ui.tsx';
 import type { FlowInfo } from '../api.ts';
 import { LANG, LOCALE, tr } from './i18n.ts';
+import { fold } from './search.ts';
 
 type P = Record<string, string | number> | undefined;
 
 const PIECE: Record<string, string> = {
-  application: tr('Aplicativo'), module: tr('Módulo'), process: tr('Proceso'), repository: tr('Repositorio'), service: tr('Servicio'), datastore: tr('Almacén'), external: tr('Sistema externo'),
+  application: tr('Aplicativo'), module: tr('Módulo'), process: tr('Proceso'), project: tr('Proyecto'), repository: tr('Proyecto'), service: tr('Servicio'), datastore: tr('Almacén'), external: tr('Sistema externo'),
   agreement: tr('Forma de trabajo'), plan: tr('Plan'), decision: tr('Decisión'), contract: tr('Contrato'), 'data-model': tr('Modelo de datos'), convention: tr('Convención'), guide: tr('Guía'), 'test-plan': tr('Plan de pruebas'),
   flow: tr('Flujo'), scenario: tr('Escenario'), artifact: tr('Artefacto'), architecture: tr('Arquitectura'), versioning: tr('Versionamiento'), stack: tr('Stack'), infrastructure: tr('Infraestructura'), secrets: tr('Secretos'), glossary: tr('Glosario'),
 };
@@ -248,10 +249,11 @@ export function ago(iso: string, now = Date.now()): string {
 export const RUN_STATUS: Record<string, string> = { queued: tr('En cola'), running: tr('En curso'), passed: tr('Correcto'), failed: tr('Falló'), error: tr('Error de infraestructura'), cancelled: tr('Cancelado'), interrupted: tr('Interrumpido'), cached: tr('En caché'), skipped: tr('Omitido'), todo: tr('Sin escribir') };
 export const RUN_DOT: Record<string, DotState> = { passed: 'ok', cached: 'ok', failed: 'err', error: 'err', running: 'run', queued: 'queue', cancelled: 'idle', interrupted: 'idle', skipped: 'idle' };
 /** A flow's last result that says something about the code, in a few words. */
-export function lastText(last: { status: string; failure?: { step: number }; cases: Array<{ status: string }> } | null): string {
+export function lastText(last: { status: string; failure?: { step: number; variant?: string }; variants: Array<{ status: string }> } | null): string {
   if (!last) return tr('Sin ejecutar');
   if (last.status !== 'failed') return tr('Correcto');
-  return last.failure ? tr('Falló en el paso {step}', { step: last.failure.step }) : last.cases.some((c) => c.status === 'failed') ? tr('Falló un caso') : tr('Falló');
+  if (last.failure) return last.failure.variant ? tr('Falló «{variant}» en el paso {step}', { variant: last.failure.variant, step: last.failure.step }) : tr('Falló en el paso {step}', { step: last.failure.step });
+  return last.variants.some((v) => v.status === 'failed') ? tr('Falló una variante') : tr('Falló');
 }
 /** Laru's own lines about waiting for a lock and moving what another env holds, as the env page shows them. */
 export function laruLine(line: string): string {
@@ -450,7 +452,6 @@ export function midCut(name: string, max: number): string {
  * the part that shows. A title that only repeats it stays whole.
  */
 export function inTree(title: string, parent: string): string {
-  const fold = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (!parent || !fold(title).startsWith(fold(parent))) return title;
   const rest = title.slice(parent.length).replace(/^[\s:·,.\-–—]+/, '');
   return rest.length >= 3 ? rest.charAt(0).toUpperCase() + rest.slice(1) : title;

@@ -70,7 +70,7 @@ test('prune: a dry run lists exactly what an execution removes; paths outside a 
     writeFileSync(join(runs, id, 'run.json'), JSON.stringify({ id, env: 'local', flows: ['a'], status, startedAt: new Date(Date.now() - days * 86_400_000).toISOString(), pid: 1, results: { a: { status, trace: 'flows/a/trace.json', video: 'flows/a/video.webm' } } }));
     put(`${id}/flows/a/trace.json`); put(`${id}/flows/a/video.webm`, 64 * 1024); put(`${id}/flows/a/s1.png`);
     writeFileSync(join(runs, id, 'flows', 'a', 'trace.json'), JSON.stringify({ test: 'historia', video: 'video.webm', steps: [{ n: 1, title: 'Abrir', screenshot: 's1.png' }, { n: 2, title: 'Pagar' }] }));
-    writeFileSync(join(runs, id, 'flows', 'a', 'cases.json'), JSON.stringify([{ test: 'caso', steps: [{ n: 1, screenshot: 's1.png' }] }]));
+    writeFileSync(join(runs, id, 'flows', 'a', 'variants.json'), JSON.stringify([{ test: 'caso', steps: [{ n: 1, screenshot: 's1.png' }] }]));
     put(`${id}/out/results/case/video.webm`, 64 * 1024); put(`${id}/out/results/case/s1.png`); put(`${id}/out/events.jsonl`);
   };
   run('1', 40); run('2', 10); run('3', 2, 'failed'); run('4', 1);
@@ -91,7 +91,7 @@ test('prune: a dry run lists exactly what an execution removes; paths outside a 
   // the player reads the trace: once the media is gone it names no video and no screenshot (a kept run still does)
   const trace = (id: string, f = 'trace.json') => JSON.parse(readFileSync(join(runs, id, 'flows', 'a', f), 'utf8'));
   assert.deepEqual(trace('2'), { test: 'historia', steps: [{ n: 1, title: 'Abrir' }, { n: 2, title: 'Pagar' }] });
-  assert.deepEqual(trace('2', 'cases.json'), [{ test: 'caso', steps: [{ n: 1 }] }]);
+  assert.deepEqual(trace('2', 'variants.json'), [{ test: 'caso', steps: [{ n: 1 }] }]);
   assert.equal(trace('4').video, 'video.webm');
   assert.deepEqual(JSON.parse(readFileSync(join(runs, 'prune.json'), 'utf8')).removed.runs, 1);
   assert.deepEqual(runRows(ws).map((r) => r.id), ['2', '3', '4'], 'index.jsonl keeps its rows; the folders are what went');

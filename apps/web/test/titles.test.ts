@@ -8,5 +8,7 @@ test('a known piece id, bare or between [[ ]], becomes a link of Laru; a word wi
   assert.equal(refLinks('Lo prueba flow:registro-e-inicio.'), 'Lo prueba [flow:registro-e-inicio](laru:flow%3Aregistro-e-inicio).');
   assert.equal(refLinks('| flow:registro-e-inicio | mod:carpetas y mod:otro |'), '| [flow:registro-e-inicio](laru:flow%3Aregistro-e-inicio) | [mod:carpetas](laru:mod%3Acarpetas) y mod:otro |', 'an id no piece has stays');
   assert.equal(refLinks('[[mod:otro]]'), '[mod:otro](laru:mod%3Aotro)', 'what someone linked on purpose stays a link');
+  assert.equal(refLinks('se despliega entero (mod:carpetas, flow:registro-e-inicio)'), 'se despliega entero ([mod:carpetas](laru:mod%3Acarpetas), [flow:registro-e-inicio](laru:flow%3Aregistro-e-inicio))', 'between parentheses, as prose writes it');
+  assert.equal(refLinks('[las carpetas](mod:carpetas)'), '[las carpetas](mod:carpetas)', 'the address of a link written by hand stays its address');
   for (const t of ['https://x.test/flow:registro-e-inicio', 'ruta /api/flow:registro-e-inicio', 'nota:importante', 'a.flow:registro-e-inicio', '[flow:registro-e-inicio](laru:flow%3Aregistro-e-inicio)']) assert.equal(refLinks(t), t, t);
 });

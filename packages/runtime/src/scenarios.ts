@@ -31,6 +31,8 @@ export interface Scenario {
   env?: string; extends?: string; needs: string[];
   /** needs the whole env to itself: it runs alone and restored, instead of seeded beside other flows */
   exclusive: boolean;
+  /** what its setup does to get there, in order: the «Preparación» of its scenario.md, and the service each step goes through */
+  steps: Array<{ step: string; service?: string }>;
   given: Row[]; mocks: Array<{ service: string; mode: MockSpec['mode'] }>; faults: Array<{ service: string; rule: FaultRule }>; restart: string[];
   /** what it does to the env's mailbox: empty it, or send the app an incoming text */
   mailbox: Array<{ action: 'clear' | 'inbound-sms'; detail: string }>;
@@ -77,6 +79,7 @@ export function listScenarios(ws: Workspace): Scenario[] {
     return {
       id: p.id, slug, title: p.title, summary: p.summary, dir: p.dir, setup: existsSync(join(ws.root, setup)) ? setup : undefined,
       env: one(p.meta?.env), extends: one(p.meta?.extends), exclusive: one(p.meta?.exclusive) === 'true', needs: ([] as string[]).concat((p.meta?.needs as string[] | string | undefined) ?? []),
+      steps: rows(p.fields.steps).filter((r) => r.step).map((r) => ({ step: String(r.step), ...(r.service ? { service: String(r.service).replace(/^svc:/, '') } : {}) })),
       given: rows(p.fields.given),
       mocks: rows(p.fields.mocks).map((r) => ({ service: String(r.service), mode: String(r.mode) as MockSpec['mode'] })),
       faults: rows(p.fields.faults).map((r) => ({ service: String(r.service), rule: Object.fromEntries(Object.entries({ latency: num(r.latency), status: num(r.status), p: num(r.p), code: num(r.code), method: r.method ? String(r.method) : undefined, path: r.path ? String(r.path) : undefined }).filter(([, v]) => v !== undefined && !Number.isNaN(v))) as FaultRule })),

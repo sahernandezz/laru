@@ -7,7 +7,7 @@ import type { Action, Exchange, Participant } from '@laru/trace';
 import { chain, type Act } from '@laru/trace/chain';
 import type { DocPiece } from '../src/api.ts';
 import { layoutSeq } from '../src/lib/seq.ts';
-import { actSummary, at as atMs, chip, markSaid, say, sayCause, sayCtx, sayOrphan, statusText, targetOf, type SayCtx, type SayTrace } from '../src/lib/say.ts';
+import { actSummary, at as atMs, chip, markSaid, saidParts, say, sayCause, sayCtx, sayOrphan, statusText, targetOf, type SayCtx, type SayTrace } from '../src/lib/say.ts';
 
 type T = SayTrace & { test: string; durationMs: number };
 const load = (f: string): T[] => JSON.parse(readFileSync(new URL(`../../../packages/trace/test/fixtures/${f}`, import.meta.url), 'utf8'));
@@ -351,4 +351,14 @@ test('an object key with a stray % (the app\'s own name) is told as it came, nev
   const t = { ...limpio, exchanges: [...limpio.exchanges, { ...minio, id: 'stray', path: '/files/100%25%zz.pdf' }] };
   const text = row(ctxOf(t), t.exchanges.at(-1)!);
   assert.match(text, /100%25%zz\.pdf/);
+});
+
+test('a sentence in its parts: a name between «», a request by its method and path, a bare path; nothing lost or added', () => {
+  const back = (t: string) => saidParts(t).map((p) => (p.method ? `${p.method} ${p.text}` : p.text)).join('');
+  const typed = 'La persona escribe en «Ingresa tu usuario» y pulsa el botón «Iniciar Sesión».';
+  assert.deepEqual(saidParts(typed), [{ text: 'La persona escribe en ' }, { text: '«Ingresa tu usuario»', kind: 'name' }, { text: ' y pulsa el botón ' }, { text: '«Iniciar Sesión»', kind: 'name' }, { text: '.' }]);
+  assert.deepEqual(saidParts('antes del primer paso: POST /api/auth/login.').slice(1), [{ text: '/api/auth/login', kind: 'path', method: 'POST' }, { text: '.' }], 'the full stop is the sentence’s, not the path’s');
+  assert.deepEqual(saidParts('La persona abre /login.')[1], { text: '/login', kind: 'path' });
+  assert.deepEqual(saidParts('1/2 y/o GETS /x'), [{ text: '1/2 y/o GETS ' }, { text: '/x', kind: 'path' }], 'a fraction, «y/o» and a word that starts like a method are text');
+  for (const t of [typed, 'antes del primer paso: POST /api/auth/login.', 'guarda 2 filas de «Usuario» y lee /api/files/{id}', '']) assert.equal(back(t), t);
 });

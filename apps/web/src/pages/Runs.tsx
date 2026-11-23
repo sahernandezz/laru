@@ -13,12 +13,13 @@ import { chain as chainOf, type Cause } from '@laru/trace/chain';
 import { hopWhat } from '@laru/trace/summarize';
 import { api, apiUrl, useApi, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Step, type Trace } from '../api.ts';
 import { ExchangeContract } from '../components/Contract.tsx';
+import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
 import { ActionButton, PathChip, Code, CodeBlock, copy, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
 import { ago, KIND, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
-import { href, liveHref, partsOf, queryOf, splitStop, stopIn, withStop } from '../lib/route.ts';
+import { href, leaveFor, liveHref, partsOf, queryOf, splitStop, stopIn, withStop } from '../lib/route.ts';
 import { filterRuns, filtersOf, flowsOf, NO_FILTERS, queryString, type RunFilters } from '../lib/runsFilter.ts';
 import { at as atMs, say, sayCtx } from '../lib/say.ts';
 import { CH, clock, curl, ends, failTime, fit, HEAD_H, LANE_W, labelRoom, layoutSeq, PROJECT_H, ROW_H, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, walk, type Row, type SeqLayout, type Stop } from '../lib/seq.ts';
@@ -323,7 +324,8 @@ function liveTests(events: RunnerEvent[], slug: string): LiveTest[] {
 
 function LiveView({ run, slug, events, flow }: { run: RunInfo; slug: string; events: RunnerEvent[]; flow?: FlowInfo }) {
   const tests = liveTests(events, slug);
-  const cur = tests.find((t) => t.story) ?? tests.at(-1);
+  // the story playing now: with Variantes, the one that has begun and not ended, else the last
+  const cur = tests.findLast((t) => t.story && !t.status) ?? tests.findLast((t) => t.story) ?? tests.at(-1);
   return (
     <>
       {!tests.length && <p className="faint live-wait">{run.phase === 'tests' ? tr('El runner está arrancando el navegador…') : tr('{p0}: las pruebas empiezan después.', { p0: RUN_PHASE[run.phase] })}</p>}
@@ -384,21 +386,23 @@ export function Studio({ parts, g }: { parts: string[]; g: Indexed | null }) {
   return <FlowEvidence key={`${slug}/${test ?? ''}`} run={run} slug={slug} flow={flows.data?.find((f) => f.slug === slug)} g={g} test={test} address={(_, t) => href('studio', id, slug, ...(t ? [t] : []))} k={k} only />;
 }
 
-/** The full map of a page, laid out once for the story and its cases: each test lights its part of it. */
+/** The full map of a page, laid out once for the story and its variants: each play lights its part of it. */
 export interface Arch { lay: Layout<MapEdge>; pieces: MapNode[] }
 
-function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only }: Evidence) {
-  const res = useApi<{ trace: Trace | null; cases: Trace[] }>(`/api/run/trace?id=${encodeURIComponent(run.id)}&flow=${encodeURIComponent(slug)}`);
-  const tests = useMemo(() => (res.data?.trace ? [res.data.trace] : []), [res.data]);
+function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only, test: picked }: Evidence) {
+  const res = useApi<{ trace: Trace | null; variants: Trace[] }>(`/api/run/trace?id=${encodeURIComponent(run.id)}&flow=${encodeURIComponent(slug)}`);
+  // the story and, when its flow.md has Variantes, each other play of it: the address names the one shown, by its variant
+  const tests = useMemo(() => (res.data?.trace ? [res.data.trace, ...(res.data.variants ?? [])] : []), [res.data]);
   const arch = useMemo(() => {
     if (!tests.length) return null;
     // with no code read (an app by URL), the map is who the trace's participants talked to
     const a = archGraph(g ?? NO_MAP, tests, { onlyUsed: true });
     return { lay: mapLayout(a.sub, a.edges, { keep: true, bands: true }), pieces: a.pieces, lits: a.lits };
   }, [g, tests]);
-  // The story: a flow is one recorded test. A stop in the address («Paso a paso») is read once.
+  // The story, or the variant the address names. A stop in the address («Paso a paso») is read once.
   const [asked] = useState(() => stopIn(location.hash));
-  const test = tests[0];
+  const at = Math.max(0, tests.findIndex((t) => picked !== undefined && (t.variant === picked || t.test === picked)));
+  const test = tests[at];
   // «Seguir un dispositivo»: only what it sent and what that caused, for the studio's follow-along
   const [device, setDevice] = useState('');
   const devices = useMemo(() => (test ? devicesOf(test, chainOf(test).cause) : undefined), [test]);
@@ -411,7 +415,10 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
       <span>{tr('Lo que el runner escribió está en')}{' '}<code>.laru/runs/{run.id}/out/runner.log</code>.</span>
     </div></section>
   );
-  const at = 0;
+  // its variants: a card each on the page, a pill each in the bar of the studio, which covers the page
+  const plays = tests.length > 1 && address ? playsOf(tests, at, flow, (name) => address(view ?? 'map', name)) : [];
+  const variants = plays.length > 0 && !only && <VariantCards plays={plays} />;
+  const pick = plays.length > 0 && only && <VariantPills plays={plays} />;
   // one device has nothing to pick
   // which device to follow: a few side by side, each with its kind's icon and how many messages it sent; many, a picker
   const follow = devices && devices.list.length > 1 && (devices.list.length <= 3 ? (
@@ -435,8 +442,9 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
   ));
   return (
     <>
+      {variants}
       <Player key={`${at}/${device}`} run={run} slug={slug} trace={shown!} story={test.story ?? true} flow={flow} g={g} view={view} onView={onView} k={k}
-        arch={arch} lit={arch?.lits[at]} address={address} stop={!device ? asked : undefined} devices={follow || undefined} studioFirst={studio} only={only} />
+        arch={arch} lit={arch?.lits[at]} address={address} stop={!device ? asked : undefined} devices={follow || undefined} studioFirst={studio} only={only} variants={pick || undefined} />
     </>
   );
 }
@@ -492,7 +500,7 @@ type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
 
-function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only }: Evidence & { trace: Trace; story: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean }) {
+function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants }: Evidence & { trace: Trace; story: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
   const layout = useMemo(() => layoutSeq(trace), [trace]);
   const ch = useMemo(() => chainOf(trace), [trace]);
   const ctx = useMemo(() => sayCtx({ trace, rows: layout.rows, chain: ch, map: g?.map, pieces: k?.pieces }), [trace, layout, ch, g, k]);
@@ -517,7 +525,9 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
   // «Estudio»: everything at once on the whole window, nothing to scroll to pause, step or read a message. It is a screen
   // of its own (#/studio/…): nothing of the page it was opened from stays mounted behind it.
   const studio = Boolean(only);
-  const studioAt = href('studio', run.id, slug, ...(story ? [] : [trace.test]));
+  // the play an address names: its variant, or nothing for a flow's one story
+  const testPart = trace.variant ?? (story ? undefined : trace.test);
+  const studioAt = href('studio', run.id, slug, ...(testPart ? [testPart] : []));
   const openStudio = (replace = false) => {
     try { sessionStorage.setItem(STUDIO_FROM, JSON.stringify({ run: run.id, slug, to: location.hash })); if (studioFirst) localStorage.setItem(STUDIO, '1'); } catch { /* back to the run's page */ }
     if (replace) location.replace(studioAt); else location.hash = studioAt;
@@ -527,9 +537,9 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
   const leaveStudio = () => {
     let from: { run?: string; slug?: string; to?: string } = {};
     try { from = JSON.parse(sessionStorage.getItem(STUDIO_FROM) ?? '{}'); sessionStorage.removeItem(STUDIO_FROM); } catch { /* back to the run's page */ }
-    const to = from.run === run.id && from.slug === slug && from.to ? from.to : href('runs', run.id, slug, ...(story ? [] : [trace.test]));
+    const to = from.run === run.id && from.slug === slug && from.to ? from.to : href('runs', run.id, slug, ...(testPart ? [testPart] : []));
     if (partsOf(to)[0] === 'runs') try { localStorage.setItem(STUDIO, '0'); } catch { /* it opens the studio again */ }
-    location.hash = to;
+    leaveFor(to);
   };
   // the run's own page opens in the studio unless the person left it last time
   useEffect(() => { if (!only && studioFirst) { let on = true; try { on = localStorage.getItem(STUDIO) !== '0'; } catch { /* on */ } if (on) openStudio(true); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -602,7 +612,6 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
 
   // The address keeps the stop while walking: replaced, never pushed, and without a hashchange (which re-renders the
   // whole screen).
-  const testPart = story ? undefined : trace.test;
   const mark = (s: Stop | null) => {
     if (!address) return;
     const base = address(view, testPart);
@@ -841,7 +850,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
 
   const screen = (
         <div className="screen">
-          <div className="screen-meta"><span>{mode === 'step' ? (src ? tr('Fotograma de {atMs} · en pausa', { atMs: atMs(c.now) }) : story ? tr('Sin vídeo: el fotograma no aplica.') : tr('Sin vídeo en los casos cortos: el fotograma no aplica.')) : src ? tr('Grabación de la historia') : tr('Esta prueba no graba vídeo')}</span><span className="mono num">{clock(c.now)}</span><span className="screen-tools">
+          <div className="screen-meta"><span>{mode === 'step' ? (src ? tr('Fotograma de {atMs} · en pausa', { atMs: atMs(c.now) }) : tr('Sin vídeo: el fotograma no aplica.')) : src ? tr('Grabación de la historia') : tr('Esta prueba no graba vídeo')}</span><span className="mono num">{clock(c.now)}</span><span className="screen-tools">
             {trace.video && <OneVideo run={run.id} slug={slug} video={trace.video} several={(trace.screens ?? []).some((x) => x.video && x.startMs !== undefined)} />}{src && !studio && <button className="icon-btn big-toggle" aria-pressed={big} onClick={toggleBig} aria-label={tr('Vídeo grande')} title={big ? tr('Volver al vídeo junto a la secuencia') : tr('Vídeo a todo el ancho, la secuencia debajo')}>{big ? <Minimize2 /> : <Maximize2 />}</button>}{src && <button className="icon-btn labeled" onClick={() => openFloat('')} title={tr('Abrir el vídeo en una ventana flotante que se mueve y cambia de tamaño')}><ArrowUpRight /><span>{tr('Ventana')}</span></button>}</span></div>
           <div className="player" style={ratio ? ({ '--ar': ratio } as React.CSSProperties) : undefined}>
             {src ? <video ref={setVideo} src={src} muted playsInline preload="auto" aria-label={tr('Vídeo de «{test}»', { test: trace.test })} onClick={mode === 'step' ? () => leave(true) : c.toggle} onLoadedMetadata={(e) => { const v = e.currentTarget; setDims(`${v.videoWidth} × ${v.videoHeight}`); if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); }}
@@ -898,7 +907,9 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
     <div ref={studioRef} className={`studio st-resizable${mode === 'step' ? ' stepping' : ''}`} tabIndex={-1} onKeyDown={studioKeys} role="region" aria-label={tr('Estudio de «{test}»', { test: trace.test })}
       style={panels}>
       <header className="st-bar">
-        <b className="st-title" title={trace.test}>{trace.test}</b>
+        {/* with its variants beside it, the title is the flow's: each pill names its variant */}
+        <b className="st-title" title={trace.test}>{variants && trace.variant && trace.test.endsWith(` · ${trace.variant}`) ? trace.test.slice(0, -trace.variant.length - 3) : trace.test}</b>
+        {variants}
         <span className="faint num">run {run.id} · {run.env}</span>
         <span className="grow" />
         <details className="st-help">
@@ -1343,7 +1354,7 @@ function DataTab({ run, exchanges, sel, pick }: { run: RunInfo; exchanges: Excha
   );
 }
 
-const FILE_ICON: Array<[RegExp, typeof Film]> = [[/\.webm$/, Film], [/\.png$/, Image], [/\.json$/, FileCode], [/\.(log|jsonl)$/, ScrollText]];
+const FILE_ICON: Array<[RegExp, typeof Film]> = [[/\.(webm|mp4)$/, Film], [/\.png$/, Image], [/\.json$/, FileCode], [/\.(log|jsonl)$/, ScrollText]];
 interface BehaviorData { approved: (BehaviorDoc & { approved: { run: string; at: string; soft: number } }) | null; now: BehaviorDoc; drifts: Array<{ step: string; kind: 'missing' | 'new' | 'cause'; hop: string; was?: string; now?: string }> }
 interface BehaviorDoc { steps: Array<{ step: string; hops: string[]; causes: Record<string, string> }> }
 const DRIFT = { new: ['+', tr('ahora lo hace')], missing: ['−', tr('ya no lo hace')], cause: ['~', tr('otra causa')] } as const;
@@ -1581,7 +1592,7 @@ function ChangesBar() {
 }
 
 /** A frame of a flow's video as its thumbnail, loaded only when the tile is on screen (a list has hundreds of videos). */
-function Thumb({ run, slug, bad, ms }: { run: string; slug: string; bad: boolean; ms?: number }) {
+function Thumb({ run, slug, bad, ms, video }: { run: string; slug: string; bad: boolean; ms?: number; /** its file in the run (flows/<slug>/video.webm, or .mp4 from a phone) */ video?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -1592,7 +1603,7 @@ function Thumb({ run, slug, bad, ms }: { run: string; slug: string; bad: boolean
     return () => o.disconnect();
   }, [seen]);
   // a little past the middle: every run opens on the same login screen, the middle is where the flow differs
-  return <div ref={box} className={`thumb${bad ? ' bad' : ''}`}>{seen && <video muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" src={`${fileUrl(run, `flows/${slug}/video.webm`)}#t=${ms ? Math.max(1, (ms / 1000) * 0.55).toFixed(1) : 1}`} />}</div>;
+  return <div ref={box} className={`thumb${bad ? ' bad' : ''}`}>{seen && <video muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" src={`${fileUrl(run, video ?? `flows/${slug}/video.webm`)}#t=${ms ? Math.max(1, (ms / 1000) * 0.55).toFixed(1) : 1}`} />}</div>;
 }
 
 /** One run: a single thumbnail (a frame of the first flow that failed, else of the first), and what it played, when, where and how it ended. */
@@ -1605,7 +1616,7 @@ function RunCard({ r }: { r: RunInfo }) {
   const shown = r.flows.find((f) => bad(f) && r.results[f]?.video) ?? r.flows.find((f) => r.results[f]?.video);
   return (
     <article className="run-card" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select')) location.hash = open; }}>
-      {shown && <a className="run-thumb" href={href('runs', r.id, shown)} aria-label={tr('Abrir {shown}', { shown })} title={shown}><Thumb run={r.id} slug={shown} bad={bad(shown)} ms={r.results[shown]?.ms} /></a>}
+      {shown && <a className="run-thumb" href={href('runs', r.id, shown)} aria-label={tr('Abrir {shown}', { shown })} title={shown}><Thumb run={r.id} slug={shown} bad={bad(shown)} ms={r.results[shown]?.ms} video={typeof r.results[shown]?.video === 'string' ? r.results[shown]?.video : undefined} /></a>}
       <div className="run-main">
         <header className="run-head">
           <a className="rowlink mono" href={open}>#{r.id}</a>

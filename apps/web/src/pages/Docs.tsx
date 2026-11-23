@@ -4,7 +4,7 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  ChevronDown, ChevronRight, CircleAlert, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Trash2, Users, type LucideIcon,
+  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
@@ -12,27 +12,30 @@ import { frontNodes } from '../lib/fronts.ts';
 import { api, useApi, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, findingText, secs, FINDING, KIND, pieceLabel, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
-import { anchorOf, Markdown } from '../lib/md.tsx';
+import { ago, findingText, lastText, secs, FINDING, KIND, pieceLabel, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
-import { failedOn, flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
+import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
 import { docsTab } from '../lib/menu.ts';
 import { AgreementView } from './Agreement.tsx';
 import { Vars } from './Vars.tsx';
-import { CODE_OF, CONTAINERS, iconOf, kindsOf, ownFlows, sectionsOf, TABS_OF, TYPE_ICON } from '../lib/pieceMenu.ts';
+import { CONTAINERS, iconOf, kindsOf, ownFlows, sectionsOf, TABS_OF, TYPE_ICON } from '../lib/pieceMenu.ts';
 import { FlowList } from './FlowList.tsx';
 import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
 import { ownerOf } from '../lib/findingOwner.ts';
 import { PieceForm } from './PieceForm.tsx';
-import { TestLevels } from '../components/TestList.tsx';
-import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras, VarLevels } from './Sheets.tsx';
+import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras } from './Sheets.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
+import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
+import { Ring, tally, type LiveTest } from '../components/TestList.tsx';
+import { Review } from '../components/Review.tsx';
 import type { FlowView } from './Runs.tsx';
 import { tr } from '../lib/i18n.ts';
 import { ask } from '../lib/ask.ts';
+import { hit, marks, search, words, type Field } from '../lib/search.ts';
 
-const SYSTEM = ['repository', 'service', 'datastore', 'external'];
+const SYSTEM = ['project', 'service', 'datastore', 'external'];
 /** What the tree holds: the application, its modules and processes; services, stores and externals live in the map. */
 const TREE = ['application', 'module', 'process'];
 /** Below a piece, its children by type first, in this order; the name of each group, under the application and below. */
@@ -87,13 +90,13 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   // A flow written here must reach the flows too, or its page and its container never see it.
   const reload = () => { kd.reload(); flows.reload(); };
   let main;
-  if (first === 'new') main = <PieceForm k={k} type={second} parent={third} presetId={fourth} done={(id) => { reload(); location.hash = pageOf(id); }} />;
-  else if (second === 'edit' && byId.get(first)) main = <><PieceForm k={k} piece={byId.get(first)!} done={(id) => { reload(); location.hash = pageOf(id); }} /></>;
+  if (first === 'new') main = <PieceForm k={k} type={second} parent={third} presetId={fourth} done={(id) => { reload(); location.replace(pageOf(id)); }} />;
+  else if (second === 'edit' && byId.get(first)) main = <><PieceForm k={k} piece={byId.get(first)!} done={(id) => { reload(); location.replace(pageOf(id)); }} /></>;
   else if (!app) main = <NoApp />;
   else {
     const id = first ?? app.id;
     const piece = byId.get(id);
-    main = piece ? <Sheet key={TABS_OF[piece.type] ? piece.id : `${piece.id}|${second === 't' ? third ?? '' : ''}`} tabArg={second === 't' ? third : undefined} sub={second === 't' ? fourth : undefined} k={k} g={g} p={piece} byId={byId} reload={reload} flows={flows} envs={envs.data} seen={seen} view={second === 'map' || second === 'seq' ? second : undefined} test={second === 'map' || second === 'seq' ? third : undefined} op={second === 'op' ? third : undefined} />
+    main = piece ? <Sheet key={piece.id} tabArg={second === 't' ? third : undefined} sub={second === 't' ? fourth : undefined} k={k} g={g} p={piece} byId={byId} reload={reload} flows={flows} envs={envs.data} seen={seen} view={second === 'map' || second === 'seq' ? second : undefined} test={second === 'map' || second === 'seq' ? third : undefined} op={second === 'op' ? third : undefined} />
       : <div className="page"><div className="notice">{tr('No hay ninguna pieza «')}{id}».</div></div>;
   }
   return (
@@ -115,6 +118,18 @@ const NoApp = () => (
 
 const SAY: Record<DotState, string> = { err: tr('falla'), ok: tr('sus flujos pasan'), idle: tr('sus flujos no han corrido'), run: '', queue: '' };
 
+/** A text with the words of a search marked where they are. */
+function Marked({ text, ws, slip }: { text: string; ws: string[]; slip: boolean }) {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const [a, b] of marks(ws, text, slip)) { out.push(text.slice(at, a), <mark key={a}>{text.slice(a, b)}</mark>); at = b; }
+  out.push(text.slice(at));
+  return <>{out}</>;
+}
+
+/** What a piece is found by in the tree: its name above all, its id, what it says it does and the code it is anchored to. */
+const FIELDS = (p: DocPiece): Field[] => [[p.title, 4], [p.id, 2], [p.summary ?? '', 1], ...(p.anchors ?? []).map((a): Field => [a, 1])];
+
 /**
  * The application, its modules and processes, each with its flows as leaves: the tree doubles as a test explorer.
  * One glyph per row (shape and words, never colour alone); one tab stop, arrows to move, Enter to open.
@@ -122,6 +137,8 @@ const SAY: Record<DotState, string> = { err: tr('falla'), ok: tr('sus flujos pas
 function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: FlowInfo[]; current?: string; onHide: () => void }) {
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<'' | 'err' | 'idle' | 'ok'>('');
+  // while the search box has the focus, the piece Enter opens says so
+  const [typing, setTyping] = useState(false);
   // The branches the person closed stay closed: kept in this browser, so leaving and coming back finds the tree as it was left.
   const [closed, setClosed] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem('laru.docs.closed') ?? '[]') as string[]); } catch { return new Set(); } });
   useEffect(() => { try { localStorage.setItem('laru.docs.closed', JSON.stringify([...closed])); } catch { /* not kept */ } }, [closed]);
@@ -142,9 +159,33 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
   // Filtering by what the flows did: a flow stays if its last run is that, a container if one of its flows below does.
   const flowOk = (id: string) => !only || flowDot(byFlow.get(id)) === only;
   const below = (id: string): boolean => kids(id).some((c) => (c.type === 'flow' ? flowOk(c.id) : below(c.id)));
-  const match = (p: { title?: string; id: string; type?: string }) => (only && (p.type === 'flow' ? !flowOk(p.id) : !below(p.id))) ? false : !q || `${p.id} ${p.title ?? ''}`.toLowerCase().includes(q.toLowerCase());
-  // whether a piece shows, itself or through something below it that the filter keeps
-  const seen = (p: DocPiece): boolean => match(p) || (p.type !== 'flow' && kids(p.id).some(seen));
+  // And by what is typed (search.ts): what it finds shows with what holds it, every branch on the way open, and the rest
+  // of the tree goes while it is on; the folds the person left come back when it is cleared.
+  const ws = words(q), filtering = Boolean(ws.length || only);
+  const hits = search(q, k.pieces.filter((p) => (TREE.includes(p.type) || p.type === 'flow') && (!only || (p.type === 'flow' ? flowOk(p.id) : below(p.id)))), FIELDS);
+  const slip = [...hits.values()].some((h) => h.near);
+  const shown = new Set<string>();
+  // the best of it, the first in the tree among equals: what Enter in the box opens
+  let best: string | undefined, top = -1;
+  const walk = (p: DocPiece): boolean => {
+    const h = hits.get(p);
+    if (h && h.score > top) { best = p.id; top = h.score; }
+    let any = Boolean(h);
+    for (const c of p.type === 'flow' ? [] : kids(p.id)) any = walk(c) || any;
+    if (any) shown.add(p.id);
+    return any;
+  };
+  if (filtering && app) walk(app);
+  const found = [...hits.keys()].filter((p) => shown.has(p.id)).length;
+  // A piece found by what is not in its name says where it was: what it does, its code or its id, from near the word.
+  const whyOf = (p: DocPiece, label: string) => {
+    const missing = ws.find((w) => !hit([w], [[label, 1]], slip));
+    const text = missing && [p.summary ?? '', ...(p.anchors ?? []), p.id].find((t) => hit([missing], [[t, 1]], slip));
+    if (!text) return undefined;
+    const [at] = marks(ws, text, slip)[0] ?? [0];
+    const cut = at > 24 ? Math.max(text.lastIndexOf(' ', at - 12), text.lastIndexOf('/', at - 12)) + 1 || at - 12 : 0;
+    return (cut ? '…' : '') + text.slice(cut);
+  };
   const toggle = (id: string, open: boolean) => setClosed((s) => { const n = new Set(s); if (open) n.delete(id); else n.add(id); return n; });
 
   const flowSaid = (id: string) => {
@@ -158,45 +199,44 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
   // The rows in the order they are seen, for the keyboard.
   const rows: Array<{ id: string; parent?: string; kids: number; open: boolean }> = [];
   const node = (p: DocPiece, depth: number, parent?: string, above = ''): ReactNode => {
-    const children = p.type === 'flow' ? [] : kids(p.id);
-    const open = !closed.has(p.id);
-    const shown = match(p);
-    if (shown) rows.push({ id: p.id, parent, kids: children.length, open });
+    if (filtering && !shown.has(p.id)) return null;
+    const children = p.type === 'flow' ? [] : kids(p.id).filter((c) => !filtering || shown.has(c.id));
+    const open = filtering || !closed.has(p.id);
+    rows.push({ id: p.id, parent, kids: children.length, open });
     const Icon = iconOf(p);
     const st = state(p);
+    const label = inTree(p.title, above), why = ws.length && hits.has(p) ? whyOf(p, label) : undefined;
     return (
       <li key={p.id} role="none">
-        {shown && (
-          <div className="node" role="treeitem" data-id={p.id} tabIndex={-1} aria-current={p.id === current ? 'true' : undefined} aria-expanded={children.length ? open : undefined}
-            style={{ paddingLeft: 4 + depth * 14 }} onClick={() => { setFocus(p.id); location.hash = href('docs', p.id); }}>
-            <span className="tw" onClick={(e) => { if (!children.length) return; e.stopPropagation(); toggle(p.id, !open); }}>
-              {children.length ? (open ? <ChevronDown /> : <ChevronRight />) : null}
-            </span>
-            <Icon /><span className="label" title={p.title}>{inTree(p.title, above)}</span>
-            {p.type === 'flow' && <span className="sr-only">{tr(', flujo,')}{' '}{flowSaid(p.id)}</span>}
-            {p.type !== 'flow' && st && <span className="sr-only">, {SAY[st]}</span>}
-            {p.freshness === 'stale' && <CircleAlert size={13} color="var(--run)" aria-label={tr('Desactualizado')} />}
-            {st && <Dot state={st} />}
-          </div>
-        )}
+        {/* while filtering, a piece shown only for what it holds reads fainter than what was found */}
+        <div className={`node${filtering && !hits.has(p) ? ' held' : ''}${why ? ' has-why' : ''}`} role="treeitem" data-id={p.id} tabIndex={-1} aria-current={p.id === current ? 'true' : undefined} aria-expanded={children.length ? open : undefined}
+          style={{ paddingLeft: 4 + depth * 14 }} onClick={() => { setFocus(p.id); location.hash = href('docs', p.id); }}>
+          <span className="tw" onClick={(e) => { if (!children.length || filtering) return; e.stopPropagation(); toggle(p.id, !open); }}>
+            {children.length ? (open ? <ChevronDown /> : <ChevronRight />) : null}
+          </span>
+          <Icon /><span className="label" title={p.title}>{ws.length && hits.has(p) ? <Marked text={label} ws={ws} slip={slip} /> : label}{why && <span className="why"><Marked text={why} ws={ws} slip={slip} /></span>}</span>
+          {p.type === 'flow' && <span className="sr-only">{tr(', flujo,')}{' '}{flowSaid(p.id)}</span>}
+          {p.type !== 'flow' && st && <span className="sr-only">, {SAY[st]}</span>}
+          {p.freshness === 'stale' && <CircleAlert size={13} color="var(--run)" aria-label={tr('Desactualizado')} />}
+          {typing && ws.length > 0 && p.id === best && <kbd className="tree-enter" aria-hidden="true" title={tr('Intro lo abre')}>↵</kbd>}
+          {st && <Dot state={st} />}
+        </div>
         {children.length > 0 && open && <ul role="group">{(() => {
           // grouped by type, each group named, when there is more than one kind below; one kind needs no name
           const types = TREE_ORDER.filter((t) => children.some((c) => c.type === t));
-          const draw = (c: DocPiece) => node(c, depth + 1, shown ? p.id : parent, p.title);
+          const draw = (c: DocPiece) => node(c, depth + 1, p.id, p.title);
           if (types.length < 2) return children.map(draw);
           return types.map((t) => {
             const name = GROUP_NAME[t][p.type === 'application' ? 0 : 1];
             const items = children.filter((c) => c.type === t);
-            // a group folds as the menu's do: its key is the parent's and the type's, among the branches closed
-            const key = `${p.id}#${t}`, gopen = !closed.has(key);
+            // a group folds as the menu's do: its key is the parent's and the type's, among the branches closed; not while
+            // filtering, when it is open and holds only what was found
+            const key = `${p.id}#${t}`, gopen = filtering || !closed.has(key);
             return (
               <li key={t} role="none">
-                {/* shown whenever something in it matches, even with its parent filtered out: else a folded group's matches could not be reached */}
-                {items.some(seen) && (
-                  <button type="button" className="tree-type" aria-expanded={gopen} onClick={() => toggle(key, !gopen)} style={{ paddingLeft: 8 + (depth + 1) * 14 }}>
-                    <ChevronDown aria-hidden="true" /><span className="name">{name}</span><span className="count num">{items.length}</span>
-                  </button>
-                )}
+                <button type="button" className="tree-type" aria-expanded={gopen} disabled={filtering} onClick={() => toggle(key, !gopen)} style={{ paddingLeft: 8 + (depth + 1) * 14 }}>
+                  <ChevronDown aria-hidden="true" /><span className="name">{name}</span>{!filtering && <span className="count num">{items.length}</span>}
+                </button>
                 {gopen && <ul role="group" aria-label={name}>{items.map(draw)}</ul>}
               </li>
             );
@@ -210,6 +250,11 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
   // One tab stop: the row the keyboard is on (the one open, at first).
   useEffect(() => { box.current?.querySelectorAll<HTMLElement>('[role="treeitem"]').forEach((el) => { el.tabIndex = el.dataset.id === stop ? 0 : -1; }); });
 
+  const moveTo = (to: string | undefined) => {
+    if (!to) return;
+    setFocus(to);
+    box.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(to)}"]`)?.focus();
+  };
   const onKey = (e: KeyboardEvent) => {
     const i = rows.findIndex((r) => r.id === (e.target as HTMLElement).dataset.id);
     if (i < 0) return;
@@ -220,20 +265,29 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
     else if (e.key === 'Home') to = rows[0]?.id;
     else if (e.key === 'End') to = rows.at(-1)?.id;
     else if (e.key === 'ArrowRight') { if (r.kids && !r.open) toggle(r.id, true); else if (r.kids) to = rows[i + 1]?.id; }
-    else if (e.key === 'ArrowLeft') { if (r.kids && r.open) toggle(r.id, false); else to = r.parent; }
+    // while filtering every branch on the way is open: the left arrow goes up, it does not fold
+    else if (e.key === 'ArrowLeft') { if (r.kids && r.open && !filtering) toggle(r.id, false); else to = r.parent; }
     else if (e.key === 'Enter') location.hash = href('docs', r.id);
     else return;
     e.preventDefault();
-    if (!to) return;
-    setFocus(to);
-    box.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(to)}"]`)?.focus();
+    moveTo(to);
+  };
+  // In the box: Enter opens the best found, the down arrow goes into the tree (to it), Escape clears what was typed.
+  const onBoxKey = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && ws.length && best) location.hash = href('docs', best);
+    else if (e.key === 'ArrowDown') moveTo(ws.length ? best : stop);
+    else if (e.key === 'Escape' && q) setQ('');
+    else return;
+    e.preventDefault();
   };
 
   return (
     <aside className="tree" aria-label={tr('Árbol de documentación')} ref={box}>
-      <div className="tree-tools"><button className="icon-btn" onClick={onHide} aria-label={tr('Ocultar el árbol')} title={tr('Ocultar el árbol')}><PanelLeftClose /></button><input className="tree-filter" placeholder={tr('Filtrar el árbol')} aria-label={tr('Filtrar el árbol')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="tree-tools"><button className="icon-btn" onClick={onHide} aria-label={tr('Ocultar el árbol')} title={tr('Ocultar el árbol')}><PanelLeftClose /></button><input className="tree-filter" type="search" placeholder={tr('Buscar en el árbol')} aria-label={tr('Buscar en el árbol')} title={tr('Por su nombre, su id, lo que hace o su código; sin importar tildes ni el orden de las palabras')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onBoxKey} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} />
         <select className="tree-state" aria-label={tr('Filtrar por el estado de los flujos')} value={only} onChange={(e) => setOnly(e.target.value as typeof only)}><option value="">{tr('Todos')}</option><option value="err">{tr('Fallan')}</option><option value="idle">{tr('Sin ejecutar')}</option><option value="ok">{tr('Pasan')}</option></select></div>
       {app ? <ul role="tree" aria-label={tr('Documentación y flujos')} onKeyDown={onKey}>{tree}</ul> : <div className="empty">{tr('Sin documentar todavía.')}</div>}
+      <p className={filtering && !found ? 'tree-none' : 'sr-only'} role="status">{!filtering ? '' : found ? plural(found, tr('pieza encontrada'), tr('piezas encontradas')) : ws.length ? tr('Nada coincide con «{q}».', { q: q.trim() }) : tr('Ningún flujo está en ese estado.')}</p>
+      {filtering && !found && <button type="button" className="btn sm tree-clear" onClick={() => { setQ(''); setOnly(''); }}>{tr('Quitar el filtro')}</button>}
     </aside>
   );
 }
@@ -265,7 +319,7 @@ function DeleteButton({ k, p, reload }: { k: KnowledgeData; p: DocPiece; reload:
       if (!(await ask(text, tr('Eliminar'), tr('Eliminar «{title}»', { title: p.title })))) return;
       await api<Deleted>('/api/knowledge/delete', { method: 'POST', body: { id: p.id, contents: true } });
       toast(tr('Se eliminó «{title}»', { title: p.title }));
-      location.hash = p.parent ? pageOf(p.parent) : href('docs');
+      location.replace(p.parent ? pageOf(p.parent) : href('docs'));
       reload();
     } catch (e) { toast((e as Error).message); }
   };
@@ -273,15 +327,11 @@ function DeleteButton({ k, p, reload }: { k: KnowledgeData; p: DocPiece; reload:
 }
 
 function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabArg, sub }: { k: KnowledgeData; g: Indexed | null; p: DocPiece; byId: Map<string, DocPiece>; reload: () => void; flows: Flows; envs?: EnvSummary[]; seen: Loaded<Seen>; view?: FlowView; test?: string; op?: string; tabArg?: string; sub?: string }) {
-  // A sheet with sections in the menu takes its tab from the address alone (no copy of it here: a copy is one render late, and
-  // the menu and the sheet would show the old tab for a moment); the other pieces keep theirs while they are open.
-  const routed = Boolean(TABS_OF[p.type]);
-  const asked = docsTab(p, tabArg);
-  const [own, setOwn] = useState<string>(asked ?? 'summary');
-  const tab = routed ? asked ?? 'summary' : own;
-  // The tab is in the address so a sheet can be linked and ⌘K can open it.
+  // Every sheet takes its tab from the address alone (no copy of it here: a copy is one render late, and the menu and the
+  // sheet would show the old tab for a moment), so a section can be linked and ⌘K can open it.
   // Each section is a step of its own in the history: «atrás» goes back to the section before, not out of the sheet.
-  const pick = (key: string) => { if (routed) location.hash = key === 'summary' ? href('docs', p.id) : href('docs', p.id, 't', key); else setOwn(key); };
+  const tab = docsTab(p, tabArg) ?? 'summary';
+  const pick = (key: string) => { location.hash = key === 'summary' ? href('docs', p.id) : href('docs', p.id, 't', key); };
   const chain: DocPiece[] = [];
   for (let x = byId.get(p.parent ?? ''); x; x = byId.get(x.parent ?? '')) chain.unshift(x);
   const { facets: all, inherited } = facetsOf(k, p);
@@ -298,7 +348,6 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
     ...(TABS_OF[p.type] ? TABS_OF[p.type].filter(([key]) => (key !== 'fronts' || nFronts) && (key !== 'processes' || counts.processes)).map(([key, label]) => ({ key, label, n: key === 'fronts' ? nFronts : counts[key] })) : []),
     ...kinds.map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined })),
     ...(TABS_OF[p.type] ? [] : [{ key: 'summary', label: p.type === 'contract' || p.type === 'data-model' ? tr('Referencia') : tr('Resumen') }]),
-    ...(['service'].includes(p.type) && p.anchors?.length ? [{ key: 'interfaces', label: tr('Interfaces') }, { key: 'tests', label: tr('Pruebas') }, { key: 'vars', label: tr('Variables y secretos') }] : []),
     ...(CONTAINERS.includes(p.type) && !TABS_OF[p.type] ? [{ key: 'facets', label: tr('Facetas'), n: facets.length + inherited.length }] : []),
     ...(p.anchors?.length && !TABS_OF[p.type] ? [{ key: 'code', label: tr('Código'), n: p.anchors.length }] : []),
   ];
@@ -369,24 +418,22 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type === 'application' && tab === 'fronts' && <FrontCards g={g} envs={envs} />}
             {p.type === 'application' && tab === 'flows' && <><Scenarios embedded /><div style={{ height: 24 }} /><FlowList embedded /></>}
             {p.type === 'application' && tab === 'envs' && <ProjectsEnvs k={k} g={g} envs={envs} />}
-            {tab.startsWith('p-') && <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}
-            {p.type === 'module' && tab.startsWith('p-') && CODE_OF[tab.slice(2)] === 'interfaces' && <><div style={{ height: 16 }} /><LiveTab p={p} which="interfaces" /><div style={{ height: 16 }} /><PieceFields k={k} p={p} only={['interfaces']} /></>}
-            {p.type === 'module' && tab === 'p-data-model' && <><div style={{ height: 16 }} /><DiagramViewer id={`er:${p.id}`} height={380} /><div style={{ height: 16 }} /><LiveTab p={p} which="data" /><section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Dependencias declaradas')}</h3><div className="meta"><Origin of="declared" /></div></header>{(p.relations?.depends_on ?? []).length ? <ul className="plain body">{p.relations!.depends_on!.map((d) => <li key={d}><a className="rowlink mono" href={pageOf(d)}>{d}</a></li>)}</ul> : <div className="empty">{tr('No declara dependencias (')}<code>depends_on</code>).</div>}</section></>}
-            {p.type === 'module' && tab === 'p-test-plan' && <><div style={{ height: 16 }} /><LiveTab p={p} which="tests" /></>}
+            {tab.startsWith('p-') && !(p.type === 'module' && OWN_VIEW.includes(tab)) && <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}
+            {/* what a module's code says lives with the pieces that say it in writing, as its service's sheet shows it */}
+            {p.type === 'module' && tab === 'p-contract' && (g ? <ModuleApi g={g} k={k} p={p} seen={seen} flows={flows.data} eps={p.anchors?.length ? ownedEndpoints(g, p) : []} own={k.pieces.filter((x) => x.type === 'contract' && under(x))} /> : <section className="panel"><div className="body"><Skeleton lines={4} /></div></section>)}
+            {p.type === 'module' && tab === 'p-test-plan' && <ModuleTests k={k} g={g} p={p} under={under} flows={flows.data} />}
+            {p.type === 'module' && tab === 'p-secrets' && <ModuleSecrets k={k} g={g} p={p} under={under} />}
+            {p.type === 'module' && tab === 'p-data-model' && <><div style={{ height: 16 }} /><DiagramViewer id={`er:${p.id}`} height={380} /><div style={{ height: 16 }} /><CodeData p={p} /><section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Dependencias declaradas')}</h3><div className="meta"><Origin of="declared" /></div></header>{(p.relations?.depends_on ?? []).length ? <ul className="plain body">{p.relations!.depends_on!.map((d) => <li key={d}><a className="rowlink mono" href={pageOf(d)}>{d}</a></li>)}</ul> : <div className="empty">{tr('No declara dependencias (')}<code>depends_on</code>).</div>}</section></>}
             {p.type === 'application' && tab === 'p-secrets' && <AppVars />}
-            {p.type === 'module' && tab === 'p-secrets' && <><div style={{ height: 16 }} /><LiveTab p={p} which="vars" /></>}
-            {p.type === 'application' && tab === 'doc' && <><PieceFields k={k} p={p} /><div style={{ height: 16 }} /><ReferencedBy k={k} p={p} /></>}
             {p.type === 'module' && tab === 'built' && <PieceFields k={k} p={p} only={['built', 'design', 'submodules']} empty={tr('Todavía no se ha escrito cómo está construido.')} />}
             {p.type === 'module' && tab === 'flows' && <><h2 className="section-h">{tr('Escenarios')}</h2><FacetList k={k} facets={facets.filter((f) => f.type === 'scenario')} inherited={[]} /><h2 className="section-h" style={{ marginTop: 20 }}>{tr('Flujos')}</h2><Estado key={p.id} k={k} g={g} p={p} flows={flows} envs={envs} toCode={toCode} /></>}
-            {p.type === 'module' && tab === 'code' && <><CodePanel p={p} g={g} flows={flows.data} /></>}
-            {p.type === 'module' && tab === 'doc' && <><PieceFields k={k} p={p} /><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /><div style={{ height: 16 }} /><ReferencedBy k={k} p={p} /><div style={{ height: 16 }} /></>}
+            {p.type === 'module' && tab === 'code' && <><CodePanel p={p} g={g} /></>}
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary keeps how it is built, its diagram with it: «Construcción» left the menu for Documento, and the drawing went with it */}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases', 'interfaces', 'submodules'] : undefined} />{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
-            {((tab === 'interfaces' && p.type !== 'module') || tab === 'tests' || tab === 'vars') && <LiveTab p={p} which={tab as 'interfaces' | 'tests' | 'vars'} />}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
-            {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} flows={flows.data} />}
+            {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
         </>
       )}
@@ -402,20 +449,162 @@ function AppVars() {
   return <Vars app={ws.data?.app ?? '<app>'} repos={ws.data?.repos.map((r) => r.name) ?? []} />;
 }
 
-/** One kind of piece under this one: what there is, and a way to write the next. */
+/** A module's tabs that show its pieces with what its code says, instead of a list: contracts, test plans, secrets. */
+const OWN_VIEW = ['p-contract', 'p-test-plan', 'p-secrets'];
+
+/** One kind of piece under this one: what each is for and what it holds, and a way to write the next. */
 function PieceList({ k, p, type, under }: { k: KnowledgeData; p: DocPiece; type: string; under: (x: DocPiece) => boolean }) {
   const list = k.pieces.filter((x) => x.type === type && under(x));
   const I = iconOf({ type });
   return (
     <section className="panel">
       <header><h3 style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><I size={16} />{piecesLabel(type)}</h3>
-        <div className="meta"><span className="faint">{k.shapes[type as keyof typeof k.shapes]?.question}</span><a className="btn sm" href={href('docs', 'new', type, p.id)}><Plus />{tr('Crear')}{' '}{pieceLabel(type).toLowerCase()}</a></div></header>
-      {list.length ? (
-        <ul className="feed">{list.map((x) => (
-          <li key={x.id}><a className="main rowlink" href={pageOf(x.id)}>{x.title}</a><span className="faint">{STATUS[x.status] ?? x.status}</span></li>
-        ))}</ul>
-      ) : <div className="empty">{tr('Todavía no hay')}{' '}{piecesLabel(type).toLowerCase()}{' '}{tr('aquí.')}</div>}
+        <div className="meta"><a className="btn sm" href={href('docs', 'new', type, p.id)}><Plus />{tr('Crear')}{' '}{pieceLabel(type).toLowerCase()}</a></div></header>
+      <p className="api-note">{k.shapes[type as keyof typeof k.shapes]?.question}</p>
+      {list.length ? <ul className="feed">{list.map((x) => <PieceRow key={x.id} k={k} x={x} />)}</ul>
+        : <div className="empty">{tr('Todavía no hay')}{' '}{piecesLabel(type).toLowerCase()}{' '}{tr('aquí.')}</div>}
     </section>
+  );
+}
+
+/** A piece in a list: its title and state, what it is for (its summary) and what it holds, so nobody has to open it to know. */
+export function PieceRow({ k, x }: { k: KnowledgeData; x: DocPiece }) {
+  const holds = holdsOf(k, x);
+  return (
+    <li className="feed-2 piece-row">
+      <span className="piece-row-h"><a className="main rowlink" href={pageOf(x.id)}>{x.title}</a><span className="faint">{STATUS[x.status] ?? x.status}</span></span>
+      {x.summary && <span className="piece-row-d"><Inline text={x.summary} /></span>}
+      {holds && <span className="piece-row-d faint">{holds}</span>}
+    </li>
+  );
+}
+
+type Rows = Array<Record<string, string>>;
+/** What a piece holds, in one line: a contract's operations and events, a test plan's targets and levels, the secrets a «Secretos» names, a data model's entities. */
+function holdsOf(k: KnowledgeData, x: DocPiece): string {
+  const rows = (f: string) => (Array.isArray(x.fields[f]) ? (x.fields[f] as Rows) : []);
+  const title = (id: string) => k.pieces.find((y) => y.id === id)?.title ?? id;
+  if (x.type === 'contract') return [rows('operations').length && plural(rows('operations').length, tr('operación'), tr('operaciones')), rows('events').length && plural(rows('events').length, tr('evento'), tr('eventos')), rows('errors').length && plural(rows('errors').length, tr('error'), tr('errores'))].filter(Boolean).join(' · ');
+  if (x.type === 'test-plan') return rows('scope').filter((r) => r.target).map((r) => `${title(r.target)}: ${r.levels ?? '—'}`).join(' · ');
+  if (x.type === 'secrets') return rows('needs').map((r) => r.secret).filter(Boolean).join(', ');
+  if (x.type === 'data-model') return rows('entities').map((r) => r.entity).filter(Boolean).join(', ');
+  return '';
+}
+
+/**
+ * A module's tests: what its test plans ask of it, then the tests of its code by level and the flows that walk it, as
+ * its service's sheet shows them.
+ */
+function ModuleTests({ k, g, p, under, flows }: { k: KnowledgeData; g: Indexed | null; p: DocPiece; under: (x: DocPiece) => boolean; flows?: FlowInfo[] }) {
+  const live = useApi<LiveData>(`/api/live?id=${encodeURIComponent(p.id)}`);
+  const eps = g && p.anchors?.length ? ownedEndpoints(g, p) : [];
+  const own = new Set(ownFlows(k, p.id)), ids = new Set(eps.map((e) => e.id));
+  // its own flows, and those whose last run walked an endpoint of its code
+  const mine = (flows ?? []).filter((f) => own.has(f.id) || f.last?.endpoints.some((e) => ids.has(e.id)));
+  return (
+    <>
+      <TestPlans k={k} p={p} under={under} tests={live.data?.tests} flows={(flows ?? []).filter((f) => own.has(f.id))} />
+      <div style={{ height: 16 }} />
+      <TestsPanel title={tr('Pruebas de su código')} files={live.data?.tests ?? (live.error ? [] : undefined)} reload={live.reload} eps={eps} flows={flows} mine={mine}
+        empty={p.anchors?.length ? <>{tr('Ninguna prueba cuelga de sus anclas.')}{' '}<span className="faint">{tr('Una prueba es de esta pieza si su fichero cuelga de la carpeta de sus anclas o de su espejo en')}{' '}<code>src/test</code>.</span></> : tr('Sin anclas al código: ánclalo y Laru encontrará sus pruebas.')} />
+    </>
+  );
+}
+
+/** A level a plan asks for, as the module's tests and flows meet it now; a level Laru does not run (contract…) is only said. */
+type Met = { state: 'ok' | 'err' | 'none'; text: string };
+function metOf(level: string, tests: LiveTest[] | undefined, flows: FlowInfo[]): Met | undefined {
+  const lv = /e2e|punta|end.to.end/i.test(level) ? 'e2e' : /integra/i.test(level) ? 'integration' : /unit/i.test(level) ? 'unit' : undefined;
+  if (lv === 'e2e') {
+    // its own flows, by their last run
+    if (!flows.length) return { state: 'none', text: tr('ningún flujo') };
+    const bad = flows.filter((f) => f.last?.status === 'failed').length, idle = flows.filter((f) => !f.last).length;
+    return bad ? { state: 'err', text: tr('{n} de {all} flujos fallan', { n: bad, all: flows.length }) }
+      : idle ? { state: 'none', text: tr('{n} de {all} flujos sin ejecutar', { n: idle, all: flows.length }) } : { state: 'ok', text: plural(flows.length, tr('flujo pasa'), tr('flujos pasan')) };
+  }
+  if (!lv || !tests) return undefined;
+  // the tests of its code at that level, by their newest report
+  const mine = tests.filter((x) => x.level === lv);
+  if (!mine.length) return { state: 'none', text: tr('ninguna prueba') };
+  const t = tally(mine);
+  return t.failed ? { state: 'err', text: plural(t.failed, tr('falla'), tr('fallan')) } : t.passed && !t.none ? { state: 'ok', text: plural(t.passed, tr('pasa'), tr('pasan')) }
+    : { state: 'none', text: t.passed ? tr('{n} sin resultado', { n: t.none }) : tr('Sin ejecutar') };
+}
+const MET_ICON = { ok: CircleCheck, err: CircleX, none: CircleDashed };
+
+/**
+ * What must be tested of a module, wherever it is written: each row of a test plan whose target is it, a part of it or
+ * what holds it (the levels it needs and its minimum), and the plans under it that name none of those. Each level says
+ * how the module meets it now (its tests' newest reports, its flows' last runs), and a ring how many rows are met.
+ */
+function TestPlans({ k, p, under, tests, flows }: { k: KnowledgeData; p: DocPiece; under: (x: DocPiece) => boolean; tests?: LiveTest[]; flows: FlowInfo[] }) {
+  const byId = new Map(k.pieces.map((x) => [x.id, x]));
+  const above = new Set<string>();
+  for (let x = byId.get(p.parent ?? ''); x; x = byId.get(x.parent ?? '')) above.add(x.id);
+  const about = (id: string) => id === p.id || above.has(id) || (byId.has(id) && under(byId.get(id)!));
+  const plans = k.pieces.filter((x) => x.type === 'test-plan');
+  const rows = plans.flatMap((tp) => ((Array.isArray(tp.fields.scope) ? tp.fields.scope : []) as Rows).filter((r) => r.target && about(r.target)).map((r) => ({ tp, r })));
+  const rest = plans.filter((x) => under(x) && !rows.some((y) => y.tp.id === x.id));
+  const write = href('docs', 'new', 'test-plan', p.id);
+  // a row is met when every level Laru can tell is met, and fails when one fails
+  const levels = (r: Rows[number]) => String(r.levels ?? '').split(/\s*,\s*/).filter(Boolean);
+  const states = rows.map(({ r }) => { const ms = levels(r).map((l) => metOf(l, tests, flows)).filter((m): m is Met => Boolean(m)); return ms.some((m) => m.state === 'err') ? 'err' : ms.length && ms.every((m) => m.state === 'ok') ? 'ok' : 'none'; });
+  const t = { passed: states.filter((x) => x === 'ok').length, failed: states.filter((x) => x === 'err').length, skipped: 0, none: states.filter((x) => x === 'none').length };
+  return (
+    <section className="panel" aria-labelledby="plans-h">
+      <header><h3 id="plans-h">{tr('Planes de pruebas')}</h3><div className="meta"><Origin of="declared" /><a className="btn sm" href={write}><Plus />{tr('Crear plan de pruebas')}</a></div></header>
+      <p className="api-note">{tr('Qué debe probarse de este módulo y a qué nivel —unitarias, de integración, de contrato o flujos de punta a punta— y lo mínimo que tiene que pasar, según los planes de pruebas que lo nombran.')}</p>
+      {rows.length > 0 && (
+        <div className="tsum">
+          <Ring t={t} size={34} />
+          <div className="tsum-text">
+            <p className="tsum-h">{t.failed ? tr('{n} de {all} sin cumplir', { n: t.failed, all: rows.length }) : t.passed === rows.length ? tr('Todo lo que piden se cumple') : tr('{n} de {all} se cumplen', { n: t.passed, all: rows.length })}</p>
+            <p className="tsum-sub"><span>{plural(rows.length, tr('compromiso'), tr('compromisos'))}</span><span>{tr('según sus pruebas y el último run de sus flujos')}</span></p>
+          </div>
+        </div>
+      )}
+      {rows.length ? (
+        <div className="body scroll-x"><table className="t plan-t"><thead><tr><th>{tr('Qué')}</th><th>{tr('Niveles')}</th><th>{tr('Mínimo')}</th><th>{tr('Lo pide')}</th></tr></thead><tbody>
+          {rows.map(({ tp, r }, i) => (
+            <tr key={i}>
+              <td>{byId.has(r.target) ? <a className="rowlink" href={pageOf(r.target)}>{byId.get(r.target)!.title}</a> : <span className="mono">{r.target}</span>}</td>
+              <td><span className="plan-lvs">{levels(r).map((l) => { const m = metOf(l, tests, flows), I = m && MET_ICON[m.state]; return m && I ? <span key={l} className={`plan-lv ${m.state}`}><I aria-hidden="true" /><span>{l}</span><span className="plan-lv-t">{m.text}</span></span> : <span key={l} className="chip">{l}</span>; })}</span></td>
+              <td className="wrap">{r.minimum ? <Inline text={r.minimum} /> : <span className="faint">—</span>}</td>
+              <td><a className="rowlink" href={pageOf(tp.id)} title={tp.summary}>{tp.title}</a></td>
+            </tr>
+          ))}
+        </tbody></table></div>
+      ) : <div className="empty">{tr('Ningún plan de pruebas dice todavía qué probar de este módulo.')}{' '}<a className="rowlink" href={write}>{tr('Crear plan de pruebas')}</a></div>}
+      {rest.length > 0 && <ul className="feed">{rest.map((x) => <PieceRow key={x.id} k={k} x={x} />)}</ul>}
+    </section>
+  );
+}
+
+/**
+ * A module's secrets: each variable its code reads, as its service's sheet shows it, with what a «Secretos» piece says
+ * of it (what for, where it lives, who rotates it and how often); and what its own «Secretos» name that its code does not read.
+ */
+function ModuleSecrets({ k, g, p, under }: { k: KnowledgeData; g: Indexed | null; p: DocPiece; under: (x: DocPiece) => boolean }) {
+  const live = useApi<LiveData>(`/api/live?id=${encodeURIComponent(p.id)}`);
+  if (!g || (!live.data && !live.error)) return <section className="panel"><div className="body"><Skeleton lines={4} /></div></section>;
+  // the map's facts read where its live data says: in its own files, with who passes each one
+  const at = new Set((live.data?.vars ?? []).map((v) => `${v.file}:${v.line ?? ''}`));
+  const reads = g.map.facts.filter((f) => f.p === 'reads-var' && f.anchor && at.has(`${f.anchor.repo}:${f.anchor.path}:${f.anchor.line ?? ''}`));
+  const ids = new Set(reads.map((f) => f.o)), who = new Set(reads.map((f) => f.s));
+  const vars = [...reads, ...g.map.facts.filter((f) => f.p === 'declares-var' && ids.has(f.o) && who.has(f.s))];
+  const read = new Set([...ids].flatMap((id) => secretNames({ secret: g.nodes.get(id)?.name ?? id.replace(/^var:/, '') })));
+  const unread = k.pieces.filter((x) => x.type === 'secrets' && under(x)).flatMap((x) => ((Array.isArray(x.fields.needs) ? x.fields.needs : []) as Rows).filter((r) => r.secret && !secretNames(r).some((n) => read.has(n))).map((r) => ({ x, r })));
+  const write = href('docs', 'new', 'secrets', p.id);
+  return (
+    <>
+      <ServiceVars g={g} k={k} vars={vars} action={<a className="btn sm" href={write}><Plus />{tr('Crear secretos')}</a>}
+        lead={tr('Lo que lee el código de este módulo al arrancar: para qué es cada variable y, si es un secreto, dónde vive, quién lo rota y cada cuánto, como lo dice una pieza «Secretos»; dónde la lee y qué valor tiene en cada entorno. Un secreto se muestra solo si lo pides.')} />
+      {unread.length > 0 && (
+        <section className="panel" style={{ marginTop: 16 }} aria-labelledby="unread-h"><header><h3 id="unread-h">{tr('Declarados y que su código no lee')}</h3><div className="meta"><Origin of="declared" /></div></header>
+          <ul className="feed">{unread.map(({ x, r }, i) => <li key={i} className="feed-2"><span className="piece-row-h"><span className="mono">{r.secret}</span><a className="faint rowlink" href={pageOf(x.id)}>{x.title}</a></span>{r.purpose && <span className="piece-row-d"><Inline text={r.purpose} /></span>}</li>)}</ul>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -429,7 +618,7 @@ export function NoteChip({ note, long, shown }: { note: DocNote; long?: boolean;
   // A perfect note says nothing; only what still owes something is shown.
   if (score >= 100) return null;
   const lvl = noteLevel(score);
-  return <span className={`note note-${lvl}`} title={tr('{p0}: {score} de 100{p2}', { p0: shown === undefined ? tr('Nota del documento') : tr('El menor de la nota del documento y la de la hoja'), score, p2: note.owed.length ? tr('; debe {n}', { n: note.owed.length }) : '' })}><span aria-hidden>{lvl === 'good' ? '●' : lvl === 'mid' ? '◐' : '○'}</span>{long ? tr('Nota {score}', { score }) : score}<span className="sr-only">{' '}{tr('de 100')}</span></span>;
+  return <span className={`note note-${lvl}`} title={tr('{p0}: {score} de 100{p2}', { p0: shown === undefined ? tr('Nota del documento') : tr('El menor de la nota del documento y la de la hoja'), score, p2: note.owed.length ? tr('; debe {n}', { n: note.owed.length }) : '' })}><svg className="note-meter" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" /><circle cx="6" cy="6" r="4.5" pathLength="100" strokeDasharray={`${Math.max(0, Math.min(100, score))} 100`} transform="rotate(-90 6 6)" /></svg>{long ? tr('Nota {score}', { score }) : score}<span className="sr-only">{' '}{tr('de 100')}</span></span>;
 }
 
 /** What a piece still owes, in the words of its sections. */
@@ -510,43 +699,47 @@ function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
   );
 }
 
-/** Each thing a person does with a module, the flow that proves it and how that flow went the last time. */
+/**
+ * Each thing a person does with a module, the flow that proves it and how that flow went: a ring of the cases (proved and
+ * passing, failing, with no flow or never run), and each case with its flow's last result, its last runs and when.
+ */
 function UseCases({ p, flows }: { p: DocPiece; flows?: FlowInfo[] }) {
   const rows = p.fields.usecases as Array<Record<string, string>>;
   const byId = new Map((flows ?? []).map((f) => [f.id, f]));
+  const flowOf = (r: Record<string, string>) => (r.flow ? byId.get(r.flow) : undefined);
+  const states = rows.map((r) => { const f = flowOf(r); return f?.last ? (f.last.status === 'failed' ? 'err' : 'ok') : 'none'; });
+  const t = { passed: states.filter((x) => x === 'ok').length, failed: states.filter((x) => x === 'err').length, skipped: 0, none: states.filter((x) => x === 'none').length };
+  const noFlow = rows.filter((r) => !r.flow).length, newest = rows.map((r) => flowOf(r)?.last?.at).filter((x): x is string => Boolean(x)).sort().at(-1);
   return (
     <section className="panel" style={{ marginBottom: 16 }}><header><h3>{tr('Casos de uso')}</h3><div className="meta"><Origin of="declared" /></div></header>
+      {flows && rows.length > 0 && (
+        <div className="tsum">
+          <Ring t={t} size={34} />
+          <div className="tsum-text">
+            <p className="tsum-h">{t.failed ? tr('{n} de {all} casos fallan', { n: t.failed, all: rows.length }) : t.passed === rows.length ? tr('Todos sus casos pasan') : tr('{n} de {all} casos probados y en verde', { n: t.passed, all: rows.length })}</p>
+            <p className="tsum-sub">{noFlow > 0 && <span>{plural(noFlow, tr('sin flujo'), tr('sin flujo'))}</span>}{t.none - noFlow > 0 && <span>{tr('{n} sin ejecutar', { n: t.none - noFlow })}</span>}<span>{plural(rows.length, tr('caso'), tr('casos'))}</span>{newest && <span>{tr('último run {when}', { when: ago(newest) })}</span>}</p>
+          </div>
+        </div>
+      )}
       <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Caso')}</th><th>{tr('Actor')}</th><th>{tr('Flujo')}</th><th>{tr('Último run')}</th></tr></thead><tbody>
         {rows.map((r, i) => {
-          const f = r.flow ? byId.get(r.flow) : undefined;
+          const f = flowOf(r);
           return <tr key={i}><td className="wrap">{r.case}</td><td>{r.actor}</td>
-            <td>{r.flow ? <a className="rowlink mono" href={pageOf(r.flow)}>{r.flow}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
-            <td>{!r.flow ? '—' : !f ? tr('cargando…') : f.last ? <Status state={flowDot(f)}>{f.last.status === 'failed' ? tr('falló') : tr('pasó')}{' '}{tr('· run')}{' '}{f.last.run}</Status> : tr('sin ejecutar')}</td></tr>;
+            <td>{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{f?.title ?? r.flow}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
+            <td>{!r.flow ? '—' : !f ? tr('cargando…') : f.last ? <span className="uc-last" title={tr('Run {run}, {when}', { run: f.last.run, when: ago(f.last.at) })}><Status state={flowDot(f)}>{lastText(f.last)}</Status><Spark history={f.history} /></span> : <span className="faint">{tr('sin ejecutar')}</span>}</td></tr>;
         })}
       </tbody></table></div></section>
   );
 }
 
-/** What the code of a module says, next to what is written: interfaces, tests by name, variables (never their values). */
-function LiveTab({ p, which }: { p: DocPiece; which: 'interfaces' | 'data' | 'tests' | 'vars' }) {
+/** The events and tables a module's code touches, next to its data models. */
+function CodeData({ p }: { p: DocPiece }) {
   const live = useApi<LiveData>(`/api/live?id=${encodeURIComponent(p.id)}`);
   if (live.loading && !live.data) return <section className="panel"><div className="body"><Skeleton lines={4} /></div></section>;
   const d = live.data;
   if (live.error || !d) return <section className="panel"><div className="empty">{live.error ?? tr('Sin datos del código: pulsa «Releer el código» en Proyectos.')}</div></section>;
   const at = (file: string, line?: number) => <span className="mono faint">{file}{line ? `:${line}` : ''}</span>;
-  if (which === 'interfaces') return (
-    <>
-      <section className="panel"><header><h3>{tr('Endpoints de su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-        {d.endpoints.length || d.declaredOnly.length ? <div className="body scroll-x"><table className="t">
-          <thead><tr><th>{tr('Operación')}</th><th>{tr('Dónde')}</th><th>{tr('Contrato')}</th></tr></thead>
-          <tbody>
-            {d.endpoints.map((e) => <tr key={e.id}><td><Method m={e.method} /> <span className="mono">{e.path}</span></td><td>{at(e.file, e.line)}</td><td>{e.declared ? tr('declarado') : <span className="pending">{tr('en el código y en ningún contrato')}</span>}</td></tr>)}
-            {d.declaredOnly.map((o, i) => <tr key={`d${i}`}><td><Method m={o.method} /> <span className="mono">{o.path}</span></td><td className="faint">{tr('no está en su código')}</td><td><a className="rowlink mono" href={pageOf(o.contract)}>{o.contract}</a></td></tr>)}
-          </tbody></table></div> : <div className="empty">{tr('Su código no expone endpoints.')}</div>}
-      </section>
-    </>
-  );
-  if (which === 'data') return (
+  return (
     <section className="panel"><header><h3>{tr('Eventos y tablas')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {d.events.length || d.tables.length ? <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Qué')}</th><th>{tr('Cómo')}</th><th>{tr('Dónde')}</th></tr></thead><tbody>
         {d.events.map((e, i) => <tr key={`e${i}`}><td className="mono">{e.topic}</td><td>{e.dir === 'publishes' ? tr('publica') : tr('consume')}</td><td>{at(e.file, e.line)}</td></tr>)}
@@ -554,41 +747,13 @@ function LiveTab({ p, which }: { p: DocPiece; which: 'interfaces' | 'data' | 'te
       </tbody></table></div> : <div className="empty">{tr('Su código no toca eventos ni tablas.')}</div>}
     </section>
   );
-  if (which === 'vars') return (
-    <>
-    <VarLevels names={[...new Map(d.vars.map((v) => [v.name, { name: v.name, secret: v.secret }])).values()]} />
-    <div style={{ height: 16 }} />
-    <section className="panel"><header><h3>{tr('Variables que lee su código')}</h3><div className="meta"><Origin of="extracted" />{' '}{tr('· nunca se muestra un valor')}</div></header>
-      {d.vars.length ? <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Variable')}</th><th>{tr('Tipo')}</th><th>{tr('Dónde se lee')}</th></tr></thead><tbody>
-        {d.vars.map((v, i) => <tr key={i}><td className="mono">{v.name}</td><td>{v.secret ? tr('secreto') : tr('variable')}{v.hasDefault ? tr(' · con valor por defecto') : ''}</td><td>{at(v.file, v.line)}</td></tr>)}
-      </tbody></table></div> : <div className="empty">{tr('Su código no lee variables de entorno.')}</div>}
-    </section>
-    </>
-  );
-  const total = d.tests.reduce((n, t) => n + t.count, 0);
-  return (
-    <section className="panel"><header><h3>{tr('Pruebas de su código')}</h3><div className="meta"><Origin of="extracted" /> · {plural(total, tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(d.tests.length, tr('fichero'), tr('ficheros'))}</div></header>
-      <p className="faint" style={{ padding: '0 16px' }}>{tr('Una prueba es de esta pieza si su fichero cuelga de la carpeta de sus anclas o de su espejo en')}{' '}<code>src/test</code>.</p>
-      {d.tests.length ? <TestLevels files={d.tests} /> : <div className="empty">{tr('Ninguna prueba cuelga de sus anclas.')}</div>}
-    </section>
-  );
 }
 
 /** The endpoints in a piece's anchored code. */
 const ownedEndpoints = (g: Indexed, p: DocPiece) => g.map.nodes.filter((n) => n.type === 'endpoint' && n.anchor && p.anchors!.some((a) => anchorMatches(a, n.anchor!.repo, n.anchor!.path, String(n.attrs?.handler ?? ''))));
 
-/** The services its anchors fall in: the one whose folder holds the anchor's path (the deepest, as impact reads it). */
-function homesOf(g: Indexed, p: DocPiece): MapNode[] {
-  const services = g.map.nodes.filter((n) => n.type === 'service');
-  const out = new Map<string, MapNode>();
-  for (const a of p.anchors ?? []) {
-    const [repo, glob = ''] = a.replace(/#.*$/, '').split(/:(.+)/);
-    const path = glob.replace(/[*?[].*$/, '').replace(/\/$/, '');
-    const s = services.map((x) => ({ x, dir: String(x.attrs?.dir ?? '.') })).filter(({ x, dir }) => x.repo === repo && (dir === '.' || path === dir || path.startsWith(`${dir}/`))).sort((a, b) => b.dir.length - a.dir.length)[0]?.x;
-    if (s) out.set(s.id, s);
-  }
-  return [...out.values()];
-}
+/** The services its code lives in, as the service reads its anchors against the map. */
+const homesOf = (g: Indexed, p: DocPiece): MapNode[] => (p.homes?.services ?? []).flatMap((id) => g.nodes.get(id) ?? []);
 
 const chips = (nodes: MapNode[]) => <span className="chips-inline">{nodes.map((n) => <a key={n.id} className="chip" href={href('map', n.id)}>{n.name}</a>)}</span>;
 
@@ -609,8 +774,8 @@ function verdict(k: KnowledgeData, p: DocPiece, own: FlowInfo[], passing: FlowIn
     const f = failed[0], l = f.last!, step = l.failure ? f.steps[l.failure.step - 1] : undefined, h = l.failure?.hop;
     const expected = step?.expected ? tr(' Se esperaba: {replace}', { replace: step.expected.replace(/\.?$/, '.') }) : '';
     const text = l.failure
-      ? <>«{link(f)}{tr('» falló en el paso')}{' '}{l.failure.step}{step?.step ? `, «${step.step}»` : ''}{' '}{tr('(run')}{' '}{l.run}, {ago(l.at)}){h ? `: ${h.from} → ${h.to}, ${h.what} ${h.status !== undefined ? tr('respondió {status}', { status: h.status }) : tr('falló{p0}', { p0: h.error ? `: ${h.error}` : '' })}.` : tr('. Ningún salto entre servicios falló: el fallo está en la página.')}{expected}</>
-      : <>«{link(f)}{tr('» falló un caso (run')}{' '}{l.run}, {ago(l.at)}){l.cases.find((c) => c.status === 'failed') ? <>: «{l.cases.find((c) => c.status === 'failed')!.test}»</> : null}.</>;
+      ? <>«{link(f)}{tr('» falló en el paso')}{' '}{l.failure.step}{step?.step ? `, «${step.step}»` : ''}{l.failure.variant ? ` ${tr('de la variante «{variant}»', { variant: l.failure.variant })}` : ''}{' '}{tr('(run')}{' '}{l.run}, {ago(l.at)}){h ? `: ${h.from} → ${h.to}, ${h.what} ${h.status !== undefined ? tr('respondió {status}', { status: h.status }) : tr('falló{p0}', { p0: h.error ? `: ${h.error}` : '' })}.` : tr('. Ningún salto entre servicios falló: el fallo está en la página.')}{expected}</>
+      : <>«{link(f)}{tr('» falló una variante (run')}{' '}{l.run}, {ago(l.at)}){l.variants.find((v) => v.status === 'failed') ? <>: «{l.variants.find((v) => v.status === 'failed')!.name}»</> : null}.</>;
     return { dot: 'err', word: tr('Falla'), text, to: whereFailed(f) };
   }
   if (failed.length > 1) {
@@ -825,45 +990,65 @@ export function Stale({ p, reload }: { p: DocPiece; reload: () => void }) {
   );
 }
 
+/** An anchor apart from its end, the file or folder it names: its last part, the last two when that one is a glob. */
+export function anchorEnd(a: string): [string, string] {
+  const parts = a.split('/'), end = parts.slice(parts.length > 1 && parts.at(-1)!.includes('*') ? -2 : -1).join('/');
+  return [a.slice(0, a.length - end.length), end];
+}
+
 /** Where a piece is anchored in the code, and against which commits it was last verified. */
 export function Anchors({ p }: { p: DocPiece }) {
   return (
     <section className="panel"><header><h3>{tr('Anclas')}</h3><div className="meta"><Origin of="declared" />{p.verified && <span className="mono">{p.verified.fingerprint}</span>}</div></header>
-      {(p.anchors ?? []).map((a) => <div key={a} className="anchor"><GitBranch /><code>{a}</code></div>)}
+      {(p.anchors ?? []).map((a) => { const [lead, end] = anchorEnd(a); return <div key={a} className="anchor" title={a}><GitBranch /><code><bdi><span className="lead">{lead}</span>{end}</bdi></code></div>; })}
       <div className="legend">{p.freshness === 'fresh' ? tr('Verificada el {p0} contra {commits}', { p0: p.verified?.at, commits: commits(p) }) : p.freshness === 'stale' ? tr('El código cambió desde la última verificación') : tr('Sin verificar')}</div>
     </section>
   );
 }
 
-function CodePanel({ p, g, flows }: { p: DocPiece; g: Indexed | null; flows?: FlowInfo[] }) {
+function CodePanel({ p, g }: { p: DocPiece; g: Indexed | null }) {
   if (!p.anchors?.length) return <section className="panel"><div className="empty">{tr('Sin anclas al código. Una funcionalidad se ancla con')}{' '}<code>{tr('repo:ruta/**')}</code>{tr(': así se sabe a qué módulo pertenece cada fichero y cuándo la pieza deja de ser cierta.')}</div></section>;
-  const eps = g ? ownedEndpoints(g, p) : [];
   return (
-    <div className="grid cols-2">
+    <>
+    <Review p={p} />
+    <div style={{ height: 24 }} />
+    {/* one above the other: a path and the services' rows both need the width */}
+    <div className="grid">
       <Anchors p={p} />
-      <section className="panel"><header><h3>{tr('Endpoints en su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-        {!eps.length ? <div className="empty">{tr('Ningún endpoint en los ficheros anclados.')}</div> : (
-          <div className="scroll-x"><table className="t">
-            <thead><tr><th>{tr('Ruta')}</th><th>{tr('Servicio')}</th><th>{tr('Lo recorren')}</th></tr></thead>
-            <tbody>{eps.map((e) => {
-              const w = flows ? walkers(flows, e.id) : [];
-              return (
-                <tr key={e.id}>
-                  <td className="wrap"><Method m={String(e.attrs?.method)} /><span className="mono" style={{ overflowWrap: 'anywhere' }}>{String(e.attrs?.path)}</span></td>
-                  <td><a className="rowlink" href={href('map', e.service ?? '')}>{g!.nodes.get(e.service ?? '')?.name}</a></td>
-                  <td className="wrap walkers">{!flows ? <span className="faint">—</span> : w.length ? (
-                    <span title={w.length > 2 ? w.map((x) => x.title).join(', ') : undefined}>
-                      {w.slice(0, 2).map((x, i) => <span key={x.id}>{i ? ', ' : ''}<a className={`rowlink${failedOn(x, e.id) ? ' err-ink' : ''}`} href={href('docs', x.id)}>{x.title}</a></span>)}
-                      {w.length > 2 && tr(' y {p0} más', { p0: w.length - 2 })}
-                    </span>
-                  ) : <span className="faint">{tr('— sin recorrer')}</span>}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-        )}
-      </section>
+      {g && p.type === 'module' && <CodeHomes p={p} g={g} />}
     </div>
+    </>
+  );
+}
+
+/**
+ * Where its code lives and what of it is its own: each service its anchors fall in, with its sheet in «Mapa y servicios»
+ * (the whole service), and what its own code holds, each in the tab that says it next to its pieces. Nothing of it is
+ * listed twice.
+ */
+const dataText = (tables: number, events: number) => (tables || events ? [tables && plural(tables, tr('tabla'), tr('tablas')), events && plural(events, tr('evento'), tr('eventos'))].filter(Boolean).join(' · ') : tr('Ninguna tabla ni evento'));
+function CodeHomes({ p, g }: { p: DocPiece; g: Indexed }) {
+  const live = useApi<LiveData>(`/api/live?id=${encodeURIComponent(p.id)}`);
+  const eps = ownedEndpoints(g, p), d = live.data;
+  const homes = [...new Map([...homesOf(g, p), ...eps.flatMap((e) => (e.service && g.nodes.get(e.service) ? [g.nodes.get(e.service)!] : []))].map((s) => [s.id, s])).values()];
+  const tab = (t: string) => href('docs', p.id, 't', t);
+  const tests = d ? d.tests.reduce((n, x) => n + x.count, 0) : undefined;
+  const parts: Array<[string, ReactNode, string]> = [
+    ['p-contract', plural(eps.length, tr('endpoint'), tr('endpoints')), tr('cada uno con el contrato que lo documenta')],
+    ['p-test-plan', tests === undefined ? '…' : plural(tests, tr('prueba'), tr('pruebas')), tr('junto a lo que pide su plan de pruebas')],
+    ['p-secrets', d ? plural(new Set(d.vars.map((v) => v.name)).size, tr('variable'), tr('variables')) : '…', tr('con para qué es cada una y su valor')],
+    ['p-data-model', d ? dataText(new Set(d.tables.map((t) => t.table)).size, new Set(d.events.map((e) => e.topic)).size) : '…', tr('con su modelo de datos')],
+  ];
+  return (
+    <section className="panel" aria-labelledby="homes-h"><header><h3 id="homes-h">{tr('Dónde vive su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <p className="api-note">{tr('Los servicios en los que cae lo anclado: su ficha en Mapa y servicios muestra el servicio entero. Lo que es de este módulo está en sus pestañas, junto a las piezas que lo explican.')}</p>
+      {(p.homes?.projects.length ?? 0) > 0 && <p className="api-note">{tr('En el proyecto')}{' '}{p.homes!.projects.map((r, i) => <span key={r}>{i ? ', ' : ''}<a className="rowlink" href={pageOf(r)}><GitBranch size={13} style={{ verticalAlign: '-2px' }} /> {r.slice(5)}</a></span>)}{tr(': su ficha en Proyectos dice cómo se trabaja en él.')}</p>}
+      {homes.length ? <ul className="feed homes">{homes.map((s) => {
+        const here = eps.filter((e) => e.service === s.id).length, all = g.out(s.id).filter((f) => f.p === 'exposes').length;
+        return <li key={s.id}><Server size={15} aria-hidden="true" /><a className="main rowlink" href={href('map', s.id)}>{s.name}</a><span className="faint">{all ? tr('{here} de sus {all} endpoints son de este módulo', { here, all }) : tr('no expone endpoints')}</span><a className="btn sm" href={href('map', s.id)}>{tr('Ver en Mapa y servicios')}</a></li>;
+      })}</ul> : <div className="empty">{tr('Lo anclado no cae en ningún servicio del mapa: relee el código en Proyectos si acaba de cambiar.')}</div>}
+      <ul className="plain code-parts">{parts.map(([t, n, what]) => <li key={t}><a className="rowlink" href={tab(t)}>{n}</a> <span className="faint">{tr('en «{tab}»', { tab: piecesLabel(t.slice(2)) })}, {what}</span></li>)}</ul>
+    </section>
   );
 }
 

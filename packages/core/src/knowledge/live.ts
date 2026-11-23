@@ -29,6 +29,29 @@ export interface LiveData {
 
 export const SECRET_NAME = /(SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE|CREDENTIAL)/i;
 
+/** The services and projects a piece's code lives in, by their map ids. */
+export interface Homes { services: string[]; projects: string[] }
+
+/**
+ * Where a piece's code lives in the map: for each anchor, its project and the service whose folder holds it (the
+ * deepest), or, for an anchor on a folder above them or on the whole project, every service under it. It is what joins
+ * the documentation's features to the map's services and projects, for the agents' context and for every screen.
+ */
+export function homesOf(g: Graph, anchors: string[] = []): Homes {
+  const services = new Set<string>(), projects = new Set<string>();
+  for (const a of anchors) {
+    const [repo, glob = ''] = a.replace(/#.*$/, '').split(/:(.+)/);
+    if (!g.nodes.has(`repo:${repo}`)) continue;
+    projects.add(`repo:${repo}`);
+    const path = glob.replace(/[*?[].*$/, '').replace(/\/$/, '');
+    const mine = g.ofType('service').filter((x) => x.repo === repo).map((x) => ({ id: x.id, dir: String(x.attrs?.dir ?? '.') }));
+    const holds = path ? mine.filter(({ dir }) => dir === '.' || path === dir || path.startsWith(`${dir}/`)).sort((x, y) => y.dir.length - x.dir.length)[0] : undefined;
+    if (holds) services.add(holds.id);
+    else for (const { id, dir } of mine) if (!path || dir.startsWith(`${path}/`)) services.add(id);
+  }
+  return { services: [...services], projects: [...projects] };
+}
+
 /**
  * Where the tests of a piece live: for an anchor on a folder or a glob, that folder and its mirror under `src/test`; for an
  * anchor on one file, the tests beside or mirroring it whose name starts with the file's (`FileService` → `FileServiceTest`).

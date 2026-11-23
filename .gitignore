@@ -15,3 +15,5 @@ apps/web/dist/
 .gate-state.json
 .session-state.json
 .playwright/
+# the desktop app built by apps/desktop/scripts/pack.ts
+apps/desktop/out/

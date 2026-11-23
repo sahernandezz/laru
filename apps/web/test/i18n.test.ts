@@ -58,6 +58,8 @@ const UI_ATTRS = new Set(['title', 'aria-label', 'placeholder', 'alt', 'label'])
 const CODE = new Set(['code', 'kbd', 'pre', 'samp', 'Code', 'CodeBlock']);
 /** Spanish that is only ever said in Spanish: the core's English is shown instead in English (lib/es.ts) */
 const SPANISH_ONLY = new Set(['REASON', 'ISSUE', 'DIAGRAM_RULE', 'findingText', 'WHY', 'checkNote', 'rabbitText', 'laruLine', 'importWarning', 'workspaceError', 'de']);
+/** a programming language's own words (its keywords, `final`, `del`): code, not text */
+const CODE_WORDS = new Set(['JAVA', 'KOTLIN', 'TS', 'GO', 'PY', 'C']);
 /** each language says its own name */
 const OWN_NAME = new Set(['Español']);
 /** Spanish words that are names in the code: URL parameters (`?flujo=`, `?estado=`), a stop's id, a step's status, an element id's base, a prune's kind, a verdict the service sends */
@@ -85,7 +87,7 @@ test('no Spanish text is left outside tr()', () => {
       if (/^(Import|Export)/.test(n.type) && n.type !== 'ExportNamedDeclaration' || /^TS/.test(n.type) && !/^TS(As|NonNull|Satisfies)Expression$/.test(n.type)) return;
       // a case's test compares; what it does is said
       if (n.type === 'SwitchCase') { (n.consequent as Node[]).forEach((k) => walk(k, inCode)); return; }
-      if ((n.type === 'VariableDeclarator' || n.type === 'FunctionDeclaration') && SPANISH_ONLY.has(((n.id as Node | null)?.name as string) ?? '')) return;
+      if ((n.type === 'VariableDeclarator' || n.type === 'FunctionDeclaration') && [SPANISH_ONLY, CODE_WORDS].some((x) => x.has(((n.id as Node | null)?.name as string) ?? ''))) return;
       if (n.type === 'BinaryExpression' && /^(===|!==|==|!=)$/.test(n.operator as string)) return;
       if (n.type === 'Property' && !n.computed) { walk(n.value as Node, inCode); return; }
       if (n.type === 'JSXElement') {

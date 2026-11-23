@@ -5,20 +5,22 @@
  *
  * The session's own browser is the installed Chrome with no window, opened by a detached `laru session browser <id>`
  * and shown inside «En vivo»; it lives until the session is saved and records the video, the person's actions (out/actions.jsonl, never a typed value) and what
- * the page asked for outside the tap (out/outside.jsonl); out/browser.json says how it is.
+ * the page asked for outside the tap (out/outside.jsonl); out/browser.json says how it is. A session on a phone has an
+ * iOS simulator or an Android emulator in its place (runSessionPhone).
  */
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { checkFlowSpec, knowledgeWrite, loadGraph, loadKnowledge, slugify, specPath, type FlowCheck, type Issue, type Workspace } from '@laru/core';
+import { checkFlowSpec, knowledgeWrite, loadGraph, loadKnowledge, scaffoldSpec, slugify, specPath, type FlowCheck, type Issue, type Workspace } from '@laru/core';
 import { assemble, consoleLevel, draftFromSession, hitOf, scenarioFromSession, sessionEvents, type RunInfo, type SessionBrowserLog, type Trace } from '@laru/trace';
 import { envMasker, envUrl, isInstance, loadEnvSpec } from './env.ts';
 import { instanceNarrowed, widenInstance } from './flowenv.ts';
+import { deviceFor, openOnPhone, phoneInput, phoneScreen, reachHost, record, type PhoneInput, type Platform } from './mobile.ts';
 import { baseUrl, capture, captureMemo, FFMPEG, keepEvidence, nextId, readRun, readTrace, recordObserved, runDir, withFields, type CaptureMemo } from './runs.ts';
 import { applyScenario, scenarioStorage } from './scenarios.ts';
-import { status } from './up.ts';
+import { entranceOf, status } from './up.ts';
 import { urlJournal, urlTap } from './urlenv.ts';
 
 export const SESSION = 'session';
@@ -32,7 +34,7 @@ const marksOf = (ws: Workspace, id: string) => lines<{ t: number; text: string }
 const add = (ws: Workspace, id: string, name: string, row: unknown) => appendFileSync(join(runDir(ws, id), 'out', name), JSON.stringify(row) + '\n');
 
 /** How the session's browser is: never opened, opening, open, closed (with its video, under out/) or failed. */
-export interface SessionBrowser { state: 'none' | 'opening' | 'open' | 'closed' | 'error'; url?: string; pid?: number; videoT0?: number; video?: string; error?: string; /** requests the page sent outside the tap */ outside: Array<{ t: number; url: string }> }
+export interface SessionBrowser { state: 'none' | 'opening' | 'open' | 'closed' | 'error'; url?: string; pid?: number; videoT0?: number; video?: string; error?: string; /** requests the page sent outside the tap */ outside: Array<{ t: number; url: string }>; /** a session on a phone: its name and its system */ device?: string; platform?: Platform }
 export function sessionBrowser(ws: Workspace, id: string): SessionBrowser {
   const f = join(runDir(ws, id), 'out', 'browser.json');
   const b = existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Omit<SessionBrowser, 'outside'>) : { state: 'none' as const };
@@ -43,24 +45,19 @@ export function sessionBrowser(ws: Workspace, id: string): SessionBrowser {
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const setBrowser = (ws: Workspace, id: string, b: Omit<SessionBrowser, 'outside'> & { port?: number; token?: string }) => writeFileSync(join(runDir(ws, id), 'out', 'browser.json'), JSON.stringify(b, null, 2), { mode: 0o600 });
-const browserLog = (ws: Workspace, id: string): SessionBrowserLog => ({ actions: lines(ws, id, 'actions.jsonl'), videoT0: sessionBrowser(ws, id).videoT0 });
+const browserLog = (ws: Workspace, id: string): SessionBrowserLog => { const b = sessionBrowser(ws, id); return { actions: lines(ws, id, 'actions.jsonl'), videoT0: b.videoT0, device: b.device }; };
 
-const FRONT = /^(frontend|front|web|ui|portal|app|site|www)$/;
-/** Where the person starts: the address of the front they chose, else the env's web front, else its first HTTP service. */
-export async function entranceOf(ws: Workspace, env: string, chosen?: string): Promise<string> {
-  const http = (await status(ws, env)).addresses.filter((a) => /^https?:/.test(a.url));
-  const front = (chosen ? http.find((a) => a.service === chosen) : undefined) ?? http.find((a) => FRONT.test(a.service)) ?? http[0];
-  if (!front) throw new Error(`${env} has no HTTP address to open`);
-  return front.url;
-}
 function session(ws: Workspace, id: string): RunInfo {
   const r = readRun(ws, id);
   if (!r || r.kind !== 'session') throw new Error(`no session ${id}`);
   return r;
 }
 
-/** Opens a session on an env that is up. The env is not locked: runs and other sessions may use it meanwhile. */
-export async function startSession(ws: Workspace, o: { env: string; title?: string; scenario?: string; flow?: string; front?: string; device?: 'phone'; confirm?: boolean }): Promise<RunInfo> {
+/**
+ * Opens a session on an env that is up. The env is not locked: runs and other sessions may use it meanwhile. `phone`
+ * (ios, android or the name of a simulator or emulator of this machine) opens it on that phone instead of Chrome.
+ */
+export async function startSession(ws: Workspace, o: { env: string; title?: string; scenario?: string; flow?: string; front?: string; device?: 'phone'; phone?: string; confirm?: boolean }): Promise<RunInfo> {
   // a flow's environment from before they were whole is widened first: a part left out would answer nothing to the person trying it
   if (isInstance(o.env) && instanceNarrowed(ws, o.env)) await widenInstance(ws, o.env);
   const st = await status(ws, o.env);
@@ -74,7 +71,7 @@ export async function startSession(ws: Workspace, o: { env: string; title?: stri
   mkdirSync(join(runDir(ws, id), 'out'), { recursive: true });
   const entrance = await entranceOf(ws, o.env, o.front).catch(() => undefined);
   const skew = await tapSkew(ws, o.env).catch(() => 0);
-  const r: RunInfo = { id, kind: 'session', title: o.title || `Sesión ${id}`, ...(entrance ? { entrance } : {}), ...(o.front ? { front: o.front } : {}), ...(o.device ? { device: o.device } : {}), ...(applied ? { scenario: applied.slug } : {}), ...(o.flow ? { flow: o.flow } : {}), ...(Math.abs(skew) > 25 ? { clockSkewMs: skew } : {}), env: o.env, ephemeral: false, flows: [SESSION], phase: 'tests', status: 'running', startedAt: new Date().toISOString(), pid: process.pid, results: {} };
+  const r: RunInfo = { id, kind: 'session', title: o.title || `Sesión ${id}`, ...(entrance ? { entrance } : {}), ...(o.front ? { front: o.front } : {}), ...(o.phone ? { phone: o.phone } : o.device ? { device: o.device } : {}), ...(applied ? { scenario: applied.slug } : {}), ...(o.flow ? { flow: o.flow } : {}), ...(Math.abs(skew) > 25 ? { clockSkewMs: skew } : {}), env: o.env, ephemeral: false, flows: [SESSION], phase: 'tests', status: 'running', startedAt: new Date().toISOString(), pid: process.pid, results: {} };
   save(ws, r);
   return r;
 }
@@ -117,7 +114,7 @@ async function assembleSession(ws: Workspace, r: RunInfo, end0: number, open: bo
   const c = await capture(ws, r.env, undefined, t0 - 1000, end + 2000, masker, dir, { kafka, memo });
   let map = null;
   try { map = loadGraph(ws).map; } catch { /* no map: participants keep their names */ }
-  const { traces, observed } = assemble({ run: r.id, flow: SESSION, env: r.env, events, traffic: c.traffic, sql: c.sql, kafka: c.kafka, logs: c.logs, peers: c.peers, gatewayIp: c.gateways[0], gatewayIps: c.gateways, hybrid: loadEnvSpec(ws, r.env).hybrid, map: map ?? undefined, person: true });
+  const { traces, observed } = assemble({ run: r.id, flow: SESSION, env: r.env, events, traffic: c.traffic, sql: c.sql, kafka: c.kafka, logs: c.logs, peers: c.peers, gatewayIp: c.gateways[0], gatewayIps: c.gateways, hybrid: loadEnvSpec(ws, r.env).hybrid, map: map ?? undefined, person: true, phone: Boolean(r.phone) });
   return { trace: traces[0], observed, events };
 }
 
@@ -239,6 +236,7 @@ export async function runSessionBrowser(ws: Workspace, id: string, o: { /** a te
   const r = session(ws, id);
   const out = join(runDir(ws, id), 'out');
   try {
+    if (r.phone) return await runSessionPhone(ws, id, r);
     const url = await entranceOf(ws, r.env, r.front);
     const port = new URL(url).port;
     const byUrl = envUrl(ws, r.env);
@@ -272,8 +270,8 @@ export async function runSessionBrowser(ws: Workspace, id: string, o: { /** a te
     const first = await context.newPage();
     let page = first;
     const screen = await screencast(first, join(out, 'video.webm'));
-    const send = (event: string, data: string) => { for (const l of listeners) l(event, data); };
-    const listeners = new Set<(event: string, data: string) => void>();
+    const sv = await screenServer({ hello: () => [['url', page.url()], ...(screen.last() ? [['frame', screen.last()!.toString('base64')] as const] : [])], input: (i) => handle(i) });
+    const send = sv.send;
     screen.onFrame((jpeg) => send('frame', jpeg.toString('base64')));
     let chooser: import('playwright-core').FileChooser | undefined;
     const watch = (p: import('playwright-core').Page) => {
@@ -288,8 +286,6 @@ export async function runSessionBrowser(ws: Workspace, id: string, o: { /** a te
       p.on('close', () => { if (page === p) { page = first; void screen.follow(first).then(() => send('url', first.url()), () => undefined); } });
     });
 
-    // input in the order it was sent: a click is never handled before the move that preceded it
-    let queue = Promise.resolve();
     const handle = async (i: ScreenInput) => {
       if (i.t === 'move') await page.mouse.move(i.x, i.y);
       else if (i.t === 'down' || i.t === 'up') { await page.mouse.move(i.x, i.y); await page.mouse[i.t]({ button: i.button ?? 'left', clickCount: i.clicks ?? 1 }); }
@@ -310,34 +306,7 @@ export async function runSessionBrowser(ws: Workspace, id: string, o: { /** a te
       }
       else if (i.t === 'nav') await (i.to === 'back' ? page.goBack() : i.to === 'forward' ? page.goForward() : i.to === 'reload' ? page.reload() : page.goto(url));
     };
-    const token = randomBytes(24).toString('hex');
-    const server = createServer((req, res) => {
-      const u = new URL(req.url ?? '/', 'http://x');
-      if (u.searchParams.get('token') !== token) { res.writeHead(401).end(); return; }
-      if (req.method === 'GET' && u.pathname === '/frames') {
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
-        const l = (event: string, data: string) => res.write(`event: ${event}\ndata: ${data}\n\n`);
-        l('url', page.url());
-        if (screen.last()) l('frame', screen.last()!.toString('base64'));
-        listeners.add(l);
-        req.on('close', () => listeners.delete(l));
-        return;
-      }
-      if (req.method === 'POST' && u.pathname === '/input') {
-        let body = '';
-        req.on('data', (c) => (body += c));
-        req.on('end', () => {
-          let i: ScreenInput;
-          try { i = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
-          queue = queue.then(() => handle(i)).catch(() => undefined);
-          queue.then(() => res.writeHead(204).end());
-        });
-        return;
-      }
-      res.writeHead(404).end();
-    });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    setBrowser(ws, id, { state: 'open', url, pid: process.pid, videoT0: screen.t0, port: (server.address() as { port: number }).port, token });
+    setBrowser(ws, id, { state: 'open', url, pid: process.pid, videoT0: screen.t0, port: sv.port, token: sv.token });
     await page.goto(url).catch(() => undefined);
     await o.drive?.(page);
     let tick: ReturnType<typeof setInterval> | undefined;
@@ -349,8 +318,7 @@ export async function runSessionBrowser(ws: Workspace, id: string, o: { /** a te
     });
     const file = await screen.stop();
     send('closed', '');
-    server.close();
-    server.closeAllConnections();
+    sv.close();
     await Promise.all([...reading]);
     await context.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
@@ -360,6 +328,93 @@ export async function runSessionBrowser(ws: Workspace, id: string, o: { /** a te
     setBrowser(ws, id, { state: 'error', error: (e as Error).message.split('\n')[0] });
     throw e;
   }
+}
+
+/**
+ * The screen's own server on 127.0.0.1, behind a token only the service reads (browser.json, 0600): `GET /frames` says
+ * what `hello()` gives, then every event sent; `POST /input` hands the person's input to `input`, in the order it was
+ * sent (a click is never handled before the move that preceded it).
+ */
+async function screenServer(o: { hello: () => ReadonlyArray<readonly [string, string]>; input: (i: ScreenInput) => Promise<unknown> }) {
+  const listeners = new Set<(event: string, data: string) => void>();
+  let queue: Promise<unknown> = Promise.resolve();
+  const token = randomBytes(24).toString('hex');
+  const server = createServer((req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x'), asked = Buffer.from(u.searchParams.get('token') ?? '');
+    if (asked.length !== token.length || !timingSafeEqual(asked, Buffer.from(token))) { res.writeHead(401).end(); return; }
+    if (req.method === 'GET' && u.pathname === '/frames') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      const l = (event: string, data: string) => res.write(`event: ${event}\ndata: ${data}\n\n`);
+      for (const [event, data] of o.hello()) l(event, data);
+      listeners.add(l);
+      req.on('close', () => listeners.delete(l));
+      return;
+    }
+    if (req.method === 'POST' && u.pathname === '/input') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        let i: ScreenInput;
+        try { i = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
+        queue = queue.then(() => o.input(i)).catch(() => undefined);
+        queue.then(() => res.writeHead(204).end());
+      });
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return {
+    port: (server.address() as { port: number }).port,
+    token,
+    watched: () => listeners.size > 0,
+    send: (event: string, data: string) => { for (const l of listeners) l(event, data); },
+    close: () => { server.close(); server.closeAllConnections(); },
+  };
+}
+
+/**
+ * The session on a phone: an iOS simulator or an Android emulator of this machine (booted when it is off) opens the app
+ * in its browser through the env's entrance, as a person's own phone would, and its screen is recorded until the
+ * session is saved (out/video.mp4, .webm on Android). «En vivo» shows that screen through the same server as Chrome's,
+ * about twice a second while someone watches. On Android the person's clicks, drags and keys on it reach the phone; a
+ * simulator takes no input from outside (Xcode gives it none), so it is used in the Simulator's window, which opens.
+ */
+async function runSessionPhone(ws: Workspace, id: string, r: RunInfo): Promise<void> {
+  const out = join(runDir(ws, id), 'out');
+  const url = await entranceOf(ws, r.env, r.front);
+  const byUrl = envUrl(ws, r.env), port = new URL(url).port;
+  const d = await deviceFor(r.phone!, (l) => process.stderr.write(l));
+  await reachHost(d, url);
+  const video = join(out, `video.${d.platform === 'ios' ? 'mp4' : 'webm'}`);
+  const rec = await record(d, video);
+  await openOnPhone(d, url);
+  if (d.platform === 'ios') spawn('open', ['-a', 'Simulator'], { stdio: 'ignore' }).on('error', () => undefined);
+  const next = phoneScreen(d, FFMPEG);
+  let last: Buffer | undefined, scale = 1;
+  const touch = phoneInput(d, () => scale);
+  const sv = await screenServer({
+    hello: () => [['url', url], ...(last ? [['frame', last.toString('base64')] as const] : [])],
+    input: async (i) => {
+      if (i.t === 'nav' && i.to === 'goto') {
+        if (byUrl ? !isAppUrl(i.url, byUrl) : !isEntranceUrl(i.url, ws.app, port)) throw new Error('the session phone only opens addresses of this env\'s own entrance');
+        await openOnPhone(d, new URL(i.url).href);
+      } else if (i.t === 'nav' && i.to === 'home') await openOnPhone(d, url);
+      else await touch(i as PhoneInput);
+    },
+  });
+  const shown = { url, videoT0: rec.t0, device: d.name, platform: d.platform };
+  setBrowser(ws, id, { state: 'open', pid: process.pid, port: sv.port, token: sv.token, ...shown });
+  for (let t = Date.now(); readRun(ws, id)?.phase === 'tests'; t = Date.now()) {
+    // what changed on its screen, while someone watches
+    const f = sv.watched() ? await next().catch(() => undefined) : undefined;
+    if (f) { last = f.jpeg; scale = f.scale; sv.send('frame', last.toString('base64')); }
+    await new Promise((res) => setTimeout(res, Math.max(100, 300 - (Date.now() - t))));
+  }
+  await rec.stop();
+  sv.send('closed', '');
+  sv.close();
+  setBrowser(ws, id, { state: 'closed', ...shown, ...(existsSync(video) ? { video: relative(out, video) } : {}) });
 }
 
 /** The local address of an open session browser, for the service only: never sent to the page. */
@@ -420,7 +475,8 @@ async function screencast(page: import('playwright-core').Page, file: string) {
 /**
  * The session as the draft of a flow in container `in`: flow.md (its marks as Pasos) through the same validator as any
  * write, and its spec next to it, never over one that exists. Answers with what `laru check` says of the draft:
- * every '…' and todo() it left is yours to write.
+ * every '…' and todo() it left is yours to write. A session on a phone drafts a flow for that system (`device`), whose
+ * spec is its Maestro file with a runFlow per mark.
  */
 export async function sessionToFlow(ws: Workspace, id: string, o: { in: string; title?: string }): Promise<{ ok: boolean; id?: string; spec?: string; issues: Issue[]; checks: FlowCheck[] }> {
   const { run, trace } = await sessionTrace(ws, id);
@@ -430,12 +486,14 @@ export async function sessionToFlow(ws: Workspace, id: string, o: { in: string; 
   const draft = draftFromSession(trace, { session: id, title, nodes });
   const taken = takenBy(ws, 'flow', title);
   if (taken) return { ok: false, id: taken.id, issues: [taken.issue], checks: [] };
-  const w = knowledgeWrite(ws, { type: 'flow', in: o.in, title, status: 'draft', summary: `Borrador de la sesión ${id}.`, meta: draft.needs.length ? { needs: draft.needs } : undefined, fields: draft.fields });
+  const device = run.phone ? sessionBrowser(ws, id).platform ?? run.phone : undefined;
+  const meta = { ...(draft.needs.length ? { needs: draft.needs } : {}), ...(device ? { device } : {}) };
+  const w = knowledgeWrite(ws, { type: 'flow', in: o.in, title, status: 'draft', summary: `Borrador de la sesión ${id}.`, meta: Object.keys(meta).length ? meta : undefined, fields: draft.fields });
   if (!w.ok) return { ok: false, id: w.id, issues: w.issues, checks: [] };
   const k = loadKnowledge(ws), piece = k.byId.get(w.id)!;
   const file = join(ws.root, specPath(piece));
   if (existsSync(file)) return { ok: false, id: w.id, issues: [...w.issues, { level: 'error', at: 'spec', key: 'exists', message: `${specPath(piece)} already exists; a draft never overwrites a spec` }], checks: [] };
-  writeFileSync(file, draft.spec(title));
+  writeFileSync(file, device ? scaffoldSpec(piece) : draft.spec(title));
   return { ok: true, id: w.id, spec: specPath(piece), issues: w.issues, checks: checkFlowSpec(ws, piece, k.byId) };
 }
 

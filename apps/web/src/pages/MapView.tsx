@@ -8,7 +8,7 @@ import { indexMap, useApi, type EnvSummary, type FlowInfo, type Indexed, type Kn
 import { EdgeLabel, ICON, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
 import { Origin, Segmented } from '../components/ui.tsx';
 import { KIND, pieceLabel, plural } from '../lib/es.ts';
-import { href } from '../lib/route.ts';
+import { href, leaveFor } from '../lib/route.ts';
 import { ACTORS, edgesOf, groupsOf, homeOf, layout, NO_GROUP, SHARED, type EdgeKind } from '../lib/sysmap.ts';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { RunningEnvs } from '../components/RunningEnvs.tsx';
@@ -58,7 +58,7 @@ export function MapView({ g: whole, selected, tabArg }: { g: Indexed; selected?:
   const select = (id: string) => { location.hash = href('map', id); };
   const close = () => {
     if (!sel) return;
-    location.hash = href('map');
+    leaveFor(href('map'));
     document.querySelector<SVGElement>(`.sysmap [data-node="${CSS.escape(sel.id)}"]`)?.focus();
   };
 

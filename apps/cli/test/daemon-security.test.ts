@@ -153,8 +153,8 @@ test('a run and a flow are names, not paths: no route reads a folder the runner 
     mkdirSync(join(run7, 'flows', 'y'), { recursive: true });
     mkdirSync(join(run7, 'out', 'flows', 'x'), { recursive: true });
     writeFileSync(join(run7, 'run.json'), JSON.stringify({ id: '7', env: 'local', ephemeral: false, flows: ['y'], phase: 'done', status: 'passed', startedAt: '', pid: 1, results: {} }));
-    writeFileSync(join(run7, 'flows', 'y', 'cases.json'), '[{"marker":"LARU-WROTE-THIS"}]');
-    writeFileSync(join(run7, 'out', 'flows', 'x', 'cases.json'), '[{"marker":"RUNNER-WROTE-THIS"}]');
+    writeFileSync(join(run7, 'flows', 'y', 'variants.json'), '[{"marker":"LARU-WROTE-THIS"}]');
+    writeFileSync(join(run7, 'out', 'flows', 'x', 'variants.json'), '[{"marker":"RUNNER-WROTE-THIS"}]');
     const get = (path: string) => send('GET', `${api}${path}`, { headers: { cookie } });
 
     const ok = await get('/run/trace?id=7&flow=y');

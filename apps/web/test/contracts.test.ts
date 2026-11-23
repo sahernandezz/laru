@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { MapNode } from '@laru/core';
 import { endpointMatcher } from '@laru/trace/assemble';
 import type { DocPiece, SeenEndpoint } from '../src/api.ts';
-import { detailOf, diffsOf, errorsOf, groupApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, unlisted } from '../src/lib/contracts.ts';
+import { detailOf, diffsOf, errorsOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, unlisted } from '../src/lib/contracts.ts';
 
 const contract = (id: string, operations: Array<Record<string, string>>, errors: Array<Record<string, string>> = []) =>
   ({ id, type: 'contract', title: id, status: 'implemented', summary: '', fields: { operations, errors } }) as unknown as DocPiece;
@@ -54,6 +54,20 @@ test('serviceApi: endpoints with their operation, drift both ways, none without 
   ]);
   const gw = serviceApi('svc:api-gateway', [ep('api-gateway', 'GET', '/api/files/**'), ep('api-gateway', 'POST', '/api/auth/login')], ops, (e) => (e.attrs?.path === '/api/files/**' ? ['svc:file-service'] : []));
   assert.deepEqual(gw.map((r) => [r.path, r.drift, r.forward]), [['/api/files/**', undefined, ['svc:file-service']], ['/api/auth/login', 'no-contract', undefined]], 'what only forwards has its contract downstream; every other endpoint is owed one, contracts or not');
+});
+
+test('moduleApi: its code\'s endpoints and those its own contracts document elsewhere; only its contracts\' operations are owed code', () => {
+  const auth = contract('ctr:api-de-autenticacion', [{ method: 'POST', path: '/api/auth/login', service: 'svc:api-gateway' }, { method: 'POST', path: '/api/auth/logout', service: 'svc:api-gateway' }]);
+  const ops = opsOf([files, auth]);
+  const login = ep('api-gateway', 'POST', '/api/auth/login'), stats = ep('file-service', 'GET', '/api/files/stats'), admin = ep('api-gateway', 'GET', '/api/admin/users');
+  // its anchors hold only the admin controller; the login it documents lives elsewhere in the gateway
+  const rows = moduleApi([admin], [admin, login, stats], ops, new Set(['ctr:api-de-autenticacion']));
+  assert.deepEqual(rows.map((r) => [r.method, r.path, r.op?.contract.id, r.drift]), [
+    ['GET', '/api/admin/users', undefined, 'no-contract'],
+    ['POST', '/api/auth/login', 'ctr:api-de-autenticacion', undefined],
+    ['POST', '/api/auth/logout', 'ctr:api-de-autenticacion', 'not-in-code'],
+  ], 'another module\'s operations missing from the code are not this one\'s debt');
+  assert.deepEqual(moduleApi([stats], [stats], ops, new Set()).map((r) => r.op?.contract.id), ['ctr:api-de-ficheros'], 'an endpoint in its code keeps the contract that documents it, whoever owns it');
 });
 
 test('unlisted: error statuses the contract does not list; successes and a listed class are fine', () => {

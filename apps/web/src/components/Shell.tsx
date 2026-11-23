@@ -1,11 +1,11 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
-  ArrowLeft, ArrowLeftRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, Radio, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { api, useApi, WS, type RunInfo, type WorkspaceRow } from '../api.ts';
-import { HOME, href, liveHref, screenOnly, wsPage } from '../lib/route.ts';
+import { HOME, href, liveHref, pageHistory, screenOnly, wsPage } from '../lib/route.ts';
 import { ago, plural, RUN_PHASE } from '../lib/es.ts';
 import { inProgress, isOffline, nextMisses } from '../lib/service.ts';
 import type { Menu, ScopeMenu as Scoped, Section } from '../lib/menu.ts';
@@ -13,6 +13,7 @@ import { Dot, Logo, tilde } from './ui.tsx';
 import { LiveNotices, noticeCleanups, Notices, notify, type Cleanups, type DockerSeen } from './Notices.tsx';
 import { RunningDock } from './RunningDock.tsx';
 import { tr } from '../lib/i18n.ts';
+import { ranked, search } from '../lib/search.ts';
 
 /** The «add a workspace» dialog lives with the machine's home page: fetched when it is opened. */
 const AddWorkspace = lazy(() => import('../pages/Home.tsx').then((m) => ({ default: m.AddWorkspace })));
@@ -80,25 +81,34 @@ function useService() {
   const [offline, setOffline] = useState(false);
   const [running, setRunning] = useState<RunInfo[]>([]);
   const [docker, setDocker] = useState<DockerSeen>();
+  // the build the service serves when it is not the one this page loaded: the page runs old code until it is reloaded
+  const [stale, setStale] = useState<string>();
   useEffect(() => {
-    let misses = 0, off = false, stop = false, last: Pulse | undefined, told = false;
+    let misses = 0, off = false, stop = false, last: Pulse | undefined, told: string | undefined;
+    // the build this page loaded: the entry script of its index.html (a dev server's page loads its sources: not compared)
+    const own = document.querySelector('script[type="module"][src^="/assets/"]')?.getAttribute('src');
     const beat = async () => {
       if (document.hidden) return;
-      let ok = false, slow = false, version: string | undefined;
+      let ok = false, slow = false, version: string | undefined, web: string | undefined;
       try {
         const r = await fetch('/api/ping', { signal: AbortSignal.timeout(2500) });
         ok = r.ok;
-        if (ok) version = ((await r.json()) as { laru?: string }).laru;
+        if (ok) ({ laru: version, web } = (await r.json()) as { laru?: string; web?: string });
       } catch (e) { slow = (e as Error).name === 'TimeoutError'; }
       if (stop) return;
       /*
-       * The service is another version than this page: it was updated while the page stayed open, and the page goes on
-       * running the code it loaded, the old one, without a word. Said once, and a press reloads it; never by itself, for
-       * nothing on a page keeps what is being written across a reload.
+       * The service serves another Laru than this page: it was updated or built again while the page stayed open, and the
+       * page goes on running the code it loaded, the old one, without a word. Another version, or another build of the same
+       * one (a service run from its sources, a fix on top of a release): the build's entry script names it. Said once per
+       * build, and a bar stays over the page until it is reloaded, for a notice closed unread left a page hours behind; a
+       * press reloads it, never by itself, for nothing on a page keeps what is being written across a reload.
        */
-      if (version && version !== __LARU_VERSION__ && !told) {
-        told = true;
-        notify({ kind: 'update', title: tr('Laru se actualizó a la {version}', { version }), detail: tr('Esta página sigue en la {mine}: púlsalo para recargarla con la nueva.', { mine: __LARU_VERSION__ }), state: 'run', act: () => location.reload() });
+      const newer = version && version !== __LARU_VERSION__ ? version : undefined;
+      const served = newer ?? (own && web && web !== own ? web : undefined);
+      if (served) setStale(served);
+      if (served && served !== told) {
+        told = served;
+        notify({ kind: 'update', title: newer ? tr('Laru se actualizó a la {version}', { version: newer }) : tr('Laru se actualizó'), detail: newer ? tr('Esta página sigue en la {mine}: púlsalo para recargarla con la nueva.', { mine: __LARU_VERSION__ }) : tr('Esta página sigue con lo que cargó antes: púlsalo para recargarla con lo nuevo.'), state: 'run', act: () => location.reload() });
       }
       misses = nextMisses(misses, ok, slow);
       const now = isOffline(misses);
@@ -133,10 +143,29 @@ function useService() {
     const t = setInterval(beat, 3000);
     return () => { stop = true; clearInterval(t); };
   }, []);
-  return { offline, running, docker };
+  return { offline, running, docker, stale };
 }
 
 /** `nav`: the side menu of the address (lib/menu.ts), computed with the screen; `menu`: the application's own sections. */
+/** The keys of Back and Forward, as the desktop app's menu and the browsers have them. */
+const HISTORY_KEYS = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? ['⌘[', '⌘]'] : ['Alt+←', 'Alt+→'];
+/**
+ * Back and forward through what was opened, where the page can tell whether there is a step to take (Chromium, and so
+ * the desktop app, which has no other buttons); elsewhere the browser's own serve.
+ */
+function HistoryButtons() {
+  const h = pageHistory();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { h?.addEventListener('currententrychange', redraw); return () => h?.removeEventListener('currententrychange', redraw); }, [h]);
+  if (!h) return null;
+  return (
+    <>
+      <button type="button" className="icon-btn" onClick={() => history.back()} disabled={!h.canGoBack} aria-label={tr('Atrás')} title={`${tr('Atrás')} ${HISTORY_KEYS[0]}`}><ArrowLeft /></button>
+      <button type="button" className="icon-btn" onClick={() => history.forward()} disabled={!h.canGoForward} aria-label={tr('Adelante')} title={`${tr('Adelante')} ${HISTORY_KEYS[1]}`}><ArrowRight /></button>
+    </>
+  );
+}
+
 export function Shell({ app, nav, counts, jumps, menu, children }: { app: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { title: string; sections: Section[] }; children: ReactNode }) {
   // the menu put away stays away after a reload, in this browser
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(HIDDEN) === '1'; } catch { return false; } });
@@ -145,7 +174,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const [cmdk, setCmdk] = useState(false);
   const [adding, setAdding] = useState(false);
   const workspaces = useApi<WorkspaceRow[]>('/api/workspaces');
-  const { offline, running, docker } = useService();
+  const { offline, running, docker, stale } = useService();
   const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : '';
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
@@ -184,6 +213,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       <header className="top">
         {/* only to bring the menu back (or open it on a phone): hiding it is at the menu's foot, away from «back» at its top */}
         <button className="icon-btn menu-btn" onClick={both} aria-pressed={!menuShown} aria-label={menuShown ? tr('Ocultar el menú y el árbol (⌘B)') : tr('Mostrar el menú y el árbol (⌘B)')} title={menuShown ? tr('Ocultar el menú y el árbol ⌘B') : tr('Mostrar el menú y el árbol ⌘B')}>{menuShown ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
+        <HistoryButtons />
         <a className="brand" href={href('overview')} aria-label={tr('Laru, inicio')}><Logo /><span className="hide-sm">Laru</span></a>
         <span className="slash" aria-hidden="true">/</span>
         <Switcher app={app} rows={workspaces.data} offline={offline} onAdd={() => setAdding(true)} />
@@ -222,6 +252,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
         </div>
       </nav>
       <main id="main" tabIndex={-1}>
+        {stale && <div className="docker-bar stale-bar" role="status"><b>{tr('Esta página es de antes de la última versión de Laru')}</b><span>{tr('Lo que ves es lo que cargó entonces: recargarla trae lo nuevo.')}</span><button type="button" className="btn sm primary" onClick={() => location.reload()}>{tr('Recargar')}</button></div>}
         {docker?.ok === false && <div className="docker-bar" role="alert"><b>{tr('Docker no responde')}</b><span>{tr('desde')}{' '}{ago(new Date(docker.since).toISOString())}{tr(': los entornos se muestran sin estado y no se pueden levantar.')}</span>{docker.error && <code title={docker.error}>{docker.error}</code>}</div>}
         {children}
       </main>
@@ -376,10 +407,11 @@ function CommandMenu({ jumps, actions, close }: { jumps: Jump[]; actions: Item[]
   // Read while rendering, before autoFocus moves the focus into the input: closing gives it back to this.
   const opener = useRef(document.activeElement as HTMLElement | null);
   const list = useRef<HTMLUListElement>(null);
-  const match = (j: Jump) => `${j.label} ${j.hint ?? ''}`.toLowerCase().includes(q.toLowerCase());
   const all: Item[] = [...jumps, ...actions];
   const recents = q ? [] : recent().flatMap((k) => all.find((j) => keyOf(j) === k) ?? []);
-  const groups: Array<[string, Item[]]> = [[tr('Recientes'), recents], [tr('Ir a'), jumps.filter(match).slice(0, 40)], [tr('Acciones'), actions.filter(match)]];
+  // what is typed is found as in the documentation tree (search.ts): every word, in any order, with or without accents; best first
+  const order = q ? ranked(search(q, all, (j) => [[j.label, 4], [j.hint ?? '', 1]])) : all, acts = new Set<Item>(actions);
+  const groups: Array<[string, Item[]]> = [[tr('Recientes'), recents], [tr('Ir a'), order.filter((j) => !acts.has(j)).slice(0, 40)], [tr('Acciones'), order.filter((j) => acts.has(j))]];
   const shown = groups.flatMap(([, items]) => items);
   const go = (j?: Item) => {
     close();

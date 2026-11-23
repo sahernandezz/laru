@@ -11,13 +11,59 @@ import type { Row } from './knowledge/piece.ts';
 import type { Loaded } from './knowledge/store.ts';
 import { stateDir, type Workspace } from './workspace.ts';
 
-export const specPath = (p: Pick<Loaded, 'id' | 'dir'>) => join(p.dir, `${p.id.replace(/^flow:/, '')}.spec.ts`);
+/** A flow's spec: `<slug>.spec.ts` for the browser, `<slug>.maestro.yaml` for a phone (flow.md names a `device`). */
+export const specPath = (p: Pick<Loaded, 'id' | 'dir'> & { meta?: Loaded['meta'] }) => join(p.dir, `${p.id.replace(/^flow:/, '')}${p.meta?.device ? '.maestro.yaml' : '.spec.ts'}`);
+const unquote = (v: string) => v.trim().replace(/^(['"])(.*)\1$/, '$2');
+/**
+ * The steps of a Maestro flow, in order: the label of each of its top-level commands (`- tapOn:` … `label:`), a
+ * runFlow's included; written inline (`- tapOn: { text: x, label: y }`) too. A command with no label is no step.
+ */
+export function maestroSteps(src: string): string[] {
+  const out: string[] = [];
+  let inItem = false, indent: number | undefined, label: string | undefined;
+  const close = () => { if (label) out.push(label); inItem = false; indent = undefined; label = undefined; };
+  for (const line of src.split('\n')) {
+    if (/^---\s*$/.test(line)) { close(); continue; }
+    if (/^-\s/.test(line)) {
+      close();
+      inItem = true;
+      const inline = /\blabel:\s*("[^"]*"|'[^']*'|[^,}]+)/.exec(line);
+      if (inline && /\{/.test(line)) label = unquote(inline[1]);
+      continue;
+    }
+    if (!inItem || !line.trim() || /^\s*#/.test(line)) continue;
+    const at = line.length - line.trimStart().length;
+    indent ??= at;
+    const m = at === indent ? /^\s*label:\s*(.+?)\s*$/.exec(line) : null;
+    if (m && !label) label = unquote(m[1]);
+  }
+  close();
+  return out;
+}
 const q = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const rows = (p: Pick<Loaded, 'fields'>, name: string) => (p.fields[name] ?? []) as Row[];
 const one = (s: unknown) => String(s ?? '').replace(/\n/g, ' ');
 
+/**
+ * The Maestro flow of a flow played on a phone: a runFlow per Pasos row, with its label and a todo where its commands
+ * go; it opens the web in the phone's browser, or launches `app`'s app when flow.md names one.
+ */
+export function scaffoldMaestro(p: Loaded): string {
+  const native = Boolean(p.meta?.app);
+  return [
+    `# ${one(p.title)}: played with Maestro on ${one(p.meta?.device)}. Each runFlow is a row of Pasos (its label is its title, as written there).`,
+    '# BASE_URL is the env\'s entrance as the phone reaches it; USER, PASSWORD and EMAIL the scenario\'s first account; a variant\'s data come by their keys.',
+    native ? 'appId: …  # the bundle id (iOS) or package (Android) of the app flow.md installs' : 'appId: com.apple.mobilesafari  # com.android.chrome on Android',
+    '---',
+    ...(native ? ['- launchApp'] : ['- openLink: ${BASE_URL}', "# a browser's first-run tip (Safari's) covers the page the first time: closed when it is there", '- tapOn:', '    text: "Cerrar"', '    optional: true']),
+    ...rows(p, 'steps').flatMap((r) => ['- runFlow:', `    label: ${JSON.stringify(one(r.step))}`, '    commands:', `      - assertVisible: "…"  # todo: what the person does, then what they see${r.expected ? `: ${one(r.expected)}` : ''}`]),
+    '',
+  ].join('\n');
+}
+
 /** The spec of a flow, UI first: a prepare() per Precondiciones row, a step() per Pasos row. */
 export function scaffoldSpec(p: Loaded): string {
+  if (p.meta?.device) return scaffoldMaestro(p);
   const steps = rows(p, 'steps'), pre = rows(p, 'preconditions');
   const click = `await page.getByRole('button', { name: '…' }).click();`;
   const see = `await expect(page.getByText('…')).toBeVisible();`;
@@ -526,7 +572,7 @@ function moduleDoes(from: string, read: Read, memo: Map<string, Does | null>): D
   return does;
 }
 
-export type FlowCheckKey = 'flow-spec-missing' | 'flow-steps-drift' | 'flow-e2e-case' | 'flow-e2e-api' | 'flow-e2e-invisible' | 'flow-e2e-wait' | 'flow-e2e-prepare' | 'flow-e2e-validation' | 'flow-e2e-fake' | 'flow-e2e-hidden' | 'flow-e2e-todo' | 'flow-message-unchecked' | 'flow-e2e-screen' | 'flow-e2e-navigation';
+export type FlowCheckKey = 'flow-spec-missing' | 'flow-steps-drift' | 'flow-e2e-case' | 'flow-e2e-api' | 'flow-e2e-invisible' | 'flow-e2e-wait' | 'flow-e2e-prepare' | 'flow-e2e-validation' | 'flow-e2e-fake' | 'flow-e2e-hidden' | 'flow-e2e-todo' | 'flow-message-unchecked' | 'flow-e2e-screen' | 'flow-e2e-navigation' | 'flow-variants-unread';
 export interface FlowCheck { id: string; spec: string; line?: number; level: 'error' | 'warning'; key: FlowCheckKey; message: string }
 const UNDER_WHAT = 'the API, fetch, a request context, or a session the script sets';
 
@@ -667,12 +713,15 @@ export function lintSpec(src: string, p: Pick<Loaded, 'id' | 'fields'> & { meta?
     if (!c) add(i, 'flow-e2e-todo', "a todo() or a '…' of the scaffold is still here");
     else if (!unwritten.has(c)) { unwritten.add(c); add(c.at, 'flow-e2e-todo', `${c.kind}('${c.title}') is not written yet: the scaffold's todo() or '…' is still there`); }
   }
+  // Variantes: the one story is played once for each, with its data; one that never reads `variant` plays the same journey every time
+  const variantRows = rows(p, 'variants').filter((r) => String(r.variant ?? '').trim());
+  if (variantRows.length && story && !/(?<![\w$.])variant\b/.test(code.slice(story.at, story.end))) add(story.at, 'flow-variants-unread', `flow.md has ${variantRows.length} Variantes and the story never reads variant: each would play the same journey. Read what changes in variant.data.<key> (variant.name says which)`);
   return out.sort((a, b) => a.line - b.line);
 }
 
 /** A Pasos row with no step, a step with no Pasos row, and the order. */
-function stepsDrift(src: string, p: Pick<Loaded, 'fields'>): string[] {
-  const want = rows(p, 'steps').map((s) => String(s.step).trim()), got = specSteps(src).map((s) => s.trim());
+function stepsDrift(src: string, p: Pick<Loaded, 'fields'>, maestro = false): string[] {
+  const want = rows(p, 'steps').map((s) => String(s.step).trim()), got = (maestro ? maestroSteps(src) : specSteps(src)).map((s) => s.trim());
   const out = [...want.filter((w) => !got.includes(w)).map((w) => `Pasos has «${w}» and the spec has no step('${w}')`), ...got.filter((g) => !want.includes(g)).map((g) => `the spec has step('${g}') and Pasos has no such row`)];
   return out.length || want.join('\n') === got.join('\n') ? out : ['the spec plays the steps in another order than Pasos'];
 }
@@ -722,6 +771,12 @@ export function checkFlowSpec(ws: Workspace, p: Loaded, byId: Map<string, Loaded
   const file = join(ws.root, spec);
   if (!existsSync(file)) return [{ id: p.id, spec, level: 'warning', key: 'flow-spec-missing', message: `${p.id} has no spec; laru flow scaffold ${p.id}` }];
   const src = readFileSync(file, 'utf8');
+  // a phone's flow is Maestro's: its steps are its labels, and the browser's rules do not apply to it; what the scaffold
+  // left to write is still a '…' (Maestro would look for that text)
+  if (spec.endsWith('.maestro.yaml')) return [
+    ...stepsDrift(src, p, true).map((message): FlowCheck => ({ id: p.id, spec, level: 'warning', key: 'flow-steps-drift', message: message.replace(/step\('([^']*)'\)/g, 'command with label «$1»') })),
+    ...[...src.matchAll(/(["'])…/g)].map((m): FlowCheck => ({ id: p.id, spec, line: src.slice(0, m.index).split('\n').length, level: 'warning', key: 'flow-e2e-todo', message: "a '…' of the scaffold is still here: what the person does, then what they see" })),
+  ];
   const out: FlowCheck[] = stepsDrift(src, p).map((message) => ({ id: p.id, spec, level: 'warning', key: 'flow-steps-drift', message }));
   // `@support/x` is the workspace's support/x.ts (the runner's alias); a relative import is next to the spec.
   const reader = (dir: string) => (from: string) => {

@@ -6,9 +6,9 @@
  */
 import type { EndpointMatch } from './assemble.ts';
 import { causes, noiseOf, type Cause } from './chain.ts';
-import type { Exchange, RunInfo, Trace } from './trace.ts';
+import { isGreen, type Exchange, type RunInfo, type Trace, type TrafficRecord } from './trace.ts';
 
-export interface EvidenceQuery { flow?: string; step?: number; exchange?: string; service?: string; budget?: number }
+export interface EvidenceQuery { flow?: string; /** one of the flow's Variantes: its play, not the story's first */ variant?: string; step?: number; exchange?: string; service?: string; budget?: number }
 
 const tokens = (s: string) => Math.ceil(s.length / 4);
 const ms = (e: Exchange) => (e.t1 === undefined ? 'open' : `${e.t1 - e.t0} ms`);
@@ -42,11 +42,13 @@ export interface FlowLast {
   run: string;
   at: string;
   status: 'passed' | 'failed' | 'cached';
-  failure?: { step: number; message: string; hop?: { from: string; to: string; what: string; status?: number; error?: string } };
-  cases: Array<{ test: string; status: string }>;
+  /** the first play that failed: its step, its message, the hop that broke and, with Variantes, which variant */
+  failure?: { step: number; message: string; variant?: string; hop?: { from: string; to: string; what: string; status?: number; error?: string } };
+  /** how each of its Variantes went, when its flow.md has them */
+  variants: Array<{ name: string; status: string }>;
   /** the participants' map nodes (svc:, ds:, ext:) */
   nodes: string[];
-  /** the endpoints its story reached inside a step (setup does not count), and whether every call to each was ok */
+  /** the endpoints its story reached inside a step (setup does not count), in any of its variants, and whether every call to each was ok */
   endpoints: Array<{ id: string; steps: number[]; ok: boolean }>;
 }
 
@@ -55,12 +57,17 @@ export const endpointOf = (e: Exchange, match: EndpointMatch) => e.endpoint ?? (
 /** A hop as every screen says it: its endpoint's template when the map has one, else its own label. */
 export const hopWhat = (e: Exchange, match: EndpointMatch) => endpointOf(e, match)?.replace(/^ep:[^:]*:/, '') ?? e.label;
 
-/** What a flow's last traces say: the failing hop by name, the nodes it touched and the endpoints it reached. */
-export function flowLast(story: Trace, cases: Trace[], match: EndpointMatch): Omit<FlowLast, 'run' | 'at' | 'status'> {
-  const name = (id: string) => story.participants.find((p) => p.id === id)?.name ?? id;
-  const f = story.failure, bad = f?.exchange ? story.exchanges.find((e) => e.id === f.exchange) : undefined;
+/**
+ * What a flow's last traces say: the first play that failed (the story, else the first of its variants that did), with its
+ * failing hop by name; how each variant went; the nodes they touched and the endpoints they reached.
+ */
+export function flowLast(story: Trace, variants: Trace[], match: EndpointMatch): Omit<FlowLast, 'run' | 'at' | 'status'> {
+  const all = [story, ...variants];
+  const failed = all.find((t) => t.failure), f = failed?.failure;
+  const name = (id: string) => failed?.participants.find((p) => p.id === id)?.name ?? id;
+  const bad = f?.exchange ? failed!.exchanges.find((e) => e.id === f.exchange) : undefined;
   const eps = new Map<string, { id: string; steps: number[]; ok: boolean }>();
-  for (const e of story.exchanges) {
+  for (const e of all.flatMap((t) => t.exchanges)) {
     const id = e.step === undefined ? undefined : endpointOf(e, match);
     if (!id) continue;
     const ep = eps.get(id) ?? eps.set(id, { id, steps: [], ok: true }).get(id)!;
@@ -68,15 +75,19 @@ export function flowLast(story: Trace, cases: Trace[], match: EndpointMatch): Om
     ep.ok &&= e.ok;
   }
   return {
-    ...(f ? { failure: { step: f.step, message: f.message, ...(bad ? { hop: { from: name(bad.from), to: name(bad.to), what: hopWhat(bad, match), status: bad.status, error: bad.error } } : {}) } } : {}),
-    cases: cases.map((c) => ({ test: c.test, status: c.status })),
-    nodes: [...new Set([story, ...cases].flatMap((t) => t.participants.flatMap((p) => (p.node ? [p.node] : []))))],
+    ...(f ? { failure: { step: f.step, message: f.message, ...(failed!.variant ? { variant: failed!.variant } : {}), ...(bad ? { hop: { from: name(bad.from), to: name(bad.to), what: hopWhat(bad, match), status: bad.status, error: bad.error } } : {}) } } : {}),
+    // «verde» as the run counts it: a variant that only failed its known deviations passed
+    variants: all.filter((t) => t.variant).map((t) => ({ name: t.variant!, status: isGreen(t) ? 'passed' : t.status })),
+    nodes: [...new Set(all.flatMap((t) => t.participants.flatMap((p) => (p.node ? [p.node] : []))))],
     endpoints: [...eps.values()],
   };
 }
 
-/** One exchange kept as an example of what was asked and answered, masked as it was captured. */
-export interface Sample { run: string; flow: string; test: string; id: string; method?: string; path?: string; query?: string; status?: number; reqType?: string; resType?: string; req?: Exchange['req']; res?: Exchange['res'] }
+/**
+ * One exchange kept as an example of what was asked and answered, masked as it was captured: from a run's trace, or
+ * (`env`, `t`, and no `run`) from the journal an env's interceptor keeps.
+ */
+export interface Sample { run: string; flow: string; test: string; id: string; method?: string; path?: string; query?: string; status?: number; reqType?: string; resType?: string; req?: Exchange['req']; res?: Exchange['res']; env?: string; t?: number }
 /** What the runs saw of an endpoint: how often, which statuses (`error` when none came back), the newest example of each. */
 export interface SeenEndpoint { count: number; statuses: Record<string, number>; run: string; at: string; flows: string[]; drift: string[]; samples: Record<string, Sample> }
 export interface SeenTopic { count: number; run: string; at: string; flows: string[]; publishers: string[]; consumers: string[]; sample?: Sample }
@@ -91,6 +102,56 @@ const add = (list: string[], x: string) => { if (!list.includes(x)) list.push(x)
  * What the given tests saw (each flow's newest story and cases, oldest run first): per endpoint matched now, per
  * topic and per external. A newer example replaces an older one unless it carries no body and the older one did.
  */
+/** What an env's interceptor saw of one dependency at one endpoint, or at one path that reached none: as the runs' seen, with when it last came and how long it usually took. */
+export type JournalEndpoint = SeenEndpoint & { lastAt: number; p50?: number };
+export interface JournalOther { method?: string; path: string; kind: string; count: number; statuses: Record<string, number>; lastAt: number; p50?: number; samples: Record<string, Sample> }
+/** How a dependency of an env is being used: requests and errors in the last hour, when the newest arrived, and that hour in buckets. */
+export interface Pulse { n: number; errors: number; lastAt: number; buckets: number[] }
+/**
+ * Each service's pulse in an env's interceptor journal: what reached it in the `span` before `now` (an error is a 5xx, a
+ * request with no answer, or a conversation that broke), the newest whenever it was, and that span in `buckets` slices.
+ */
+export function pulseOf(records: Array<Pick<TrafficRecord, 'svc' | 't0' | 'kind' | 'status' | 'error'>>, now: number, o: { buckets?: number; span?: number } = {}): Record<string, Pulse> {
+  const n = o.buckets ?? 12, span = o.span ?? 3_600_000, from = now - span, out: Record<string, Pulse> = {};
+  for (const r of records) {
+    if (!r.svc || typeof r.t0 !== 'number') continue;
+    const p = (out[r.svc] ??= { n: 0, errors: 0, lastAt: 0, buckets: Array<number>(n).fill(0) });
+    p.lastAt = Math.max(p.lastAt, r.t0);
+    if (r.t0 < from || r.t0 > now) continue;
+    p.n++;
+    if (r.error || (r.status ?? 0) >= 500 || (r.kind === 'http' && r.status === undefined)) p.errors++;
+    p.buckets[Math.min(n - 1, Math.floor(((r.t0 - from) / span) * n))]++;
+  }
+  return out;
+}
+
+/**
+ * What one env's interceptor kept of a dependency (its journal's records, in the order they came), said as the runs'
+ * `seen` says it, so a contract shows its states the same way: each endpoint of the map the requests reached, how
+ * often, with which statuses (`error` when none came back) and the newest example of each; and apart, by method and
+ * path, what reached no endpoint. Nothing of another env, and nothing of a run, is in it.
+ */
+export function seenInJournal(records: TrafficRecord[], env: string, match: EndpointMatch): { endpoints: Record<string, JournalEndpoint>; other: JournalOther[] } {
+  const endpoints: Record<string, JournalEndpoint> = {}, other = new Map<string, JournalOther>(), took = new Map<object, number[]>();
+  const told = (x?: Sample) => Boolean(x?.req?.text || x?.res?.text);
+  for (const r of records) {
+    const id = r.kind === 'http' ? match(r.svc, r.method, r.path) : undefined;
+    const k = r.error ? 'error' : r.status !== undefined ? String(r.status) : r.kind === 'http' ? 'error' : '—';
+    const x: Sample = { run: '', flow: '', test: '', id: r.id, method: r.method, path: r.path, query: r.query, status: r.status, reqType: header(r.reqHeaders, 'content-type'), resType: header(r.resHeaders, 'content-type'), req: r.req, res: r.res, env, t: r.t0 };
+    const path = r.path ?? `:${r.port}`, key = `${r.method ?? r.kind} ${path}`;
+    const s = id ? (endpoints[id] ??= { count: 0, statuses: {}, run: '', at: '', flows: [], drift: [], samples: {}, lastAt: 0 })
+      : other.get(key) ?? other.set(key, { method: r.method, path, kind: r.kind, count: 0, statuses: {}, lastAt: 0, samples: {} }).get(key)!;
+    s.count++; s.statuses[k] = (s.statuses[k] ?? 0) + 1; s.lastAt = Math.max(s.lastAt, r.t0);
+    if (id) for (const d of r.drift ?? []) add((s as JournalEndpoint).drift, d);
+    if (told(x) || !told(s.samples[k])) s.samples[k] = x;
+    if (r.t1 !== undefined) (took.get(s) ?? took.set(s, []).get(s)!).push(r.t1 - r.t0);
+  }
+  const p50 = (s: object) => { const ms = took.get(s)?.sort((a, b) => a - b); return ms?.length ? ms[Math.floor(ms.length / 2)] : undefined; };
+  for (const s of Object.values(endpoints)) { s.at = new Date(s.lastAt).toISOString(); const m = p50(s); if (m !== undefined) s.p50 = m; }
+  for (const s of other.values()) { const m = p50(s); if (m !== undefined) s.p50 = m; }
+  return { endpoints, other: [...other.values()].sort((a, b) => b.count - a.count) };
+}
+
 export function seenIn(tests: Array<{ trace: Trace; at: string }>, match: EndpointMatch): Seen {
   const out: Seen = { endpoints: {}, topics: {}, targets: {} };
   const sorted = [...tests].sort((a, b) => Number(a.trace.run) - Number(b.trace.run));
@@ -167,7 +228,7 @@ function fit(parts: string[], budget: number, omitted: (n: number) => string): s
 
 export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}): string {
   const budget = q.budget ?? 600;
-  const pick = traces.filter((t) => !q.flow || t.flow === q.flow);
+  const pick = traces.filter((t) => (!q.flow || t.flow === q.flow) && (!q.variant || t.variant === q.variant));
   if (q.exchange) {
     const t = pick.find((x) => x.exchanges.some((e) => e.id === q.exchange)) ?? pick.find((x) => x.exchanges.some((e) => e.id.startsWith(q.exchange!)));
     const e = t?.exchanges.find((x) => x.id === q.exchange) ?? t?.exchanges.find((x) => x.id.startsWith(q.exchange!));
@@ -204,17 +265,15 @@ export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}):
     const r = run.results[flow];
     if (r?.status === 'cached') { parts.push(`= ${flow} cached: same inputs as run ${r.cachedFrom}, which passed`); continue; }
     const mine = pick.filter((x) => x.flow === flow);
-    const story = mine.find((x) => x.story) ?? mine[0];
-    const cases = mine.filter((x) => x !== story);
-    const badCases = cases.filter((c) => c.status === 'failed');
-    if (!story) { parts.push(`✕ ${flow}: ${r?.status ?? 'no trace'}`); continue; }
-    if (story.status === 'passed' && !badCases.length) { parts.push(`✓ ${flow} ${(story.durationMs / 1000).toFixed(1)} s, ${story.steps.length} steps${cases.length ? `, ${cases.length} cases` : ''}`); continue; }
-    for (const c of badCases) parts.push(`✕ ${flow} case «${c.test}»: ${(c.failure?.message ?? 'failed').slice(0, 240)}${c.failure?.exchange ? ` (${shortId(c.failure.exchange)})` : ''}`);
-    if (story.status !== 'failed') continue;
-    const t = story;
+    if (!mine.length) { parts.push(`✕ ${flow}: ${r?.status ?? 'no trace'}`); continue; }
+    // each play of its story: the one, or one for each of its Variantes
+    for (const t of mine) {
+    const name = t.variant ? `${flow} · ${t.variant}` : flow;
+    // «verde»: only its known deviations (`// app:`) failed, as the run's result counts it
+    if (t.status !== 'failed' || isGreen(t)) { parts.push(`✓ ${name} ${(t.durationMs / 1000).toFixed(1)} s, ${t.steps.length} steps${t.status === 'failed' ? `, ${t.failure!.known} known deviations (// app:)` : ''}`); continue; }
     const f = t.failure;
     const s = t.steps.find((x) => x.n === f?.step);
-    parts.push(`✕ ${t.flow} failed at step ${f?.step}/${t.stepsTotal ?? t.steps.length} «${s?.title ?? ''}»: ${(f?.message ?? '').slice(0, 300)}${s?.expected ? `\n  expected: ${s.expected.slice(0, 200)}` : ''}`);
+    parts.push(`✕ ${name} failed at step ${f?.step}/${t.stepsTotal ?? t.steps.length} «${s?.title ?? ''}»: ${(f?.message ?? '').slice(0, 300)}${s?.expected ? `\n  expected: ${s.expected.slice(0, 200)}` : ''}`);
     for (const other of (f?.all ?? []).filter((m) => m !== f?.message).slice(0, 4)) parts.push(`  also: ${other.slice(0, 240)}`);
     const chain = anomalyChain(t);
     chain.slice(0, 5).forEach((c, i) => parts.push(`  ${i + 1}. ${c.why}: ${c.e ? line(c.e) : c.log}`));
@@ -223,7 +282,8 @@ export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}):
     for (const l of t.logs) if (l.level === 'error') errs.set(l.service, [...(errs.get(l.service) ?? []), l.id]);
     if (errs.size) parts.push(`  error logs: ${[...errs].map(([svc, ids]) => `${svc} ${ids.length} (${ids.slice(0, 3).join(', ')})`).join('; ')}`);
     if (t.foreign) parts.push(`  note: ${t.foreign} requests from the host during the run (someone else used the env)`);
-    parts.push(`  next: run_evidence({run:"${run.id}", flow:"${t.flow}", step:${f?.step ?? 1}})${chain[0]?.e ? ` · run_evidence({run:"${run.id}", exchange:"${shortId(chain[0].e.id)}"})` : ''}`);
+    parts.push(`  next: run_evidence({run:"${run.id}", flow:"${t.flow}", ${t.variant ? `variant:${JSON.stringify(t.variant)}, ` : ''}step:${f?.step ?? 1}})${chain[0]?.e ? ` · run_evidence({run:"${run.id}", exchange:"${shortId(chain[0].e.id)}"})` : ''}`);
+    }
   }
   return fit(parts, budget, (n) => `… ${n} more lines left out (raise budget or ask for one flow)`);
 }

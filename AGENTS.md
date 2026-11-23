@@ -12,6 +12,14 @@ its environments and keeps the evidence of its flows.
 - Laru's tools (MCP server `laru`, declared in `.mcp.json`, or `laru <command>` in the shell) act on the workspace in use.
   Its files are read by their path in that folder.
 
+## Starting Laru
+- `laru open` starts Laru's service, or finds the one running, and prints its address with a token: a credential. Give
+  the address to the person; never pass it to another program's command line or write it in a log.
+- The service is one per machine. Never stop or restart it (`laru serve --stop`) while a run or a live session is open:
+  it cuts them.
+- The desktop app is a window on that same service. Every way to start Laru, on macOS, Linux and Windows, is in
+  `docs/arrancar.md`.
+
 ## What never happens here
 - Never edit Laru's code to get past something: it is the installed tool and an update replaces it. Say what failed,
   with the command and its output, so it is fixed in Laru.

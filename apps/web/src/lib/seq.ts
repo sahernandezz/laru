@@ -77,6 +77,18 @@ export function laneOrder(ps: Participant[], exchanges: Exchange[] = []): Partic
 /** Who sends a hop and who gets it. An SSE event travels back down the stream: from the one that was asked (`to`) to the one that asked (`from`). */
 export const ends = (e: Exchange): [string, string] => (e.kind === 'sse' ? [e.to, e.from] : [e.from, e.to]);
 /** A hop as a route, sender first: «api-gateway ⇢ frontend» (⇢ for what nobody waits on: SSE and Kafka). */
+/**
+ * The span an act is drawn on: from its first start to where what it did ends. What is folded (a stream left open to
+ * the end of the run) does not stretch it, unless the act did nothing else.
+ */
+export function actSpan(act: Pick<Act, 't0' | 'marks'>, mine: Exchange[], folded: (id: string) => boolean): [number, number] {
+  const told = mine.filter((e) => !folded(e.id));
+  return [
+    Math.min(act.t0, ...mine.map((e) => e.t0), ...act.marks.map((m) => m.t0)),
+    Math.max(...(told.length ? told : mine).map((e) => e.t1 ?? e.t0), ...act.marks.map((m) => m.t1)),
+  ];
+}
+
 export const route = (e: Exchange, name: (id: string) => string) => { const [a, b] = ends(e); return `${name(a)} ${e.kind === 'sse' || e.kind === 'kafka' ? '⇢' : '→'} ${name(b)}`; };
 
 export function layoutSeq(trace: Pick<Trace, 'participants' | 'steps' | 'exchanges' | 'failure' | 'durationMs'>): SeqLayout {

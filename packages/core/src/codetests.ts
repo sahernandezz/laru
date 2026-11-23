@@ -1,0 +1,313 @@
+/**
+ * How a project's own tests did (unit and integration, beside its code), by their newest report: the JUnit XML Maven
+ * (surefire, failsafe) and Gradle leave beside the code, and the report Laru asks Vitest or Jest for when it runs them.
+ * Each case Laru read from the code takes its state there, and a report older than the test file says so. And how to
+ * run them: the project's own tool, on this machine, in its checkout.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join, relative, sep } from 'node:path';
+import type { LiveTest } from './knowledge/live.ts';
+import { stateDir, type Workspace } from './workspace.ts';
+
+export type CaseStatus = 'passed' | 'failed' | 'skipped';
+export interface CaseState { status: CaseStatus; ms?: number; message?: string }
+/** A test file's newest report: which, when it was written, whether the file changed after it, each case's state by its name. */
+export interface FileState { report: string; at: number; stale: boolean; cases: Record<string, CaseState> }
+/** One case as a report says it. */
+export interface Reported { file?: string; classname: string; name: string; ms?: number; status: CaseStatus; message?: string }
+
+const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unxml = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITY[e] ?? m));
+/** A tag's attributes; a value may hold `>`, which XML allows unescaped there. */
+const attrs = (tag: string) => Object.fromEntries([...tag.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], unxml(m[2] ?? m[3] ?? '')]));
+const TAG = `((?:[^>"']|"[^"]*"|'[^']*')*?)`;
+/** What a failure says, without its stack: the lines before the first `at` frame, blank ones dropped. */
+const said = (t: string) => t.split(/\n\s+at /)[0].trim().replace(/\n\s*\n/g, '\n').slice(0, 500);
+
+/** The cases of a JUnit XML report (Maven, Gradle, Vitest's junit reporter), and when it was written when it says. */
+export function parseJunit(xml: string): { at?: number; cases: Reported[] } {
+  const suite = new RegExp(`<testsuite\\b${TAG}>`).exec(xml);
+  const at = suite ? Date.parse(attrs(suite[1]).timestamp ?? '') : NaN;
+  const cases: Reported[] = [];
+  for (const m of xml.matchAll(new RegExp(`<testcase\\b${TAG}(\\/>|>([\\s\\S]*?)<\\/testcase>)`, 'g'))) {
+    const a = attrs(m[1]), body = m[3] ?? '';
+    const bad = new RegExp(`<(failure|error)\\b${TAG}(?:\\/>|>([\\s\\S]*?)<\\/\\1>)`).exec(body);
+    const status: CaseStatus = bad ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed';
+    const message = bad ? said(attrs(bad[2]).message || unxml((bad[3] ?? '').replace(/<!\[CDATA\[|\]\]>/g, ''))) : '';
+    cases.push({ classname: a.classname ?? '', name: a.name ?? '', ...(a.time ? { ms: Math.round(Number(a.time) * 1000) } : {}), status, ...(message ? { message } : {}), ...(a.file ? { file: a.file } : {}) });
+  }
+  return { ...(Number.isFinite(at) ? { at } : {}), cases };
+}
+
+/** The cases of Jest's JSON report (`--json`): each file's assertions with their suites, state and first failure line. */
+export function parseJestJson(text: string): { at?: number; cases: Reported[] } {
+  const r = JSON.parse(text) as { startTime?: number; testResults?: Array<{ name: string; assertionResults?: Array<{ ancestorTitles?: string[]; title: string; status: string; duration?: number | null; failureMessages?: string[] }> }> };
+  return {
+    ...(r.startTime ? { at: r.startTime } : {}),
+    cases: (r.testResults ?? []).flatMap((f) => (f.assertionResults ?? []).map((x): Reported => ({
+      file: f.name, classname: f.name, name: [...(x.ancestorTitles ?? []), x.title].join(' > '),
+      status: x.status === 'passed' ? 'passed' : x.status === 'failed' ? 'failed' : 'skipped',
+      ...(typeof x.duration === 'number' ? { ms: x.duration } : {}), ...(x.failureMessages?.[0] ? { message: said(x.failureMessages[0]) } : {}),
+    }))),
+  };
+}
+
+/** A case's name as reports write it, plain: no parameters (`login(String)`), no repetition (`[2]`), any case. */
+const norm = (s: string) => s.replace(/\s*\[\d+\]$/, '').replace(/\(.*\)$/, '').trim().toLowerCase();
+
+/**
+ * Each case Laru read from the code with its state in a report: by its method or its `it`'s text, or its title
+ * (@DisplayName, which a report may write instead). A case played several times (parameterized) failed if any did.
+ */
+export function statesOf(cases: LiveTest['cases'], reported: Reported[]): Record<string, CaseState> {
+  const out: Record<string, CaseState> = {};
+  for (const c of cases) {
+    const keys = [c.name, c.title].filter((k): k is string => Boolean(k)).map(norm);
+    // a JavaScript case comes after its suites (`UserService > debería…`), and its own words may hold ` > ` too
+    const hits = reported.filter((r) => { const n = norm(r.name); return keys.some((k) => n === k || n.endsWith(` > ${k}`)); });
+    if (!hits.length) continue;
+    const failed = hits.find((h) => h.status === 'failed'), ms = hits.reduce((n, h) => n + (h.ms ?? 0), 0);
+    out[c.name] = { status: failed ? 'failed' : hits.every((h) => h.status === 'skipped') ? 'skipped' : 'passed', ...(hits.some((h) => h.ms !== undefined) ? { ms } : {}), ...(failed?.message ? { message: failed.message } : {}) };
+  }
+  return out;
+}
+
+const JAVA_BUILD = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
+/** A JVM test's source set and class, from where it lives (`src/test/java/com/x/FooTest.java` is `test`, `com.x.FooTest`). */
+const JVM_TEST = /(?:^|\/)src\/([\w-]+)\/(?:java|kotlin)\/(.+)\.(?:java|kt)$/;
+/** The folder of the nearest of `builds` above a file, up to its checkout: the project its tests belong to. */
+function projectOf(checkout: string, file: string, builds: string[]): string | undefined {
+  for (let d = dirname(file); d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
+    if (builds.some((b) => existsSync(join(d, b)))) return d;
+    if (d === checkout) break;
+  }
+  return undefined;
+}
+/** The first of `name` from a folder up to the checkout: a build tool's wrapper (`mvnw`, `gradlew`). */
+function upward(from: string, checkout: string, name: string): string | undefined {
+  for (let d = from; d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
+    if (existsSync(join(d, name))) return join(d, name);
+    if (d === checkout) break;
+  }
+  return undefined;
+}
+const posix = (p: string) => p.split(sep).join('/');
+const newestFirst = (files: string[]) => files.filter((f) => existsSync(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+/** Where Laru keeps the reports it asked a JavaScript runner for, one per run, of a project of a repo. */
+export const reportsDir = (ws: Pick<Workspace, 'root'>, repo: string, dir: string) => join(stateDir(ws), 'test-reports', repo, (dir || '_').replace(/[\\/]/g, '~'));
+/** Reports kept per project: a run's report holds only the files it ran, so a file's newest may be a few runs back. */
+const KEEP = 20;
+
+/** A test file's newest report and its cases, or nothing when no report of it exists. */
+function reportOf(ws: Workspace, repo: string, checkout: string, path: string): { report: string; at: number; cases: Reported[] } | undefined {
+  const abs = join(checkout, path), jvm = JVM_TEST.exec(path);
+  if (jvm) {
+    const project = projectOf(checkout, abs, JAVA_BUILD);
+    if (!project) return undefined;
+    const cls = jvm[2].replace(/\//g, '.'), results = join(project, 'build', 'test-results');
+    const report = newestFirst([
+      join(project, 'target', 'surefire-reports', `TEST-${cls}.xml`), join(project, 'target', 'failsafe-reports', `TEST-${cls}.xml`),
+      ...(existsSync(results) ? readdirSync(results).map((task) => join(results, task, `TEST-${cls}.xml`)) : []),
+    ])[0];
+    if (!report) return undefined;
+    const r = parseJunit(readFileSync(report, 'utf8'));
+    return { report, at: r.at ?? statSync(report).mtimeMs, cases: r.cases };
+  }
+  const project = projectOf(checkout, abs, ['package.json']);
+  if (!project) return undefined;
+  const rel = posix(relative(project, abs)), own = reportsDir(ws, repo, posix(relative(checkout, project)));
+  const mine = (r: Reported) => r.classname === rel || r.file === abs || r.classname === abs || abs.endsWith(`/${r.classname}`);
+  for (const report of newestFirst([...(existsSync(own) ? readdirSync(own).map((f) => join(own, f)) : []), join(project, 'junit.xml')])) {
+    let r: { at?: number; cases: Reported[] };
+    try { r = report.endsWith('.json') ? parseJestJson(readFileSync(report, 'utf8')) : parseJunit(readFileSync(report, 'utf8')); } catch { continue; }
+    const cases = r.cases.filter(mine);
+    if (cases.length) return { report, at: r.at ?? statSync(report).mtimeMs, cases };
+  }
+  return undefined;
+}
+
+/** Test files with their state in their newest report; a file with no report, or of no checkout here, comes back as it was. */
+export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Workspace, files: T[]): Array<T & { state?: FileState }> {
+  return files.map((f) => {
+    const i = f.file.indexOf(':'), repo = f.file.slice(0, i), path = f.file.slice(i + 1), checkout = i > 0 ? ws.checkouts[repo] : undefined;
+    if (!checkout || !existsSync(checkout)) return f;
+    let got: ReturnType<typeof reportOf>;
+    try { got = reportOf(ws, repo, checkout, path); } catch { return f; }
+    if (!got) return f;
+    const abs = join(checkout, path), changed = existsSync(abs) ? statSync(abs).mtimeMs : 0;
+    return { ...f, state: { report: got.report, at: got.at, stale: changed > got.at + 1000, cases: statesOf(f.cases, got.cases) } };
+  });
+}
+
+/**
+ * How to run some test files of one project: its folder, the commands in order, and a config file to write first
+ * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
+ */
+export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest'; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
+
+const major = (v?: string) => { const m = v?.match(/^(?:1\.)?(\d+)/); return m ? Number(m[1]) : undefined; };
+/** The Java a JVM project asks for: Maven's compiler release, java.version or source; Gradle's toolchain or compatibility. */
+export function javaOf(project: string): number | undefined {
+  if (existsSync(join(project, 'pom.xml'))) {
+    const x = readFileSync(join(project, 'pom.xml'), 'utf8');
+    const prop = (name: string, depth = 0): string | undefined => { const v = x.match(new RegExp(`<${name.replace(/\./g, '\\.')}>\\s*([^<\\s]+)\\s*</`))?.[1]; const ref = v?.match(/^\$\{(.+)\}$/); return ref ? (depth < 5 ? prop(ref[1], depth + 1) : undefined) : v; };
+    return ['maven.compiler.release', 'java.version', 'maven.compiler.source', 'release', 'source'].map((n) => major(prop(n))).find(Boolean);
+  }
+  const f = ['build.gradle.kts', 'build.gradle'].map((b) => join(project, b)).find(existsSync);
+  const x = f ? readFileSync(f, 'utf8') : '';
+  return major(x.match(/JavaLanguageVersion\.of\(\s*(\d+)\s*\)/)?.[1] ?? x.match(/JavaVersion\.VERSION_(?:1_)?(\d+)/)?.[1] ?? x.match(/(?:source|target)Compatibility\s*=\s*['"]?(1\.\d+|\d+)/)?.[1]);
+}
+/** Where JDKs are installed: macOS's, Linux's, Homebrew's, SDKMAN's, asdf's and IntelliJ's. */
+const JDK_ROOTS = ['/Library/Java/JavaVirtualMachines', join(homedir(), 'Library/Java/JavaVirtualMachines'), '/usr/lib/jvm', '/opt/homebrew/opt', '/usr/local/opt', join(homedir(), '.sdkman/candidates/java'), join(homedir(), '.asdf/installs/java'), join(homedir(), '.jdks')];
+/** The newest JDK of each major version this machine has, by its `release` file. */
+export function jdks(roots = JDK_ROOTS): Map<number, string> {
+  const found: Array<{ v: string; home: string }> = [];
+  for (const r of roots.filter((x) => existsSync(x))) {
+    for (const d of readdirSync(r)) {
+      const home = [join(r, d, 'Contents', 'Home'), join(r, d, 'libexec', 'openjdk.jdk', 'Contents', 'Home'), join(r, d)].find((h) => existsSync(join(h, 'release')) && existsSync(join(h, 'bin')));
+      const v = home && readFileSync(join(home, 'release'), 'utf8').match(/^JAVA_VERSION="([^"]+)"/m)?.[1];
+      if (home && v) found.push({ v, home });
+    }
+  }
+  found.sort((a, b) => b.v.localeCompare(a.v, undefined, { numeric: true }));
+  const out = new Map<number, string>();
+  for (const j of found) { const m = major(j.v); if (m && !out.has(m)) out.set(m, j.home); }
+  return out;
+}
+
+/** What `ng test` runs for a file of an Angular workspace: the builder of the project whose root holds it, its name and root. */
+function ngTestOf(project: string, rel: string): { builder: string; name?: string; root: string } | undefined {
+  const file = join(project, 'angular.json');
+  if (!existsSync(file)) return undefined;
+  let a: { projects?: Record<string, { root?: string; architect?: Record<string, { builder?: string }>; targets?: Record<string, { builder?: string }> }> };
+  try { a = JSON.parse(readFileSync(file, 'utf8')); } catch { return undefined; }
+  const all = Object.entries(a.projects ?? {}), mine = all.filter(([, p]) => !p.root || rel.startsWith(`${p.root.replace(/\/$/, '')}/`)).sort(([, x], [, y]) => (y.root ?? '').length - (x.root ?? '').length)[0];
+  const builder = mine && (mine[1].architect ?? mine[1].targets)?.test?.builder;
+  return builder ? { builder, root: (mine[1].root ?? '').replace(/\/$/, ''), ...(all.length > 1 ? { name: mine[0] } : {}) } : undefined;
+}
+
+/**
+ * How to run test files, one plan per project they belong to, with the project's own tool on this machine: Maven or
+ * Gradle (their reports are written beside the code), Vitest (through `ng test` when Angular's own builder runs it,
+ * else itself) or Jest, which write a report where Laru reads it. Dependencies not installed yet are installed first, as
+ * the project's lock file says. Throws, in words, when Laru cannot tell how.
+ */
+export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
+  const groups = new Map<string, { repo: string; checkout: string; jvm: boolean; files: Array<{ file: string; path: string; abs: string }> }>();
+  for (const file of files) {
+    const i = file.indexOf(':'), repo = file.slice(0, i), path = file.slice(i + 1), checkout = i > 0 ? ws.checkouts[repo] : undefined;
+    if (!checkout || !existsSync(checkout)) throw new Error(`${repo || file} no está clonado en esta máquina`);
+    const abs = join(checkout, path), jvm = JVM_TEST.test(path);
+    const project = projectOf(checkout, abs, jvm ? JAVA_BUILD : ['package.json']);
+    if (!project) throw new Error(jvm ? `${path} no está en ningún proyecto Maven o Gradle` : `${path} no está en ningún proyecto con package.json`);
+    const g = groups.get(project) ?? groups.set(project, { repo, checkout, jvm, files: [] }).get(project)!;
+    g.files.push({ file, path, abs });
+  }
+  return [...groups].map(([project, g]): TestPlan => {
+    const dir = posix(relative(g.checkout, project)), base = { project, name: `${g.repo}:${dir || '.'}`, files: g.files.map((f) => f.file) };
+    if (g.jvm) {
+      const tests = g.files.map((f) => { const m = JVM_TEST.exec(f.path)!; return { set: m[1], cls: m[2].replace(/\//g, '.') }; });
+      // the JDK the project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters)
+      const want = javaOf(project), jdk = want ? jdks().get(want) : undefined;
+      const java = jdk ? { env: { JAVA_HOME: jdk, PATH: `${join(jdk, 'bin')}${delimiter}${process.env.PATH ?? ''}` }, note: `Java ${want}, el que pide el proyecto: ${jdk}` }
+        : want ? { note: `El proyecto pide Java ${want} y esta máquina no lo tiene: se usa el que haya por defecto` } : {};
+      const simple = (cls: string) => cls.split('.').at(-1)!;
+      if (existsSync(join(project, 'pom.xml'))) {
+        // an integration test (*IT) is failsafe's, in verify; the others surefire's, in test
+        const its = tests.filter((t) => /IT$/.test(simple(t.cls))).map((t) => simple(t.cls)), units = tests.map((t) => simple(t.cls)).filter((c) => !its.includes(c));
+        const wrapper = upward(project, g.checkout, 'mvnw');
+        const args = ['-B', its.length ? 'verify' : 'test', `-Dtest=${units.join(',') || 'none'}`, '-Dsurefire.failIfNoSpecifiedTests=false', ...(its.length ? [`-Dit.test=${its.join(',')}`, '-Dfailsafe.failIfNoSpecifiedTests=false'] : [])];
+        return { ...base, ...java, tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] };
+      }
+      // Gradle runs each source set's tests with its task: src/test is `test`, src/integrationTest is `integrationTest`
+      const sets = [...new Set(tests.map((t) => t.set))], wrapper = upward(project, g.checkout, 'gradlew');
+      const args = sets.flatMap((s) => [s, ...tests.filter((t) => t.set === s).flatMap((t) => ['--tests', t.cls])]);
+      return { ...base, ...java, tool: 'gradle', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] };
+    }
+    const pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')) as { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies }, rels = g.files.map((f) => posix(relative(project, f.abs)));
+    const reports = reportsDir(ws, g.repo, dir), report = join(reports, String(Date.now()));
+    // its lock's own tool; npm ci refuses a lock out of step with package.json, install follows it where it can and --no-save leaves it as it is
+    const install = existsSync(join(project, 'node_modules')) ? [] : [existsSync(join(project, 'pnpm-lock.yaml')) ? { cmd: 'pnpm', args: ['install', '--frozen-lockfile'] }
+      : existsSync(join(project, 'yarn.lock')) ? { cmd: 'yarn', args: ['install', '--frozen-lockfile'] } : { cmd: 'npm', args: ['install', '--no-save'] }];
+    if (deps.vitest) {
+      const ng = ngTestOf(project, rels[0]);
+      // Angular's own builder runs Vitest itself, from its options: these files, and the junit report first, where Laru reads it
+      if (ng?.builder === '@angular/build:unit-test') {
+        const inside = (rel: string) => (ng.root ? posix(relative(ng.root, rel)) : rel);
+        return { ...base, tool: 'vitest', reports, steps: [...install, { cmd: 'npx', args: ['ng', 'test', ...(ng.name ? [ng.name] : []), '--no-watch', '--reporters=junit', '--reporters=default', `--output-file=${report}.xml`, ...rels.map((r) => `--include=${inside(r)}`)] }] };
+      }
+      // any other (Analog's starts Vitest with the project's config and adds nothing): Vitest itself, with the project's config,
+      // only these files and Laru's report
+      const own = ['vitest.config.ts', 'vitest.config.mts', 'vitest.config.js', 'vitest.config.mjs', 'vite.config.ts', 'vite.config.mts', 'vite.config.js', 'vite.config.mjs'].find((f) => existsSync(join(project, f)));
+      const config = join(project, '.laru-vitest.config.mts');
+      const text = [
+        '// Written by Laru to run these tests with a JUnit report, and removed when they end.',
+        ...(own ? [`import base from ${JSON.stringify(`./${own}`)};`, "const b = typeof base === 'function' ? await base({ mode: 'test', command: 'serve' }) : base;"] : ['const b = {};']),
+        `export default { ...b, test: { ...(b.test ?? {}), include: ${JSON.stringify(rels)}, reporters: ['default', 'junit'], outputFile: { ...(b.test?.outputFile ?? {}), junit: ${JSON.stringify(`${report}.xml`)} } } };`,
+        '',
+      ].join('\n');
+      return { ...base, tool: 'vitest', steps: [...install, { cmd: 'npx', args: ['vitest', 'run', `--config=${config}`] }], write: { path: config, text }, reports, ...(ng?.builder.startsWith('@analogjs/') ? { env: { TEST: 'true' } } : {}) };
+    }
+    if (deps.jest) return { ...base, tool: 'jest', steps: [...install, { cmd: 'npx', args: ['jest', '--ci', '--json', `--outputFile=${report}.json`, ...rels] }], reports };
+    throw new Error(`${base.name} no usa Vitest ni Jest: Laru todavía no sabe ejecutar sus pruebas`);
+  });
+}
+
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+/**
+ * The first lines of a run's output that say why it failed, as they come: a build's last lines are its help (Maven's
+ * `[Help 1]`), npm's its command's usage, and neither says why.
+ */
+export function firstErrors(max = 12) {
+  const lines: string[] = [];
+  let usage = false;
+  return {
+    lines,
+    push(line: string) {
+      const npm = /^npm (?:ERR!|error)\s?(.*)$/.exec(line);
+      if (npm) {
+        if (/^Usage:/.test(npm[1])) usage = true;
+        if (usage || !npm[1].trim() || /^A complete log/.test(npm[1])) return;
+      } else usage = false;
+      if (lines.length < max && (npm || /^\[ERROR\] (?!-> |To see|Re-run|For more|\[Help|$)|^\s*(ERROR|FAIL(URE)?)\b|error TS\d+|^\S*Error: /.test(line))) lines.push(line.slice(0, 400));
+    },
+  };
+}
+
+/**
+ * Runs a plan's commands in order in its project, each line of their output to `line`; the exit code of the first that
+ * fails, else 0. Its config is removed when it ends, and its project keeps its newest reports only.
+ */
+export async function runPlan(plan: TestPlan, line: (text: string) => void, timeoutMs = 30 * 60_000): Promise<number> {
+  if (plan.reports) mkdirSync(plan.reports, { recursive: true });
+  if (plan.write) writeFileSync(plan.write.path, plan.write.text);
+  if (plan.note) line(plan.note);
+  const here = [...new Set([plan.project, realpathSync(plan.project)])].sort((a, b) => b.length - a.length); // the longest first: one may end the other
+  try {
+    for (const s of plan.steps) {
+      line(`$ ${s.cmd} ${s.args.join(' ')}`);
+      const code = await new Promise<number>((done) => {
+        const p = spawn(s.cmd, s.args, { cwd: plan.project, env: { ...process.env, ...plan.env, CI: 'true', NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+        // spawn's own `timeout` keeps its timer when the tool is not there (no 'exit'): this one ends with the process
+        const slow = setTimeout(() => { line(`${s.cmd} sigue tras ${timeoutMs / 60_000} min: Laru lo detiene`); p.kill('SIGTERM'); }, timeoutMs);
+        let rest = '';
+        // without colors, and its paths from the project (as given or as the tool sees it, links resolved): `src/main/…` says as much
+        const say = (l: string) => line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, '')));
+        const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); };
+        p.stdout.on('data', feed);
+        p.stderr.on('data', feed);
+        p.on('error', (e) => { clearTimeout(slow); line(e.message); done(127); });
+        p.on('close', (c, signal) => { clearTimeout(slow); if (rest.trim()) say(rest); done(c ?? (signal ? 124 : 1)); });
+      });
+      if (code) return code;
+    }
+    return 0;
+  } finally {
+    if (plan.write) rmSync(plan.write.path, { force: true });
+    if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true });
+  }
+}

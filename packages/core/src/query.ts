@@ -14,7 +14,7 @@ import type { Param } from '@laru/detect';
 import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './knowledge/store.ts';
 import { coverage } from './knowledge/coverage.ts';
 import { isContainer } from './knowledge/standard.ts';
-import { pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
+import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
 import { conventionsFor } from './knowledge/coverage.ts';
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
@@ -221,6 +221,8 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   // shorter than in the piece's own context: the file named in its title has it whole, and the map's sections need the room
   const declared = doc && ws && k ? pieceSections(ws, k, g, doc).sections.filter((s) => ['Declared', 'Facets', 'Coverage by stage'].includes(s.title)).map((s) => ({ ...s, title: `${s.title} (${doc.path})`, lines: s.lines.map((l) => clip(l, 300)) })) : [];
   const flows = { title: 'Flows that go through it (their last run)', lines: flowsThrough(ws, k, n), more: 'flow_run <flow>' };
+  // the documented features whose code lives here: the map and the documentation joined
+  const features = { title: n.type === 'repository' ? 'Features in this project' : 'Features whose code is here', lines: k && ws && (n.type === 'service' || n.type === 'repository') ? featuresIn(k, g, n.id).map((p) => pieceSummaryLine(k, p, ws)) : [], more: 'context <id>' };
   if (n.type === 'service') {
     const deps = outs.filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:'));
     const exposed = outs.filter((f) => f.p === 'exposes');
@@ -228,6 +230,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
     // then who calls it, the flows that go through it, and what it is built on.
     return render(header, [
       ...declared,
+      features,
       { title: 'Endpoints', lines: endpointLines(g, ws, exposed, home), more: `context ep:${n.name}:<METHOD> <path>` },
       { title: 'Data', lines: dataLines(g, outs, home) },
       { title: 'Calls and uses', lines: group(outs, 'out', ['calls', 'uses']) },
@@ -256,6 +259,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   }
   return render(header, [
     ...declared,
+    features,
     { title: 'Inbound', lines: lines(g, ins, 'in', home) },
     { title: 'Outbound', lines: lines(g, outs, 'out', home) },
     flows,

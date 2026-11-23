@@ -3,14 +3,15 @@
  * one sentence per hop, noise folded) and the card of the stop the player is at. Both read one cursor, the player's,
  * and move it only through `go`.
  */
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleX, Footprints } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleCheck, CircleX, Footprints, ListOrdered, MessagesSquare, Timer } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Act, Noise } from '@laru/trace/chain';
+import type { Exchange } from '@laru/trace/trace';
 import type { LogLine, Step } from '../api.ts';
-import { HttpStatus, Level } from '../components/ui.tsx';
+import { Code, HttpStatus, Level } from '../components/ui.tsx';
 import { plural, secs } from '../lib/es.ts';
-import { actSummary, at, brief, chip, markSaid, say, sayCause, sayOrphan, statusText, type SayCtx } from '../lib/say.ts';
-import { clock, hopLogs, revealBy, route, stepOf, type SeqLayout, type Stop } from '../lib/seq.ts';
+import { actFacts, at, brief, chip, failCount, markSaid, say, sayCause, saidParts, sayOrphan, statusText, type SayCtx } from '../lib/say.ts';
+import { actSpan, clock, ends, hopLogs, revealBy, route, stepOf, type SeqLayout, type Stop } from '../lib/seq.ts';
 import { tr } from '../lib/i18n.ts';
 
 
@@ -32,6 +33,35 @@ export function foldedSaid(ids: string[], ctx: SayCtx): string {
   if (by.get('preflight')?.length) out.push(plural(by.get('preflight')!.length, tr('preflight'), tr('preflights')));
   if (by.get('foreign')?.length) out.push(plural(by.get('foreign')!.length, tr('ajeno'), tr('ajenos')));
   return out.join(', ');
+}
+
+// ---------- the colour of what is said ----------
+
+/**
+ * A sentence with its names coloured: a name between «» green, as the string it is in the test's code (the field the
+ * person typed in, the button it pressed, an entity), a request as its method and path. The words are the sentence's.
+ */
+export function Said({ text }: { text: string }) {
+  return <>{saidParts(text).map((p, i) => (p.kind === 'name' ? <span key={i} className="said-name">{p.text}</span>
+    : p.kind === 'path' ? <span key={i} className="mono said-req">{p.method && <><span className={`m-${p.method.toLowerCase()}`}>{p.method}</span> </>}{p.text}</span>
+    : p.text))}</>;
+}
+
+/** Who to whom: the names, the arrows quiet, the last one (who it reached) brightest. An event's arrows are dashed. */
+function Route({ ids, ctx, dashed }: { ids: string[]; ctx: SayCtx; dashed?: boolean }) {
+  return <span className="mono rt">{ids.map((id, i) => <Fragment key={i}>{i > 0 && <span className="rt-a">{dashed ? ' ⇢ ' : ' → '}</span>}<span className={i === ids.length - 1 ? 'rt-to' : undefined}>{ctx.name(id)}</span></Fragment>)}</span>;
+}
+const routeOf = (e: Exchange, ctx: SayCtx, more: string[] = []) => <Route ids={[...ends(e), ...more]} ctx={ctx} dashed={e.kind === 'sse' || e.kind === 'kafka'} />;
+
+/** What a hop did: a request by its method and path, anything else by its verb in the colour of its kind («lee», «publica»), a name as said. */
+function What({ e, what }: { e: Exchange; what: string }) {
+  if (e.kind === 'http' && /^[A-Z]+ /.test(what)) return <span className="mono what"><Code text={what} lang="http" /></span>;
+  const sp = what.indexOf(' ');
+  return <span className="mono what"><span className={`what-verb k-${e.kind}`}>{sp < 0 ? what : what.slice(0, sp)}</span>{sp < 0 ? null : <> <Said text={what.slice(sp + 1)} /></>}</span>;
+}
+/** A message by its label as captured, coloured as the code it is: a request line, a statement, a topic in its kind's colour. */
+function Label({ e }: { e: Exchange }) {
+  return e.kind === 'http' || e.kind === 'sql' ? <span className="mono what"><Code text={e.label} lang={e.kind} /></span> : <span className={`mono what what-verb k-${e.kind}`}>{e.label}</span>;
 }
 
 // ---------- the tree ----------
@@ -268,7 +298,7 @@ export function ChainTab({ ctx, layout, steps, cur, go, hot, showAll, setShowAll
         const ids = folded.get(a.id) ?? [];
         return (
           <span className="ct-actline">
-            <span className="ct-acthead"><b>{actName({ act: a, actNo: actNo.get(a.id) })}</b> · <span className="ct-say">{once(`a:${a.id}`, () => say({ kind: 'act', act: a }, ctx))}</span>
+            <span className="ct-acthead"><b>{actName({ act: a, actNo: actNo.get(a.id) })}</b> · <span className="ct-say"><Said text={once(`a:${a.id}`, () => say({ kind: 'act', act: a }, ctx))} /></span>
               <span className="ct-meta num">{clock(a.t0)}</span>{!it.expanded && ids.length > 0 && <span className="faint ct-meta">⋯ {once(`f:${a.id}`, () => foldedSaid(ids, ctx))}</span>}
               {onWalk && <button type="button" className="ct-walk" tabIndex={-1} aria-hidden="true" title={tr('Recorrer paso a paso (P)')} onClick={(e) => { e.stopPropagation(); onWalk(a); }}><Footprints /></button>}</span>
           </span>
@@ -276,14 +306,14 @@ export function ChainTab({ ctx, layout, steps, cur, go, hot, showAll, setShowAll
       }
       case 'same': {
         const e = ex.get(it.ids![0])!;
-        return <><span className="mono ct-route">{route(e, ctx.name)}</span><span className="ct-say mono">×{it.ids!.length} {e.label}</span></>;
+        return <><span className="ct-route">{routeOf(e, ctx)}</span><span className="ct-say"><span className="ct-n num">×{it.ids!.length}</span> <Label e={e} /></span></>;
       }
       case 'hop': {
         const way = it.ids!.map((x) => ex.get(x)!), e = way[0], last = way.at(-1)!, c = ch.cause.get(e.id), { what, note } = brief(e, ctx);
         return (
           <>
-            <span className="mono ct-route">{[route(e, ctx.name), ...way.slice(1).map((x) => ctx.name(x.to))].join(' → ')}</span>
-            <span className="ct-say"><span className={`mono k-${e.kind}`}>{what}</span>{note && <span className="faint"> · {note}</span>}</span>
+            <span className="ct-route">{routeOf(e, ctx, way.slice(1).map((x) => x.to))}</span>
+            <span className="ct-say"><What e={e} what={what} />{note && <span className="faint"> · <Said text={note} /></span>}</span>
             <span className="ct-end">
               {c?.certainty === 'possible' && <span className="ct-maybe" title={once(`c:${e.id}`, () => chip(c, ctx))} aria-label={tr('Causa posible, no segura')}>?</span>}
               {last.status !== undefined && last.status >= 400 ? <HttpStatus n={last.status} /> : e.status !== undefined ? <HttpStatus n={e.status} /> : !e.ok ? <span className="err-ink">{tr('falló')}</span> : null}
@@ -339,15 +369,57 @@ interface CardProps {
 
 const MAX_EFFECTS = 5;
 
+/**
+ * The act over time, a lane for each participant it reached: each message a bar from its start to its end in the colour
+ * of its kind (a failed one striped red, what is folded faint) and the person's actions as green marks on top, the
+ * message at the cursor ringed. A drawing for the eye: the chain and the lists say the same in words, and a bar clicked
+ * opens its message.
+ */
+function ActLine({ act, ctx, layout, sel, go, reqOf }: { act: Act; ctx: SayCtx; layout: SeqLayout; sel?: string; go: (s: Stop) => void; reqOf: (id: string) => Stop }) {
+  const all = useMemo(() => ctx.trace.exchanges.filter((e) => ctx.chain.actOf.get(e.id) === act.id), [ctx, act]);
+  // the scale is what the act did: a stream left open (folded) to the end of the run would squash it into a corner
+  const [t0, t1] = actSpan(act, all, (id) => ctx.chain.noise.has(id));
+  const mine = all.filter((e) => e.t0 <= t1);
+  if (!mine.length) return null;
+  const span = Math.max(t1 - t0, 1), x = (t: number) => `${((t - t0) / span) * 100}%`;
+  const lanes = layout.lanes.filter((l) => mine.some((e) => ends(e)[1] === l.id));
+  const guides = act.marks.map((m, i) => <i key={`g${i}`} className="tl-guide" style={{ left: x(m.t0) }} />);
+  return (
+    <div className="tl" aria-hidden="true">
+      {act.marks.length > 0 && (
+        <div className="tl-lane tl-person"><span className="tl-name">{tr('La persona')}</span>
+          <span className="tl-track">{act.marks.map((m, i) => <i key={i} className="tl-mark" style={{ left: x(m.t0) }} title={`${clock(m.t0)} ${markSaid(m, act, ctx)}`} />)}</span>
+        </div>
+      )}
+      {lanes.map((l) => (
+        <div key={l.id} className={`tl-lane${mine.some((e) => e.id === sel && ends(e)[1] === l.id) ? ' on' : ''}`}><span className="tl-name">{l.name}</span>
+          <span className="tl-track">{guides}{mine.filter((e) => ends(e)[1] === l.id).map((e) => (
+            <span key={e.id} className={['tl-bar', `k-${e.kind}`, !e.ok && 'bad', ctx.chain.noise.has(e.id) && 'noise', (e.t1 ?? e.t0) > t1 && 'cut', e.id === sel && 'sel'].filter(Boolean).join(' ')}
+              style={{ left: x(e.t0), width: x(t0 + Math.min(e.t1 ?? e.t0, t1) - e.t0) }} title={`${route(e, ctx.name)} · ${brief(e, ctx).what}${e.t1 !== undefined ? ` · ${secs(e.t1 - e.t0)}` : ''}${e.ok ? '' : ` · ${tr('falló')}`}`}
+              onClick={() => go(reqOf(e.id))} />
+          ))}</span>
+        </div>
+      ))}
+      <div className="tl-lane tl-axis num"><span /><span className="tl-ticks"><span>{at(t0)}</span><span>{secs(span)}</span><span>{at(t1)}</span></span></div>
+    </div>
+  );
+}
+
 /** What the cursor is at, said: the stop's sentence, where it sits, what caused it and what it caused. */
 export function StepCard({ ctx, layout, cur, go, where, logs, onLogs, onWalk }: CardProps) {
   const ch = ctx.chain;
   const ex = useMemo(() => new Map(ctx.trace.exchanges.map((e) => [e.id, e])), [ctx]);
   const reqOf = (id: string): Stop => ({ kind: 'row', i: layout.rows.findIndex((r) => r.ex.id === id && !r.reply) });
-  const hop = (id: string) => route(ex.get(id)!, ctx.name);
-  const head = (t: number, extra?: string) => (
-    <p className="sc-where">{actName(where)}{where.m ? tr(' › mensaje {m} de {n}', { m: where.m, n: where.n }) : where.act ? ` · ${plural(where.n ?? 0, tr('mensaje'), tr('mensajes'))}` : ''} · {at(t)}{where.step ? tr(' · paso {n} del flujo', { n: where.step.n }) : ''}{extra}</p>
+  const link = (id: string) => { const e = ex.get(id)!; return <>{routeOf(e, ctx)} <Label e={e} /></>; };
+  const head = (t: number) => (
+    <p className="sc-where">
+      <b>{actName(where)}</b>
+      {where.m ? <span className="sc-fact"><MessagesSquare />{tr('mensaje {m} de {n}', { m: where.m, n: where.n })}</span> : where.act ? <span className="sc-fact"><MessagesSquare />{plural(where.n ?? 0, tr('mensaje'), tr('mensajes'))}</span> : null}
+      <span className="sc-fact num"><Timer />{at(t)}</span>
+      {where.step && <span className="sc-fact"><ListOrdered />{tr('paso {n} del flujo', { n: where.step.n })}</span>}
+    </p>
   );
+  const line = where.act && <ActLine act={where.act} ctx={ctx} layout={layout} sel={cur?.kind === 'row' ? layout.rows[cur.i]?.ex.id : undefined} go={go} reqOf={reqOf} />;
   if (!cur) return <p className="empty">{tr('Elige un mensaje en el diagrama, un nodo de la cadena, un paso o una fila de Red: aquí se dice qué hace, quién lo provocó y qué provocó.')}</p>;
 
   if (cur.kind === 'fail') {
@@ -356,16 +428,21 @@ export function StepCard({ ctx, layout, cur, go, where, logs, onLogs, onWalk }: 
   }
 
   if (cur.kind === 'act') {
-    const a = cur.act;
+    const a = cur.act, f = actFacts(a, ctx);
     return (
       <div className="step-card">
         {head(a.t0)}
-        <p className="sc-say">{say(cur, ctx)}</p>
-        <p className="sc-line faint">{actSummary(a, ctx)}</p>
+        <p className="sc-say"><Said text={say(cur, ctx)} /></p>
+        {line}
+        <p className="sc-facts">
+          {f.services.length > 0 && <span className="sc-thru">{tr('Recorre')}{f.services.map((s) => <span key={s} className="sc-node mono">{ctx.name(s)}</span>)}</span>}
+          {f.said.map((x, i) => <span key={i}><Said text={x} /></span>)}
+          <span className={f.bad ? 'sc-bad' : 'sc-ok'}>{f.bad ? <CircleX /> : <CircleCheck />}{failCount(f.bad)}</span>
+        </p>
         {a.marks.length > 0 && (
-          <dl className="sc-dl"><dt>{tr('Marcas')}</dt><dd><ul className="sc-list">{a.marks.map((m, i) => <li key={i}><span className="faint num">{clock(m.t0)}</span> {markSaid(m, a, ctx)}{m.target ? <> <code>{m.target}</code></> : null}</li>)}</ul></dd></dl>
+          <dl className="sc-dl"><dt>{tr('Marcas')}</dt><dd><ol className="sc-marks">{a.marks.map((m, i) => <li key={i}><span className="sc-t num">{clock(m.t0)}</span><span><Said text={markSaid(m, a, ctx)} />{m.target ? <code className="sc-code"><Code text={m.target} lang="ts" /></code> : null}</span></li>)}</ol></dd></dl>
         )}
-        <dl className="sc-dl"><dt>{tr('Empieza por')}</dt><dd>{a.roots.length ? <ul className="sc-list">{a.roots.map((id) => <li key={id}><button type="button" className="ex-go" onClick={() => go(reqOf(id))}><span className="mono">{hop(id)}</span> {ex.get(id)!.label}</button>{ch.noise.has(id) ? <span className="faint">{' '}{tr('(plegado)')}</span> : null}</li>)}</ul> : <span className="faint">{tr('No sale ninguna petición.')}</span>}</dd></dl>
+        <dl className="sc-dl"><dt>{tr('Empieza por')}</dt><dd>{a.roots.length ? <ul className="sc-list">{a.roots.map((id) => <li key={id}><button type="button" className="ex-go" onClick={() => go(reqOf(id))}>{link(id)}</button>{ch.noise.has(id) ? <span className="faint">{' '}{tr('(plegado)')}</span> : null}</li>)}</ul> : <span className="faint">{tr('No sale ninguna petición.')}</span>}</dd></dl>
         {onWalk && <button type="button" className="btn sm" onClick={() => onWalk(cur)}><Footprints />{tr('Recorrer paso a paso')}</button>}
       </div>
     );
@@ -382,15 +459,16 @@ export function StepCard({ ctx, layout, cur, go, where, logs, onLogs, onWalk }: 
   return (
     <div className="step-card">
       {head(r.t)}
-      <p className="sc-say">{say(cur, ctx)}</p>
+      <p className="sc-say"><Said text={say(cur, ctx)} /></p>
+      {line}
       <div className="sc-links">
-        {(c || where.act) && <button type="button" className="ex-go" onClick={() => go(c ? reqOf(c.parent) : { kind: 'act', act: where.act! })} title={sayCause(e, ctx)}><ArrowLeft /> {c ? <><span className="mono">{hop(c.parent)}</span> {ex.get(c.parent)!.label}</> : actName(where)}{c?.certainty === 'possible' && <span className="ct-maybe" title={chip(c, ctx)}>?</span>}</button>}
-        {effects.slice(0, MAX_EFFECTS).map((id) => <button key={id} type="button" className="ex-go" onClick={() => go(reqOf(id))}><ArrowRight /> <span className="mono">{hop(id)}</span> {ex.get(id)!.label}</button>)}
+        {(c || where.act) && <button type="button" className="ex-go" onClick={() => go(c ? reqOf(c.parent) : { kind: 'act', act: where.act! })} title={sayCause(e, ctx)}><ArrowLeft /> {c ? link(c.parent) : actName(where)}{c?.certainty === 'possible' && <span className="ct-maybe" title={chip(c, ctx)}>?</span>}</button>}
+        {effects.slice(0, MAX_EFFECTS).map((id) => <button key={id} type="button" className="ex-go" onClick={() => go(reqOf(id))}><ArrowRight /> {link(id)}</button>)}
         {effects.length > MAX_EFFECTS && <span className="faint">{tr('… y')}{' '}{effects.length - MAX_EFFECTS}{' '}{tr('más')}</span>}
       </div>
       {both ? (
         <div className="sc-rr" role="group" aria-label={tr('Petición y respuesta (R salta entre ellas)')}>
-          <button type="button" className="btn sm" aria-pressed={!r.reply} onClick={() => go({ kind: 'row', i: reqI })}>{tr('Petición')}{' '}<span className="mono">{e.label}</span></button>
+          <button type="button" className="btn sm" aria-pressed={!r.reply} onClick={() => go({ kind: 'row', i: reqI })}>{tr('Petición')}{' '}<Label e={e} /></button>
           <button type="button" className="btn sm" aria-pressed={r.reply} onClick={() => go({ kind: 'row', i: resI })}>{tr('Respuesta')}{' '}<span className="mono">{e.status !== undefined ? statusText(e.status) : e.error ?? tr('sin respuesta')} · {secs(e.t1! - e.t0)}</span></button>
         </div>
       ) : null}

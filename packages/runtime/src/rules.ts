@@ -2,7 +2,7 @@
  * Live control of an env's tap: faults and mock modes written to its rules.json, which the tap reloads within a
  * second. Nothing here survives the next `up` unless it is saved into envs/<env>.yaml.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, parseDocument } from 'yaml';
 import { WorkspaceError, type Workspace } from '@laru/core';
@@ -75,8 +75,27 @@ export function saveFaults(ws: Workspace, env: string): void {
 
 /** An operation of a mock's OpenAPI file, with the examples the mock answers (its own, or generated from the schema). */
 export interface MockOperation { method: string; path: string; summary?: string; request?: string; responses: Array<{ status: string; description?: string; example?: string }> }
-/** A mocked service: the mode each env gives it, the files of its folder and, with an OpenAPI file, its operations. */
-export interface MockContract { envs: Array<{ env: string; mode: MockSpec['mode'] }>; dir: string; files: string[]; operations?: MockOperation[]; error?: string }
+/**
+ * A mocked service: the mode each env gives it, the files of its folder and, with an OpenAPI file, its operations. Its
+ * own text files (a script, its mock.yaml, the OpenAPI file) come whole, with what their opening comments say it does
+ * (`about`): a script is the contract of a mock that answers from one.
+ */
+export interface MockContract { envs: Array<{ env: string; mode: MockSpec['mode'] }>; dir: string; files: string[]; operations?: MockOperation[]; error?: string; about?: string; sources?: Array<{ file: string; text: string }> }
+
+/** A mock's text files, read whole up to this size: a recording or a fixture larger than it is a file, not its contract. */
+const SOURCE_CAP = 64 * 1024;
+const SOURCE = /\.(ts|mts|js|mjs|cjs|ya?ml|json|md|txt)$/i;
+
+/** What a mock's own files say it does: the comment that opens its mock.yaml and the one that opens its script. */
+export function mockAbout(sources: Array<{ file: string; text: string }>): string | undefined {
+  const parts = sources.map((s) => {
+    const yaml = /^mock\.ya?ml$/i.test(s.file) && s.text.match(/^(?:[ \t]*#.*(?:\n|$))+/);
+    if (yaml) return yaml[0].split('\n').map((l) => l.replace(/^\s*#\s?/, '')).join(' ').trim();
+    const doc = /\.(ts|mts|js|mjs|cjs)$/i.test(s.file) && s.text.match(/^\s*\/\*\*([\s\S]*?)\*\//);
+    return doc ? doc[1].split('\n').map((l) => l.replace(/^\s*\*\s?/, '')).join(' ').replace(/\s+/g, ' ').trim() : '';
+  });
+  return parts.filter(Boolean).join('\n\n') || undefined;
+}
 
 export function mockOperations(doc: Record<string, any>): MockOperation[] {
   const example = (m?: Record<string, any>) => {
@@ -104,6 +123,8 @@ export function mockContracts(ws: Workspace): Record<string, MockContract> {
     c.files = readdirSync(dir).sort();
     const oa = ['openapi.yaml', 'openapi.yml', 'openapi.json'].find((f) => c.files.includes(f));
     if (oa) try { c.operations = mockOperations(parse(readFileSync(join(dir, oa), 'utf8'))); } catch (e) { c.error = `${oa}: ${(e as Error).message.split('\n')[0]}`; }
+    const sources = c.files.filter((f) => SOURCE.test(f)).flatMap((f) => { const st = statSync(join(dir, f)); return st.isFile() && st.size <= SOURCE_CAP ? [{ file: f, text: readFileSync(join(dir, f), 'utf8') }] : []; });
+    if (sources.length) { c.sources = sources; c.about = mockAbout(sources); }
   }
   return out;
 }

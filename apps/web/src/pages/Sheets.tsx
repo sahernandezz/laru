@@ -6,7 +6,7 @@
 import { ArrowLeftRight, Container, Database, HardDrive, KeyRound, Monitor, Play, Plus, Radio, Server, Smartphone, Trash2, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
-import { api, useApi, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData, type VarsData } from '../api.ts';
+import { api, useApi, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
 import { ActionButton, Dot, Origin, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
@@ -32,7 +32,7 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
   const ready = (envs ?? []).filter((e) => e.state === 'ready');
   return (
     <>
-      <PieceFields k={k} p={p} only={['purpose', 'users', 'scope', 'out-of-scope']} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />
+      <PieceFields k={k} p={p} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Cómo va')}</h2>
       <div className="stats">
         <a className="stat" href={href('docs', p.id, 't', 'flows')}><span className="k"><Workflow />{tr('Flujos que pasan')}</span><span className="v">{passing.length}<span className="faint"> / {flows?.length ?? '…'}</span></span><span className="s">{failing.length ? `${plural(failing.length, tr('falla'), tr('fallan'))}` : idle.length ? `${plural(idle.length, tr('sin ejecutar'), tr('sin ejecutar'))}` : tr('sin fallos')}</span></a>
@@ -51,6 +51,8 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
       <section className="panel"><header><h3>{tr('Servicios por entorno')}</h3><div className="meta"><Origin of="observed" /> · <a className="rowlink" href={href('envs')}>{tr('Entornos ›')}</a></div></header><ServiceEnvMap g={g} envs={envs} limit={12} /></section>
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Módulos')}</h2>
       <ModuleCards k={k} p={p} />
+      <div style={{ height: 16 }} />
+      <ReferencedBy k={k} p={p} />
     </>
   );
 }
@@ -129,7 +131,7 @@ export function ProjectsEnvs({ k, g, envs }: { k: KnowledgeData; g: Indexed | nu
       <section className="panel" style={{ marginBottom: 16 }}><header><h3>{tr('Servicios por entorno')}</h3><div className="meta"><Origin of="observed" /> · <a className="rowlink" href={href('envs')}>{tr('Entornos ›')}</a></div></header><ServiceEnvMap g={g} envs={envs} /></section>
       <section className="panel"><header><h3>{tr('Proyectos')}</h3><div className="meta"><Origin of="extracted" /></div></header>
         {g?.map.repos.length ? <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Proyecto')}</th><th>{tr('Rama')}</th><th>{tr('Commit')}</th></tr></thead><tbody>
-          {g.map.repos.map((r) => <tr key={r.name}><td><a className="rowlink" href={`#/repos/${r.name}`}>{r.name}</a></td><td className="mono">{r.ref}</td><td className="mono">{r.commit.slice(0, 7)}</td></tr>)}
+          {g.map.repos.map((r) => <tr key={r.name}><td><a className="rowlink" href={href('repos', r.name)}>{r.name}</a></td><td className="mono">{r.ref}</td><td className="mono">{r.commit.slice(0, 7)}</td></tr>)}
         </tbody></table></div> : <div className="empty">{tr('Sin mapa todavía.')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a></div>}
       </section>
       <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Entornos')}</h3><div className="meta"><Origin of="observed" /> · <a className="rowlink" href={href('envs')}>{tr('Entornos ›')}</a></div></header>
@@ -307,36 +309,6 @@ function ScenarioInEnv({ env, id }: { env: string; id: string }) {
 }
 
 export const LEVEL_WORD: Record<string, string> = { compose: tr('el compose'), app: tr('aplicativo'), env: tr('entorno'), service: tr('servicio'), flows: tr('flujos'), personal: 'personal' };
-
-/**
- * Which level of the vault wins for each variable a piece's code reads, in the environment you pick, and its value: this
- * is the person's own machine, so a secret is shown like any other. Changing one is done in «Variables y secretos».
- */
-export function VarLevels({ names, service }: { names: Array<{ name: string; secret: boolean }>; service?: string }) {
-  const envs = useApi<EnvSummary[]>('/api/envs');
-  const [pick, setPick] = useState<string>();
-  const env = pick ?? envs.data?.find((e) => e.state === 'ready')?.env ?? envs.data?.[0]?.env;
-  const vars = useApi<VarsData>(env ? `/api/vars?env=${encodeURIComponent(env)}` : null);
-  const [vals, setVals] = useState<Array<{ section: string; key: string; value: string }>>([]);
-  useEffect(() => { if (env) api<{ entries: typeof vals }>('/api/vars/values', { method: 'POST', body: { env } }).then((r) => setVals(r.entries), () => setVals([])); }, [env]);
-  // a secret's value shows only when asked, as on a service's sheet
-  const [shown, setShown] = useState<Set<string>>(new Set());
-  if (!names.length) return <section className="panel"><div className="empty">{tr('Su código no lee variables de entorno.')}</div></section>;
-  const rows = new Map((vars.data?.rows ?? []).map((r) => [r.key, r]));
-  return (
-    <section className="panel"><header><h3>{tr('Variables y secretos')}</h3>
-      <div className="meta"><Origin of="extracted" />{' '}{tr('+ vault')}{env && <> · <a className="rowlink" href={href('vars', env)}>{tr('Editar ›')}</a></>}{envs.data && envs.data.length > 1 && <select aria-label={tr('Entorno')} value={env} onChange={(e) => setPick(e.target.value)} style={{ marginLeft: 8 }}>{envs.data.map((e) => <option key={e.env}>{e.env}</option>)}</select>}</div></header>
-      <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Variable')}</th><th>{tr('Tipo')}</th><th>{tr('Nivel efectivo')}{env ? tr(' en {env}', { env }) : ''}</th><th>{tr('Valor')}</th><th>{tr('La fijan')}</th></tr></thead><tbody>
-        {names.map((n) => {
-          const r = rows.get(n.name);
-          return <tr key={n.name}><td className="mono">{n.name}</td><td>{n.secret || r?.secret ? tr('secreto') : tr('variable')}</td>
-            <td>{!env ? '—' : !vars.data ? '…' : !r ? <span className="faint">{tr('el vault no la conoce')}</span> : r.effective ? LEVEL_WORD[r.effective] ?? r.effective : <span className="pending">{tr('sin valor')}</span>}</td>
-            <td className="mono">{r?.effective ? ((n.secret || r.secret) && !shown.has(n.name) && vals.some((v) => v.section === r.effective && v.key === n.name) ? <>••••••••<button className="linkish inline" onClick={() => setShown(new Set([...shown, n.name]))}>{tr('Mostrar')}</button></> : vals.find((v) => v.section === r.effective && v.key === n.name)?.value ?? <span className="faint">{r.effective === 'compose' ? tr('el del compose') : '—'}</span>) : '—'}</td>
-            <td className="faint">{r?.levels.map((l) => LEVEL_WORD[l] ?? l).join(' › ') || '—'}{service && r && !r.readers.includes(service) ? '' : ''}</td></tr>;
-        })}
-      </tbody></table></div></section>
-  );
-}
 
 export { noteLevel };
 

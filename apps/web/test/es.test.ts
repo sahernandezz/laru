@@ -59,10 +59,11 @@ test('impact reasons, faults and sizes', () => {
 });
 
 test('a flow’s last result in a few words: a cached run passed, as the run it came from did', () => {
-  assert.equal(lastText({ status: 'cached', cases: [] }), 'Correcto');
-  assert.equal(lastText({ status: 'passed', cases: [] }), 'Correcto');
-  assert.equal(lastText({ status: 'failed', failure: { step: 4 }, cases: [] }), 'Falló en el paso 4');
-  assert.equal(lastText({ status: 'failed', cases: [{ status: 'passed' }, { status: 'failed' }] }), 'Falló un caso');
+  assert.equal(lastText({ status: 'cached', variants: [] }), 'Correcto');
+  assert.equal(lastText({ status: 'passed', variants: [] }), 'Correcto');
+  assert.equal(lastText({ status: 'failed', failure: { step: 4 }, variants: [] }), 'Falló en el paso 4');
+  assert.equal(lastText({ status: 'failed', failure: { step: 2, variant: 'Anidada' }, variants: [{ status: 'passed' }, { status: 'failed' }] }), 'Falló «Anidada» en el paso 2');
+  assert.equal(lastText({ status: 'failed', variants: [{ status: 'passed' }, { status: 'failed' }] }), 'Falló una variante');
   assert.equal(lastText(null), 'Sin ejecutar');
 });
 

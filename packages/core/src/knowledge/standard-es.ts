@@ -17,8 +17,8 @@ export const HINT_ES: Record<string, string> = {
   'process.actors': 'Roles y sistemas que participan. Equipos y roles, nunca personas.',
   'process.steps': 'Una fila por paso. La columna de servicio nombra ids `svc:` para poder contrastar el paso con el mapa.',
   'process.exceptions': 'Qué pasa cuando un paso falla.',
-  'repository.responsibility': 'Por qué existe este repositorio aparte de los demás.',
-  'repository.gotchas': 'Con qué tropieza quien trabaja aquí por primera vez.',
+  'project.responsibility': 'Para qué existe este proyecto aparte de los demás, y qué guarda.',
+  'project.gotchas': 'Con qué tropieza quien trabaja aquí por primera vez.',
   'service.responsibility': 'De qué es dueño. Nunca una lista de endpoints, tablas o variables: eso se extrae.',
   'service.invariants': 'Lo que debe seguir cumpliéndose cambie lo que cambie.',
   'service.gotchas': 'Lo que sorprendió a alguien una vez.',
@@ -60,6 +60,8 @@ export const HINT_ES: Record<string, string> = {
   'flow.meta.needs': 'Lo que debe estar en marcha para él: servicios, almacenes y externos.',
   'flow.meta.scenario': 'El estado del que parte: se aplica antes de jugarlo, una vez para todos los flujos de un run que lo nombran.',
   'flow.meta.timeout': 'Cuánto puede durar antes de cortarlo: 30s, 2m, 1h (de 1 s a 2 h). Sin él rigen los 5 minutos del runner.',
+  'flow.meta.device': 'Un teléfono donde se juega en vez de un navegador: ios, android, o el nombre de un simulador o emulador de esta máquina (iPhone 17 Pro, laru-pixel). Su especificación es entonces <slug>.maestro.yaml, que juega Maestro: cada fila de Pasos es un comando o un runFlow con esa label, en orden; BASE_URL es la entrada del entorno tal como la alcanza el teléfono, y los datos de una variante y las cuentas del escenario (USER, PASSWORD, EMAIL) llegan como sus variables. Laru arranca el dispositivo si está apagado y graba su pantalla.',
+  'flow.meta.app': 'La app nativa que se instala en el dispositivo antes de jugarlo: una .app (simulador de iOS) o una .apk (emulador de Android), como ruta del workspace o repo:ruta. Sin ella el flujo abre la web en el navegador del teléfono (openLink: ${BASE_URL}).',
   'flow.meta.screen': 'El tamaño de su ventana del navegador, ancho x alto en píxeles: 1920x1080, 1366x768, 390x844 para un teléfono. El vídeo se graba a ese tamaño, entero. Sin él, 1280x720. Ponlo cuando la aplicación necesita más espacio o se usa en un teléfono, nunca con page.setViewportSize() en la especificación (el vídeo se quedaría en 1280x720 y saldría cortado).',
   'scenario.meta.env': 'El entorno donde se aplica; por defecto, local.',
   'scenario.meta.needs': 'Lo que debe estar en marcha para su preparación.',
@@ -69,8 +71,10 @@ export const HINT_ES: Record<string, string> = {
   'flow.actors': 'Quién participa.',
   'flow.preconditions': 'Lo que existe antes del recorrido: una cuenta, un fichero. La especificación crea cada fila en prepare(), antes del primer paso de la historia; por debajo (la API, una sesión) solo cuando «Probado en» nombra un flujo que recorre ese camino en pantalla (su historia reproduce sus Pasos, y cada paso comprueba lo que la persona ve), no prepara por debajo esos mismos datos y se apoya solo en flujos que hacen lo mismo.',
   'flow.steps': 'La historia, paso a paso: lo que una persona hace en pantalla y lo que ve allí, y entre esos pasos las validaciones de cada formulario que rellena (vacío, formato, límites, permiso), cada una comprobando el mensaje mostrado (Tipo validation). Son los pasos de la única prueba grabada, sin ninguna llamada a la API dentro.',
+  'flow.variants': 'El mismo recorrido jugado otra vez entero con otros datos, cada uno una historia propia con su vídeo y su resultado: una variante no es un paso ni un fragmento. Datos: pares clave: valor separados por ;, que la especificación lee como variant.data.<clave>. Escenario: el estado del que parte cuando no es el del flujo (scn:…), aplicado antes de ella con su propia sesión. El flujo pasa cuando pasan todas sus variantes.',
   'flow.validated': 'Los flujos que guardan los pasos de validación de los formularios que esta historia rellena con una función compartida (inicio de sesión, subida) y no valida por sí misma: cada formulario así necesita aquí un flujo cuyo paso de validación, reproducido en pantalla, lo rellene él mismo en último lugar, en línea o con la función que lo rellena.',
   'scenario.given': 'Qué es cierto una vez aplicado, una fila cada cosa: los datos, quién puede iniciar sesión, cómo responde un externo.',
+  'scenario.steps': 'Lo que hace su preparación para llegar ahí, en orden y una fila cada cosa, con las palabras de quien lee el escenario y no las de su código: a quién registra y con qué rol, qué sube o crea y para quién, qué espera, y el servicio por el que pasa cada cosa. Con «Estado» dice qué hace aplicarlo; uno que solo `extends` no tiene.',
   'scenario.mocks': 'Cómo responde cada dependencia simulada mientras está aplicado.',
   'scenario.faults': 'Fallos en una arista mientras está aplicado: latencia en ms, un estado que se responde en su lugar, una probabilidad. En un buzón de correo o SMS el método es la etapa (CONNECT, AUTH, MAIL, RCPT, DATA, DELIVERY, POST), la ruta el destinatario y el código el del propio proveedor.',
   'scenario.mailbox': 'Qué pasa con el buzón del entorno al aplicarlo: `clear` lo vacía; `inbound-sms` envía a la aplicación un texto entrante cuando todo lo demás está aplicado (detalle: `+57300555…: STOP`, el número y el texto).',
@@ -113,9 +117,9 @@ export const EXAMPLE_ES: Record<string, Example> = {
       exceptions: [{ when: 'La tarjeta es rechazada', then: 'El pedido queda sin pagar durante 24 h y después se cancela' }],
     },
   },
-  repository: {
-    title: 'shop', summary: 'El repositorio del back end de la tienda: aquí vive todo servicio que toca dinero.',
-    fields: { responsibility: 'Reúne todo servicio que toca dinero, para que una revisión de seguridad cubra un solo repositorio.', gotchas: ['Las pruebas de integración necesitan Docker en marcha'] },
+  project: {
+    title: 'shop', summary: 'El back end de la tienda: aquí vive todo servicio que toca dinero.',
+    fields: { responsibility: 'Reúne todo servicio que toca dinero, para que una revisión de seguridad cubra un solo proyecto.', workflow: '`./mvnw verify` lo construye y pasa sus pruebas; las de integración necesitan Docker en marcha.', gotchas: ['Las pruebas de integración necesitan Docker en marcha'] },
   },
   service: {
     title: 'shop-api', summary: 'Es dueño de los pedidos y de su estado de pago; nada más escribe en la tabla de pedidos.',
@@ -205,6 +209,10 @@ export const EXAMPLE_ES: Record<string, Example> = {
   scenario: {
     title: 'Un cliente con un pedido pagado', summary: 'Un cliente, un pedido pagado, la tarjeta simulada.',
     fields: {
+      steps: [
+        { step: 'Registra a ana, una clienta', service: 'svc:shop-api' },
+        { step: 'Ana pide un libro y lo paga con la tarjeta de pruebas', service: 'svc:shop-api' },
+      ],
       given: [
         { kind: 'identity', what: 'ana, una clienta, con la sesión iniciada (contraseña de vars.CUSTOMER_PASSWORD)' },
         { kind: 'data', what: 'Pedido A-1042, pagado con tarjeta' },
@@ -223,7 +231,7 @@ export const EXAMPLE_ES: Record<string, Example> = {
     },
   },
   versioning: {
-    title: 'Versionado de la tienda', summary: 'Ramas de tronco único y versiones semánticas en todos los repositorios.',
+    title: 'Versionado de la tienda', summary: 'Ramas de tronco único y versiones semánticas en todos los proyectos.',
     fields: {
       branches: [
         { pattern: 'main', purpose: 'Siempre publicable', from: '-', lifetime: 'permanente' },

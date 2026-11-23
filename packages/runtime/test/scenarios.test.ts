@@ -9,26 +9,29 @@ import { listScenarios } from '../src/scenarios.ts';
 import { movedTo } from '../src/sessions.ts';
 import { planText } from '../src/scenarios.ts';
 
-test('a scenario is read with its setup, mocks, faults and restarts; one that extends needs no setup of its own', async () => {
+test('a scenario is read with its setup, how it is prepared, mocks, faults and restarts; one that extends needs no setup of its own', async () => {
   const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-scn-')), { app: 'shop', docsLanguage: 'es' });
   const e = STANDARD.application.example;
   assert.equal(knowledgeWrite(ws, { type: 'application', title: e.title, kind: e.kind, status: e.status, summary: e.summary, fields: e.fields as Record<string, FieldValue> }).ok, true);
   const app = 'app:shop';
   const a = knowledgeWrite(ws, { type: 'scenario', in: app, title: 'Pedido pagado', status: 'active', summary: 'Un pedido pagado.', fields: {
+    steps: [{ step: 'Registra a ana, una clienta', service: 'svc:shop-api' }, { step: 'Ana paga el pedido A-1042 con la tarjeta de pruebas' }],
     given: [{ kind: 'data', what: 'El pedido A-1042, pagado' }], mocks: [{ service: 'stripe', mode: 'simulate' }], faults: [{ service: 'stripe', latency: '800', p: '0.5' }],
   } });
   const b = knowledgeWrite(ws, { type: 'scenario', in: app, title: 'Stripe lento', status: 'active', summary: 'El mismo, con Stripe lento.', meta: { extends: 'scn:pedido-pagado' }, fields: {
     given: [{ kind: 'fault', what: 'Stripe tarda 8 s' }], faults: [{ service: 'stripe', latency: '8000' }],
   } });
-  assert.deepEqual([a.ok, b.ok, a.issues, b.issues], [true, true, [], []]);
+  // with no map, the service a step goes through is said unknown, not refused
+  assert.deepEqual([a.ok, b.ok, a.issues.map((i) => `${i.at} ${i.key}`), b.issues], [true, true, ['fields.steps[0].service unknown-ref'], []]);
   const dir = loadKnowledge(ws).byId.get('scn:pedido-pagado')!.dir;
   assert.equal(dir, 'docs/scenarios/pedido-pagado', 'a scenario has a folder of its own, like a flow');
   writeFileSync(join(ws.root, dir, 'pedido-pagado.setup.ts'), '// setup');
   const [paid, slow] = ['scn:pedido-pagado', 'scn:stripe-lento'].map((id) => listScenarios(ws).find((s) => s.id === id)!);
   assert.equal(paid.setup, 'docs/scenarios/pedido-pagado/pedido-pagado.setup.ts');
+  assert.deepEqual(paid.steps, [{ step: 'Registra a ana, una clienta', service: 'shop-api' }, { step: 'Ana paga el pedido A-1042 con la tarjeta de pruebas' }], 'its «Preparación», in order');
   assert.deepEqual(paid.mocks, [{ service: 'stripe', mode: 'simulate' }]);
   assert.deepEqual(paid.faults, [{ service: 'stripe', rule: { latency: 800, p: 0.5 } }], 'numbers, and only the columns written');
-  assert.deepEqual([slow.setup, slow.extends], [undefined, 'scn:pedido-pagado']);
+  assert.deepEqual([slow.setup, slow.extends, slow.steps], [undefined, 'scn:pedido-pagado', []]);
 
   // scenario-broken: one with nothing to play, and one whose setup failed on an env
   knowledgeWrite(ws, { type: 'scenario', in: app, title: 'Sin preparar', status: 'draft', summary: 'Aún sin setup.', fields: { given: [{ kind: 'data', what: 'Nada todavía' }] } });

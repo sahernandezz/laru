@@ -6,7 +6,7 @@
 import { CircleX, Copy, ExternalLink, Inbox, Mail as MailIcon, MessageSquare, Paperclip, Send, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, apiUrl, recordedRun, useApi, useRecorded, type EnvSummary } from '../api.ts';
-import { CopyButton, Dialog, Segmented, Skeleton, toast } from '../components/ui.tsx';
+import { Code, CopyButton, Dialog, Segmented, Skeleton, toast } from '../components/ui.tsx';
 import { ago, plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { useEnvList } from '../lib/useEnvs.ts';
@@ -269,7 +269,7 @@ function Connect({ env, url }: { env: string; url: string }) {
           <li><code className="mono">channel</code>{tr(': whatsapp, push… ·')}{' '}<code className="mono">source</code>{tr(': el nombre del mock')}</li>
           <li><code className="mono">eml</code>{tr(': el correo original entero, con sus adjuntos')}</li>
         </ul>
-        <pre className="mono mk-snippet">{sms}<CopyButton value={sms} label={tr('Copiar')} /></pre>
+        <pre className="mono mk-snippet" data-lang="sh"><Code text={sms} lang="sh" /><CopyButton value={sms} label={tr('Copiar')} /></pre>
       </div>
     </section>
   );

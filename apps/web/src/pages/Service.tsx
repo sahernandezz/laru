@@ -2,24 +2,24 @@
  * What sits under the system map: every component in one table, or one component's sheet. A sheet puts together what
  * the code says (extracted), what someone wrote (declared) and what the flows saw on their last run (observed).
  */
-import { Braces, Database, GitBranch, Globe, Package, Pencil, Plug, Server, type LucideIcon } from 'lucide-react';
+import { Braces, Database, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
-import { AllButton, DesignList, DIRECTION, Drift, EndpointBody, EntityRow, EventRow, Missing, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
+import { api, useApi, type DocPiece, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
+import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
-import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, type ApiRow } from '../lib/contracts.ts';
-import { KIND, lastText, MOCK_MODE, pieceLabel, plural, STATUS } from '../lib/es.ts';
+import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
+import { ago, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { appsOf, groupsOf } from '../lib/sysmap.ts';
 import { nodeParts, nodeTab, through } from '../lib/nodeTabs.ts';
 import { AddMenu, Anchors, FacetList, facetsOf, PieceFields, Stale } from './Docs.tsx';
-import { failedOn, flowDot, walkers } from './Flows.tsx';
+import { failedOn, flowDot, Spark, walkers } from './Flows.tsx';
 import { LEVEL_WORD } from './Sheets.tsx';
 import { tr } from '../lib/i18n.ts';
 import { TechIcon } from '../components/TechIcon.tsx';
 import { libInfo, managedName, registryOf } from '../lib/libs.ts';
-import { TestLevels, type LiveTest } from '../components/TestList.tsx';
+import { Ring, RunBox, TestLevels, TestsSummary, useTestRuns, type LiveTest } from '../components/TestList.tsx';
 import { knownPurpose, readValue } from '../lib/vars.ts';
 
 const ICON: Record<string, LucideIcon> = { service: Server, datastore: Database, external: Globe };
@@ -91,6 +91,8 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
   const Icon = ICON[node.type] ?? Server;
   const piece = k?.pieces.find((p) => p.id === node.id);
   const app = k?.pieces.find((p) => p.type === 'application');
+  // the documented features whose code lives in it, as their anchors fall in its folder
+  const features = (k?.pieces ?? []).filter((p) => (p.type === 'module' || p.type === 'process') && p.homes?.services.includes(node.id));
   // The failing hop of a flow, when it ended in this node.
   const here = (f: FlowInfo) => (f.last?.failure?.hop?.to === node.name ? f.last.failure.hop : undefined);
 
@@ -105,6 +107,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
           {piece && <Origin of="declared" />} <Origin of="extracted" />
           <h1 ref={headRef} tabIndex={-1} style={{ marginTop: 10 }}>{node.name}</h1>
           <p>{piece?.summary ?? (k && tr('Existe en el código —{plural}— pero nadie ha escrito lo que el código no dice: para qué está, qué no debe hacer, qué hacer cuando falla.', { plural: plural(out.length + inn.length, tr('hecho extraído'), tr('hechos extraídos')) }))}</p>
+          {features.length > 0 && <p className="node-features"><span className="faint">{tr('Funcionalidades que viven aquí:')}</span>{' '}{features.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a className="rowlink" href={href('docs', p.id)}>{p.title}</a></span>)}</p>}
           <div className="idline">
             <code>{node.id}</code><CopyButton value={node.id} label={tr('Copiar el id')} />
             {node.repo && <a className="rowlink" href={href('repos', node.repo)} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><GitBranch size={13} />{node.repo}</a>}
@@ -125,8 +128,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
 
       <Tabs id="node" label={tr('Secciones de {name}', { name: node.name })} value={tab} className="tabs piece-tabs" onChange={(t) => { location.hash = href('map', node.id, 't', t); }} tabs={tabs} />
       <div role="tabpanel" id="node-panel" aria-labelledby={`node-tab-${tab}`}>
-        {tab === 'endpoints' && <ServiceApi g={g} node={node} k={k} seen={seen} flows={flows} />}
-        {tab === 'events' && <ServiceEvents g={g} node={node} k={k} seen={seen.data} />}
+        {tab === 'contracts' && <ServiceContracts g={g} node={node} k={k} seen={seen} flows={flows} />}
         {tab === 'contract' && <MockedFrom g={g} node={node} k={k} seen={seen} />}
         {tab === 'content' && <Content g={g} held={held} />}
         {tab === 'links' && <Links g={g} node={node} links={links} k={k} />}
@@ -297,19 +299,21 @@ function LinkCard({ g, id, xs, incoming, ops }: { g: Indexed; id: string; xs: Fa
 /** The piece a call comes from, by name. */
 const node = (g: Indexed, f: Fact | undefined) => (f ? g.nodes.get(f.s)?.name ?? f.s : '');
 
-/** A secret's documented purpose: the row of a «Secretos» piece that names it, by its name or by the property it fills (`jwt.secret`). */
-function secretPurpose(k: KnowledgeData | undefined, name: string, keys: string[]): string | undefined {
-  const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+/**
+ * What a «Secretos» piece says of a variable: the row that names it, by its name or by the property it fills
+ * (`jwt.secret`): what it is for, where it lives, who rotates it and how often.
+ */
+export function secretNeed(k: KnowledgeData | undefined, name: string, keys: string[] = []): Record<string, string> | undefined {
   const want = [name, ...keys].map(flat).filter(Boolean);
   for (const p of k?.pieces ?? []) {
     if (p.type !== 'secrets') continue;
-    for (const r of (p.fields.needs ?? []) as Array<Record<string, unknown>>) {
-      const names = String(r.secret ?? '').split(/[\s,/]+/).map(flat).filter(Boolean);
-      if (r.purpose && want.some((w) => names.includes(w))) return String(r.purpose);
-    }
+    for (const r of (p.fields.needs ?? []) as Array<Record<string, string>>) if (want.some((w) => secretNames(r).includes(w))) return r;
   }
   return undefined;
 }
+const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** The names a row of «Qué necesita» gives, as compared (`JWT_SECRET / jwt.secret`). */
+export const secretNames = (r: Record<string, string>) => String(r.secret ?? '').split(/[\s,/]+/).map(flat).filter(Boolean);
 const SECRET = /(SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE|CREDENTIAL)/i;
 
 /**
@@ -317,7 +321,7 @@ const SECRET = /(SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE|CREDENTIAL)/i;
  * documented purpose, what a common one means, what its name says), where its code reads it and who passes it, and its
  * value in an env as a person reads it (86400000 ms is a day). A secret's value shows only when asked.
  */
-function ServiceVars({ g, vars, k }: { g: Indexed; vars: Fact[]; k?: KnowledgeData }) {
+export function ServiceVars({ g, vars, k, lead, action }: { g: Indexed; vars: Fact[]; k?: KnowledgeData; lead?: ReactNode; action?: ReactNode }) {
   const envs = useApi<EnvSummary[]>('/api/envs');
   const [pick, setPick] = useState<string>();
   // an app by URL has no vault of Laru's: its configuration is where it runs
@@ -333,8 +337,8 @@ function ServiceVars({ g, vars, k }: { g: Indexed; vars: Fact[]; k?: KnowledgeDa
   return (
     <section className="panel" aria-labelledby="vars-h">
       <header><h3 id="vars-h">{tr('Variables y secretos')}</h3>
-        <div className="meta"><Origin of="extracted" />{' '}{tr('+ vault')}{env && <> · <a className="rowlink" href={href('vars', env)}>{tr('Editar ›')}</a></>}{own.length > 1 && <select aria-label={tr('Entorno')} value={env} onChange={(e) => setPick(e.target.value)} style={{ marginLeft: 8 }}>{own.map((e) => <option key={e.env}>{e.env}</option>)}</select>}</div></header>
-      <Lead>{tr('La configuración que recibe al arrancar: para qué es cada variable, dónde la lee su código y qué valor tiene. Un secreto se muestra solo si lo pides.')}</Lead>
+        <div className="meta"><Origin of="extracted" />{' '}{tr('+ vault')}{env && <> · <a className="rowlink" href={href('vars', env)}>{tr('Editar ›')}</a></>}{own.length > 1 && <select aria-label={tr('Entorno')} value={env} onChange={(e) => setPick(e.target.value)} style={{ marginLeft: 8 }}>{own.map((e) => <option key={e.env}>{e.env}</option>)}</select>}{action}</div></header>
+      <Lead>{lead ?? tr('La configuración que recibe al arrancar: para qué es cada variable, dónde la lee su código y qué valor tiene. Un secreto se muestra solo si lo pides.')}</Lead>
       {!byVar.length ? <div className="empty">{tr('Su código no lee variables de entorno.')}</div> : (
         <div className="scroll-x"><table className="t var-t">
           <thead><tr><th>{tr('Variable')}</th><th>{tr('Para qué es')}</th><th>{env ? tr('Valor en {env}', { env }) : tr('Valor')}</th></tr></thead>
@@ -343,7 +347,8 @@ function ServiceVars({ g, vars, k }: { g: Indexed; vars: Fact[]; k?: KnowledgeDa
             const reads = fs.filter((f) => f.p === 'reads-var'), gives = fs.filter((f) => f.p === 'declares-var');
             const keys = reads.flatMap((f) => f.note?.match(/overrides (\S+)/)?.[1] ?? []);
             const r = rows.get(name), secret = Boolean(r?.secret) || SECRET.test(name);
-            const documented = secretPurpose(k, name, keys), known = knownPurpose(name);
+            const need = secretNeed(k, name, keys), documented = need?.purpose, known = knownPurpose(name);
+            const kept = need ? ([['lives', tr('Dónde vive')], ['rotates', tr('Quién lo rota')], ['every', tr('Cada cuánto')]] as const).filter(([f]) => need[f]) : [];
             const raw = r?.effective ? vals.find((v) => v.section === r.effective && v.key === name)?.value : undefined;
             const read = raw !== undefined ? readValue(name, raw) : undefined;
             const level = r?.effective ? LEVEL_WORD[r.effective] ?? r.effective : '';
@@ -354,6 +359,7 @@ function ServiceVars({ g, vars, k }: { g: Indexed; vars: Fact[]; k?: KnowledgeDa
                   {documented ? <span><Origin of="declared" label={false} /> <Inline text={documented} /></span> : known ? <span>{known}</span> : keys.length ? <span>{tr('Da valor a {keys} en su configuración.', { keys: keys.join(', ') })}</span> : <span className="faint">{tr('Nadie ha escrito para qué es: dilo en la pieza «Secretos» si es un secreto, o en la documentación del servicio.')}</span>}
                   <span className="sub">{reads.length ? <>{tr('La lee')}{' '}<span className="mono" title={reads.map(full).join('\n')}>{reads.map(readAt).join(' · ')}</span></> : known ? tr('No la lee su código sino el framework o la plataforma, al arrancar.') : tr('Ningún código la lee: la recibe y no la usa.')}
                     {gives.map((f, i) => <span key={i}>{' · '}{f.note === 'set by compose' ? <>{tr('se la pasa el compose')}{' '}<span className="mono" title={full(f)}>{where(f)}</span></> : <>{f.note} <span className="mono">{where(f)}</span></>}</span>)}</span>
+                  {kept.map(([f, label]) => <span key={f} className="sub"><b>{label}:</b> <Inline text={need![f]} /></span>)}
                 </td>
                 <td className="two">{!env ? <span className="faint">—</span> : !data.data ? <span className="faint">…</span> : !r ? <span className="faint">{tr('el vault no la conoce')}</span> : !r.effective ? <span className="pending">{tr('sin valor')}</span>
                   : raw === undefined ? <><span className="faint">{r.effective === 'compose' ? tr('la del compose') : '—'}</span>{r.effective !== 'compose' && <span className="sub">{tr('nivel {level}', { level })}</span>}</>
@@ -434,16 +440,26 @@ function Libs({ g, libs, k }: { g: Indexed; libs: Fact[]; k?: KnowledgeData }) {
 function ServiceTests({ g, node, flows, mine }: { g: Indexed; node: MapNode; flows?: FlowInfo[]; mine: FlowInfo[] }) {
   const t = useApi<LiveTest[]>(`/api/service-tests?id=${encodeURIComponent(node.id)}`);
   const eps = g.out(node.id).filter((f) => f.p === 'exposes').map((f) => g.nodes.get(f.o)).filter((x): x is MapNode => Boolean(x));
+  return <TestsPanel files={t.data ?? (t.error ? [] : undefined)} reload={t.reload} eps={eps} flows={flows} mine={mine} empty={<Missing how={tr('Laru las lee de src/test (Java) y de los ficheros .test y .spec (JavaScript) bajo la carpeta del servicio; las de otro repositorio no cuentan aquí.')}>{tr('No hay pruebas bajo su carpeta.')}</Missing>} />;
+}
+
+/**
+ * Tests by level, each in its own words and with how it did in its newest report, run again from here; apart, the flows
+ * whose last run went through what they test. `files`: none yet while they load; `reload` reads them anew after a run.
+ */
+export function TestsPanel({ files: got, reload, eps, flows, mine, empty, title = tr('Pruebas') }: { files?: LiveTest[]; reload: () => void; eps: MapNode[]; flows?: FlowInfo[]; mine: FlowInfo[]; empty: ReactNode; title?: string }) {
   const walked = flows ? eps.filter((ep) => walkers(flows, ep.id).length) : [];
-  const files = t.data ?? [];
-  const titled = files.reduce((n, x) => n + x.cases.filter((c) => c.title).length, 0), cases = files.reduce((n, x) => n + x.cases.length, 0);
+  const files = got ?? [];
+  // a case with no title and no words of its own (a Java method) is read from its name
+  const guessed = files.some((x) => x.cases.some((c) => !c.title && !/\s/.test(c.name)));
+  const runs = useTestRuns(files.map((x) => x.file), reload);
   return (
     <section className="panel" aria-labelledby="tests-h">
-      <header><h3 id="tests-h">{tr('Pruebas')}</h3><div className="meta"><Origin of="extracted" /> · {plural(files.reduce((n, x) => n + x.count, 0), tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(files.length, tr('fichero'), tr('ficheros'))}</div></header>
-      <Lead>{titled ? tr('Lo que comprueban sus pruebas automáticas, dicho por ellas mismas: el título de cada caso, y su método al lado.') : tr('Lo que comprueban sus pruebas automáticas. Sus casos no tienen título (@DisplayName, el texto de un it), así que se leen del nombre de su método.')}{titled > 0 && titled < cases ? ' ' + tr('Los que no tienen título se leen del nombre de su método.') : ''}</Lead>
-      {t.loading && !t.data ? <div className="body"><Skeleton lines={4} /></div> : !files.length ? (
-        <div className="empty"><Missing how={tr('Laru las lee de src/test (Java) y de los ficheros .test y .spec (JavaScript) bajo la carpeta del servicio; las de otro repositorio no cuentan aquí.')}>{tr('No hay pruebas bajo su carpeta.')}</Missing></div>
-      ) : <TestLevels files={files} eps={eps} />}
+      <header><h3 id="tests-h">{title}</h3><div className="meta"><Origin of="extracted" /> · {plural(files.reduce((n, x) => n + x.count, 0), tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(files.length, tr('fichero'), tr('ficheros'))}</div></header>
+      <Lead>{tr('Lo que comprueban sus pruebas automáticas y cómo les fue la última vez: según el informe de Maven o Gradle, o el que Laru pide al ejecutarlas desde aquí.')}{guessed ? ' ' + tr('Los casos sin @DisplayName se leen del nombre de su método.') : ''}</Lead>
+      {files.length > 0 && <TestsSummary files={files} runs={runs} />}
+      <RunBox files={files} runs={runs} />
+      {!got ? <div className="body"><Skeleton lines={4} /></div> : !files.length ? <div className="empty">{empty}</div> : <TestLevels files={files} eps={eps} runs={runs} />}
       <section className="link-group real-box" aria-label={tr('Flujos que pasan por aquí')}>
         <h4><Origin of="observed" label={false} />{tr('Flujos que pasan por aquí')} <span className="faint">{tr('lo que vieron los runs')}</span></h4>
         <p className="group-why">{tr('Además de sus pruebas, los flujos de Laru lo recorren de punta a punta con la aplicación entera.')}</p>
@@ -460,31 +476,64 @@ function ServiceTests({ g, node, flows, mine }: { g: Indexed; node: MapNode; flo
   );
 }
 
-/** The flows whose last run went through it, failing first: the endpoints of it each walked and, when one failed here, the hop. */
+/**
+ * The flows whose last run went through it, failing first, and how its endpoints are walked: a ring of them (walked well,
+ * walked where a call failed, not walked), each flow with its last runs, how long the last took and when, the endpoints of
+ * it it walked and, when it failed here, the hop; then the endpoints no flow walks.
+ */
 function NodeFlows({ g, node, flows, mine, here }: { g: Indexed; node: MapNode; flows?: FlowInfo[]; mine: FlowInfo[]; here: (f: FlowInfo) => Hop | undefined }) {
   const own = new Set(g.out(node.id).filter((f) => f.p === 'exposes').map((f) => f.o));
   const list = [...mine].sort((a, b) => Number(failed(b)) - Number(failed(a)));
+  // each endpoint of it a flow walked, at its worst: a call answered with an error in a flow that failed (bad), or in one
+  // that passed (warn: what a validation step expects), else ok
+  const RANK = { ok: 0, warn: 1, bad: 2 } as const;
+  const stateOf = (f: FlowInfo, e: { ok: boolean }) => (e.ok ? 'ok' : failed(f) ? 'bad' : 'warn') as keyof typeof RANK;
+  const walked = new Map<string, keyof typeof RANK>();
+  for (const f of mine) for (const e of f.last?.endpoints ?? []) if (own.has(e.id)) { const st = stateOf(f, e), was = walked.get(e.id); if (!was || RANK[st] > RANK[was]) walked.set(e.id, st); }
+  const bad = [...walked.values()].filter((x) => x === 'bad').length;
+  const unwalked = [...own].filter((id) => !walked.has(id)).map((id) => g.nodes.get(id)).filter((x): x is MapNode => Boolean(x));
+  const newest = mine.map((f) => f.last?.at).filter((x): x is string => Boolean(x)).sort().at(-1);
+  const name = (id: string) => g.nodes.get(id)?.name ?? id;
   return (
     <section className="panel" aria-labelledby="flows-h">
       <header><h3 id="flows-h">{tr('Flujos')}</h3><div className="meta"><Origin of="observed" /> · {plural(mine.length, tr('flujo'), tr('flujos'))}</div></header>
-      <Lead>{tr('Los flujos cuyo último run pasó por aquí: cómo les fue, qué endpoints suyos recorrieron y, si fallaron aquí, en qué salto.')}</Lead>
+      <Lead>{tr('Los flujos cuyo último run pasó por aquí: cómo les fue en sus últimos runs, qué endpoints suyos recorrieron y, si fallaron aquí, en qué salto; y los que ninguno recorre.')}</Lead>
       {!flows ? <div className="empty">{tr('No se pudo leer el historial de runs.')}</div> : !mine.length ? (
         <div className="empty"><Missing how={tr('Escribe un flujo que lo use (Documentación › Crear un flujo), o graba una sesión de «Probar en vivo» y conviértela en flujo; su primer run lo trae aquí.')}>{tr('Ningún flujo lo ha recorrido en su último run.')}</Missing></div>
       ) : (
-        <div className="scroll-x"><table className="t">
-          <thead><tr><th>{tr('Flujo')}</th><th>{tr('Último')}</th><th>{tr('Recorrió')}</th><th>{tr('Falló aquí')}</th></tr></thead>
-          <tbody>{list.map((f) => {
-            const hop = here(f), walked = (f.last?.endpoints ?? []).filter((e) => own.has(e.id));
+        <>
+          {own.size > 0 && (
+            <div className="tsum">
+              <Ring t={{ passed: walked.size - bad, failed: bad, skipped: 0, none: own.size - walked.size }} size={34} />
+              <div className="tsum-text">
+                <p className="tsum-h">{tr('{n} de {all} endpoints recorridos', { n: walked.size, all: own.size })}</p>
+                <p className="tsum-sub">{bad > 0 && <span className="err">{tr('{n} donde un flujo falló', { n: bad })}</span>}<span>{plural(mine.length, tr('flujo'), tr('flujos'))}</span>{newest && <span>{tr('último run {when}', { when: ago(newest) })}</span>}</p>
+              </div>
+            </div>
+          )}
+          <ul className="nflows">{list.map((f) => {
+            const hop = here(f), eps = (f.last?.endpoints ?? []).filter((e) => own.has(e.id)), last = f.history.at(-1);
             return (
-              <tr key={f.id}>
-                <td><a className="rowlink" href={href('docs', f.id, 'map')} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Dot state={flowDot(f)} />{f.title}</a></td>
-                <td>{lastText(f.last)}</td>
-                <td className="wrap">{walked.length ? walked.map((e, i) => <span key={e.id} className={`mono${e.ok ? '' : ' err-ink'}`}>{i ? ', ' : ''}{g.nodes.get(e.id)?.name ?? e.id}</span>) : <span className="faint">{own.size ? tr('ningún endpoint suyo: pasó por sus datos o sus mensajes') : tr('no expone endpoints')}</span>}</td>
-                <td className="wrap">{hop ? <span className="err-ink">{hop.status ?? hop.error ?? tr('sin respuesta')}{' '}{tr('en')}{' '}{hop.what}</span> : <span className="faint">{failed(f) ? tr('falló en otro sitio') : tr('no')}</span>}</td>
-              </tr>
+              <li key={f.id}>
+                <div className="nflow-h">
+                  <Dot state={flowDot(f)} />
+                  <a className="rowlink nflow-t" href={href('docs', f.id, 'map')}>{f.title}</a>
+                  <Spark history={f.history} />
+                  <span className="faint nflow-m">{[lastText(f.last), last?.ms ? secs(last.ms) : '', f.last ? ago(f.last.at) : ''].filter(Boolean).join(' · ')}</span>
+                </div>
+                {eps.length ? <p className="nflow-eps">{eps.map((e) => { const st = stateOf(f, e); return <span key={e.id} className={`ep-chip ${st}`} title={st === 'ok' ? tr('Todas sus llamadas fueron bien') : st === 'warn' ? tr('Alguna llamada respondió con error y el flujo pasó: lo que espera un paso de validación') : tr('Alguna llamada respondió con error y el flujo falló')}>{name(e.id)}</span>; })}</p>
+                  : <p className="nflow-eps faint">{own.size ? tr('ningún endpoint suyo: pasó por sus datos o sus mensajes') : tr('no expone endpoints')}</p>}
+                {hop && <p className="nflow-hop">{tr('Falló aquí:')}{' '}{hop.status ?? hop.error ?? tr('sin respuesta')}{' '}{tr('en')}{' '}<span className="mono">{hop.what}</span></p>}
+              </li>
             );
-          })}</tbody>
-        </table></div>
+          })}</ul>
+          {unwalked.length > 0 && (
+            <div className="nflow-none">
+              <h4>{tr('Sin recorrer')} <span className="faint">{plural(unwalked.length, tr('endpoint'), tr('endpoints'))}</span></h4>
+              <p className="nflow-eps">{unwalked.map((ep) => <span key={ep.id} className="ep-chip none">{ep.name}</span>)}</p>
+            </div>
+          )}
+        </>
       )}
     </section>
   );
@@ -494,60 +543,128 @@ function NodeFlows({ g, node, flows, mine, here }: { g: Indexed; node: MapNode; 
 
 const at = (n: MapNode) => (n.anchor ? `${n.anchor.path.split('/').pop()}${n.anchor.line ? `:${n.anchor.line}` : ''}` : '');
 
+/** The endpoints a route that only forwards names. */
+const reach = (g: Indexed, ep: MapNode) => g.out(ep.id).filter((f) => f.p === 'forwards-to').map((f) => g.nodes.get(f.o)).filter((x): x is MapNode => Boolean(x));
 /**
- * A service's endpoints, grouped as a reader looks for them: by the contract that documents them (what the contract is
- * for names the group), the rest by the resource of their path, and those that only forward to other services last.
- * Each opens into its contract (what it is for, takes and answers, with what its code says under each part) and, apart,
- * what the runs saw of it and where that strays from the contract. Nothing is left blank: what is not known says what
- * brings it.
+ * The services an endpoint only passes calls on to: those its forwards reach, else, for a wildcard route, the services
+ * its own calls under that prefix (it passes calls on even where no route below takes its method).
  */
-function ServiceApi({ g, node, k, seen, flows }: { g: Indexed; node: MapNode; k?: KnowledgeData; seen: Loaded<Seen>; flows?: FlowInfo[] }) {
-  const shapes = useApi<Record<string, Shape>>(`/api/service-shapes?id=${encodeURIComponent(node.id)}`);
+const forwardsOf = (g: Indexed) => (ep: MapNode): string[] => {
+  const to = [...new Set(reach(g, ep).map((x) => x.service ?? ''))].filter(Boolean), path = String(ep.attrs?.path);
+  if (to.length || !path.endsWith('/**')) return to;
+  const called = [...new Set(g.out(ep.service ?? '').filter((f) => f.p === 'calls').map((f) => g.nodes.get(f.o)).flatMap((n) => (n?.type === 'service' ? [n.id] : n?.service ? [n.service] : [])))];
+  return called.filter((d) => g.out(d).some((f) => f.p === 'exposes' && String(g.nodes.get(f.o)?.attrs?.path).startsWith(path.slice(0, -3))));
+};
+
+/**
+ * The request and response types of these services' code, by name. Known limit: one map for all of them, so a type two
+ * services name alike shows the last one's; one per service if a module ever spans two that clash.
+ */
+function useShapes(ids: string[]): Record<string, Shape> | undefined {
+  const [shapes, setShapes] = useState<Record<string, Shape>>();
+  const key = ids.join(' ');
+  useEffect(() => {
+    let live = true;
+    Promise.all(ids.map((id) => api<Record<string, Shape>>(`/api/service-shapes?id=${encodeURIComponent(id)}`).catch(() => ({})))).then((xs) => { if (live) setShapes(Object.assign({}, ...xs)); });
+    return () => { live = false; };
+  }, [key]);
+  return shapes;
+}
+
+/**
+ * A service's contracts: what it exposes and what it publishes or consumes, contract by contract, each operation with its
+ * states and each event with what was seen of it; what its code exposes or sends that no contract documents, apart.
+ * `seen` is the runs' (every env), or one env's interceptor's on «Mocks y fallos» (`env`), where only what reaches it
+ * through the interceptor shows: its HTTP operations.
+ */
+export function ServiceContracts({ g, node, k, seen, flows, env, title = tr('Contratos'), lead }: { g: Indexed; node: MapNode; k?: KnowledgeData; seen: Loaded<Seen>; flows?: FlowInfo[]; env?: string; title?: string; lead?: ReactNode }) {
   const eps = g.out(node.id).filter((f) => f.p === 'exposes').map((f) => g.nodes.get(f.o)).filter((x): x is MapNode => Boolean(x));
+  const piece = k?.pieces.find((p) => p.id === node.id);
   const ops = k ? opsOf(k.pieces) : [];
-  const reach = (ep: MapNode) => g.out(ep.id).filter((f) => f.p === 'forwards-to').map((f) => g.nodes.get(f.o)).filter((x): x is MapNode => Boolean(x));
-  // a wildcard route passes calls on even where no route below takes its method: to the services it calls under that prefix
-  const called = [...new Set(g.out(node.id).filter((f) => f.p === 'calls').map((f) => g.nodes.get(f.o)).flatMap((n) => (n?.type === 'service' ? [n.id] : n?.service ? [n.service] : [])))];
-  const under = (path: string) => called.filter((d) => g.out(d).some((f) => f.p === 'exposes' && String(g.nodes.get(f.o)?.attrs?.path).startsWith(path.slice(0, -3))));
-  const rows = serviceApi(node.id, eps, ops, (ep) => { const to = [...new Set(reach(ep).map((x) => x.service ?? ''))].filter(Boolean); return to.length || !String(ep.attrs?.path).endsWith('/**') ? to : under(String(ep.attrs?.path)); });
+  const evs = k && !env ? eventsOf(k.pieces).filter((e) => e.service === node.id) : [];
+  // the contracts that document it, by an operation or an event of its own, show even when its code has none of them
+  const own = (k?.pieces ?? []).filter((c) => c.type === 'contract' && (ops.some((o) => o.contract.id === c.id && o.service === node.id) || evs.some((e) => e.contract.id === c.id)));
+  // what its code publishes or consumes that no contract declares
+  const loose = env ? [] : g.out(node.id).filter((f) => (f.p === 'publishes' || f.p === 'consumes') && !evs.some((e) => e.direction === f.p && `topic:${e.topic}` === f.o))
+    .map((f) => ({ topic: g.nodes.get(f.o)?.name ?? f.o.replace(/^topic:/, ''), direction: f.p, service: node.id }));
+  return (
+    <ApiView g={g} k={k} seen={seen} flows={flows} rows={serviceApi(node.id, eps, ops, forwardsOf(g))} services={[node.id]} title={title} env={env} write={href('docs', 'new', 'contract', piece?.id ?? '-')}
+      own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)} apart loose={loose}
+      lead={lead ?? tr('Lo que expone y lo que publica o consume, contrato a contrato: para qué sirve cada operación, qué recibe y sus estados —lo que su contrato dice de cada respuesta, lo que responde su código y lo que vieron los runs—, y cada evento con lo que lleva y lo que se vio de él.')}
+      empty={<Missing how={tr('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo services.<nombre>.endpoints y relee el mapa; otra mensajería, bajo services.<nombre>.publishes y consumes.')}>{tr('Ni su código ni sus contratos le dan endpoints HTTP o eventos a {name}.', { name: node.name })}</Missing>} />
+  );
+}
+
+/**
+ * A module's contracts with the endpoints of its code, as its service's sheet shows them: each contract (what it is for,
+ * how a caller proves who it is, its operations and its events, each with what the code and the runs say), what its code
+ * exposes that no contract documents, and its contracts' operations no code has. Its contracts with nothing to match
+ * still show, with what they say.
+ */
+export function ModuleApi({ g, k, p, seen, flows, eps, own }: { g: Indexed; k: KnowledgeData; p: DocPiece; seen: Loaded<Seen>; flows?: FlowInfo[]; eps: MapNode[]; own: DocPiece[] }) {
+  const rows = moduleApi(eps, g.map.nodes.filter((n) => n.type === 'endpoint'), opsOf(k.pieces), new Set(own.map((c) => c.id)), forwardsOf(g));
+  const services = [...new Set(rows.flatMap((r) => (r.ep?.service ? [r.ep.service] : [])))];
+  const evs = eventsOf(k.pieces);
+  const write = href('docs', 'new', 'contract', p.id);
+  return (
+    <ApiView g={g} k={k} seen={seen} flows={flows} rows={rows} services={services} title={tr('Contratos')} write={write} own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)}
+      action={<a className="btn sm" href={write}><Plus />{tr('Crear contrato')}</a>}
+      lead={<>{tr('Lo que este módulo expone o consume, contrato a contrato: para qué sirve cada uno y cómo se identifica quien llama; cada operación, qué recibe, qué responde y qué errores da, con lo que dice su código y lo que vieron los runs.')}
+        {services.length > 0 && <>{' '}{tr('Su código está en')}{' '}{services.map((s, i) => <span key={s}>{i ? ', ' : ''}<a className="rowlink" href={href('map', s, 't', 'contracts')}>{g.nodes.get(s)?.name ?? s}</a></span>)}{tr(': en Mapa y servicios está el servicio entero.')}</>}</>}
+      empty={<>{tr('Ni su código expone endpoints ni lo documenta ningún contrato.')}{' '}<a className="rowlink" href={write}>{tr('Crear contrato')}</a></>} />
+  );
+}
+
+/**
+ * Endpoints grouped as a reader looks for them: by the contract that documents them (what the contract is for names the
+ * group), the rest by the resource of their path, and those that only forward to other services last. Each opens into
+ * its contract (what it is for, takes and answers, with what its code says under each part) and, apart, what the runs
+ * saw of it and where that strays from the contract. Nothing is left blank: what is not known says what brings it.
+ * `own`: contracts that show even with no endpoint, with their `events`.
+ */
+function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write, own = [], events, action, env, apart, loose = [] }: { env?: string; apart?: boolean; loose?: Array<Omit<Ev, 'contract'>>; g: Indexed; k?: KnowledgeData; seen: Loaded<Seen>; flows?: FlowInfo[]; rows: ApiRow[]; services: string[]; title: string; lead: ReactNode; empty: ReactNode; write: string; own?: DocPiece[]; events?: (c: DocPiece) => Ev[]; action?: ReactNode }) {
+  const shapes = useShapes(services);
+  const ops = k ? opsOf(k.pieces) : [];
   // What a route that only forwards reaches, each with its own contract: the endpoints its forwards name, else those of
   // the services under its prefix with its method (`GET /api/files/**` reaches every GET of file-service under /api/files).
   const reached = (r: ApiRow) => {
     if (!r.ep || !r.forward) return [];
-    const direct = reach(r.ep), path = String(r.ep.attrs?.path ?? ''), method = String(r.ep.attrs?.method ?? '');
+    const direct = reach(g, r.ep), path = String(r.ep.attrs?.path ?? ''), method = String(r.ep.attrs?.method ?? '');
     const list = direct.length || !path.endsWith('/**') ? direct : r.forward.flatMap((svc) => g.out(svc).filter((f) => f.p === 'exposes').map((f) => g.nodes.get(f.o))
       .filter((x): x is MapNode => Boolean(x) && String(x!.attrs?.path).startsWith(path.slice(0, -3)) && (method === 'ANY' || String(x!.attrs?.method) === method)));
     return list.map((x) => ({ ep: x, service: x.service ? g.nodes.get(x.service) : undefined, op: opOfEndpoint(x, ops) }));
   };
   // a forward is documented when all it reaches is
   const documented = (r: ApiRow) => Boolean(r.op) || (Boolean(r.forward) && reached(r).length > 0 && reached(r).every((x) => x.op));
-  const groups = groupApi(rows);
+  const grouped = groupApi(rows);
+  // a contract of its own that documents none of these endpoints still says what it is, after those that do
+  const groups = [...grouped, ...own.filter((c) => !grouped.some((x) => x.contract?.id === c.id)).map((c): ApiGroup => ({ key: `ctr ${c.id}`, kind: 'contract', contract: c, rows: [] }))];
   const o = useOpen();
   const [diff, setDiff] = useState(false);
   const seenOf = (r: ApiRow) => (r.ep ? seen.data?.endpoints[r.ep.id] : undefined);
-  const said = contractsText(ops, node.id);
-  const diffs = new Map(rows.map((r) => [r.key, diffsOf(r, seenOf(r), said)]));
+  const said = new Map(services.map((s) => [s, contractsText(ops, s)]));
+  const diffs = new Map(rows.map((r) => [r.key, diffsOf(r, seenOf(r), said.get(r.ep?.service ?? ''))]));
   const off = (r: ApiRow) => Boolean(r.drift) || Boolean(diffs.get(r.key)?.length);
   const nOff = rows.filter(off).length;
-  const piece = k?.pieces.find((p) => p.id === node.id);
-  const write = href('docs', 'new', 'contract', piece?.id ?? '-');
   const nSeen = rows.filter((r) => seenOf(r)).length;
+  const nEvents = (events ? groups.reduce((n, gr) => n + (gr.contract ? events(gr.contract).length : 0), 0) : 0) + loose.length;
   const shown = (list: ApiRow[]) => (diff ? list.filter(off) : list);
   return (
     <section className="panel" aria-labelledby="api-h">
       <header>
-        <h3 id="api-h">Endpoints</h3>
+        <h3 id="api-h">{title}</h3>
         <div className="meta">
-          <span>{k ? [plural(rows.filter((r) => r.ep).length, tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: rows.filter((r) => r.ep && documented(r)).length }), seen.data ? tr('{n} vistos en los runs', { n: nSeen }) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
+          <span>{k ? [plural(rows.filter((r) => r.ep).length, tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: rows.filter((r) => r.ep && documented(r)).length }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? (env ? tr('{n} vistos en {env}', { n: nSeen, env }) : tr('{n} vistos en los runs', { n: nSeen })) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
           {nOff > 0 && <button type="button" className="btn sm" aria-pressed={diff} onClick={() => setDiff((d) => !d)}>{tr('Solo diferencias ({n})', { n: nOff })}</button>}
-          <AllButton o={o} keys={rows.map((r) => r.key)} />
+          {rows.length > 0 && <AllButton o={o} keys={rows.map((r) => r.key)} />}
+          {action}
         </div>
       </header>
-      <p className="api-note">{tr('Cada endpoint con su contrato —para qué sirve, qué recibe, qué responde y sus errores—, lo que dice su código y, aparte, lo que vieron los runs.')}</p>
-      {seen.error && <p className="api-note err-ink">{tr('No se pudo leer lo que vieron los runs:')}{' '}{seen.error}</p>}
-      {!rows.length ? <div className="empty"><Missing how={tr('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo services.<nombre>.endpoints y relee el mapa.')}>{tr('El código no expone endpoints HTTP en {name}.', { name: node.name })}</Missing></div> : groups.map((gr) => {
-        const list = shown(gr.rows);
-        if (!list.length) return null;
+      <p className="api-note">{lead}</p>
+      {seen.error && <p className="api-note err-ink">{env ? tr('No se pudo leer lo que vio el interceptor de {env}:', { env }) : tr('No se pudo leer lo que vieron los runs:')}{' '}{seen.error}</p>}
+      {!groups.length && !loose.length ? <div className="empty">{empty}</div> : groups.map((gr) => {
+        const list = shown(gr.rows), evs = gr.contract && events ? events(gr.contract) : [];
+        if (!list.length && (diff || gr.rows.length)) return null;
         const c = gr.contract, auth = c && typeof c.fields.auth === 'string' ? c.fields.auth : '';
         const seenHere = gr.rows.filter((r) => seenOf(r)).length;
         return (
@@ -556,7 +673,7 @@ function ServiceApi({ g, node, k, seen, flows }: { g: Indexed; node: MapNode; k?
               <div className="api-group-t">
                 <h4 className={`ttl${gr.kind === 'resource' ? ' mono' : ''}`}>{c ? <a className="rowlink" href={href('docs', c.id)}><Braces />{c.title}</a> : gr.kind === 'forward' ? tr('Reenvía a otros servicios') : gr.prefix}</h4>
                 {c ? <Status state={c.status === 'deprecated' ? 'idle' : c.status === 'active' ? 'ok' : 'queue'}>{STATUS[c.status] ?? c.status}</Status> : gr.kind === 'resource' ? <Drift>{tr('Sin contrato')}</Drift> : null}
-                <span className="faint">{plural(gr.rows.length, tr('endpoint'), tr('endpoints'))}{seen.data ? ` · ${tr('{n} vistos en los runs', { n: seenHere })}` : ''}</span>
+                <span className="faint">{[gr.rows.length ? plural(gr.rows.length, tr('endpoint'), tr('endpoints')) : '', evs.length ? plural(evs.length, tr('evento'), tr('eventos')) : '', gr.rows.length && seen.data ? (env ? tr('{n} vistos en {env}', { n: seenHere, env }) : tr('{n} vistos en los runs', { n: seenHere })) : ''].filter(Boolean).join(' · ')}</span>
               </div>
               {c ? <p className="api-group-d"><Inline text={c.summary} /></p> : gr.kind === 'forward' ? <p className="api-group-d faint">{tr('Pasan las llamadas a otros servicios: el contrato de cada una es el de lo que alcanza, que se ve al abrirla.')}</p> : <p className="api-group-d faint">{tr('Ningún contrato los documenta todavía.')}</p>}
               {auth && <p className="api-group-auth" title={auth}><span className="faint">{tr('Autenticación:')}</span>{' '}<Inline text={auth} /></p>}
@@ -577,35 +694,24 @@ function ServiceApi({ g, node, k, seen, flows }: { g: Indexed; node: MapNode; k?
               return (
                 <Operation key={r.key} id={`ep-${slug(r.key)}`} method={r.method} path={r.path} summary={summary ?? forwardSays ?? undefined} seen={s} errors={r.op ? errorsOf(r.op.contract, r.op) : undefined} facts={facts}
                   chips={<>{r.drift === 'not-in-code' && <Drift>{tr('No está en el código')}</Drift>}{r.drift === 'no-contract' && <Drift>{tr('Sin contrato')}</Drift>}{d.length > 0 && <Drift title={tr('Lo que el código o los runs hacen y el contrato no dice')}>{plural(d.length, tr('diferencia'), tr('diferencias'))}</Drift>}</>}
-                  body={<EndpointBody r={r} seen={seen} diffs={d} write={write} reaches={reaches} to={to} shapes={shapes.data} />}
+                  body={<EndpointBody r={r} seen={seen} diffs={d} write={write} reaches={reaches} to={to} shapes={shapes} env={env} />}
                   open={o.has(r.key)} onToggle={() => o.toggle(r.key)} grouped={false} />
               );
             })}</div>
+            {evs.length > 0 && <ul className="evs">{evs.map((e, i) => <EventRow key={i} e={e} g={g} seen={seen.data} shapes={shapes} self={apart} apart={apart} />)}</ul>}
+            {!gr.rows.length && !evs.length && <p className="api-group-d faint">{tr('Todavía no declara operaciones ni eventos.')}</p>}
           </section>
         );
       })}
-    </section>
-  );
-}
-
-/** What it publishes and consumes: the contract's events for it, and what the code does that no contract declares. */
-function ServiceEvents({ g, node, k, seen }: { g: Indexed; node: MapNode; k?: KnowledgeData; seen?: Seen }) {
-  const shapes = useApi<Record<string, Shape>>(`/api/service-shapes?id=${encodeURIComponent(node.id)}`);
-  const evs = k ? eventsOf(k.pieces) : [];
-  const mine = evs.filter((e) => e.service === node.id);
-  const code = g.out(node.id).filter((f) => (f.p === 'publishes' || f.p === 'consumes') && !mine.some((e) => e.direction === f.p && `topic:${e.topic}` === f.o));
-  const rows = [...mine.map((e, i) => ({ key: `c${i}`, e, off: false })), ...code.map((f) => ({ key: f.p + f.o, e: { topic: g.nodes.get(f.o)?.name ?? f.o.replace(/^topic:/, ''), direction: f.p, service: node.id }, off: Boolean(k) }))];
-  return (
-    <section className="panel" aria-labelledby="ev-h">
-      <header><h3 id="ev-h">{tr('Eventos')}</h3><div className="meta">{k ? tr('{length} en contratos', { length: mine.length }) : tr('Leyendo los contratos…')}</div></header>
-      <Lead>{tr('Lo que publica y lo que consume, cada tema con su contrato: para qué es, qué lleva y por qué clave va, con lo que dice su código debajo de cada cosa; aparte, lo que vieron los runs.')}</Lead>
-      {!rows.length && <div className="empty"><Missing how={tr('Laru lee Kafka del código; otra mensajería se declara en laru.yaml bajo services.<nombre>.publishes y consumes.')}>{tr('Ni el código ni sus contratos le dan eventos.')}</Missing></div>}
-      {(['publishes', 'consumes'] as const).map((d) => rows.some((r) => r.e.direction === d) && (
-        <section key={d} className="link-group" aria-label={DIRECTION[d]}>
-          <h4>{DIRECTION[d]} <span className="faint">{plural(rows.filter((r) => r.e.direction === d).length, tr('tema@@Kafka'), tr('temas@@Kafka'))}</span></h4>
-          <ul className="evs">{rows.filter((r) => r.e.direction === d).map((r) => <EventRow key={r.key} e={r.e} g={g} seen={seen} self apart unlisted={r.off} shapes={shapes.data} />)}</ul>
+      {loose.length > 0 && !diff && (
+        <section className="api-group resource" aria-label={tr('Eventos sin contrato')}>
+          <header className="api-group-h">
+            <div className="api-group-t"><h4 className="ttl">{tr('Eventos sin contrato')}</h4><Drift>{tr('Sin contrato')}</Drift><span className="faint">{plural(loose.length, tr('evento'), tr('eventos'))}</span></div>
+            <p className="api-group-d faint">{tr('Lo que su código publica o consume y ningún contrato declara.')}</p>
+          </header>
+          <ul className="evs">{loose.map((e) => <EventRow key={e.direction + e.topic} e={e} g={g} seen={seen.data} shapes={shapes} self apart unlisted={Boolean(k)} />)}</ul>
         </section>
-      ))}
+      )}
     </section>
   );
 }
@@ -650,13 +756,10 @@ function MockedFrom({ g, node, k, seen }: { g: Indexed; node: MapNode; k?: Knowl
           <div className="body mock-of">
             {m.envs.map((e) => <p key={e.env}><a className="rowlink mono" href={href('envs', e.env)}>{e.env}</a>{tr(': modo')}{' '}<b>{MOCK_MODE[e.mode]?.label ?? e.mode}</b> <span className="faint">({e.mode})</span>. {MOCK_MODE[e.mode]?.hint}</p>)}
             <p>{tr('Responde desde')}{' '}<span className="mono">{m.dir}/</span>{m.files.length ? <>: {m.files.map((f) => <code key={f} className="file">{f}</code>)}</> : <span className="err-ink">{tr(', que no existe o está vacía.')}</span>}</p>
-            {m.error && <p className="err-ink mono">{m.error}</p>}
-            {!m.operations && !m.error && <p className="faint">{tr('Sin fichero OpenAPI:')}{' '}{m.envs.some((e) => e.mode === 'script') ? tr('lo que responde está escrito en su guion.') : tr('responde con lo grabado.')}</p>}
+            {!m.operations && !m.sources?.length && !m.error && <p className="faint">{tr('Sin fichero OpenAPI:')}{' '}{m.envs.some((e) => e.mode === 'script') ? tr('lo que responde está escrito en su guion.') : tr('responde con lo grabado.')}</p>}
           </div>
         )}
-        {m?.operations && (
-          <div className="ops">{m.operations.map((x) => { const key = `${x.method} ${x.path}`; return <Operation key={key} id={`mock-${slug(key)}`} method={x.method} path={x.path} summary={x.summary} mock={x} open={o.has(key)} onToggle={() => o.toggle(key)} />; })}</div>
-        )}
+        {m && <MockContractView m={m} o={o} />}
       </section>
       <section className="panel" aria-labelledby="mock-seen-h" style={{ marginTop: 16 }}>
         <header><h3 id="mock-seen-h">{tr('Datos reales')}</h3><div className="meta"><Origin of="observed" />{' '}{tr('lo que vieron los runs')}</div></header>

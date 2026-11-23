@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { createMasker } from '../../trace/src/mask.ts';
 import { loadMock, type MockRequest } from '../tap/mocks.ts';
-import { mockOperations } from '../src/rules.ts';
+import { mockAbout, mockOperations } from '../src/rules.ts';
 
 const openapi = parse(readFileSync(join(import.meta.dirname, 'fixtures', 'partner', 'openapi.yaml'), 'utf8'));
 const req = (method: string, path: string, body?: unknown, query = ''): MockRequest => ({ method, path, query, headers: { 'content-type': 'application/json' }, body: Buffer.from(body === undefined ? '' : JSON.stringify(body)) });
@@ -95,4 +95,11 @@ test('mockOperations: what an external is mocked from, with the examples the moc
     { method: 'POST', path: '/v1/refunds', summary: undefined, request: '{"payment_intent":"string","amount":1,"reason":"duplicate"}', responses: [{ status: '201', description: undefined, example: '{"id":"re_123","status":"pending"}' }, { status: '409', description: 'already refunded', example: undefined }] },
     { method: 'GET', path: '/v1/refunds/{id}', summary: undefined, request: undefined, responses: [{ status: '200', description: undefined, example: '{"id":"re_123","amount":100,"status":"pending"}' }] },
   ]);
+});
+
+test('mockAbout: what a mock says it does, from the comments that open its mock.yaml and its script', () => {
+  const yaml = { file: 'mock.yaml', text: '# clamd answered by the tap.\n# Saves a GiB of memory.\nmode: script\n' };
+  const script = { file: 'script.ts', text: '/**\n * clamd over TCP: PING, VERSION\n * and INSTREAM.\n */\nexport function tcp() {}\n' };
+  assert.equal(mockAbout([yaml, script]), 'clamd answered by the tap. Saves a GiB of memory.\n\nclamd over TCP: PING, VERSION and INSTREAM.');
+  assert.equal(mockAbout([{ file: 'openapi.yaml', text: '# an OpenAPI file says it in its operations\nopenapi: 3.0.0' }, { file: 'script.ts', text: 'export const x = 1;' }]), undefined, 'only a mock.yaml and a script speak for the mock');
 });

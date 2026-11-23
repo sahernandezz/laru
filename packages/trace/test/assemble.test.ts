@@ -180,6 +180,36 @@ test('the default evidence fits its budget and says what it left out', () => {
   assert.match(summarize(run, traces, { flow: 'subir-fichero-limpio', step: 2 }), /step 2\/2 «Subir» failed/);
 });
 
+test('a play fails at its first unexpected step: one that only failed a known deviation (`// app:`) comes after', () => {
+  const x = input();
+  x.events = [
+    { e: 'test-begin', t: T, test: 'a', title: 'subir fichero', file: 'x.spec.ts', story: true },
+    { e: 'step-end', t: T + 1000, test: 'a', title: 'Abrir', t0: T, status: 'failed', error: 'soft: falta «Pendiente»', known: true },
+    { e: 'step-end', t: T + 3000, test: 'a', title: 'Subir', t0: T + 1000, status: 'failed', error: 'expect(…).toHaveText("Limpio") — recibido «Error»' },
+    { e: 'test-end', t: T + 3200, test: 'a', status: 'failed', durationMs: 3200, error: 'boom' },
+  ];
+  const [t] = assemble(x).traces;
+  assert.deepEqual(t.steps.map((s) => [s.n, s.status, s.known]), [[1, 'failed', true], [2, 'failed', undefined]]);
+  assert.deepEqual([t.failure?.step, t.failure?.message], [2, 'expect(…).toHaveText("Limpio") — recibido «Error»']);
+  // with nothing but known deviations, the first of them, as before
+  x.events = x.events.filter((e) => !(e.e === 'step-end' && e.title === 'Subir'));
+  assert.equal(assemble(x).traces[0].failure?.step, 1);
+});
+
+test('with Variantes, each play says how it went on its own line, and the drill-down names its variant', () => {
+  const [failed] = assemble(input()).traces;
+  const ok = { ...failed, test: `${failed.test} · PDF`, variant: 'PDF', status: 'passed' as const, failure: undefined };
+  const bad = { ...failed, test: `${failed.test} · Imagen`, variant: 'Imagen' };
+  const run: RunInfo = { id: '13', env: 'local', ephemeral: false, flows: ['subir-fichero-limpio'], phase: 'done', status: 'failed', startedAt: '', pid: 1, results: { 'subir-fichero-limpio': { status: 'failed' } } };
+  const text = summarize(run, [ok, bad]);
+  assert.match(text, /✓ subir-fichero-limpio · PDF /);
+  assert.match(text, /✕ subir-fichero-limpio · Imagen failed at step 2\/2 «Subir»/);
+  assert.match(text, /next: run_evidence\(\{run:"13", flow:"subir-fichero-limpio", variant:"Imagen", step:2\}\)/);
+  assert.match(summarize(run, [ok, bad], { flow: 'subir-fichero-limpio', variant: 'Imagen', step: 2 }), /step 2\/2 «Subir» failed/, 'the variant asked, not the first');
+  const known = { ...bad, test: `${failed.test} · Conocida`, variant: 'Conocida', failure: { ...bad.failure!, known: 2, unexpected: 0 } };
+  assert.match(summarize(run, [known]), /✓ subir-fichero-limpio · Conocida .*2 known deviations/, 'green with its known deviations, as the run counts it');
+});
+
 test('a request an injected abort left unanswered is not ok; a delayed tcp exchange, with no status either, is', () => {
   const x = input();
   x.traffic.push(

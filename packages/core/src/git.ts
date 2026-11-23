@@ -4,10 +4,10 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-/** `env` is merged over the defaults: a folder project's shadow index (folder.ts) comes in through it. */
-export async function git(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
+/** `env` is merged over the defaults: a folder project's shadow index (folder.ts) comes in through it. `raw` keeps the trailing blanks (a patch's last line may be one). */
+export async function git(cwd: string, args: string[], env?: Record<string, string>, o: { raw?: boolean } = {}): Promise<string> {
   const { stdout } = await run('git', args, { cwd, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env } });
-  return stdout.trimEnd();
+  return o.raw ? stdout : stdout.trimEnd();
 }
 
 export const tryGit = (cwd: string, args: string[], env?: Record<string, string>): Promise<string | null> => git(cwd, args, env).catch(() => null);

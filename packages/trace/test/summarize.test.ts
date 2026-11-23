@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { endpointMatcher } from '../src/assemble.ts';
-import { flowLast, hopWhat, seenIn } from '../src/summarize.ts';
-import type { Exchange, Trace } from '../src/trace.ts';
+import { flowLast, hopWhat, seenIn, seenInJournal, pulseOf } from '../src/summarize.ts';
+import type { Exchange, Trace, TrafficRecord } from '../src/trace.ts';
 
 const ex = (id: string, from: string, to: string, step: number | undefined, extra: Partial<Exchange> = {}): Exchange =>
   ({ id, kind: 'http', from, to, t0: 0, label: `${extra.method ?? 'GET'} ${extra.path ?? '/'}`, ok: true, origin: 'observed', step, method: 'GET', path: '/', ...extra });
@@ -29,11 +29,11 @@ test('flowLast: the failing hop by name, endpoints matched at read time, setup l
     // what the trace stored wins: this path matches nothing now
     ex('pre', 'runner', 'api-gateway', 2, { method: 'POST', path: '/api/v0/login', endpoint: 'ep:api-gateway:POST /api/auth/login' }),
   ], { status: 'failed', failure: { step: 4, message: 'boom', exchange: 'role' } });
-  const cases = [trace([], { story: false, test: 'Un USER no entra', status: 'failed', participants: [{ id: 'file-service', name: 'file-service', type: 'service', node: 'svc:file-service' }] })];
-  const last = flowLast(story, cases, match);
+  const variants = [trace([], { test: 'historia · Un USER', variant: 'Un USER', status: 'failed', participants: [{ id: 'file-service', name: 'file-service', type: 'service', node: 'svc:file-service' }] })];
+  const last = flowLast(story, variants, match);
   assert.deepEqual(last.failure, { step: 4, message: 'boom', hop: { from: 'Prueba', to: 'api-gateway', what: 'PUT /api/admin/users/{userId}/role', status: 400, error: undefined } });
-  assert.deepEqual(last.cases, [{ test: 'Un USER no entra', status: 'failed' }]);
-  assert.deepEqual(last.nodes, ['svc:api-gateway', 'ds:postgres', 'svc:file-service'], 'a case touches nodes the story does not');
+  assert.deepEqual(last.variants, [{ name: 'Un USER', status: 'failed' }], 'each variant with how it went (the story here has no variant name)');
+  assert.deepEqual(last.nodes, ['svc:api-gateway', 'ds:postgres', 'svc:file-service'], 'a variant touches nodes the story does not');
   assert.deepEqual(last.endpoints, [
     { id: 'ep:api-gateway:POST /api/auth/login', steps: [3, 2], ok: false },
     { id: 'ep:api-gateway:PUT /api/admin/users/{userId}/role', steps: [4], ok: false },
@@ -76,4 +76,55 @@ test('seenIn: statuses and counts per endpoint, the newest example with a body, 
   assert.deepEqual(seen.topics['user.created'], { count: 1, run: '42', at: 'T42', flows: ['administrar-usuarios'], publishers: ['api-gateway'], consumers: ['file-service'], sample: seen.topics['user.created'].sample });
   assert.equal(seen.topics['user.created'].sample?.req?.text, '{}');
   assert.deepEqual(seen.targets.clamav, { count: 1, run: '42', at: 'T42', kinds: ['tcp'], mock: 'hit', drift: [] });
+});
+
+test('seenInJournal: one env\'s interceptor, said as the runs\' seen — by endpoint of the map, the newest example of each status, how long it took; what reached none apart', () => {
+  const match = endpointMatcher([
+    { id: 'ep:file-service:GET /api/files/folders/{folderId}', type: 'endpoint', service: 'svc:file-service', attrs: { method: 'GET', path: '/api/files/folders/{folderId}' } },
+    { id: 'ep:file-service:GET /api/files/stats', type: 'endpoint', service: 'svc:file-service', attrs: { method: 'GET', path: '/api/files/stats' } },
+  ] as never);
+  let n = 0;
+  const r = (path: string, status: number | undefined, ms: number, extra: Partial<TrafficRecord> = {}): TrafficRecord => ({ v: 1, id: `r${++n}`, kind: 'http', t0: 1000 * n, t1: 1000 * n + ms, from: '10.0.0.5', svc: 'file-service', port: 8081, method: 'GET', path, status, ...extra });
+  const out = seenInJournal([
+    r('/api/files/folders/a1', 200, 10, { res: { bytes: 2, text: '[]' } }),
+    r('/api/files/folders/b2', 200, 30),
+    r('/api/files/folders/c3', 404, 5),
+    r('/api/files/stats', undefined, 50, { error: 'ECONNRESET' }),
+    r('/api/files/zz', 200, 7),
+    { v: 1, id: 'p1', kind: 'pg', t0: 9e3, from: 'x', svc: 'file-service', port: 5432 },
+  ], 'local', match);
+  const folders = out.endpoints['ep:file-service:GET /api/files/folders/{folderId}'];
+  assert.deepEqual([folders.count, folders.statuses, folders.p50], [3, { 200: 2, 404: 1 }, 10]);
+  assert.equal(folders.samples['200'].path, '/api/files/folders/a1', 'the newest example that says something wins over a newer one with no body');
+  assert.deepEqual([folders.samples['404'].env, folders.samples['404'].t, folders.samples['404'].run], ['local', 3000, ''], 'an example says its env and its time, and no run');
+  assert.deepEqual([folders.lastAt, folders.at], [3000, new Date(3000).toISOString()]);
+  assert.deepEqual(out.endpoints['ep:file-service:GET /api/files/stats'].statuses, { error: 1 }, 'a call that got no answer');
+  assert.deepEqual(out.other.map((o) => [o.method ?? o.kind, o.path, o.count, o.statuses]), [['GET', '/api/files/zz', 1, { 200: 1 }], ['pg', ':5432', 1, { '—': 1 }]], 'what reached no endpoint, by method and path');
+});
+
+test('flowLast: with Variantes, the first that failed says where and which, though the first passed', () => {
+  const a = trace([ex('ok', 'browser', 'api-gateway', 1, { method: 'POST', path: '/api/auth/login' })], { test: 'historia · ADMIN', variant: 'ADMIN' });
+  const b = trace([ex('bad', 'browser', 'api-gateway', 2, { method: 'GET', path: '/api/admin/users', status: 403, ok: false })], { test: 'historia · USER', variant: 'USER', status: 'failed', failure: { step: 2, message: 'no ve la lista', exchange: 'bad' } });
+  const last = flowLast(a, [b], match);
+  assert.deepEqual(last.failure, { step: 2, message: 'no ve la lista', variant: 'USER', hop: { from: 'Navegador', to: 'api-gateway', what: 'GET /api/admin/users', status: 403, error: undefined } });
+  assert.deepEqual(last.variants, [{ name: 'ADMIN', status: 'passed' }, { name: 'USER', status: 'failed' }]);
+  const green = { ...b, failure: { ...b.failure!, known: 1, unexpected: 0 } };
+  assert.deepEqual(flowLast(a, [green], match).variants, [{ name: 'ADMIN', status: 'passed' }, { name: 'USER', status: 'passed' }], 'one that only failed its known deviations passed, as the run counts it');
+  assert.deepEqual(last.endpoints.map((e) => [e.id, e.ok]), [['ep:api-gateway:POST /api/auth/login', true], ['ep:api-gateway:GET /api/admin/users', false]], 'the endpoints every variant reached');
+});
+
+test('pulseOf: each service of an env, what reached it in the last hour in twelve slices, its errors, and its newest whenever it was', () => {
+  const now = 10 * 3_600_000, min = 60_000;
+  const p = pulseOf([
+    { svc: 'file-service', t0: now - 2 * min, kind: 'http', status: 200 },
+    { svc: 'file-service', t0: now - 3 * min, kind: 'http', status: 503 },
+    { svc: 'file-service', t0: now - 59 * min, kind: 'http' }, // asked and never answered
+    { svc: 'postgres', t0: now - 30 * min, kind: 'pg', error: 'reset' },
+    { svc: 'minio', t0: now - 3 * 3_600_000, kind: 'http', status: 200 }, // hours ago: its newest, not its hour
+  ], now);
+  assert.deepEqual([p['file-service'].n, p['file-service'].errors, p['file-service'].lastAt], [3, 2, now - 2 * min]);
+  assert.equal(p['file-service'].buckets.length, 12);
+  assert.deepEqual([p['file-service'].buckets[0], p['file-service'].buckets[11]], [1, 2], 'the hour from its start, five minutes a slice');
+  assert.deepEqual([p.postgres.n, p.postgres.errors], [1, 1]);
+  assert.deepEqual([p.minio.n, p.minio.lastAt], [0, now - 3 * 3_600_000]);
 });

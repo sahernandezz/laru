@@ -875,3 +875,12 @@ export async function upStoppingOffered(ws: Workspace, opts: UpOptions): Promise
     return { ...(await up(ws, opts)), stopped: offer.env };
   }
 }
+
+const FRONT = /^(frontend|front|web|ui|portal|app|site|www)$/;
+/** Where a person (or a phone) starts: the address of the front they chose, else the env's web front, else its first HTTP service. */
+export async function entranceOf(ws: Workspace, env: string, chosen?: string): Promise<string> {
+  const http = (await status(ws, env)).addresses.filter((a) => /^https?:/.test(a.url));
+  const front = (chosen ? http.find((a) => a.service === chosen) : undefined) ?? http.find((a) => FRONT.test(a.service)) ?? http[0];
+  if (!front) throw new Error(`${env} has no HTTP address to open`);
+  return front.url;
+}

@@ -63,7 +63,7 @@ function lastTraces(ws: Workspace, idx: RunIndexRow[]): TraceLike[] {
   return [...last.values()].flatMap((r) => {
     const run = String((r.status === 'cached' ? read(join(stateDir(ws), 'runs', r.run, 'run.json'))?.results?.[r.flow]?.cachedFrom : undefined) ?? r.run);
     const dir = join(stateDir(ws), 'runs', run, 'flows', r.flow), story = read(join(dir, 'trace.json')) as TraceLike | undefined;
-    return [...(story ? [story] : []), ...((read(join(dir, 'cases.json')) ?? []) as TraceLike[])].map((t) => ({ ...t, flow: r.flow, run }));
+    return [...(story ? [story] : []), ...((read(join(dir, 'variants.json')) ?? []) as TraceLike[])].map((t) => ({ ...t, flow: r.flow, run }));
   });
 }
 
@@ -202,7 +202,7 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
     const last = idx.filter((r) => r.flow === slug && (r.status === 'passed' || r.status === 'failed')).at(-1);
     const dir = last && join(stateDir(ws), 'runs', last.run, 'flows', slug);
     const failing = new Set<string>();
-    for (const f of ['trace.json', 'cases.json']) {
+    for (const f of ['trace.json', 'variants.json']) {
       if (!dir || !existsSync(join(dir, f))) continue;
       const t = JSON.parse(readFileSync(join(dir, f), 'utf8')) as { test?: string; status?: string; steps?: Array<{ title: string; status: string }> } | Array<{ test: string; status: string }>;
       for (const x of Array.isArray(t) ? t : [t]) { if (x.status === 'failed' && 'test' in x && x.test) failing.add(x.test); for (const st of ('steps' in x ? x.steps ?? [] : [])) if (st.status === 'failed') failing.add(st.title); }

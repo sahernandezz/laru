@@ -29,6 +29,11 @@ interface Fixtures {
   observed: Observed;
   /** the scenario the flow starts from (its `scenario:`), applied right before it: who can sign in */
   given: Given;
+  /**
+   * the variant this play of the story is (a row of the flow's Variantes): its name, and its Datos as `data.<key>`, so
+   * the one story fills its forms and checks its outcome with them. A flow with no Variantes plays once, with no name.
+   */
+  variant: Variant;
   /** what the env's mailbox received since this test began: a check on the mail the app sends */
   mail: Mail;
   /** the same, for the texts the app sends */
@@ -269,6 +274,10 @@ const screens = JSON.parse(process.env.KS_FLOW_SCREENS_JSON ?? '{}') as Record<s
  * name of the spec that called it as a `spec` annotation, read from the call's stack while the spec loads.
  */
 const callerSpec = () => new Error().stack?.match(/([\w.-]+)\.spec\.ts:\d+/)?.[1];
+/** A variant of a flow: its name and its data, as the runner hands over the flow's Variantes (its scenario, when it has one of its own, is applied before it and is what `given` says). */
+export interface Variant { name: string; data: Record<string, string>; scenario?: string }
+/** Each flow's variants, keyed by its spec's name (KS_VARIANTS_JSON, from the runner). */
+const VARIANTS = JSON.parse(process.env.KS_VARIANTS_JSON ?? '{}') as Record<string, Variant[]>;
 const specAnnotation = () => { const spec = callerSpec(); return spec ? [{ type: 'spec', description: spec }] : []; };
 /** The flow a test belongs to: its spec's name. */
 const specOf = (info: TestInfo) => info.annotations.find((a) => a.type === 'spec')?.description ?? (info.file.split('/').pop() ?? '').replace(/\.spec\.ts$/, '');
@@ -380,6 +389,10 @@ export const test = base.extend<Fixtures>({
   sms: async ({}, use) => {
     await use(mailbox(Date.now()).sms);
   },
+  variant: async ({}, use, info) => {
+    const name = info.annotations.find((a) => a.type === 'variant')?.description;
+    await use(VARIANTS[specOf(info)]?.find((v) => v.name === name) ?? { name: '', data: {} });
+  },
   given: async ({}, use) => {
     const g = JSON.parse(process.env.KS_SCENARIO_JSON ?? '{"identities":[]}') as { scenario?: string; identities: Identity[] };
     await use({ ...g, identity: (name) => {
@@ -399,9 +412,15 @@ export const test = base.extend<Fixtures>({
   },
 });
 
-/** The recorded journey of a flow, tagged @story: the config's story project records its video. */
+/**
+ * The recorded journey of a flow, tagged @story: the config's story project records its video. A flow with Variantes
+ * plays it once for each, whole, as a test of its own (`<title> · <variant>`) with its own video and result; `variant`
+ * says which.
+ */
 export function story(title: string, fn: Parameters<typeof test>[2]) {
-  test(title, { tag: '@story', annotation: specAnnotation() }, fn);
+  const spec = specAnnotation(), variants = VARIANTS[String(spec[0]?.description)] ?? [];
+  if (!variants.length) { test(title, { tag: '@story', annotation: spec }, fn); return; }
+  for (const v of variants) test(`${title} · ${v.name}`, { tag: '@story', annotation: [...spec, { type: 'variant', description: v.name }] }, fn);
 }
 
 /**

@@ -3,6 +3,13 @@
  * reader (the shell's menu, the screen) gets the same route in the same render. An address that moved is put right
  * before anything is drawn — replaced, not pushed, so Back does not bounce off it — and no screen ever shows on the old
  * one only to jump to the new one.
+ *
+ * What Back walks through: a place is a step of the history (a screen, a thing on it, a section of its sheet — `…/t/<tab>`
+ * on the map, in «Proyectos» and in the documentation —, a test of a flow); a way of showing it (Secuencia or Mapa, a
+ * stop of «Paso a paso», a list's filters) replaces the address, so it survives a reload and a link without being a step.
+ * A form saved or a thing deleted replaces its address too (Back never returns to either), and closing something goes
+ * back when it was opened from the step before (leaveFor). SCREENS is every screen App draws; test/route.test.ts holds
+ * every address written in the web to it.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -30,6 +37,29 @@ const current = () => (route ??= fixed());
 const subs = new Set<() => void>();
 const sync = () => { const now = fixed(); if (now.join('/') !== current().join('/')) { route = now; subs.forEach((f) => f()); } };
 if (typeof window !== 'undefined') { addEventListener('hashchange', sync); addEventListener('popstate', sync); }
+// The desktop app has no browser around it to follow a mouse's back and forward buttons: they are followed here
+if (typeof window !== 'undefined' && /\bElectron\//.test(navigator.userAgent)) addEventListener('mouseup', (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); history.go(e.button === 3 ? -1 : 1); } });
+
+/** Every screen App draws, by the first part of its address (`#/<screen>/…`); any other shows «No existe la pantalla». */
+export const SCREENS = ['overview', 'mocks', 'queues', 'mail', 'storage', 'repos', 'docs', 'standard', 'diagrams', 'flows', 'envs', 'data', 'flowdata', 'runs', 'live', 'scenarios', 'vars', 'settings', 'files', 'theme', 'language', 'map', 'studio'] as const;
+
+/**
+ * The page's history as the Navigation API tells it (Chromium, and so the desktop app): whether there is a step of
+ * Laru's to go back or forward to, and which. Undefined where the API is missing: there the browser's own buttons serve.
+ */
+type PageHistory = EventTarget & { canGoBack: boolean; canGoForward: boolean; currentEntry: { index: number } | null; entries(): Array<{ url: string | null }> };
+export const pageHistory = (): PageHistory | undefined => (globalThis as { navigation?: PageHistory }).navigation;
+
+/**
+ * Leaves for `to`, an address of this page: back in the history when it is the step before this one (a studio closed
+ * goes back to where it was opened, a sheet closed to its map), so Back from there does not walk into it again; else
+ * forward to it, a step of its own.
+ */
+export function leaveFor(to: string) {
+  const h = pageHistory(), i = h?.currentEntry?.index ?? 0;
+  if (h && i > 0 && h.entries()[i - 1]?.url === `${location.origin}${location.pathname}${location.search}${to}`) history.back();
+  else location.hash = to;
+}
 /** Rules that need what the page has loaded (the map knows where an endpoint lives): added when it is there. */
 export function addRouteFix(f: Fix) { fixes = [...fixes, f]; sync(); return () => { fixes = fixes.filter((x) => x !== f); }; }
 
@@ -104,27 +134,31 @@ export const stopSuffix = (hash: string) => withStop('', stopIn(hash));
 
 /** Services, stores and externals are documented on the map; everything else in the documentation. */
 const ON_MAP = /^(svc|ds|ext):/;
-export const pageOf = (id: string) => (ON_MAP.test(id) ? href('map', id) : href('docs', id));
+/** A piece's page: a service, store or external on its map sheet, a project in «Proyectos», the rest in the documentation. */
+export const pageOf = (id: string) => (ON_MAP.test(id) ? href('map', id) : id.startsWith('repo:') ? href('repos', id.slice(5)) : href('docs', id));
 
 /**
- * Where an address that moved lives now, or null. Services and their map share «Mapa y servicios»; a service, store or external is documented on its map sheet (its edit form stays in docs).
+ * Where an address that moved lives now, or null. Services and their map share «Mapa y servicios»; a service, store or external is documented on its map sheet, and a project in «Proyectos» (their edit forms stay in docs); a service's endpoints and events are its «Contratos».
  */
 export function moved(parts: string[]): string | null {
   const [screen, id] = parts;
   if (screen === 'services') return id ? href('map', `svc:${id}`) : href('map');
   if (screen === 'findings' || (screen === 'flows' && id)) return href('docs');
   if (screen === 'docs' && parts.length === 2 && ON_MAP.test(id)) return href('map', id);
+  if (screen === 'docs' && parts.length === 2 && id?.startsWith('repo:')) return href('repos', id.slice(5));
+  // a service's endpoints and its events are one tab, its contracts
+  if (screen === 'map' && parts[2] === 't' && (parts[3] === 'endpoints' || parts[3] === 'events')) return href('map', id, 't', 'contracts');
   return null;
 }
 
 /**
- * Where a flow's last run failed, in an address that says which test: the flow on the map, with the case that failed
- * when the story did not. Nothing when it did not fail.
+ * Where a flow's last run failed, in an address that says which play: the flow on the map, on the variant that failed
+ * when it has Variantes. Nothing when it did not fail.
  */
-export function whereFailed(f: { id: string; last: { status: string; failure?: unknown; cases: Array<{ test: string; status: string }> } | null }): string | undefined {
+export function whereFailed(f: { id: string; last: { status: string; failure?: { variant?: string }; variants: Array<{ name: string; status: string }> } | null }): string | undefined {
   if (f.last?.status !== 'failed') return undefined;
-  const c = f.last.failure ? undefined : f.last.cases.find((x) => x.status === 'failed');
-  return href('docs', f.id, 'map', ...(c ? [c.test] : []));
+  const v = f.last.failure?.variant ?? f.last.variants.find((x) => x.status === 'failed')?.name;
+  return href('docs', f.id, 'map', ...(v ? [v] : []));
 }
 
 

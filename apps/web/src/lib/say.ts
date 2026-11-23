@@ -220,7 +220,24 @@ function sayAct(a: Act, ctx: SayCtx): string {
 }
 
 /** What an act went through: services, writes by store, objects, topics and who consumed them, notices, failures. */
-export function actSummary(a: Act, ctx: SayCtx): string {
+/** An act's summary in its parts, for a card that shows each its way: whom it went through, what it stored, sent, published and brought to the browser, and how many failed. */
+/** A name Laru quotes, a request (its method and path) and a bare path, in a sentence. */
+const SAID = /(«[^»]+»)|\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (\/[\w\-./{}:%]*[\w\-/{}])|(?<![\w/])(\/[\w\-./{}:%]*[\w\-/{}])/g;
+export interface SaidPart { text: string; kind?: 'name' | 'path'; method?: string }
+/** A sentence in its parts, to colour each: a name between «» (kept with them), a request (`method` and its path), a bare path, plain text between. */
+export function saidParts(text: string): SaidPart[] {
+  const out: SaidPart[] = [];
+  let at = 0;
+  for (const m of text.matchAll(SAID)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index) });
+    out.push(m[1] ? { text: m[1], kind: 'name' } : m[2] ? { text: m[3], kind: 'path', method: m[2] } : { text: m[4], kind: 'path' });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
+
+export function actFacts(a: Act, ctx: SayCtx): { services: string[]; said: string[]; bad: number } {
   // in the order the chain reaches them: a request before its forward even when both span the same milliseconds, then by time
   const depth = new Map<string, number>();
   const mine = ctx.trace.exchanges.filter((e) => ctx.chain.actOf.get(e.id) === a.id);
@@ -250,14 +267,24 @@ export function actSummary(a: Act, ctx: SayCtx): string {
     const rows = list(ins.map(([w, n], i) => (i ? tr('{n} de «{ent}»', { n, ent: w.slice(7) }) : n === 1 ? tr('1 fila de «{ent}»', { ent: w.slice(7) }) : tr('{n} filas de «{ent}»', { n, ent: w.slice(7) }))));
     return [...m].flatMap(([w, n]) => (!w.startsWith('insert:') ? [`${VERB[w]} ${n}`] : w === ins[0][0] ? [`${VERB.insert} ${rows}`] : [])).join(', ');
   };
-  const bad = mine.filter((e) => !e.ok).length;
-  return [
-    services.size ? tr('Recorre {list}', { list: list([...services]) }) : '',
-    ...[...writes].map(([s, m]) => `${s}: ${counts(m)}`), ...[...objects].map(([s, m]) => `${s}: ${counts(m)}`),
-    topics.size ? tr('publica {topics}', { topics: [...topics].map(([t, c]) => `${t}${c.size ? ` (→ ${[...c].join(', ')})` : ''}`).join(', ') }) : '',
-    notices.size ? tr('llega al navegador: {join}', { join: [...notices].join(', ') }) : '',
-    bad === 1 ? tr('1 fallo') : tr('{bad} fallos', { bad }),
-  ].filter(Boolean).join(' · ');
+  return {
+    services: [...services],
+    said: [
+      ...[...writes].map(([s, m]) => `${s}: ${counts(m)}`), ...[...objects].map(([s, m]) => `${s}: ${counts(m)}`),
+      topics.size ? tr('publica {topics}', { topics: [...topics].map(([t, c]) => `${t}${c.size ? ` (→ ${[...c].join(', ')})` : ''}`).join(', ') }) : '',
+      notices.size ? tr('llega al navegador: {join}', { join: [...notices].join(', ') }) : '',
+    ].filter(Boolean),
+    bad: mine.filter((e) => !e.ok).length,
+  };
+}
+
+/** «1 fallo», «0 fallos». */
+export const failCount = (n: number) => (n === 1 ? tr('1 fallo') : tr('{bad} fallos', { bad: n }));
+
+/** An act's summary in a line: «Recorre frontend y api-gateway · postgres: guarda 1 fila de «Usuario» · 0 fallos». */
+export function actSummary(a: Act, ctx: SayCtx): string {
+  const f = actFacts(a, ctx);
+  return [f.services.length ? tr('Recorre {list}', { list: list(f.services) }) : '', ...f.said, failCount(f.bad)].filter(Boolean).join(' · ');
 }
 
 // ---- rows ----

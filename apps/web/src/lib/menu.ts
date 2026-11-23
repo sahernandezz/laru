@@ -51,7 +51,7 @@ const KIND_OF_CODE: Record<string, string> = { interfaces: 'contract', data: 'da
 export function docsTab(p: Pick<DocPiece, 'type'>, asked?: string): string | undefined {
   if (p.type === 'module' && asked && KIND_OF_CODE[asked]) return `p-${KIND_OF_CODE[asked]}`;
   if (asked === 'env') return 'live';
-  if ((p.type === 'application' && (asked === 'built' || asked === 'gov' || asked === 'rel')) || (p.type === 'module' && asked === 'built')) return undefined;
+  if ((p.type === 'application' && (asked === 'built' || asked === 'gov' || asked === 'rel' || asked === 'doc')) || (p.type === 'module' && (asked === 'built' || asked === 'doc'))) return undefined;
   return asked;
 }
 

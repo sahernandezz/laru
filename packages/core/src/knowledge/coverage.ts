@@ -23,11 +23,11 @@ export interface ConventionResult { id: string; checked: number; violations: Arr
 
 const R = (key: string, text: string, params?: Reason['params']): Reason => ({ key, text, params });
 
-/** Files a container's code covers: its anchors, or the whole repo for a repository, or everything for the application. */
+/** Files a container's code covers: its anchors, or the whole repo for a project, or everything for the application. */
 export function scopeFiles(ws: Workspace, k: Knowledge, p: Loaded): Array<{ repo: string; file: string }> {
   const resolve = anchorResolver(ws);
   if (p.type === 'application') return ws.repos.flatMap((r) => Object.keys(loadExtraction(ws, r.name)?.files ?? {}).map((file) => ({ repo: r.name, file })));
-  if (p.type === 'repository') { const repo = p.id.slice(5); return Object.keys(loadExtraction(ws, repo)?.files ?? {}).map((file) => ({ repo, file })); }
+  if (p.type === 'project') { const repo = p.id.slice(5); return Object.keys(loadExtraction(ws, repo)?.files ?? {}).map((file) => ({ repo, file })); }
   return (p.anchors ?? []).flatMap((a) => (resolve(a) ?? []).map((file) => ({ repo: a.split(':')[0], file })));
 }
 
@@ -163,7 +163,7 @@ export function coverage(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded
         return done('full', [R('design-ok', `${contracts.length + models.length + decisions.length} design pieces agree with the code`, { count: contracts.length + models.length + decisions.length })]);
       }
       case 'build': {
-        if (p.type !== 'module' && p.type !== 'service' && p.type !== 'repository' && p.type !== 'application') return done('miss', []);
+        if (p.type !== 'module' && p.type !== 'service' && p.type !== 'project' && p.type !== 'application') return done('miss', []);
         const rules = conventionsFor(k, p);
         const failing = rules.filter((c) => (conventions?.get(c.id)?.violations.length ?? 0) > 0);
         if ((p.type === 'module' || p.type === 'service') && !p.anchors?.length) return done('miss', [R('no-anchors', 'No code anchored')]);
