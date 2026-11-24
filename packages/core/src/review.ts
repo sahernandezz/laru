@@ -12,15 +12,16 @@
  * project read side by side, and the link never moves. When the piece's branch is not on this machine it says so, with
  * the linked copy's branch, how far behind the reference it is, and whether it is another ticket's.
  */
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { agreementRules, loadAgreement } from './agreement.ts';
 import { loadExtraction } from './extract.ts';
 import { gitOf, SECRET_FILE, treeNow } from './folder.ts';
 import { git, tryGit } from './git.ts';
 import type { Piece, Verified } from './knowledge/piece.ts';
-import { anchorCovers, anchorResolver } from './knowledge/store.ts';
+import { anchorCovers, anchorResolver, globRe } from './knowledge/store.ts';
 import { isManaged, resolveRef } from './repos.ts';
-import type { Workspace } from './workspace.ts';
+import { stateDir, type Workspace } from './workspace.ts';
 
 /** A line of a hunk: its mark, its number before (`a`) and after (`b`), its text. */
 export interface DiffLine { t: ' ' | '+' | '-'; a?: number; b?: number; s: string }
@@ -130,6 +131,18 @@ function namedBranch(chain: Array<Pick<Piece, 'meta'>>, repo: string): string | 
   return undefined;
 }
 
+/**
+ * The branch code_worktree was given for a piece that neither names it nor carries its key: Laru's own record on this
+ * machine (in its state, never in the documentation, whose write would verify the piece), so «Código» still finds it.
+ */
+const recordFile = (ws: Workspace) => join(stateDir(ws), 'worktrees.json');
+const records = (ws: Workspace): Record<string, Record<string, string>> => { try { return JSON.parse(readFileSync(recordFile(ws), 'utf8')); } catch { return {}; } };
+function recordedBranch(ws: Workspace, chain: Array<{ id?: string }>, repo: string): string | undefined {
+  const all = records(ws);
+  for (const x of chain) if (x.id && all[x.id]?.[repo]) return all[x.id][repo];
+  return undefined;
+}
+
 /** What the review reads of a piece: its anchors and verification, and what finds its branch (its meta, title, id, container). */
 type Reviewed = { id?: string; title?: string; meta?: Piece['meta']; parent?: string | null; anchors?: string[]; verified?: Verified };
 /**
@@ -156,12 +169,14 @@ export async function codeReview(ws: Workspace, p: Reviewed, byId?: Map<string, 
 
     // the piece's own branch, where this machine has it
     const named = r.source === 'git' ? namedBranch(chain, repo) : undefined;
+    // the branch code_worktree made for it: read where this machine still has it, else as if it had none
+    const made = r.source === 'git' && !named ? recordedBranch(ws, chain, repo) : undefined;
     const ref = r.source === 'git' ? await resolveRef(cwd, r.branch) : null;
     let place: Place | undefined, key: string | undefined;
-    if (r.source === 'git' && (named || keys.length)) {
+    if (r.source === 'git' && (named || made || keys.length)) {
       const places = await placesOf(cwd);
-      place = named ? places.find((x) => x.name === named || (x.how === 'remote' && x.name === `origin/${named}`))
-        : places.find((x) => keys.some((k) => carries(x.name, k) && (key = k)));
+      const byName = (b: string) => places.find((x) => x.name === b || (x.how === 'remote' && x.name === `origin/${b}`));
+      place = named ? byName(named) : (made && byName(made)) || places.find((x) => keys.some((k) => carries(x.name, k) && (key = k)));
     }
     // the linked copy, when it stands for the piece or the piece's branch is missing: where it is, and whose
     const copy = async () => {
@@ -222,28 +237,98 @@ export async function codeReview(ws: Workspace, p: Reviewed, byId?: Map<string, 
   return out;
 }
 
+/** Where a ticket's worktree goes: beside the project's copy, by its number (`shop-api-1107`), else by its branch's name. */
+const worktreeDir = (checkout: string, want: string) => `${checkout}-${/-(\d+)/.exec(want)?.[1] ?? want.replace(/[^\w-]+/g, '-')}`;
+
+/** A project's folder for a piece's code: the worktree of its branch (made now, or there already), or why there is none. */
+export interface Worktree { repo: string; dir?: string; branch?: string; made?: 'branch' | 'reference'; from?: string; unfetched?: true; folder?: true; problem?: string }
+
+/**
+ * Where a piece's code is changed: in each project its anchors cover, the worktree of its ticket's branch (`branch`, or
+ * the one its meta names, else one that carries its key, its own or its container's), made the first time beside the
+ * project's copy as `<copy>-<number>`, where «Código» reads it: from that branch when this machine has it (local, or the
+ * remote's, tracked), else as a new branch named by the key from the reference branch, fetched first. The linked copy
+ * only when it has that branch out already: it is never switched. A folder project has no branches: its folder.
+ * `make: false` only finds them.
+ */
+export async function ticketWorktrees(ws: Workspace, p: Reviewed, byId?: Map<string, Reviewed>, o: { branch?: string; make?: boolean } = {}): Promise<Worktree[]> {
+  const chain: Reviewed[] = [p];
+  for (let x = byId?.get(p.parent ?? ''); x && chain.length < 32; x = byId?.get(x.parent ?? '')) chain.push(x);
+  const keys: string[] = chain.map((x) => (x.id ? ticketKeys({ id: x.id, title: x.title }) : [])).find((k) => k.length) ?? [];
+  const kept = agreementRules(loadAgreement(ws)).protected, rec = records(ws);
+  let recorded = false;
+  const out: Worktree[] = [];
+  for (const repo of [...new Set((p.anchors ?? []).map((a) => a.split(':')[0]))]) {
+    const r = ws.repos.find((x) => x.name === repo), dir = ws.checkouts[repo];
+    if (!r) { out.push({ repo, problem: 'no project of that name in the workspace' }); continue; }
+    if (!dir || !existsSync(dir)) { out.push({ repo, problem: r.source === 'folder' ? 'folder not linked on this machine' : 'not cloned on this machine' }); continue; }
+    if (r.source === 'folder') { out.push({ repo, dir, folder: true }); continue; }
+    const named = o.branch ?? namedBranch(chain, repo) ?? recordedBranch(ws, chain, repo), want = named ?? keys[0];
+    if (!want) { out.push({ repo, problem: 'the piece carries no ticket key (as SHOP-1107 in its title) and names no branch: give the branch' }); continue; }
+    try {
+      const places = await placesOf(dir);
+      const place = named ? places.find((x) => x.name === named || (x.how === 'remote' && x.name === `origin/${named}`)) : places.find((x) => keys.some((k) => carries(x.name, k)));
+      const branch = place?.how === 'remote' ? place.name.slice('origin/'.length) : place?.name ?? want;
+      // the reference branch, or one the working agreement keeps, is never where a ticket's work goes
+      if (branch === r.branch) { out.push({ repo, problem: `${branch} is the project's reference branch: a ticket's work goes on a branch of its own; give one` }); continue; }
+      if (kept.some((g) => globRe(g).test(branch))) { out.push({ repo, problem: `${branch} is a branch the working agreement keeps: a ticket's work goes on a branch of its own; give one` }); continue; }
+      // a branch given that neither the piece's meta nor its key would find: recorded, so «Código» reads it
+      if (o.branch && p.id && !keys.some((k) => carries(branch, k)) && namedBranch(chain, repo) !== branch && rec[p.id]?.[repo] !== branch) { rec[p.id] = { ...rec[p.id], [repo]: branch }; recorded = true; }
+      if (place?.how === 'worktree') { out.push({ repo, dir: place.dir, branch: place.name }); continue; }
+      if (o.make === false) { out.push({ repo, problem: place ? `its branch ${place.name} has no worktree yet` : 'no branch on this machine is its ticket\'s yet' }); continue; }
+      const at = [worktreeDir(dir, want), `${dir}-${want.replace(/[^\w-]+/g, '-')}`].find((d) => !existsSync(d));
+      if (!at) { out.push({ repo, problem: `${worktreeDir(dir, want)} is a folder already, and not its worktree` }); continue; }
+      if (place) {
+        const local = place.how === 'remote' ? place.name.slice('origin/'.length) : place.name;
+        await git(dir, ['worktree', 'add', ...(place.how === 'remote' ? ['--track', '-b', local, at, place.name] : [at, local])]);
+        out.push({ repo, dir: at, branch: local, made: 'branch' });
+        continue;
+      }
+      const fetched = (await tryGit(dir, ['fetch', 'origin', r.branch])) !== null;
+      const ref = await resolveRef(dir, r.branch);
+      if (!ref) { out.push({ repo, problem: `its reference branch ${r.branch} is not on this machine` }); continue; }
+      await git(dir, ['worktree', 'add', '--no-track', '-b', want, at, ref.name]);
+      out.push({ repo, dir: at, branch: want, made: 'reference', from: ref.name, ...(fetched ? {} : { unfetched: true as const }) });
+    } catch (e) { out.push({ repo, problem: (e as Error).message.split('\n')[0] }); }
+  }
+  if (recorded) { mkdirSync(stateDir(ws), { recursive: true }); writeFileSync(recordFile(ws), `${JSON.stringify(rec, null, 2)}\n`); }
+  return out;
+}
+
+/** The workspace as a ticket's work sees it: each project's checkout is the ticket's worktree, where it has one. */
+export const inWorktrees = (ws: Workspace, trees: Worktree[]): Workspace => ({ ...ws, checkouts: { ...ws.checkouts, ...Object.fromEntries(trees.flatMap((t) => (t.dir ? [[t.repo, t.dir]] : []))) } });
+
+/** `ticketWorktrees` for an agent: each project's folder and branch, or why it has none, and what to do there. */
+export function worktreesText(id: string, trees: Worktree[]): string {
+  if (!trees.length) return `${id} anchors no code a project here has: anchor it first.`;
+  return [`Where ${id}'s code is changed:`, ...trees.map((t) => `- ${t.repo}: ${!t.dir ? t.problem
+    : t.folder ? `${t.dir} (a folder project has no branches: its folder)`
+    : `${t.dir} (branch ${t.branch}${t.made === 'reference' ? `, made now from ${t.from}${t.unfetched ? ', as this machine had it: fetching it failed' : ''}` : t.made === 'branch' ? ', its worktree made now' : ''})`}`),
+  ...(trees.some((t) => t.dir) ? [`Edit only in these folders (a repo:path is a path inside its project's), never in a project's linked copy. This session's impact and tests_run read them, and code_changes ${id} shows them as a pull request.`] : [])].join('\n');
+}
+
 /**
  * The commands that bring a piece's branch to this machine: into Laru's own clone a sync fetches what was pushed, and a
  * link to the person's clone finds every ticket's worktree; in the person's clone, a fetch, then the ticket's worktree
  * (the branch named, or one with the ticket's key from the reference), beside the clone as `<clone>-<number>`.
  */
 function branchFix(s: ReviewSide, clone = '<folder>'): string[] {
-  const want = s.missing ?? s.branch ?? '', n = /-(\d+)/.exec(want)?.[1] ?? want.replace(/[^\w-]+/g, '-');
+  const want = s.missing ?? s.branch ?? '';
   if (s.managed || !s.checkout) return ['laru sync', `laru repo link ${s.repo} ${clone}`];
   const named = s.since === 'branch';
   return [
     `git -C "${s.checkout}" fetch origin${named ? ` ${want}` : ''}`,
-    `git -C "${s.checkout}" worktree add "${s.checkout}-${n}" ${named ? want : `-b ${want} ${s.ref ?? 'HEAD'}`}`,
+    `git -C "${s.checkout}" worktree add "${worktreeDir(s.checkout, want)}" ${named ? want : `-b ${want} ${s.ref ?? 'HEAD'}`}`,
   ];
 }
 
 /** Where a project's side compares from and to, for an agent. */
 function sideText(s: ReviewSide): string {
   const copy = `${s.on ? ` the linked copy is on ${s.on}` : ' the linked copy has no branch out'}${s.behind ? `, ${s.behind} commits behind ${s.ref}` : ''}${s.other ? ", another ticket's branch" : ''}`;
-  if (s.since === 'branch' && s.missing) return `${s.repo}: its branch ${s.missing} is not on this machine (${copy.trim()}): nothing compared. ${(s.fix ?? []).join(' ; ')}`;
+  if (s.since === 'branch' && s.missing) return `${s.repo}: its branch ${s.missing} is not on this machine (${copy.trim()}): nothing compared. code_worktree on this piece makes its worktree; by hand: ${(s.fix ?? []).join(' ; ')}`;
   if (s.since === 'branch') return `${s.repo}: its branch ${s.branch}${s.key ? ` (found by ${s.key})` : ''}, from ${s.base}, where it left ${s.ref ?? 'the reference'}, to ${s.to === 'work' ? `its working tree${s.at ? ` at ${s.at}` : ''}` : s.head}`;
   const line = `${s.repo}: from ${s.base} (${s.since === 'verified' ? 'its verification' : "the map's read"})${s.from ? `, where the branch left ${s.from}` : ''} to ${s.to === 'work' ? `the working copy${s.laru ? " (Laru's own clone, worked in)" : ''}` : `the map's read ${s.head}`}`;
-  return s.missing ? `${line}. No branch on this machine carries ${s.missing}, so${copy}${s.other ? ': what changed is that ticket\'s work' : ''}. ${(s.fix ?? []).join(' ; ')}` : line;
+  return s.missing ? `${line}. No branch on this machine carries ${s.missing}, so${copy}${s.other ? ': what changed is that ticket\'s work' : ''}. code_worktree on this piece makes its worktree; by hand: ${(s.fix ?? []).join(' ; ')}` : line;
 }
 
 /**

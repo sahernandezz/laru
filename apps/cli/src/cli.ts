@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import {
   addRepo, ask, checkWorkspace, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
-  instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
+  instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, inWorktrees, reviewText, runTests, ticketWorktrees, worktreesText,
 } from '@laru/core';
 import { runtimeCommand } from './env-cli.ts';
 
@@ -34,6 +34,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
   laru docs verify <id>                the anchored code was reviewed: record it as current
   laru docs changes <id> [--budget n]  what changed in a piece's code since it was verified, as a pull request shows it
+  laru docs worktree <id> [--branch b] where a piece's code is changed: its ticket's worktree in each project, made the first time beside the linked copy
   laru docs new <type> "<title>" [--in <id>] [--kind k]   a piece with its title: its note says what it still owes
   laru docs move <id> <container id>   the piece changes container (its folder moves; ids stay)
   laru docs rename <id> <new slug>     the id changes, and every reference to it with it
@@ -58,9 +59,9 @@ const HELP = `laru — a workspace around your application's repositories
   laru flow list | flow scaffold <flow:id>   the flows and their specs (docs/**/flows/<slug>/<slug>.spec.ts)
   laru flow env <flow> [--from fast|local] [--yes] | flow env <flow> --down | flow env <flow> status   a flow's own environment: a whole copy of fast or local with its scenario in and addresses of its own; work on that flow there (--yes: stop the env that does not fit beside it)
   laru test [flow…] [--env e] [--ephemeral] [--retries n] [--pw-trace] [--workers n] [--yes]   play flows and keep their evidence (no --env: one flow's own env f-<flow> when it is up, else the smallest env with every project they need; a flow that starts from a scenario on a persistent env says what applying it deletes and needs --yes)
-  laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
+  laru impact [--json] [--piece <id>]   what the working copies change: services, endpoints, contracts, conventions, flows and why (in the piece's ticket worktrees)
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
-  laru tests run <repo:path>…          a project's own tests (JUnit, Vitest, Jest) as Laru runs them: its tool, the JDK it asks for; how each case went
+  laru tests run <repo:path>… [--piece <id>]   a project's own tests (JUnit, Vitest, Jest) as Laru runs them: its tool, the JDK it asks for; how each case went (in the piece's ticket worktrees)
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
   laru findings [--json] | findings accept <key> --reason "…" [--until YYYY-MM-DD]
   laru hook pre-edit|post-edit|pre-bash|stop   Claude Code hooks (JSON on stdin)
@@ -183,7 +184,9 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       }
       case 'tests': {
         if (args[0] !== 'run' || args.length < 2) { io.err('usage: laru tests run <repo:path> [...]   a project\'s own tests, as Laru runs them'); return 2; }
-        const r = await runTests(ws(), args.slice(1), o.verbose ? (l) => io.log(l) : undefined);
+        let w = ws();
+        if (o.piece) { const k = loadKnowledge(w), p = k.byId.get(String(o.piece)); if (!p) { io.err(`no piece ${o.piece}`); return 1; } w = inWorktrees(w, await ticketWorktrees(w, p, k.byId, { make: false })); }
+        const r = await runTests(w, args.slice(1), o.verbose ? (l) => io.log(l) : undefined);
         (r.ok ? io.log : io.err)(r.text);
         return r.ok ? 0 : 1;
       }
@@ -259,6 +262,13 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           if (!p) { io.err(`no piece ${args[1]}`); return 1; }
           io.log(reviewText(await codeReview(w, p, k.byId), Number(o.budget ?? 6000)));
           return 0;
+        }
+        if (args[0] === 'worktree' && args[1]) {
+          const k = loadKnowledge(w), p = k.byId.get(args[1]);
+          if (!p) { io.err(`no piece ${args[1]}`); return 1; }
+          const trees = await ticketWorktrees(w, p, k.byId, { ...(o.branch ? { branch: String(o.branch) } : {}) });
+          io.log(worktreesText(args[1], trees));
+          return trees.some((t) => t.dir) ? 0 : 1;
         }
         if (args[0] === 'verify' && args[1]) { const r = verifyPiece(w, args[1]); if (!r.ok) { io.err(r.issues[0].message); return 1; } io.log(`${r.id} verified against the code as it is now`); return 0; }
         if (args[0] === 'new' && args[1] && args[2]) {

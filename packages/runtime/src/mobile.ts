@@ -8,7 +8,7 @@
  * what it sent.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import type { Workspace } from '@laru/core';
@@ -158,6 +158,31 @@ export function phoneSteps(cmds: MaestroCommand[]): PhoneStep[] {
   return out;
 }
 
+/** The keyframes of `video` in its first `upTo` seconds, in seconds from its start: ffmpeg decodes only those. */
+const keyframes = (ffmpeg: string, video: string, upTo: number) => new Promise<number[]>((ok) =>
+  execFile(ffmpeg, ['-hide_banner', '-nostats', '-skip_frame', 'nokey', '-t', String(upTo), '-i', video, '-map', '0:v:0', '-vf', 'showinfo', '-f', 'null', '-'], { timeout: 120_000, maxBuffer: 64 * 2 ** 20 },
+    (_e, _out, err) => { const all = [...String(err).matchAll(/pts_time:\s*(-?[\d.]+)/g)].map((m) => Number(m[1])); ok(all.map((t) => t - (all[0] ?? 0))); }));
+
+/**
+ * A phone's video from just before its play began: Maestro readies its driver on the phone first (18 s on this Mac's
+ * emulator, a minute on a slower machine), which the video recorded as a still screen. Cut at the last keyframe a second
+ * before `at` (the first command, on this machine's clock), copying the stream: the emulator's recording is all
+ * keyframes, a simulator's is cut at the one before, so the first frame is still exactly the instant answered. Under 2 s
+ * of wait, or when ffmpeg cannot, the video stays whole and its start is `t0`.
+ */
+export async function trimToPlay(ffmpeg: string, video: string, t0: number, at: number): Promise<number> {
+  const wait = (at - 1000 - t0) / 1000;
+  if (wait < 2) return t0;
+  const cut = (await keyframes(ffmpeg, video, wait + 1)).filter((k) => k <= wait).at(-1);
+  if (!cut || cut < 1) return t0;
+  const out = video.replace(/(\.\w+)$/, '.cut$1');
+  try {
+    await sh(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', cut.toFixed(3), '-i', video, '-map', '0', '-c', 'copy', out], 300_000);
+    renameSync(out, video);
+    return t0 + Math.round(cut * 1000);
+  } catch { rmSync(out, { force: true }); return t0; }
+}
+
 /** A frame of `video` at `ms` from its start, as a PNG: what the device showed as a step ended. */
 const frame = (ffmpeg: string, video: string, ms: number, png: string) =>
   sh(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', (Math.max(0, ms) / 1000).toFixed(3), '-i', video, '-frames:v', '1', png], 60_000).catch(() => undefined);
@@ -187,7 +212,6 @@ export async function playOnPhone(o: { device: Device; out: string; events: stri
     // the runner's events name a spec and a video as Linux does; a run finds a flow's tests by that name
     emit({ e: 'test-begin', t: t0, test: play.test, title: play.title, file: linuxPath(play.file), story: true, device: o.device.name, ...(play.variant ? { variant: play.variant } : {}) });
     const rec = await record(o.device, video).catch((e: Error) => { o.log(`laru: the device's screen could not be recorded: ${e.message}\n`); return undefined; });
-    if (rec) emit({ e: 'video-t0', t: rec.t0, test: play.test });
     const args = ['--device', o.device.id, 'test', play.yaml, '--format', 'junit', '--output', join(home, 'junit.xml'), '--debug-output', dbg, '--flatten-debug-output', ...Object.entries(play.vars).flatMap(([k, v]) => ['-e', `${k}=${v}`])];
     o.log(`$ maestro ${args.filter((a, i, all) => all[i - 1] !== '-e').join(' ')}\n`);
     const code = await new Promise<number>((done) => {
@@ -208,12 +232,16 @@ export async function playOnPhone(o: { device: Device; out: string; events: stri
     let cmds: MaestroCommand[] = [];
     try { cmds = found ? JSON.parse(readFileSync(found, 'utf8')) as MaestroCommand[] : []; } catch { /* half written: no steps */ }
     const steps = phoneSteps(cmds);
+    // the video begins a second before the play's first command, not while Maestro readied its driver
+    const first = Math.min(...cmds.filter((c) => (c.metadata?.depth ?? 0) === 0 && c.metadata?.timestamp !== undefined && !INTERNAL.test(Object.keys(c.command ?? {})[0] ?? '')).map((c) => c.metadata!.timestamp!));
+    const v0 = rec && existsSync(video) && Number.isFinite(first) ? await trimToPlay(o.ffmpeg, video, rec.t0, first) : rec?.t0;
+    if (v0 !== undefined) emit({ e: 'video-t0', t: v0, test: play.test });
     for (const [i, s] of steps.entries()) {
       emit({ e: 'step-begin', t: s.t0, test: play.test, title: s.title });
       // what the device showed as the step ended, from its video; Maestro's own screenshot when it failed
       const png = join(home, `s${i + 1}.png`);
       if (s.screenshot && found && existsSync(join(dirname(found), s.screenshot))) copyFileSync(join(dirname(found), s.screenshot), png);
-      else if (rec && existsSync(video)) await frame(o.ffmpeg, video, s.t1 - rec.t0, png);
+      else if (v0 !== undefined && existsSync(video)) await frame(o.ffmpeg, video, s.t1 - v0, png);
       emit({ e: 'step-end', t: s.t1, test: play.test, title: s.title, t0: s.t0, status: s.status, ...(s.error ? { error: s.error } : {}) });
     }
     const failed = steps.find((s) => s.status === 'failed');

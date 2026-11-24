@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { adbArg, adbText, launch, phoneSteps, type MaestroCommand } from '../src/mobile.ts';
+import { adbArg, adbText, launch, phoneSteps, trimToPlay, type MaestroCommand } from '../src/mobile.ts';
+import { FFMPEG } from '../src/runs.ts';
 
 // Maestro's debug output (commands.json) of a real play on an iOS simulator, its fields as Laru reads them: a launchApp
 // with a label, a runFlow with a label and two commands inside it, then an assertion with a label that failed.
@@ -66,4 +67,21 @@ test("a phone's play writes the events a runner writes: its file as Linux names 
   assert.equal(ev.at(-1).error, 'Assertion is false');
   assert.equal(ev.at(-1).video, undefined, 'nothing recorded, no video named');
   assert.ok(existsSync(join(dir, 'out', 'results-900', 'f-0-0-0', 's2.png')), "Maestro's screenshot of the failure is the step's");
+});
+
+test("a phone's video starts a second before its play, not while Maestro readied its driver: cut on a keyframe, its start still exact", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-trim-'));
+  // 12 s at 10 fps: every frame a keyframe, as the emulator records; and one a second, as a simulator's h264 can be
+  const make = (file: string, codec: string[]) => { execFileSync(FFMPEG, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10:duration=12', ...codec, join(dir, file)]); return join(dir, file); };
+  const seconds = (f: string) => { const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(spawnSync(FFMPEG, ['-hide_banner', '-i', f], { encoding: 'utf8' }).stderr)!; return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]); };
+  const t0 = 1_000_000;
+  const emulator = make('emu.webm', ['-c:v', 'libvpx', '-g', '1', '-b:v', '200k']);
+  assert.equal(await trimToPlay(FFMPEG, emulator, t0, t0 + 9000), t0 + 8000, 'a second before the first command, to the frame');
+  assert.ok(Math.abs(seconds(emulator) - 4) < 0.15, `4 s are left of 12: ${seconds(emulator)}`);
+  const simulator = make('sim.mp4', ['-c:v', 'libx264', '-g', '10', '-keyint_min', '10', '-sc_threshold', '0', '-pix_fmt', 'yuv420p']);
+  assert.equal(await trimToPlay(FFMPEG, simulator, t0, t0 + 8550), t0 + 7000, 'the keyframe before: the first frame is still the instant said');
+  assert.ok(Math.abs(seconds(simulator) - 5) < 0.15, `5 s are left of 12: ${seconds(simulator)}`);
+  const short = make('short.webm', ['-c:v', 'libvpx', '-g', '1', '-b:v', '200k']);
+  assert.equal(await trimToPlay(FFMPEG, short, t0, t0 + 2500), t0, 'under 2 s of wait: left whole');
+  assert.ok(Math.abs(seconds(short) - 12) < 0.15);
 });

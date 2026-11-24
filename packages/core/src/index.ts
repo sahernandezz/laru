@@ -60,7 +60,7 @@ export { diagramShape, knowledgeShape, knowledgeWrite, writeFlowGuide, verifyPie
 export { scaffoldSpec, specSteps, maestroSteps, checkFlowSpec, lintSpec, provesOnScreen, holdsValidations, codeOnly, specPath, type FlowCheck, type FlowCheckKey } from './flows.ts';
 export { E2E_GUIDE, E2E_RULES } from './knowledge/e2e.ts';
 export { changesFromWorktrees, impact, renderImpact, workspaceChanges, type Change, type Impact } from './impact.ts';
-export { carries, codeReview, parsePatch, reviewText, ticketKeys, type CodeReview, type DiffHunk, type DiffLine, type FileDiff, type ReviewSide } from './review.ts';
+export { carries, codeReview, parsePatch, reviewText, inWorktrees, ticketKeys, ticketWorktrees, worktreesText, type CodeReview, type DiffHunk, type DiffLine, type FileDiff, type ReviewSide, type Worktree } from './review.ts';
 export { queueContracts, type TopicContract } from './queues.ts';
 export { acceptFinding, computeFindings, findingsFile, loadAccepted, type Acceptance, type Finding, type FindingType } from './findings.ts';
 export { onPrompt, preEdit, postEdit, preBash, stopCheck, type HookInput } from './hooks.ts';

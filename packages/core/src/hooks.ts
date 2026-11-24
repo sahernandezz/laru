@@ -9,8 +9,8 @@
  * about. When the agent stops: `check`'s errors, and the pieces describing the files it edited that it did not review.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { agreementRules, loadAgreement } from './agreement.ts';
 import { conventionsFor } from './knowledge/coverage.ts';
 import { anchorCovers, anchorResolver, DOCS_DIR, freshness, globRe, loadKnowledge, type Loaded } from './knowledge/store.ts';
@@ -31,22 +31,36 @@ function branchOf(dir: string): string | undefined {
 }
 
 /** An edit refused before it happens: a piece of docs/ by hand, or code on a branch the working agreement keeps. */
-function refused(ws: Workspace, file: string, at: { repo: string; path: string } | null): Record<string, unknown> | null {
+function refused(ws: Workspace, file: string, at: Located | null): Record<string, unknown> | null {
   const rel = relative(join(ws.root, DOCS_DIR), file);
   if (!rel.startsWith('..') && !rel.startsWith(sep) && file.endsWith('.md')) return deny(`${DOCS_DIR}/${rel} is a piece of the documentation: it is written with knowledge_write (read knowledge_shape first), which validates it; never by hand.`);
   if (!at) return null;
   const kept = agreementRules(loadAgreement(ws)).protected;
-  const branch = kept.length ? branchOf(ws.checkouts[at.repo]) : undefined;
+  // the branch of the folder the file is in: the linked copy's, or a worktree's
+  const branch = kept.length ? branchOf(at.dir) : undefined;
   const rule = branch && kept.find((g) => globRe(g).test(branch));
-  return rule ? deny(`${at.repo} is on ${branch}, and the working agreement says code is not edited on «${rule}»: make a branch for the work first (ask the person which, if the agreement does not say).`) : null;
+  return rule ? deny(`${at.repo} is on ${branch} there, and the working agreement says code is not edited on «${rule}»: a ticket's code goes in its worktree. Call code_worktree on the piece you work on (with \`branch\` when it carries no ticket key; ask the person which, if the agreement does not say how branches are named) and edit in the folder it gives.`) : null;
 }
 
-/** `repo:path` of a file in one of the checkouts (the longest that contains it), or null. */
-export function locate(ws: Workspace, file?: string): { repo: string; path: string } | null {
+/** The worktrees of a checkout's repository, its own folder among them, read from git's files: no process, so a hook stays fast. */
+function worktreesOf(dir: string): string[] {
+  try {
+    const dotgit = join(dir, '.git');
+    // a worktree's .git is a file naming <repository>/.git/worktrees/<name>
+    const common = statSync(dotgit).isDirectory() ? dotgit : resolve(dir, readFileSync(dotgit, 'utf8').replace(/^gitdir:\s*/, '').trim(), '..', '..');
+    const linked = join(common, 'worktrees');
+    return [dir, dirname(common), ...(existsSync(linked) ? readdirSync(linked).flatMap((n) => { try { return [dirname(readFileSync(join(linked, n, 'gitdir'), 'utf8').trim())]; } catch { return []; } }) : [])];
+  } catch { return [dir]; }
+}
+
+/** A file of a project: its repo, its path in it, and the folder it is in (the linked copy, or one of its repository's worktrees). */
+export interface Located { repo: string; path: string; dir: string }
+/** `repo:path` of a file in one of the checkouts or their worktrees (the longest folder that contains it), or null. */
+export function locate(ws: Workspace, file?: string): Located | null {
   if (!file) return null;
-  const hits = Object.entries(ws.checkouts).map(([repo, dir]) => ({ repo, dir, rel: relative(dir, file) }))
-    .filter((h) => h.rel && !h.rel.startsWith('..') && !h.rel.startsWith('/')).sort((a, b) => b.dir.length - a.dir.length);
-  return hits[0] ? { repo: hits[0].repo, path: hits[0].rel } : null;
+  const hits = Object.entries(ws.checkouts).flatMap(([repo, dir]) => [...new Set(worktreesOf(dir))].map((root) => ({ repo, dir: root, rel: relative(root, file) })))
+    .filter((h) => h.rel && !h.rel.startsWith('..') && !isAbsolute(h.rel)).sort((a, b) => b.dir.length - a.dir.length);
+  return hits[0] ? { repo: hits[0].repo, path: hits[0].rel, dir: hits[0].dir } : null;
 }
 
 /** Pieces anchored to the file, and the conventions that rule it through them. */

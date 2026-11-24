@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addRepo, carries, codeReview, reviewText, initWorkspace, knowledgeWrite, loadExtraction, loadGraph, loadKnowledge, parsePatch, refreshMap, syncRepos, ticketKeys, verifyPiece } from '../src/index.ts';
+import { addRepo, carries, codeReview, reviewText, initWorkspace, knowledgeWrite, loadExtraction, loadGraph, loadKnowledge, parsePatch, refreshMap, syncRepos, stateDir, ticketKeys, ticketWorktrees, verifyPiece, worktreesText } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('a piece\'s changed code reads as a pull request: its anchored files only, both line numbers, the work as it is', async () => {
@@ -168,7 +168,74 @@ test('a ticket\'s module reads its own branch, wherever the linked copy is: its 
   assert.deepEqual(missing.sides, [{ repo: 'billing', base: '', since: 'branch', to: 'branch', branch: 'no-esta', missing: 'no-esta', on: 'main', ref: 'origin/main', checkout: at, fix: [`git -C "${at}" fetch origin no-esta`, `git -C "${at}" worktree add "${at}-no-esta" no-esta`] }]);
   assert.deepEqual(none.sides[0].fix, [`git -C "${at}" fetch origin`, `git -C "${at}" worktree add "${at}-1110" -b SHOP-1110 origin/main`]);
   assert.deepEqual(missing.files, []);
-  assert.match(reviewText(missing), /its branch no-esta is not on this machine .*: nothing compared\. git -C ".*" fetch origin no-esta ; git -C ".*" worktree add ".*-no-esta" no-esta/);
+  assert.match(reviewText(missing), /its branch no-esta is not on this machine .*: nothing compared\. code_worktree on this piece makes its worktree; by hand: git -C ".*" fetch origin no-esta ; git -C ".*" worktree add ".*-no-esta" no-esta/);
+});
+
+test("code_worktree: a ticket's code gets its worktree where «Código» reads it, made once from the reference (or from its branch, local or the remote's), never switching the linked copy", async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'comercio', title: 'Comercio' });
+  const mine = join(fx.tmp, 'mine');
+  fx.sh(fx.tmp, 'clone', '--quiet', fx.billingUrl, mine);
+  await addRepo(ws, mine, { name: 'billing' });
+  await refreshMap(ws);
+  const g = loadGraph(ws);
+  const w = (x: Parameters<typeof knowledgeWrite>[1]) => { const r = knowledgeWrite(ws, x, g); assert.ok(r.ok, JSON.stringify(r.issues)); };
+  const refund = 'billing:api/src/main/java/acme/RefundResource.java', file = 'api/src/main/java/acme/RefundResource.java';
+  w({ type: 'application', title: 'Comercio', kind: 'product', status: 'active', summary: 'Tienda en línea.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] } });
+  const story = (id: string, title: string, o: { in?: string; meta?: Record<string, string[]> } = {}) => w({ type: 'module', id, in: o.in ?? 'app:comercio', title, summary: `${title}.`, kind: 'story', anchors: [refund], ...(o.meta ? { meta: o.meta } : {}), fields: { purpose: `${title}.` } });
+  story('mod:envios', 'SHOP-1201 Envíos');
+  story('mod:pantalla', 'Pantalla de envíos', { in: 'mod:envios' });
+  story('mod:cupones', 'SHOP-1202 Cupones');
+  story('mod:pagos', 'Pagos', { meta: { branch: ['billing:pagos-nuevos'] } });
+  story('mod:typo', 'Arreglar un texto');
+  story('mod:facturas', 'SHOP-1203 Facturas');
+  const piece = (id: string) => { const k = loadKnowledge(ws); return [k.byId.get(id)!, k.byId] as const; };
+  const trees = (id: string, o?: { branch?: string; make?: boolean }) => ticketWorktrees(ws, ...piece(id), o);
+  const copy = realpathSync(mine), on = (dir: string) => fx.sh(dir, 'branch', '--show-current').trim();
+
+  // a ticket no branch carries: a branch named by its key, from origin's main fetched, beside the copy as «Código» expects
+  const made = await trees('mod:envios');
+  assert.deepEqual(made, [{ repo: 'billing', dir: `${copy}-1201`, branch: 'SHOP-1201', made: 'reference', from: 'origin/main' }]);
+  assert.equal(on(`${copy}-1201`), 'SHOP-1201');
+  assert.equal(on(mine), 'main', 'the linked copy is never switched');
+  // worked in there, «Código» reads it as a pull request; a piece of the ticket's finds the same folder, made once
+  writeFileSync(join(`${copy}-1201`, file), '@Path("/refunds")\npublic class RefundResource {\n  // shipping\n}\n');
+  const k = loadKnowledge(ws), pr = await codeReview(ws, k.byId.get('mod:envios')!, k.byId);
+  assert.deepEqual([pr.sides[0].branch, pr.sides[0].at, pr.files.map((f) => f.path)], ['SHOP-1201', `${copy}-1201`, [file]]);
+  assert.deepEqual(await trees('mod:pantalla'), [{ repo: 'billing', dir: `${copy}-1201`, branch: 'SHOP-1201' }]);
+  assert.deepEqual(await trees('mod:envios'), [{ repo: 'billing', dir: `${copy}-1201`, branch: 'SHOP-1201' }]);
+  assert.match(worktreesText('mod:envios', made), /billing: .*-1201 \(branch SHOP-1201, made now from origin\/main\)[\s\S]*Edit only in these folders.*code_changes mod:envios/);
+
+  // the ticket's branch this machine has (not out anywhere): its worktree, the branch as it is
+  fx.sh(mine, 'branch', 'SHOP-1202-cupones');
+  assert.deepEqual(await trees('mod:cupones'), [{ repo: 'billing', dir: `${copy}-1202`, branch: 'SHOP-1202-cupones', made: 'branch' }]);
+  // the branch the meta names, only on the remote: a local branch that tracks it
+  const other = join(fx.tmp, 'other');
+  fx.sh(fx.tmp, 'clone', '--quiet', fx.billingUrl, other);
+  fx.sh(other, 'checkout', '--quiet', '-b', 'pagos-nuevos');
+  fx.sh(other, 'commit', '--quiet', '--allow-empty', '-m', 'pagos');
+  fx.sh(other, 'push', '--quiet', 'origin', 'pagos-nuevos');
+  fx.sh(mine, 'fetch', '--quiet');
+  assert.deepEqual(await trees('mod:pagos'), [{ repo: 'billing', dir: `${copy}-pagos-nuevos`, branch: 'pagos-nuevos', made: 'branch' }]);
+  assert.equal(fx.sh(`${copy}-pagos-nuevos`, 'rev-parse', '--abbrev-ref', '@{u}').trim(), 'origin/pagos-nuevos');
+
+  // no ticket and no branch: it asks for one; given, it is made like a ticket's
+  assert.match((await trees('mod:typo'))[0].problem!, /no ticket key .* give the branch/);
+  assert.deepEqual(await trees('mod:typo', { branch: 'arreglo-texto' }), [{ repo: 'billing', dir: `${copy}-arreglo-texto`, branch: 'arreglo-texto', made: 'reference', from: 'origin/main' }]);
+  // nothing in the piece would find that branch: Laru keeps it in its state (never in the documentation), and «Código» reads it
+  writeFileSync(join(`${copy}-arreglo-texto`, file), 'class RefundResource {}\n');
+  const kt = loadKnowledge(ws), typo = await codeReview(ws, kt.byId.get('mod:typo')!, kt.byId);
+  assert.deepEqual([typo.sides[0].branch, typo.sides[0].at, typo.files.map((f) => f.path)], ['arreglo-texto', `${copy}-arreglo-texto`, [file]]);
+  assert.deepEqual(JSON.parse(readFileSync(join(stateDir(ws), 'worktrees.json'), 'utf8')), { 'mod:typo': { billing: 'arreglo-texto' } });
+  assert.doesNotMatch(readFileSync(join(ws.root, kt.byId.get('mod:typo')!.path), 'utf8'), /arreglo-texto/, 'the piece is not written: a write would verify it');
+  assert.deepEqual(await trees('mod:typo'), [{ repo: 'billing', dir: `${copy}-arreglo-texto`, branch: 'arreglo-texto' }], 'asked again, its own');
+  // the reference branch, or one the working agreement keeps, is never handed out for the work
+  assert.match((await trees('mod:typo', { branch: 'main' }))[0].problem!, /main is the project's reference branch/);
+  w({ type: 'agreement', in: 'app:comercio', title: 'Tickets', summary: 'Una rama por ticket.', fields: { purpose: 'Desarrollar.', protected: ['release/*'] } });
+  assert.match((await trees('mod:typo', { branch: 'release/2.0' }))[0].problem!, /release\/2\.0 is a branch the working agreement keeps/);
+  // only finding: nothing is made
+  assert.match((await trees('mod:facturas', { make: false }))[0].problem!, /no branch on this machine is its ticket's yet/);
+  assert.equal(fx.sh(mine, 'worktree', 'list').includes('-1203'), false);
 });
 
 test('a ticket\'s key is read from a title or the start of an id, and a branch carries it whole', () => {

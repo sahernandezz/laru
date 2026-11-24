@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addRepo, initWorkspace, knowledgeWrite, loadGraph, postEdit, preBash, preEdit, refreshMap, stopCheck } from '../src/index.ts';
+import { addRepo, initWorkspace, knowledgeWrite, loadGraph, loadKnowledge, postEdit, preBash, preEdit, refreshMap, stopCheck, ticketWorktrees } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('edit hooks: the conventions once per session and file, a block on a broken rule, silence elsewhere', async () => {
@@ -40,6 +40,32 @@ test('edit hooks: the conventions once per session and file, a block on a broken
   const created = { session_id: 's3', tool_name: 'Write', tool_input: { file_path: fresh } };
   assert.match((preEdit(ws, created) as typeof pre).hookSpecificOutput.additionalContext, /Sin System\.out/, 'its conventions before the edit');
   assert.equal((postEdit(ws, created) as typeof post).decision, 'block', 'and a broken rule blocks it after');
+});
+
+test("a ticket's worktree is the project's code too: its conventions before the edit, and a kept branch is the one of the folder edited", async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'comercio', title: 'Comercio' });
+  const mine = join(fx.tmp, 'mine');
+  fx.sh(fx.tmp, 'clone', '--quiet', fx.billingUrl, mine);
+  await addRepo(ws, mine, { name: 'billing' });
+  await refreshMap(ws);
+  const g = loadGraph(ws);
+  const w = (x: Parameters<typeof knowledgeWrite>[1]) => { const r = knowledgeWrite(ws, x, g); assert.ok(r.ok, JSON.stringify(r.issues)); };
+  w({ type: 'application', title: 'Comercio', kind: 'product', status: 'active', summary: 'Tienda.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] } });
+  w({ type: 'module', id: 'mod:devoluciones', in: 'app:comercio', title: 'SHOP-1300 Devoluciones', summary: 'Devolver pedidos.', kind: 'area', anchors: ['billing:api/src/main/java/acme/**'], fields: { purpose: 'Devolver.' } });
+  w({ type: 'convention', in: 'mod:devoluciones', title: 'Sin System.out', summary: 'Se registra con el logger.', fields: { rule: 'Nada de System.out.', rationale: 'Se pierde.', good: '`log.info(...)`', check: ['forbid: System\\.out\\.print'] } });
+  const k = loadKnowledge(ws);
+  const [tree] = await ticketWorktrees(ws, k.byId.get('mod:devoluciones')!, k.byId);
+  const file = 'api/src/main/java/acme/RefundResource.java', inTree = join(tree.dir!, file), inCopy = join(ws.checkouts.billing, file);
+  const edit = (session: string, f: string) => ({ session_id: session, tool_name: 'Edit', tool_input: { file_path: f } });
+  type Out = { hookSpecificOutput: { permissionDecision?: string; permissionDecisionReason?: string; additionalContext?: string } };
+  assert.match((preEdit(ws, edit('a', inTree)) as Out).hookSpecificOutput.additionalContext!, /Sin System\.out/, 'its conventions, in the worktree as in the copy');
+  // the agreement keeps main: the linked copy, on main, is refused with the way to the ticket's worktree; the worktree, on its branch, is not
+  w({ type: 'agreement', in: 'app:comercio', title: 'Tickets', summary: 'Una rama por ticket.', fields: { purpose: 'Desarrollar tickets.', protected: ['main'] } });
+  const no = preEdit(ws, edit('b', inCopy)) as Out;
+  assert.equal(no.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(no.hookSpecificOutput.permissionDecisionReason!, /billing is on main there.*code_worktree/);
+  assert.notEqual((preEdit(ws, edit('c', inTree)) as Out | null)?.hookSpecificOutput.permissionDecision, 'deny');
 });
 
 test('the working agreement and the docs: refused before the edit or the command, asked about, reviewed at the stop', async () => {

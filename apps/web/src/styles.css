@@ -2794,6 +2794,9 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .ws-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line-1); }
 .ws-facts dt { font-size: 11.5px; color: var(--ink-3); }
 .ws-facts dd { margin: 2px 0 0; font-size: var(--t-13); }
+/* the envs that run: one a line (a flow's own is named after it), cut at the column's edge, whole on hover */
+.ws-envs .status { display: flex; }
+.ws-envs .status > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .ws-open { justify-self: start; }
 .ws-open svg { width: 13px; height: 13px; }
 .mem-line { display: flex; align-items: center; gap: 12px; }

@@ -91,7 +91,8 @@ Los diagramas se editan en un lienzo (Excalidraw) o como texto (Mermaid).
 Su pestaña **«Código»** muestra, como un pull request, qué cambió en el código anclado de cada pieza. El módulo de un
 ticket lee su propia rama, en el worktree que la tiene, aunque la copia enlazada del proyecto esté en otra: basta la clave
 del ticket en su título (`SHOP-1107 …`) o su rama en `branch`. Dos tickets del mismo proyecto se ven a la vez, sin
-reenlazar nada.
+reenlazar nada. El agente trabaja cada ticket en ese worktree: `code_worktree` (`laru docs worktree <id>`) lo crea la
+primera vez al lado de la copia enlazada, y lo que pruebe o mida después lo lee allí.
 
 El agente escribe el contrato de cada endpoint al escanear, y `laru check` señala los que ningún contrato documenta.
 Una pieza que sobra se elimina desde su cabecera o con `laru docs delete`; antes, Laru avisa de qué piezas la nombran.

@@ -16,6 +16,11 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
   - Dos tickets del mismo proyecto se ven a la vez, y el enlace no se mueve nunca.
   - Cuando esa rama no está en esta máquina, lo dice: en qué rama está la copia enlazada, cuántos commits va detrás de la referencia y si es la rama de otro ticket. También da los comandos exactos, listos para copiar: traer la rama, crear su worktree o, si la copia es el clon de Laru, sincronizar o enlazar una vez tu clon.
   - `laru docs changes` y la herramienta `code_changes` del agente dicen lo mismo, y la guía del agente lo explica.
+- **El trabajo de un ticket va en su worktree, y el agente tiene con qué llegar a él.** Los agentes que trabajan con Laru por MCP editaban la copia enlazada de cada proyecto, en `main`, así que «Código» no encontraba la rama del ticket y no podía enseñar su trabajo como un pull request.
+  - `code_worktree` (MCP) y `laru docs worktree <id>` dan, en cada proyecto de la pieza, el worktree de la rama de su ticket. La primera vez lo crean al lado de la copia enlazada (`<copia>-<número>`, donde «Código» lo busca): desde la rama del ticket si la máquina ya la tiene, o como rama nueva con la clave del ticket, desde la rama de referencia recién traída. La copia enlazada nunca cambia de rama, y la herramienta nunca entrega la rama de referencia ni una que proteja el acuerdo de trabajo. Una pieza sin clave de ticket pide el nombre de la rama; Laru lo apunta en su estado de esta máquina (`.laru/worktrees.json`), no en la documentación, porque escribir la pieza la daría por verificada, y así «Código» la encuentra también.
+  - Desde ese momento, `impact` y `tests_run` de la sesión leen esos worktrees, o los de la pieza que se les indique (en la CLI, `--piece <id>`), y no `main`.
+  - La norma llega a cualquier cliente MCP en las instrucciones del servidor, en la guía del agente y en el agente `developer`, que recibe la herramienta también en los workspaces que ya existían.
+  - Los ganchos de Claude Code reconocen los archivos de los worktrees, así que las convenciones de cada archivo también llegan allí. Si el acuerdo de trabajo protege una rama, se comprueba la de la carpeta que se edita, y el rechazo indica `code_worktree`.
 
 ### Cambiado
 
@@ -40,6 +45,11 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
   - Desde Windows busca la distribución donde corre dockerd; dentro de WSL usa la suya, aunque se cierre la terminal. Ya no hace falta dejar abierto un `wsl -d Ubuntu -- sleep infinity`.
   - Con Docker Desktop no hace nada, porque Docker Desktop mantiene encendida la suya.
 - **Un flujo de teléfono tiene spec para `laru check`.** La cobertura decía «has no spec» de un flujo con `device` aunque su `.maestro.yaml` existiera; ahora pide solo lo que le falta de verdad, que corra y pase. Además, Runs muestra sus pasos mientras corre, y la evidencia que se comparte por git guarda los eventos de su jugada.
+- **El vídeo de un flujo de teléfono empieza cuando empieza el flujo.** Laru empezaba a grabar antes de lanzar Maestro, y Maestro prepara su driver en el teléfono antes del primer paso. En un emulador de esta Mac, 18,9 s de un vídeo de 24,8 s eran pantalla quieta; en Windows, alrededor de un minuto. Ahora, al terminar la jugada, el vídeo se recorta para empezar un segundo antes del primer comando.
+  - El corte no recodifica: la grabación del emulador es toda de fotogramas clave y se corta en el fotograma exacto; la de un simulador, en el fotograma clave anterior. Los pasos y sus capturas siguen cuadrando con el vídeo.
+  - Si la espera es de menos de 2 s, o ffmpeg no puede cortar, el vídeo queda entero, como antes.
+  - La corrida sigue tardando lo que tarde Maestro en preparar su driver; solo deja de verse en el vídeo.
+- **En Workspaces, los entornos en marcha caben en su tarjeta.** Iban todos en una sola línea que no se partía, en media tarjeta: con `f-editar-perfil` y `local` ya se salían y seguían por encima de las tarjetas de al lado. Ahora cada entorno va en su línea, con su punto. Si un nombre no cabe, se corta con «…» y se lee entero al pasar el ratón por encima.
 
 ## [0.1.0-beta.22] - 2026-11-23
 

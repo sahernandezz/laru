@@ -57,7 +57,7 @@ export function Home() {
                   {w.error ? <span className="faint">{fromService(w.error)}</span> : <PathChip path={w.root} reveal={{ what: 'workspace' }} ws={w.id} />}
                   <dl className="ws-facts">
                     <div><dt>{tr('Proyectos')}</dt><dd className="num">{w.projects ?? '—'}</dd></div>
-                    <div><dt>{tr('Entornos')}</dt><dd>{w.envs?.length ? <Status state="ok">{w.envs.join(', ')}</Status> : <span className="faint">{tr('parados')}</span>}</dd></div>
+                    <div><dt>{tr('Entornos')}</dt><dd className="ws-envs">{w.envs?.length ? w.envs.map((e) => <Status key={e} state="ok"><span title={e}>{e}</span></Status>) : <span className="faint">{tr('parados')}</span>}</dd></div>
                     <div><dt>{tr('Último run')}</dt><dd>{w.lastRun ? <a className="rowlink" href={wsPage(w.id, `#/runs/${w.lastRun.id}`)}><Status state={RUN_DOT[w.lastRun.status] ?? 'idle'}>#{w.lastRun.id} · {ago(w.lastRun.startedAt)}</Status></a> : <span className="faint">{tr('ninguno')}</span>}</dd></div>
                     <div><dt>{tr('Disco')}</dt><dd className="num">{w.stateBytes !== undefined ? size(w.stateBytes) : '—'}</dd></div>
                   </dl>
