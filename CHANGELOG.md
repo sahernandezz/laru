@@ -6,6 +6,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Quitado
+
+- **La lectura de la rama de un ticket y el worktree de cada ticket.** El «Código» de una pieza vuelve a comparar la copia enlazada de cada proyecto, como antes de 0.1.0-beta.23: ya no busca una rama por la clave de ticket del título o del id, ni por `branch` en su meta. Se quitan `code_worktree` (MCP), `laru docs worktree`, la opción `--piece` de `impact` y `tests run`, y lo que la guía del agente y los ganchos decían de esos worktrees.
+
 ## [0.1.0-beta.23] - 2026-11-23
 
 ### Añadido

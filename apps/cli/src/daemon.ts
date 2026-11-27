@@ -518,7 +518,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     }); },
     'GET /api/live': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const d = liveOf(w, k, graph(w), p); return { ...d, tests: withStates(w, d.tests) }; },
     // what changed in a piece's anchored code, file by file and hunk by hunk, as a pull request shows it
-    'GET /api/changes': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p, k.byId); },
+    'GET /api/changes': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p); },
     'GET /api/service-tests': async (_req, url) => { const w = ws(), g = graph(w); return g ? withStates(w, serviceTests(w, g, url.searchParams.get('id') ?? '')) : []; },
     // A project's tests, run with its own tool: detached, one run per project at a time; the page asks for /api/tests/runs while one goes.
     'POST /api/tests/run': async (_req, _url, b: { files?: unknown }) => {

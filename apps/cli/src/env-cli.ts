@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, shareEvidence, changesFromWorktrees, computeFindings, findWorkspace, impact, inWorktrees, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, ticketWorktrees, workspaceChanges, WorkspaceError, type Impact, type Workspace } from '@laru/core';
+import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, shareEvidence, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
@@ -717,8 +717,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       io.err('usage: laru runs [list] | share [flow…] | show <id> [--flow f] [--step n | --exchange id | --service s] | cancel <id> | compare <a> <b>'); return 2;
     }
     case 'impact': {
-      let w = ws();
-      if (o.piece) { const k = loadKnowledge(w), p = k.byId.get(String(o.piece)); if (!p) { io.err(`no piece ${o.piece}`); return 1; } w = inWorktrees(w, await ticketWorktrees(w, p, k.byId, { make: false })); }
+      const w = ws();
       const im = await affected(w);
       if (o.json) { io.log(JSON.stringify(im, null, 2)); return 0; }
       io.log(renderImpact(im, Number(o.budget ?? 1200)));

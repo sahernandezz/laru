@@ -9,11 +9,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, codeReview, inWorktrees, reviewText, runTests, ticketWorktrees, worktreesText, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace, type Worktree } from '@laru/core';
+import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
-/** What every client hears, whatever files it reads: a ticket's code is changed in its worktree, where «Código» reads it. */
-const WORKTREE_NORM = "A ticket's code is changed in its worktree, never in a project's linked copy: `code_worktree` on the piece first, then edit only in the folders it gives.";
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
 const asking = <T>(again: string, p: Promise<T>): Promise<T | { content: Array<{ type: 'text'; text: string }> }> =>
   p.catch((e) => { if (e instanceof ScenarioConfirm) return text(`Not applied. ${e.message}\nIf the person agrees to that, ${again}`); throw e; });
@@ -29,7 +27,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   // and the working agreement, whole: a client that reads neither file still learns how this workspace is worked
   const agr = loadAgreement(w0);
   const guide = (!o.outside && (existsSync(join(w0.root, 'CLAUDE.md')) || existsSync(join(w0.root, 'AGENTS.md')))
-    ? `Laru: this workspace's guide (the loop, how the documentation is written, how flows are tested) is in CLAUDE.md and AGENTS.md at its root; follow it. Start with \`context\` on what you will change, and \`impact\` after it.\n${WORKTREE_NORM}`
+    ? 'Laru: this workspace\'s guide (the loop, how the documentation is written, how flows are tested) is in CLAUDE.md and AGENTS.md at its root; follow it. Start with `context` on what you will change, and `impact` after it.'
     : agentGuide(w0)) + (agr ? `\n\n${agreementText(agr)}` : '') + (o.outside ? `\n\n${outsideNote(w0, o)}` : '');
   const server = new McpServer({ name: 'laru', version: VERSION }, { instructions: guide });
   // Every tool is kept by name, so the ones for stores this application does not have can be left out of the list.
@@ -37,17 +35,6 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, ...rest: unknown[]) => { const t = (register as (...a: unknown[]) => ReturnType<McpServer['registerTool']>)(name, ...rest); tools.set(name, t); return t; }) as McpServer['registerTool'];
   const budget = z.number().int().min(300).max(20000).default(2000).describe('Token budget for the answer');
-  // the ticket this session works on: code_worktree gives its worktrees, and impact and tests_run read them
-  let work: { id: string; trees: Worktree[] } | undefined;
-  /** The workspace as the piece's ticket sees it (`id`'s worktrees, else this session's), with what to say of where it reads. */
-  const ticketView = async (id?: string): Promise<{ w: Workspace; say: string }> => {
-    const w = ws();
-    let trees = work?.trees, of = work?.id;
-    if (id) { const k = loadKnowledge(w), p = k.byId.get(id); trees = p ? await ticketWorktrees(w, p, k.byId, { make: false }) : []; of = id; }
-    const dirs = (trees ?? []).filter((t) => t.dir && !t.folder);
-    if (dirs.length) return { w: inWorktrees(w, trees!), say: `In ${of}'s worktrees (${dirs.map((t) => `${t.repo}: ${t.dir}`).join(', ')}):\n` };
-    return { w, say: id ? `${id} has no worktree on this machine yet (code_worktree makes it): the projects' linked copies.\n` : '' };
-  };
 
   server.registerTool('context', {
     description: 'What a file, symbol, service, endpoint, table, topic or env var is: its callers, what it calls and touches, code anchors; of an endpoint, also what its code takes, returns and answers (the start of its contract operation), what runs saw it touch and the flows that reach it. Says when your checkout moved past what the map read. Ask before changing code.',
@@ -95,30 +82,18 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ id }) => text(JSON.stringify(verifyPiece(ws(), id), null, 2)));
 
   server.registerTool('code_changes', {
-    description: "What changed in a piece's code since it was verified (or since the map read it), as a pull request shows it: each file its anchors cover, with its hunks and line numbers. A ticket's piece reads its own branch whatever the project's linked copy has out: the one its meta `branch` names (repo:name), else the one carrying the ticket key of its title or id (SHOP-1107), in the worktree that has it out or as the branch, from where it left the reference branch; when this machine lacks it, it says so and how to bring it. Before updating a STALE piece, or to review a change. The person sees the same in the piece's «Código».",
+    description: "What changed in a piece's code since it was verified (or since the map read it), as a pull request shows it: each file its anchors cover, with its hunks and line numbers. Before updating a STALE piece, or to review a change. The person sees the same in the piece's «Código».",
     inputSchema: { id: z.string().describe('the piece: mod:<x>, svc:<y>, flow:<z>…'), budget: z.number().int().min(500).max(30_000).default(6000).describe('characters of hunks at most; what is left is counted') },
   }, async ({ id, budget }) => {
-    const w = ws(), k = loadKnowledge(w), p = k.byId.get(id);
-    return text(p ? reviewText(await codeReview(w, p, k.byId), budget) : `no piece ${id}`);
-  });
-
-  server.registerTool('code_worktree', {
-    description: "Where a piece's code is changed: call it before editing a ticket's code, and edit only in the folders it gives, never in a project's linked copy. In each project the piece's anchors cover, the worktree of its ticket's branch, made the first time beside the linked copy (`<copy>-<number>`, where code_changes and «Código» read it as a pull request): from the ticket's branch when this machine has it, else as a new branch named by the ticket's key (SHOP-1107, from the piece's title, or its container's) from the reference branch, fetched first. A piece with no key and no `branch` in its meta needs `branch` (named as the working agreement says). From then on this session's impact and tests_run read those folders.",
-    inputSchema: { id: z.string().describe('the piece you work on: mod:<x>, a story, a contract…'), branch: z.string().optional().describe('the branch to use, or make from the reference, when the piece carries no ticket key and names none') },
-  }, async ({ id, branch }) => {
-    const w = ws(), k = loadKnowledge(w), p = k.byId.get(id);
-    if (!p) return text(`no piece ${id}`);
-    const trees = await ticketWorktrees(w, p, k.byId, { branch });
-    if (trees.some((t) => t.dir)) work = { id, trees };
-    return text(worktreesText(id, trees));
+    const w = ws(), p = loadKnowledge(w).byId.get(id);
+    return text(p ? reviewText(await codeReview(w, p), budget) : `no piece ${id}`);
   });
 
   server.registerTool('tests_run', {
     description: "Runs some of a project's own tests (JUnit with Maven or Gradle, Vitest, Jest) as the person's «Ejecutar» does: with the project's tool, the JDK its build asks for (another one may not build it) and its dependencies installed without touching its lock. Files are the test files `context` lists (repo:path). Answers how each case went, the failing ones with why, or the run's first errors.",
-    inputSchema: { files: z.array(z.string()).min(1).describe('repo:path of each test file'), id: z.string().optional().describe("a piece: its ticket's worktrees are tested (by default, those code_worktree gave this session)") },
-  }, async ({ files, id }) => {
-    const v = await ticketView(id);
-    try { return text(v.say + (await runTests(v.w, files)).text); } catch (e) { return text(v.say + (e as Error).message); }
+    inputSchema: { files: z.array(z.string()).min(1).describe('repo:path of each test file') },
+  }, async ({ files }) => {
+    try { return text((await runTests(ws(), files)).text); } catch (e) { return text((e as Error).message); }
   });
 
   server.registerTool('check', {
@@ -603,9 +578,9 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('impact', {
-    description: "What uncommitted changes touch: services, endpoints, contracts, broken conventions, moved pieces, and the flows to run, with reasons. In a ticket's worktrees: `id`'s, else those code_worktree gave this session; else the projects' linked copies.",
-    inputSchema: { budget, id: z.string().optional().describe("a piece: the changes in its ticket's worktrees") }, annotations: { readOnlyHint: true },
-  }, async ({ budget: b, id }) => { const v = await ticketView(id); return text(v.say + renderImpact(await affected(v.w), b)); });
+    description: 'What uncommitted changes touch: services, endpoints, contracts, broken conventions, moved pieces, and the flows to run, with reasons.',
+    inputSchema: { budget }, annotations: { readOnlyHint: true },
+  }, async ({ budget: b }) => text(renderImpact(await affected(ws()), b)));
 
   server.registerTool('findings', {
     description: 'Where code, documentation and runs disagree (open ones only).',

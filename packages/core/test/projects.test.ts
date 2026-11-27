@@ -174,8 +174,8 @@ test('a git project and a folder project: names, hosts across projects, anchors 
     assert.match(out!.hookSpecificOutput.additionalContext, /Sin System\.out/);
     // checkouts never nest (add refuses it), but an older checkouts.yaml might: the longest wins
     const nested = { ...ws, checkouts: { outer: '/x', inner: '/x/y' } };
-    assert.deepEqual(locate(nested, '/x/y/z.ts'), { repo: 'inner', path: 'z.ts', dir: '/x/y' });
-    assert.deepEqual(locate(nested, '/x/z.ts'), { repo: 'outer', path: 'z.ts', dir: '/x' });
+    assert.deepEqual(locate(nested, '/x/y/z.ts'), { repo: 'inner', path: 'z.ts' });
+    assert.deepEqual(locate(nested, '/x/z.ts'), { repo: 'outer', path: 'z.ts' });
   });
 
   await t.test('the folder was never written: no .git, and only the files the test edited changed', () => {
