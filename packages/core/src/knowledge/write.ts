@@ -3,15 +3,17 @@
  * deterministic Markdown; a piece with an error never reaches disk. `knowledgeShape` is what the AI reads
  * before writing: the fields, their limits and a worked example, with headings in the docs language.
  */
-import { checkFlowSpec } from '../flows.ts';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { cacheOf, sha1, statKey } from '../cache.ts';
+import { loadExtraction } from '../extract.ts';
+import { checkFlowSpec, messagesOf, type FlowCheck } from '../flows.ts';
+import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Graph } from '../graph.ts';
 import type { Workspace } from '../workspace.ts';
 import { documentNote, endpointIn, type DocNote } from './lint.ts';
 import { sheetNote } from './sheet.ts';
 import { renderPiece, type FieldValue, type Piece, type Row } from './piece.ts';
-import { agreementPath, anchorResolver, containerOf, DOCS_DIR, fingerprint, freshness, loadKnowledge, type Knowledge, type Loaded } from './store.ts';
+import { agreementPath, anchorResolver, containerOf, DOCS_DIR, fingerprint, freshness, loadKnowledge, type Freshness, type Knowledge, type Loaded } from './store.ts';
 import { isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './standard.ts';
 import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
@@ -220,7 +222,35 @@ export interface CheckResult { issues: Array<Issue & { path: string; id?: string
 const BLOCK = (key: string): 'structure' | 'contrast' =>
   /^(stale|unverified|coverage|convention-violated|flow-|anchor-empty|unknown-repo)/.test(key) ? 'contrast' : 'structure';
 
-/** Everything `laru check` reports: errors fail CI, warnings do not. */
+/**
+ * A check at a size a person and an agent can read, whatever the workspace: the first `max` issues, errors first, and
+ * the first `max` stale pieces, with how many were left out and of which kinds. `laru check --json` gives it whole.
+ */
+export function checkDigest(r: CheckResult, max = 50) {
+  const issues = [...r.issues].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error'));
+  const left = issues.slice(max), kinds: Record<string, number> = {};
+  for (const i of left) kinds[i.key] = (kinds[i.key] ?? 0) + 1;
+  const errors = r.issues.filter((i) => i.level === 'error').length;
+  return {
+    pieces: r.pieces, errors, warnings: r.issues.length - errors, issues: issues.slice(0, max), stale: r.stale.slice(0, max),
+    ...(left.length || r.stale.length > max ? { omitted: { issues: left.length, kinds, stale: Math.max(0, r.stale.length - max), whole: 'laru check --json' } } : {}),
+  };
+}
+
+/** Every file under a folder with its stat key, sorted; none when there is no folder. */
+const filesUnder = (dir: string, keep: (f: string) => boolean = () => true) => {
+  let names: string[];
+  try { names = (readdirSync(dir, { recursive: true }) as string[]).filter(keep).sort(); } catch { return []; /* no such folder */ }
+  return names.map((f) => { try { return `${f}:${statKey(join(dir, f))}`; } catch { return `${f}:gone`; /* removed while listed */ } });
+};
+
+/**
+ * Everything `laru check` reports: errors fail CI, warnings do not. What a piece finds about itself and what a flow's spec
+ * finds are kept between runs (indexes of `cache.ts`) with the key of what they depend on: for a piece, its file, its
+ * container, every id it can name (pieces and the map's nodes) and the code its anchors read; for a flow's spec, the
+ * flows, specs and support files it can reach, and the mail its last run saw. Coverage and notes, which read runs and
+ * envs, are computed every time.
+ */
 export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<CheckResult> {
   const k = loadKnowledge(ws);
   const out: CheckResult['issues'] = k.issues.map((i) => ({ ...i, block: BLOCK(i.key) }));
@@ -233,18 +263,33 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   const resolve = anchorResolver(ws);
   const stale: string[] = [];
   const conventions = await evaluateConventions(ws, k);
+  const named = sha1([...[...k.byId.keys(), ...(g ? g.nodes.keys() : [])].sort(), ...ws.repos.map((r) => { const ex = loadExtraction(ws, r.name); return `${r.name}:${ex ? sha1(JSON.stringify(ex.tree)) : '-'}`; })].join('\n'));
+  // ponytail: a spec that imports a file outside docs/ and support/ is not watched; watch the import graph if that happens
+  const reach = sha1([...k.pieces.filter((p) => p.type === 'flow').map((p) => `${p.path}:${statKey(join(ws.root, p.path))}`), ...filesUnder(join(ws.root, DOCS_DIR), (f) => !f.endsWith('.md')), ...filesUnder(join(ws.root, 'support'))].join('\n'));
+  const own = cacheOf<{ issues: Issue[]; fresh: Freshness }>(ws, 'check');
+  const specs = cacheOf<FlowCheck[]>(ws, 'check-flows');
   for (const p of k.pieces) {
     const parent = p.parent ? containerOf(k, p.parent) : null;
-    for (const i of validatePiece(p, { ...known, parent, resolveAnchor: resolve })) out.push({ ...i, path: p.path, id: p.id, block: BLOCK(i.key) });
-    const f = freshness(ws, p);
+    const key = sha1(`${named}|${statKey(join(ws.root, p.path))}|${parent?.id}:${parent?.type}`);
+    let mine = own.get(p.path, key);
+    if (!mine) { mine = { issues: validatePiece(p, { ...known, parent, resolveAnchor: resolve }), fresh: freshness(ws, p) }; own.set(p.path, key, mine); }
+    for (const i of mine.issues) out.push({ ...i, path: p.path, id: p.id, block: BLOCK(i.key) });
+    const f = mine.fresh;
     if (f === 'stale') { stale.push(p.id); out.push({ level: 'warning', at: 'anchors', key: 'stale', message: 'the anchored code changed since this piece was verified: review it, then `laru docs verify`', path: p.path, id: p.id, block: 'contrast' }); }
     if (f === 'unverified') out.push({ level: 'warning', at: 'anchors', key: 'unverified', message: 'never verified against the code: `laru docs verify`', path: p.path, id: p.id, block: 'contrast' });
     if (p.type === 'convention') for (const v of conventions.get(p.id)?.violations ?? []) out.push({ level: 'warning', at: 'fields.check', key: 'convention-violated', message: `${v.file}${v.line ? `:${v.line}` : ''} breaks "${v.rule}"`, path: p.path, id: p.id, block: 'contrast' });
-    if (p.type === 'flow') for (const c of checkFlowSpec(ws, p, k.byId)) out.push({ level: c.level, at: c.line ? `${c.spec}:${c.line}` : c.spec, key: c.key, message: c.message, path: p.path, id: p.id, block: 'contrast' });
+    if (p.type === 'flow') {
+      const skey = sha1(`${reach}|${p.path}|${messagesOf(ws, p.id.replace(/^flow:/, ''))}`);
+      let found = specs.get(p.path, skey);
+      if (!found) specs.set(p.path, skey, (found = checkFlowSpec(ws, p, k.byId)));
+      for (const c of found) out.push({ level: c.level, at: c.line ? `${c.spec}:${c.line}` : c.spec, key: c.key, message: c.message, path: p.path, id: p.id, block: 'contrast' });
+    }
     if (['module', 'process', 'application', 'service'].includes(p.type)) {
       for (const c of coverage(ws, k, g, p as Loaded, conventions)) if (c.required && c.state !== 'full') out.push({ level: 'warning', at: `coverage.${c.stage}`, key: 'coverage', message: `${c.stage}: ${c.reasons.map((r) => r.text).join('; ')}`, path: p.path, id: p.id, block: 'contrast' });
     }
   }
+  own.save();
+  specs.save();
   // Every endpoint of every service is an operation of some contract: one warning per service that still owes some.
   if (g) for (const [svc, eps] of endpointsWithoutContract(g, k.pieces)) {
     out.push({ level: 'warning', at: 'operations', key: 'endpoint-without-contract', message: `${eps.length} endpoints in no contract: ${eps.map((e) => e.name).join(', ')}. Write each as an operation of a contract (knowledge_write, type contract), with its summary, request and response`, params: { service: svc, count: eps.length, endpoints: eps.map((e) => e.name).join(', ') }, path: k.byId.get(svc)?.path ?? svc, id: svc, block: 'contrast' });

@@ -35,6 +35,7 @@ export const SERVICE_ES: Record<string, string> = {
   'a folder has no branches or commits; remove it': 'una carpeta no tiene ramas ni commits: quítalo',
   'a folder project has no branch': 'un proyecto de carpeta no tiene rama',
   'a folder project has no url': 'un proyecto de carpeta no tiene url',
+  'a hook says where it runs (cwd)': 'un gancho dice dónde corre (cwd)',
   'a hybrid service runs on your Mac and needs host.docker.internal, which a closed env does not have: leave egress open or run it inside': 'un servicio híbrido corre en tu Mac y necesita host.docker.internal, que un entorno cerrado no tiene: deja la salida abierta o córrelo dentro',
   'a joint env has no from: its members bring their composes': 'un entorno conjunto no tiene from: sus miembros traen sus composes',
   'a level is a map of variables': 'un nivel es un mapa de variables',

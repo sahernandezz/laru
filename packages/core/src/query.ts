@@ -300,7 +300,7 @@ function fileContext(g: Graph, ws: Workspace, repo: string, path: string, budget
   const header = [`# ${repo}:${path}`, owner ? `Part of ${owner.id} (${owner.kind}).` : `In repo:${repo}, outside any service.`, driftLine(g, ws, repo)].filter(Boolean);
   if (!known) header.push('No detector reads this file, so the map has nothing anchored in it. The context below is its service.');
   const svcLines = owner ? nodeContext(g, owner, Math.floor(budget / 2)).split('\n').slice(1) : [];
-  const owners = piecesForFile(ws, k, repo, path);
+  const owners = piecesForFile(k, repo, path);
   const rulesFrom = owners[0] ?? k.byId.get(`repo:${repo}`) ?? k.pieces.find((p) => p.type === 'application');
   const rules = rulesFrom ? [...conventionsFor(k, rulesFrom), ...(k.byId.get(`repo:${repo}`) && rulesFrom.id !== `repo:${repo}` ? conventionsFor(k, k.byId.get(`repo:${repo}`)!) : [])] : [];
   return render(header, [
@@ -311,21 +311,26 @@ function fileContext(g: Graph, ws: Workspace, repo: string, path: string, budget
   ], budget);
 }
 
-/** The documentation as a tree: containers with their class, stage coverage and facets. */
-export function docsTree(ws: Workspace, g: Graph | null): string {
+/** The documentation as a tree: containers with their class, stage coverage and facets, up to a budget of tokens. */
+export function docsTree(ws: Workspace, g: Graph | null, budget = 2000): string {
   const k = loadKnowledge(ws);
   const app = k.pieces.find((p) => p.type === 'application');
   if (!app) return 'No documentation yet: docs/application.md is the root. Write it with knowledge_write({ type: "application", … }).';
   const MARK: Record<string, string> = { full: '●', part: '◐', miss: '○', na: '·' };
   const out: string[] = ['Coverage marks per stage (plan design build test deploy operate): ● covered ◐ partial ○ missing · not required'];
+  let used = estimateTokens(out[0]), shown = 0;
   const walk = (p: typeof app, depth: number) => {
+    if (used >= budget) return;
     const cov = isContainer(p.type) && g ? coverage(ws, k, g, p).map((c) => MARK[c.state]).join('') : '';
     const facets = childrenOf(k, p.id).filter((c) => !isContainer(c.type));
     const counts = [...new Set(facets.map((f) => f.type))].map((t) => `${facets.filter((f) => f.type === t).length} ${t}`).join(', ');
     out.push(`${'  '.repeat(depth)}${p.id}${p.kind ? ` (${p.kind})` : ''} ${cov}${counts ? `  — ${counts}` : ''}${freshness(ws, p) === 'stale' ? '  STALE' : ''}`);
+    used += estimateTokens(out[out.length - 1]); shown++;
     for (const c of childrenOf(k, p.id).filter((c) => isContainer(c.type))) walk(c, depth + 1);
   };
   walk(app, 0);
+  const all = k.pieces.filter((p) => p === app || isContainer(p.type)).length;
+  if (shown < all) out.push(`… ${all - shown} more containers: \`laru docs tree --budget ${budget * 4}\` shows more, \`context <id>\` one of them.`);
   return out.join('\n');
 }
 

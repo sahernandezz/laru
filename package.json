@@ -28,6 +28,7 @@
     "format:changed": "node scripts/changed.ts -- tools/quality/node_modules/.bin/prettier --check --ignore-unknown",
     "arch": "tools/quality/node_modules/.bin/depcruise packages apps --ignore-known",
     "floor": "node scripts/floor-guard.ts",
+    "bench:scale": "node scripts/bench-scale.ts",
     "soft": "node -e \"if (Date.now() >= Date.parse('2026-12-11')) process.exit(1); console.error('  (only a warning until 2026-12-11, then it blocks: CONSTRAINTS.md)')\"",
     "check:fast": "pnpm -s typecheck && pnpm -s floor && (tools/quality/node_modules/.bin/eslint --cache . || pnpm -s soft)",
     "check:task": "pnpm -s typecheck && pnpm -s floor && (tools/quality/node_modules/.bin/eslint --cache . || pnpm -s soft) && (pnpm -s format:changed || pnpm -s soft) && pnpm -s test:changed && (node scripts/coverage-diff.ts coverage/lcov.info || pnpm -s soft)",

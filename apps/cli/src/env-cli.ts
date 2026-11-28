@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type Workspace } from '@laru/core';
+import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
@@ -314,6 +314,28 @@ async function fixDocker(io: Out): Promise<number> {
 /** A scenario that would delete data of a persistent env says what, and how to say yes: nothing ran, and `undefined` comes back. */
 const confirmable = <T>(io: Out, again: string, p: Promise<T>): Promise<T | undefined> =>
   p.catch((e) => { if (!(e instanceof ScenarioConfirm)) throw e; io.err(`${e.message}\nTo go ahead: ${again}`); return undefined; });
+
+/**
+ * What `laru hook <event>` prints for one of Claude Code's events (the JSON it reads), or null for silence: here, or in
+ * Laru's service (`POST /api/hook`), where the hooks read the documentation it keeps in memory.
+ */
+export async function hookAnswer(event: string, input: HookInput, cwd: string): Promise<string | null> {
+  const root = findWorkspace(input.cwd ?? cwd);
+  // a session opened outside the workspace's folder (one of its projects, or Laru's own folder: then the one opened last)
+  // starts told so, with the guide whole, since none of the workspace's files is loaded
+  if (!root && event === 'start') {
+    let at; try { at = agentRoot({ env: envOf('WORKSPACE'), cwd: input.cwd ?? cwd }); } catch { return null; }
+    const w = loadWorkspace(at.root);
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [outsideNote(w, at), await sessionStart(w), agentGuide(w)].join('\n\n') } });
+  }
+  if (!root) return null;
+  const w = loadWorkspace(root);
+  const errors = async () => { let g = null; try { g = loadGraph(w); } catch { /* no map yet */ } return (await checkWorkspace(w, g)).issues.filter((i) => i.level === 'error'); };
+  if (event === 'start') return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: await sessionStart(w) } });
+  const out = event === 'prompt' ? onPrompt(w, input) : event === 'pre-edit' ? preEdit(w, input) : event === 'post-edit' ? postEdit(w, input) : event === 'pre-bash' ? preBash(w, input)
+    : event === 'stop' ? (input.stop_hook_active ? null : stopCheck(w, input, await errors())) : null;
+  return out ? JSON.stringify(out) : null;
+}
 
 export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: () => Workspace, io: Out): Promise<number | undefined> {
   // Leftovers of ephemeral runs that ended badly go before anything else starts.
@@ -740,23 +762,9 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     }
     case 'hook': {
       // Claude Code passes the event as JSON on stdin; silence (exit 0, no output) unless there is something to say.
-      const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
-      const root = findWorkspace(input.cwd ?? process.cwd());
-      // a session opened outside the workspace's folder (one of its projects, or Laru's own folder: then the one opened last)
-      // starts told so, with the guide whole, since none of the workspace's files is loaded
-      if (!root && args[0] === 'start') {
-        let at; try { at = agentRoot({ env: envOf('WORKSPACE'), cwd: input.cwd ?? process.cwd() }); } catch { return 0; }
-        const w = loadWorkspace(at.root);
-        io.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [outsideNote(w, at), await sessionStart(w), agentGuide(w)].join('\n\n') } }));
-        return 0;
-      }
-      if (!root) return 0;
-      const w = loadWorkspace(root);
-      const errors = async () => { let g = null; try { g = loadGraph(w); } catch { /* no map yet */ } return (await checkWorkspace(w, g)).issues.filter((i) => i.level === 'error'); };
-      if (args[0] === 'start') { io.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: await sessionStart(w) } })); return 0; }
-      const out = args[0] === 'prompt' ? onPrompt(w, input) : args[0] === 'pre-edit' ? preEdit(w, input) : args[0] === 'post-edit' ? postEdit(w, input) : args[0] === 'pre-bash' ? preBash(w, input)
-        : args[0] === 'stop' ? (input.stop_hook_active ? null : stopCheck(w, input, await errors())) : null;
-      if (out) io.log(JSON.stringify(out));
+      // `laru hook` itself asks Laru's service first (bin/hook.js); this is the same answer worked out here.
+      const out = await hookAnswer(args[0] ?? '', JSON.parse(readFileSync(0, 'utf8') || '{}'), process.cwd());
+      if (out) io.log(out);
       return 0;
     }
     case 'calibrate': {

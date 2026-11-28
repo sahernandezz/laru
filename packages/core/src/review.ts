@@ -11,7 +11,7 @@ import { loadExtraction } from './extract.ts';
 import { gitOf, SECRET_FILE, treeNow } from './folder.ts';
 import { git, tryGit } from './git.ts';
 import type { Verified } from './knowledge/piece.ts';
-import { anchorCovers, anchorResolver } from './knowledge/store.ts';
+import { anchorCovers } from './knowledge/store.ts';
 import { isManaged } from './repos.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -72,7 +72,6 @@ function untracked(abs: string): Patch {
 
 export async function codeReview(ws: Workspace, p: { anchors?: string[]; verified?: Verified }): Promise<CodeReview> {
   const out: CodeReview = { sides: [], files: [], problems: [] };
-  const resolve = anchorResolver(ws);
   for (const repo of [...new Set((p.anchors ?? []).map((a) => a.split(':')[0]))]) {
     const r = ws.repos.find((x) => x.name === repo), ex = loadExtraction(ws, repo), dir = ws.checkouts[repo];
     if (!r) { out.problems.push(`${repo}: no project of that name in the workspace`); continue; }
@@ -100,7 +99,7 @@ export async function codeReview(ws: Workspace, p: { anchors?: string[]; verifie
     if (!head) for (const path of (await git(cwd, ['ls-files', '-z', '-o', '--exclude-standard'], env)).split('\0').filter(Boolean)) rows.push({ status: 'A', path, fresh: true });
     const anchors = (p.anchors ?? []).filter((a) => a.startsWith(`${repo}:`));
     // by path, as a pull request lists them: the new ones among the rest
-    const mine = rows.filter((x) => anchors.some((a) => anchorCovers(resolve, a, repo, x.path))).sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
+    const mine = rows.filter((x) => anchors.some((a) => anchorCovers(a, repo, x.path))).sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
     const room = Math.max(0, MAX_FILES - out.files.length);
     if (mine.length > room) out.problems.push(`${repo}: ${mine.length - room} more changed files not shown`);
     // a few git processes at a time, each with one file's patch: nothing to untangle between files

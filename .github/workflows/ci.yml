@@ -87,3 +87,25 @@ jobs:
         run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.119.0 semgrep scan --error --severity ERROR --metrics=off --config p/typescript --config p/nodejsscan apps packages
       - name: dependencies (osv-scanner)
         run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.0.2 scan source -r /src
+
+  # how the hooks and the CLI grow with the workspace, 1× to 40×: budgets in scripts/bench-scale.ts (CONSTRAINTS.md)
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: define soft
+        run: |
+          cat > "$RUNNER_TEMP/soft.sh" <<'SH'
+          "$@" && exit 0
+          if [ "$(date -u +%F)" \< "$WARN_UNTIL" ]; then echo "::warning::$* failed: it blocks from $WARN_UNTIL (CONSTRAINTS.md)"; exit 0; fi
+          exit 1
+          SH
+      - name: scale benchmark
+        run: bash "$RUNNER_TEMP/soft.sh" pnpm bench:scale --check

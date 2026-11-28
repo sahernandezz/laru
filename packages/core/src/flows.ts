@@ -4,6 +4,7 @@
  * renamed in flow.md and not in the spec is drift) and the spec inside Laru's e2e standard (`guide:flujos-e2e`):
  * the story is what a person does on screen, the API only prepares what another flow proves there.
  */
+import { statKey } from './cache.ts';
 import { parseScreen } from './limit.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -756,16 +757,25 @@ export function holdsValidations(src: string, f: Pick<Loaded, 'id' | 'fields'>, 
   return new Set(validatedForms(code, fills, callsOf(src, code, 'step').filter((t) => inside(t, story)), f));
 }
 
-/** How many mail or SMS the flow's app sent in its last run (the story's, from `runs/index.jsonl`); 0 when it has none or was never run. */
-function messagesOf(ws: Workspace, slug: string): number {
+const sentBy = new Map<string, { at: string; sent: Map<string, number> }>();
+/**
+ * How many mail or SMS the flow's app sent in its last run (the story's, from `runs/index.jsonl`); 0 when it has none or
+ * was never run. The index is read once per process while it does not change, not once per flow.
+ */
+export function messagesOf(ws: Workspace, slug: string): number {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
   if (!existsSync(f)) return 0;
-  let n = 0;
-  for (const l of readFileSync(f, 'utf8').split('\n')) {
-    if (!l.includes(`"flow":"${slug}"`)) continue;
-    try { const r = JSON.parse(l) as { flow: string; status: string; msg?: number }; if (r.flow === slug && r.status !== 'error') n = r.msg ?? 0; } catch { /* a line cut by a crash */ }
+  const at = statKey(f);
+  let hit = sentBy.get(f);
+  if (hit?.at !== at) {
+    const sent = new Map<string, number>();
+    for (const l of readFileSync(f, 'utf8').split('\n')) {
+      if (!l.includes('"flow":')) continue;
+      try { const r = JSON.parse(l) as { flow: string; status: string; msg?: number }; if (r.status !== 'error') sent.set(r.flow, r.msg ?? 0); } catch { /* a line cut by a crash */ }
+    }
+    sentBy.set(f, (hit = { at, sent }));
   }
-  return n;
+  return hit.sent.get(slug) ?? 0;
 }
 
 /** Both directions: a Pasos row with no step, and a step with no Pasos row; the order counts too. Then the standard. */

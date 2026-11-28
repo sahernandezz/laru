@@ -24,6 +24,7 @@ export async function lsTree(cwd: string, commit: string, env?: Record<string, s
 
 /** Reads many blobs in one `git cat-file --batch` process. */
 export function readBlobs(cwd: string, blobs: string[], env?: Record<string, string>): Promise<Map<string, string>> {
+  if (!blobs.length) return Promise.resolve(new Map()); // no git process for nothing to read
   return new Promise((resolve, reject) => {
     const proc = spawn('git', ['cat-file', '--batch'], { cwd, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env } });
     const chunks: Buffer[] = [];

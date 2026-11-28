@@ -6,6 +6,7 @@
 import { normalizePath } from '@laru/detect';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cacheOf, sha1 } from '../cache.ts';
 import { specPath } from '../flows.ts';
 import { gitOf } from '../folder.ts';
 import { readBlobs } from '../git.ts';
@@ -67,26 +68,39 @@ export function conventionsFor(k: Knowledge, p: Loaded): Loaded[] {
   return chain.flatMap((c) => childrenOf(k, c.id).filter((x) => x.type === 'convention'));
 }
 
-const cache = new Map<string, ConventionResult>();
-/** Runs every convention's `forbid:`/`require:` checks over the files it rules. Cached by the blobs it read. */
+/**
+ * Runs every convention's `forbid:`/`require:` checks over the files it rules. Kept by the blobs it read (an index of
+ * `cache.ts`), and the blobs of every convention still to run read with one git process per repo.
+ */
 export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<Map<string, ConventionResult>> {
   const out = new Map<string, ConventionResult>();
+  const index = cacheOf<ConventionResult>(ws, 'conventions');
+  const resolve = anchorResolver(ws);
+  const todo: Array<{ c: Loaded; key: string; files: Array<{ repo: string; file: string }>; byRepo: Map<string, string[]> }> = [];
   for (const c of k.pieces.filter((x) => x.type === 'convention' && (x.fields.check as string[] | undefined)?.length)) {
     const owner = c.parent ? k.byId.get(c.parent) : undefined;
     if (!owner) continue;
-    const resolve = anchorResolver(ws);
     const files = c.anchors?.length ? c.anchors.flatMap((a) => (resolve(a) ?? []).map((file) => ({ repo: a.split(':')[0], file }))) : scopeFiles(ws, k, owner);
     const byRepo = new Map<string, string[]>();
     for (const f of files) (byRepo.get(f.repo) ?? byRepo.set(f.repo, []).get(f.repo)!).push(f.file);
-    const key = c.id + JSON.stringify(c.fields.check) + [...byRepo].map(([r, fs]) => fs.map((f) => loadExtraction(ws, r)?.tree[f]).join()).join();
-    if (cache.has(key)) { out.set(c.id, cache.get(key)!); continue; }
+    const key = sha1(JSON.stringify(c.fields.check) + [...byRepo].map(([r, fs]) => `${r}:${fs.map((f) => `${f}=${loadExtraction(ws, r)?.tree[f]}`).join()}`).join('\n'));
+    const hit = index.get(c.id, key);
+    if (hit) out.set(c.id, hit);
+    else todo.push({ c, key, files, byRepo });
+  }
+  const read = new Map<string, Map<string, string>>();
+  for (const repo of new Set(todo.flatMap((t) => [...t.byRepo.keys()]))) {
+    const ex = loadExtraction(ws, repo), checkout = ws.checkouts[repo];
+    if (!ex || !checkout || !ws.repos.some((r) => r.name === repo)) continue;
+    const blobs = new Set(todo.flatMap((t) => (t.byRepo.get(repo) ?? []).map((f) => ex.tree[f]).filter(Boolean)));
+    read.set(repo, await readBlobs(checkout, [...blobs], gitOf(ws, repo).env));
+  }
+  for (const { c, key, files, byRepo } of todo) {
     const rules = (c.fields.check as string[]).map((s) => s.match(/^(forbid|require):\s*(.+)$/)).filter(Boolean).map((m) => ({ mode: m![1], re: new RegExp(m![2], 'm'), text: m![0] }));
     const result: ConventionResult = { id: c.id, checked: files.length, violations: [] };
     for (const [repo, list] of byRepo) {
-      const ex = loadExtraction(ws, repo);
-      const checkout = ws.checkouts[repo];
-      if (!ex || !checkout || !ws.repos.some((r) => r.name === repo)) continue;
-      const blobs = await readBlobs(checkout, list.map((f) => ex.tree[f]).filter(Boolean), gitOf(ws, repo).env);
+      const ex = loadExtraction(ws, repo), blobs = read.get(repo);
+      if (!ex || !blobs) continue;
       for (const f of list) {
         const src = blobs.get(ex.tree[f]);
         if (src === undefined) continue;
@@ -97,9 +111,10 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
         }
       }
     }
-    cache.set(key, result);
+    index.set(c.id, key, result);
     out.set(c.id, result);
   }
+  index.save();
   return out;
 }
 

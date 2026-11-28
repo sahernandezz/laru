@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { CLEANUP_EVERY_MS, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
 import { mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
-import { affected, doctorChecks, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
-import { agreementText, appHome, byCwd, envOf, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister } from '@laru/core';
+import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
+import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
 import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
@@ -988,6 +988,7 @@ function recordedApi(ws: () => Workspace): Record<string, Stream> {
 export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: boolean; session?: string } = {}): Promise<Daemon> {
   const token = o.token ? randomBytes(24).toString('base64url') : null;
   const session = o.session ?? randomBytes(24).toString('base64url');
+  keepKnowledge(); // the hooks asked here read each workspace's documentation from memory
   // One handler table per workspace root, made on its first request: each keeps its own ops, memos and streams.
   const apis = new Map<string, ReturnType<typeof makeApi>>();
   const apiOf = (root: string) => apis.get(root) ?? apis.set(root, makeApi(root)).get(root)!;
@@ -1247,6 +1248,12 @@ function probeWorkspace(path: string) {
 function machineApi(port: () => number): Record<string, Handler> {
   return {
     'GET /api/workspaces': async () => workspaceRows(),
+    // An agent's hooks, asked by `laru hook` (bin/hook.js) with the cookie it reads from ~/.laru/session: the same answer the
+    // CLI works out, with the documentation this process keeps, so a hook waits a Node start and this request.
+    'POST /api/hook': async (_req, _url, b: { event?: string; input?: HookInput; cwd?: string }) => {
+      if (!b?.cwd) throw new HttpError(400, 'a hook says where it runs (cwd)');
+      return { out: await hookAnswer(String(b.event ?? ''), b.input ?? {}, b.cwd) };
+    },
     'GET /api/pulse': async () => ({ docker: look(), cleanup: { docker: lastCleanup() } }),
     'GET /api/workspaces/disk': async () => workspacesDisk(),
     'GET /api/workspaces/found': async () => {

@@ -99,6 +99,8 @@ Están en [CONSTRAINTS.md](CONSTRAINTS.md), «Cómo se aplica»:
   motivo, ningún secreto, ningún dato de un cliente real.
 - Las cifras de «Medido» son trinquetes: un cambio no puede empeorarlas, y el que mejora una la sube en
   `CONSTRAINTS.md` en ese mismo cambio.
+- Si tocas algo que recorre la documentación o el código (los ganchos, `check`, `context`, `map`), corre
+  `pnpm bench:scale`: mide cómo crece de 1× a 40×, y con `--check` falla si pasa su presupuesto (el job `scale` de CI).
 - Si una regla estorba, se abre una excepción en su tabla de `CONSTRAINTS.md`, con dueño y fecha de caducidad, o se
   discute en su propio cambio. Nunca se rebaja el estándar en el cambio que lo necesitaría para pasar.
 

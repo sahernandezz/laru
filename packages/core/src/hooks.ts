@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { join, relative, sep } from 'node:path';
 import { agreementRules, loadAgreement } from './agreement.ts';
 import { conventionsFor } from './knowledge/coverage.ts';
-import { anchorCovers, anchorResolver, DOCS_DIR, freshness, globRe, loadKnowledge, type Loaded } from './knowledge/store.ts';
+import { anchorCovers, DOCS_DIR, freshness, globRe, knowledgeFor, type Loaded } from './knowledge/store.ts';
 import { estimateTokens } from './query.ts';
 import { momentsOf, rulesFor, rulesForText, ruleText } from './work.ts';
 import { runsDocker } from './shell.ts';
@@ -51,9 +51,8 @@ export function locate(ws: Workspace, file?: string): { repo: string; path: stri
 
 /** Pieces anchored to the file, and the conventions that rule it through them. */
 function rulers(ws: Workspace, at: { repo: string; path: string }) {
-  const k = loadKnowledge(ws);
-  const resolve = anchorResolver(ws);
-  const covers = (p: Loaded) => (p.anchors ?? []).some((a) => anchorCovers(resolve, a, at.repo, at.path));
+  const k = knowledgeFor(ws);
+  const covers = (p: Loaded) => (p.anchors ?? []).some((a) => anchorCovers(a, at.repo, at.path));
   const pieces = k.pieces.filter(covers);
   const owners = pieces.filter((p) => p.type === 'module' || p.type === 'service');
   const conventions = [...new Map([...owners.flatMap((o) => conventionsFor(k, o)), ...pieces.filter((p) => p.type === 'convention')].map((c) => [c.id, c])).values()];
@@ -175,11 +174,11 @@ export function stopCheck(ws: Workspace, input: HookInput, errors: Array<{ path:
   if (input.stop_hook_active) return null;
   const editsFile = sessionFile(ws, input, '.edits');
   const edits = existsSync(editsFile) ? (JSON.parse(readFileSync(editsFile, 'utf8')) as Record<string, number>) : {};
-  const k = loadKnowledge(ws), resolve = anchorResolver(ws);
+  const k = knowledgeFor(ws);
   const owed = k.pieces.filter((p) => p.type !== 'flow' && p.type !== 'convention' && Object.entries(edits).some(([key, t]) => {
     const [repo, ...rest] = key.split(':');
     // reviewed: its file was written after the first edit of the file it describes
-    return (p.anchors ?? []).some((a) => anchorCovers(resolve, a, repo, rest.join(':'))) && statSync(join(ws.root, p.path)).mtimeMs < t;
+    return (p.anchors ?? []).some((a) => anchorCovers(a, repo, rest.join(':'))) && statSync(join(ws.root, p.path)).mtimeMs < t;
   }));
   if (!errors.length && !owed.length) return null;
   return { decision: 'block', reason: [

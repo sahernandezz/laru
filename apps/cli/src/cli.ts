@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, ask, checkWorkspace, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, ask, checkDigest, checkWorkspace, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -28,8 +28,8 @@ const HELP = `laru — a workspace around your application's repositories
   laru rules [commit|push|pr|ticket] | rules --for "<task>"   the person's instructions for how the agent works here (their working agreement); with a moment or a task, the ones about it, whole
   laru ask "<question>" [--budget 2000]
   laru path <from> <to>
-  laru check [--json] [--worklist]     validate the documentation in three blocks (structure, contrast, policies); exits 1 on errors (for CI); --worklist lists what each container still owes
-  laru docs tree                       containers with their coverage by stage
+  laru check [--json] [--all] [--worklist]   validate the documentation in three blocks (structure, contrast, policies); exits 1 on errors (for CI); the first 50 issues, errors first, unless --all; --worklist lists what each container still owes
+  laru docs tree [--budget 2000]       containers with their coverage by stage
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
   laru docs verify <id>                the anchored code was reviewed: record it as current
@@ -221,20 +221,23 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           }
           return 0;
         }
+        const d = checkDigest(r, o.all ? Infinity : 50);
         for (const [block, title] of [['structure', 'Structure'], ['contrast', 'Contrast'], ['policy', 'Policies']] as const) {
-          const list = r.issues.filter((i) => i.block === block);
+          const total = r.issues.filter((i) => i.block === block).length;
           if (block === 'policy' && !w.policies) continue;
-          io.log(`\n== ${title}${list.length ? ` (${list.length})` : ''}`);
-          for (const i of list) io.log(`${i.level === 'error' ? 'error' : 'warn '}  ${i.path}  ${i.at}  ${i.message}`);
+          io.log(`\n== ${title}${total ? ` (${total})` : ''}`);
+          for (const i of d.issues.filter((x) => x.block === block)) io.log(`${i.level === 'error' ? 'error' : 'warn '}  ${i.path}  ${i.at}  ${i.message}`);
         }
-        const errors = r.issues.filter((i) => i.level === 'error').length;
-        io.log(`\n${r.pieces} pieces, ${errors} errors, ${r.issues.length - errors} warnings${r.stale.length ? `, stale: ${r.stale.join(', ')}` : ''}.`);
-        return errors ? 1 : 0;
+        if (d.omitted?.issues) io.log(`\n… ${d.omitted.issues} more not shown (${Object.entries(d.omitted.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(', ')}): --all prints them, --json gives them whole.`);
+        const named = o.all ? r.stale : r.stale.slice(0, 10);
+        const stale = r.stale.length ? `, ${r.stale.length} stale: ${named.join(', ')}${r.stale.length > named.length ? ` and ${r.stale.length - named.length} more` : ''}` : '';
+        io.log(`\n${r.pieces} pieces, ${d.errors} errors, ${d.warnings} warnings${stale}.`);
+        return d.errors ? 1 : 0;
       }
       case 'docs': {
         const w = ws();
         let g = null; try { g = loadGraph(w); } catch { /* the map is optional for writing */ }
-        if (args[0] === 'tree') { io.log(docsTree(w, g)); return 0; }
+        if (args[0] === 'tree') { io.log(docsTree(w, g, Number(o.budget ?? 2000))); return 0; }
         if (args[0] === 'shape') {
           const shape = PIECE_TYPES.includes(args[1] as PieceType) ? knowledgeShape(w, args[1] as PieceType) : null;
           if (!shape) { io.err(`types are ${PIECE_TYPES.join(', ')}`); return 2; }

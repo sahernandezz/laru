@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
+import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
@@ -99,7 +99,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   server.registerTool('check', {
     description: 'Validate the documentation: broken references, misplaced files, stale pieces, conventions, coverage, and each service\'s endpoints that no contract declares yet.',
     inputSchema: {},
-  }, async () => { const w = ws(); const r = await checkWorkspace(w, graphOrNull(w)); return text(JSON.stringify(r)); });
+  }, async () => { const w = ws(); const r = await checkWorkspace(w, graphOrNull(w)); return text(JSON.stringify(checkDigest(r))); });
 
   server.registerTool('ask', {
     description: 'Question over the map and the documentation by names of things, in English or Spanish ("who writes the files table", "quién publica file.uploaded"): the matching nodes with their facts (the kind and the verb named come first), and the pieces whose words match, with what they name.',
