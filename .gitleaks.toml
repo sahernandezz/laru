@@ -1,8 +1,19 @@
-# gitleaks: its default rules, and one exception (CONSTRAINTS.md, E3): the test data with the shape of a secret that
-# proves the masking works. Run with --redact, so a real finding never lands in a log.
+# gitleaks: its default rules, and the exceptions of CONSTRAINTS.md, E3. Run with --redact, so a real finding never
+# lands in a log.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "fake secrets that test the masking"
-paths = ['''packages/trace/test/mask\.test\.ts''']
+description = "fake secrets that test the masking, copies of Excalidraw's shape libraries, an ARIA attribute"
+paths = [
+  # where new test data with the shape of a secret goes
+  '''packages/trace/test/mask\.test\.ts''',
+  # tests from before the standard that already carried their own fake vault values, tokens and headers
+  '''apps/cli/test/scenarios-(api|confirm)\.test\.ts''',
+  '''packages/runtime/test/(mocks|recording-mail|runner-start|scenarios-apply|sink|tap)\.test\.ts''',
+  # element ids and nonces of the shape libraries: byte copies of excalidraw/excalidraw-libraries (UPSTREAM.md there)
+  '''apps/web/src/generated/libraries/[^/]+\.excalidrawlib\.json''',
+]
+# a button's keyboard shortcut: `aria-keyshortcuts="Shift+ArrowUp"` reads as a key
+regexTarget = "line"
+regexes = ['''aria-keyshortcuts="''']
