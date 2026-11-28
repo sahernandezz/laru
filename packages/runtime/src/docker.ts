@@ -4,7 +4,7 @@
  * and everything Laru removes is selected by those labels — never by a project name, never by `compose down`.
  */
 import { execFile, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { laruHome, withLock, workspaceKey, type Workspace } from '@laru/core';
 
@@ -45,11 +45,13 @@ export class DockerError extends Error {
 export const DOCKER_READ = { ms: 20_000 };
 const isRead = (args: string[]) => ['ps', 'inspect', 'stats', 'info', 'version'].includes(args[0]) || ['ls', 'inspect'].includes(args[1]);
 
-export function docker(args: string[], opts: { env?: Record<string, string>; input?: string; cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+export function docker(args: string[], opts: { env?: Record<string, string>; input?: string; cwd?: string; timeoutMs?: number; watch?: boolean } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile('docker', args, { env: dockerEnv(opts.env), cwd: opts.cwd, maxBuffer: 512 * 1024 * 1024, timeout: opts.timeoutMs ?? (isRead(args) ? DOCKER_READ.ms : 0) }, (err, stdout, stderr) => {
       // a question that ran out of time: until the next ask, screens take Docker as not answering
-      if (err?.killed) { noteDocker(false, undefined, 'Docker did not answer in time'); return reject(new DockerError(args, String(stderr), true)); }
+      // a question that ran out of time: until the next ask, screens take Docker as not answering (a hung engine holds no screen)
+      // (the watch's own question is judged by checkDocker, which tells a slow engine from a hung one)
+      if (err?.killed) { if (!opts.watch) noteDocker(false, undefined, 'Docker did not answer in time'); return reject(new DockerError(args, String(stderr), true)); }
       if (err) return reject(new DockerError(args, String(stderr || err.message)));
       resolve(String(stdout));
     });
@@ -101,17 +103,32 @@ export async function dockerAvailable(): Promise<{ ok: boolean; server?: string;
  * browser's six connections, and the evidence waited behind them). `ok` is null until the first answer.
  */
 export interface DockerState { ok: boolean | null; version?: string; error?: string; since: number; at: number }
-let seen: DockerState = { ok: null, since: Date.now(), at: 0 }, asking: Promise<boolean> | undefined;
+let seen: DockerState = { ok: null, since: Date.now(), at: 0 }, asking: Promise<boolean> | undefined, lastOk = 0;
 const noteDocker = (ok: boolean, version?: string, error?: string): boolean => {
   const now = Date.now();
   seen = { ok, version, error, since: ok === seen.ok ? seen.since : now, at: now };
+  if (ok) lastOk = now;
   return ok;
 };
+/**
+ * The watch's own question (`docker version`) that ran out of time: Docker is slow, not down (an engine in WSL starting,
+ * Docker Desktop's VM waking from Resource Saver, a busy machine), and only taken as down when it has not answered for a
+ * minute. Down at the first slow answer, a WSL engine read «Docker caído» every few minutes while it was there. Another
+ * question that hangs while `version` answers is a hung engine, and screens stop asking it (docker() above).
+ */
+export const SLOW_GRACE = { ms: 60_000 };
+const noteSlow = (): boolean => (seen.ok && Date.now() - lastOk < SLOW_GRACE.ms ? true : noteDocker(false, undefined, 'Docker did not answer in time'));
 export const dockerState = (): DockerState => seen;
 /** Asks Docker now (one ask at a time: a second caller shares it). */
 export function checkDocker(): Promise<boolean> {
-  return asking ??= docker(['version', '--format', '{{.Server.Version}}'], { timeoutMs: 5000 })
-    .then((v) => noteDocker(true, v.trim()), (e: Error) => { const msg = e.message.split('\n')[0], hint = dockerHint(msg, inWsl()); return noteDocker(false, undefined, hint ? `${msg}. ${hint}` : msg); })
+  return asking ??= docker(['version', '--format', '{{.Server.Version}}'], { timeoutMs: DOCKER_CHECK.ms, watch: true })
+    .then((v) => { const was = seen.ok; const ok = noteDocker(true, v.trim()); if (was === false) void keepEngineOn(); return ok; }, (e: Error) => {
+      if (e instanceof DockerError && e.timedOut) return noteSlow();
+      // from Windows, an engine in a WSL distribution that WSL shut down: start that distribution again, and keep it on
+      if (process.platform === 'win32') void wakeEngine();
+      const msg = e.message.split('\n')[0], hint = dockerHint(msg, inWsl());
+      return noteDocker(false, undefined, hint ? `${msg}. ${hint}` : msg);
+    })
     .finally(() => { asking = undefined; });
 }
 /** Whether Docker answers, by the last ask when it is under 10 s old; only the very first ask is waited for. */
@@ -124,6 +141,8 @@ export function dockerAnswers(): Promise<boolean> {
 export const inWsl = (): boolean => {
   try { return process.platform === 'linux' && /microsoft/i.test(readFileSync('/proc/version', 'utf8')); } catch { return false; }
 };
+/** How long the watch's own question may take: through WSL an answer takes longer (wsl.exe in between, an engine waking). */
+export const DOCKER_CHECK = { ms: process.platform === 'win32' || inWsl() ? 15_000 : 5000 };
 
 /** `docker info`'s `{{.OperatingSystem}}|{{.KernelVersion}}`: an engine on WSL's kernel that is not Docker Desktop's (or Rancher's) runs in a distribution of the user's. */
 export const wslEngine = (info: string): boolean => {
@@ -135,13 +154,30 @@ export const wslNames = (out: Buffer): string[] => (out.includes(0) ? out.toStri
   .map((l) => l.replace(/^\uFEFF/, '').trim()).filter((d) => d && !/^(docker-desktop|rancher-desktop)/i.test(d));
 const wslExe = (args: string[]) => new Promise<{ ok: boolean; out: Buffer }>((done) =>
   execFile('wsl.exe', args, { encoding: 'buffer', env: { ...process.env, WSL_UTF8: '1' }, timeout: 15_000, windowsHide: true }, (e, out) => done({ ok: !e, out })));
-/** While a container runs in the distribution (its shim is a process there), and one such loop at a time. */
-const KEEP_ON = "exec flock -n /tmp/laru-keeps-docker-on sh -c 'while grep -qsx containerd-shim /proc/[0-9]*/comm; do sleep 30; done'";
+/**
+ * While a container runs in the distribution (its shim is a process there) or Laru's service runs (its daemon.json, $1,
+ * a Windows path when Laru runs on Windows, read through wslpath), and one such loop at a time. Kept on only while
+ * containers ran, the engine went down with the last one, and Laru read «Docker caído» until someone opened WSL.
+ */
+const KEEP_ON = "exec flock -n /tmp/laru-keeps-docker-on sh -c 'f=$(wslpath -u \"$1\" 2>/dev/null || printf %s \"$1\"); while grep -qsx containerd-shim /proc/[0-9]*/comm || [ -f \"$f\" ]; do sleep 30; done' sh \"$1\"";
+const keepOn = (distro: string) => spawn('wsl.exe', ['-d', distro, '-e', 'sh', '-c', KEEP_ON, 'sh', join(laruHome(), 'daemon.json')], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => undefined).unref();
+/** The distribution the engine was found in, kept in Laru's home: from Windows, the one to start when Docker no longer answers. */
+const engineFile = () => join(laruHome(), 'wsl-engine.json');
+const rememberedEngine = (): string | undefined => { try { return (JSON.parse(readFileSync(engineFile(), 'utf8')) as { distro?: string }).distro; } catch { return undefined; } };
+let wokenAt = 0;
+/** Starts the remembered distribution and its keep-on loop (which is what starts it), at most once a minute. */
+async function wakeEngine(): Promise<void> {
+  const distro = engineDistro || rememberedEngine();
+  if (!distro || Date.now() - wokenAt < 60_000) return;
+  wokenAt = Date.now();
+  keepOn(distro);
+}
 let engineDistro: string | null | undefined;
 /**
  * Docker Engine installed in a WSL distribution: WSL shuts a distribution down 15 s after its last session from Windows
- * ends (instanceIdleTimeout), dockerd and every container with it, so an env died between two runs. Once an env is up,
- * a session of Laru's keeps that distribution on while any container runs there, and ends by itself when none is left.
+ * ends (instanceIdleTimeout), dockerd and every container with it, so an env died between two runs. From the service's
+ * start and every up, run or session, a session of Laru's keeps that distribution on while Laru's service or any
+ * container runs there, and ends by itself when neither is left.
  * From Windows it is the running distribution where dockerd is; inside WSL, Laru's own (its terminal may close).
  * Docker Desktop keeps its own on. Says which, once.
  */
@@ -153,10 +189,16 @@ export async function keepEngineOn(log: (line: string) => void = () => undefined
       let found = process.platform === 'win32' ? undefined : process.env.WSL_DISTRO_NAME;
       if (process.platform === 'win32') for (const d of wslNames((await wslExe(['-l', '-q', '--running'])).out)) if ((await wslExe(['-d', d, '-e', 'sh', '-c', 'grep -qsx dockerd /proc/[0-9]*/comm'])).ok) { found = d; break; }
       engineDistro = found ?? null;
-      if (found) log(`laru: Docker runs in the WSL distribution ${found}; Laru keeps it on while its containers run (WSL shuts an idle one down, and them with it)\n`);
+      if (found) {
+        try { mkdirSync(laruHome(), { recursive: true }); writeFileSync(engineFile(), JSON.stringify({ distro: found })); } catch { /* found again next time */ }
+        log(`laru: Docker runs in the WSL distribution ${found}; Laru keeps it on while Laru's service or its containers run (WSL shuts an idle one down, and Docker with it)\n`);
+      }
     }
-    if (engineDistro) spawn('wsl.exe', ['-d', engineDistro, '-e', 'sh', '-c', KEEP_ON], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => undefined).unref();
-  } catch { /* Docker did not answer: the next up or run asks again */ }
+    if (engineDistro) keepOn(engineDistro);
+  } catch {
+    // Docker did not answer: from Windows, the distribution it ran in last time is started; the next up or run asks again
+    if (process.platform === 'win32') void wakeEngine();
+  }
 }
 
 /**

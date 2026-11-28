@@ -248,7 +248,7 @@ test("Docker Engine in a WSL distribution of the user's is told from Docker Desk
 
 test('from Windows, Laru keeps on the WSL distribution where dockerd runs, found once, with one loop of its own there; never for Docker Desktop', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'laru-wsl-'));
-  const log = join(dir, 'wsl.log');
+  const log = join(dir, 'wsl.log'), home = join(dir, 'home');
   // docker says what DOCKER_FAKE_INFO says; wsl.exe lists Debian and Ubuntu as running, and dockerd is in Ubuntu
   writeFileSync(join(dir, 'docker'), '#!/bin/sh\necho "$DOCKER_FAKE_INFO"\n', { mode: 0o755 });
   writeFileSync(join(dir, 'wsl.exe'), `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncase "$1 $2" in\n  "-l -q") printf 'docker-desktop\\nDebian\\nUbuntu\\n' ;;\n  "-d Ubuntu") exit 0 ;;\n  "-d Debian") exit 1 ;;\nesac\n`, { mode: 0o755 });
@@ -259,7 +259,7 @@ test('from Windows, Laru keeps on the WSL distribution where dockerd runs, found
       const said = [];
       await keepEngineOn((l) => said.push(l));
       await keepEngineOn((l) => said.push(l));
-      process.stdout.write(JSON.stringify(said));`], { env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, DOCKER_FAKE_INFO: info }, encoding: 'utf8' });
+      process.stdout.write(JSON.stringify(said));`], { env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, DOCKER_FAKE_INFO: info, LARU_HOME: home }, encoding: 'utf8' });
     return JSON.parse(said) as string[];
   };
   const lines = async (n: number) => { for (let i = 0; i < 50 && (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0) < n; i++) await new Promise((r) => setTimeout(r, 100)); return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []; };
@@ -269,10 +269,55 @@ test('from Windows, Laru keeps on the WSL distribution where dockerd runs, found
   assert.match(said[0], /WSL distribution Ubuntu/);
   const calls = await lines(5);
   assert.deepEqual(calls.slice(0, 3), ['-l -q --running', '-d Debian -e sh -c grep -qsx dockerd /proc/[0-9]*/comm', '-d Ubuntu -e sh -c grep -qsx dockerd /proc/[0-9]*/comm'], 'found once: the second call asks nothing again');
-  assert.deepEqual(calls.slice(3), Array(2).fill("-d Ubuntu -e sh -c exec flock -n /tmp/laru-keeps-docker-on sh -c 'while grep -qsx containerd-shim /proc/[0-9]*/comm; do sleep 30; done'"), 'each up or run starts the loop; flock keeps one');
+  assert.equal(calls.length, 5);
+  for (const c of calls.slice(3)) {
+    assert.match(c, /^-d Ubuntu -e sh -c exec flock -n \/tmp\/laru-keeps-docker-on sh -c /, 'each up or run starts the loop; flock keeps one');
+    assert.match(c, /while grep -qsx containerd-shim \/proc\/\[0-9\]\*\/comm \|\| \[ -f "\$f" \]; do sleep 30; done/, 'on while containers run or the service does');
+    assert.ok(c.endsWith(` sh ${join(home, 'daemon.json')}`), `the service's file, Laru's home: ${c}`);
+  }
 
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'wsl-engine.json'), 'utf8')), { distro: 'Ubuntu' }, 'and remembers where, to start it again');
   assert.deepEqual(keep('Docker Desktop|5.15.153.1-microsoft-standard-WSL2'), []);
   assert.equal(existsSync(log), false, 'Docker Desktop keeps its own: wsl.exe is never called');
+});
+
+test('a Docker that answers slowly is not down: it is only after a minute without an answer; one that refuses is down at once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-slow-'));
+  // the engine as the files say: slow (it takes 2 s to answer), down (it cannot be reached) or fine
+  writeFileSync(join(dir, 'docker'), `#!/bin/sh\n[ -f ${JSON.stringify(join(dir, 'slow'))} ] && sleep 2\nif [ -f ${JSON.stringify(join(dir, 'down'))} ]; then echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2; exit 1; fi\necho 27.3.1\n`, { mode: 0o755 });
+  const said = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    const { checkDocker, dockerState, DOCKER_CHECK, SLOW_GRACE } = await import(${JSON.stringify(fileURLToPath(new URL('../src/docker.ts', import.meta.url)))});
+    const { writeFileSync, rmSync } = await import('node:fs');
+    DOCKER_CHECK.ms = 300;
+    const out = [await checkDocker()];
+    writeFileSync(${JSON.stringify(join(dir, 'slow'))}, '');
+    out.push(await checkDocker(), dockerState().ok, dockerState().version);
+    SLOW_GRACE.ms = 0;
+    out.push(await checkDocker(), dockerState().error);
+    rmSync(${JSON.stringify(join(dir, 'slow'))}); SLOW_GRACE.ms = 60000;
+    out.push(await checkDocker());
+    writeFileSync(${JSON.stringify(join(dir, 'down'))}, '');
+    out.push(await checkDocker());
+    process.stdout.write(JSON.stringify(out));`], { env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(said), [true, true, true, '27.3.1', false, 'Docker did not answer in time', true, false]);
+});
+
+test('from Windows, a WSL engine that no longer answers is started again: its distribution, remembered, and kept on', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-wake-'));
+  const log = join(dir, 'wsl.log'), home = join(dir, 'home');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'wsl-engine.json'), JSON.stringify({ distro: 'Ubuntu' }));
+  writeFileSync(join(dir, 'docker'), "#!/bin/sh\necho 'error during connect: Get \"http://localhost:2375/v1.47/version\": dial tcp 127.0.0.1:2375: connect: connection refused' >&2\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(dir, 'wsl.exe'), `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\n`, { mode: 0o755 });
+  const said = execFileSync(process.execPath, ['--input-type=module', '-e', `Object.defineProperty(process, 'platform', { value: 'win32' });
+    const { checkDocker } = await import(${JSON.stringify(fileURLToPath(new URL('../src/docker.ts', import.meta.url)))});
+    const out = [await checkDocker(), await checkDocker()];
+    process.stdout.write(JSON.stringify(out));`], { env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, LARU_HOME: home }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(said), [false, false], 'down while it starts');
+  for (let i = 0; i < 50 && !existsSync(log); i++) await new Promise((r) => setTimeout(r, 100));
+  const calls = readFileSync(log, 'utf8').trim().split('\n');
+  assert.equal(calls.length, 1, 'woken once, not at every question');
+  assert.match(calls[0], /^-d Ubuntu -e sh -c exec flock -n \/tmp\/laru-keeps-docker-on /);
 });
 
 test('a service its compose puts under a profile starts like any other: the env says what runs, so no profile is left for compose to skip', () => {

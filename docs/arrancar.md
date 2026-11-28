@@ -125,7 +125,11 @@ dependencias que ese sistema instaló (ffmpeg incluido). Hace falta `pnpm instal
   servicio. La app lo hace sola.
 - **Windows.** Laru corre en PowerShell o `cmd` con Docker Desktop, y también dentro de WSL2 (README, «En Windows»).
   La app corre Laru en Windows, así que necesita Docker Desktop. Si tu Docker es Docker Engine dentro de WSL, usa Laru
-  dentro de WSL (`laru open` en Ubuntu) y abre su dirección en el navegador de Windows, que la alcanza tal cual.
+  dentro de WSL (`laru open --browser` en Ubuntu) y abre su dirección en el navegador de Windows, que la alcanza tal cual.
+  WSL apaga una distribución 15 s después de su última sesión, y Docker Engine con ella: Laru la mantiene encendida
+  mientras corre su servicio o alguno de sus contenedores, recuerda cuál es y, si desde Windows Docker deja de responder,
+  la vuelve a arrancar. Una respuesta lenta (un motor que arranca, la VM de Docker Desktop que despierta) no cuenta como
+  caída hasta pasar un minuto sin respuesta.
 - **Linux.** Docker Engine con Compose, y tu usuario en el grupo `docker`.
 
 ## Si eres un agente
