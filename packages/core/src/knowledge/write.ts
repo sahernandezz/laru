@@ -248,7 +248,12 @@ export function todoOf(r: CheckResult, g: Graph | null, k: Pick<Knowledge, 'piec
   const write = (i: CheckResult['issues'][number]) => `- ${i.id}: knowledge_write type ${i.params?.type}, id ${i.id}`;
   const said = (i: CheckResult['issues'][number]) => `- ${i.id}: ${i.message}`;
   const undocumented = of('undocumented'), coverage = of('coverage');
+  // flows are played in a browser or on a phone: an application with flows has a front, and a map without one starts at a backend
+  const fronts = [...(g?.nodes.values() ?? [])].some((n) => n.type === 'service' && ['web', 'mobile'].includes(n.kind ?? ''));
+  const noFront = g && !fronts && k.pieces.some((p) => p.type === 'flow')
+    ? ['- No front in the map, yet its flows are played in a browser or on a phone: declare the service people open with `kind: web` (or `mobile`) in laru.yaml (`services: { <name>: { kind: web } }`), then map_refresh. The map starts from it and «Clientes» lists it.'] : [];
   const sections: Array<[string, string[]]> = [
+    ['The map «Mapa y servicios»', noFront],
     ['Projects «Proyectos»', undocumented.filter((i) => i.params?.type === 'project').map(write)],
     ['Services, stores and external systems «Mapa y servicios»', undocumented.filter((i) => i.params?.type !== 'project' && !front(i.id)).map(write)],
     ['Fronts «Clientes»', undocumented.filter((i) => front(i.id)).map(write)],

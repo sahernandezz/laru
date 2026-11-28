@@ -265,6 +265,32 @@ test('a base URL read from a variable its compose sets resolves like any host: b
   assert.ok(calls.some((c) => /^ext:stock .*base URL from STOCK_URL$/.test(c)), 'a value its compose interpolates is no address: the name decides, as before');
 });
 
+test('a front is where people go, never a call of a service; a local port is the one its compose publishes, before any container’s own', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
+  const code = join(fx.tmp, 'code', 'shop');
+  fx.write(code, {
+    'docker-compose.yml': 'services:\n  postgres-master:\n    image: postgres:16\n    ports: ["5432:5432"]\n  postgres-replica:\n    build: ./replica\n    ports: ["5433:5432"]\n  backend:\n    build: ./back\n    ports: ["8080:8080"]\n  frontend:\n    build: ./front\n    ports: ["3000:3000"]\n',
+    'replica/Dockerfile': 'FROM postgres:16\n',
+    'back/pom.xml': '<project><artifactId>backend</artifactId><build><plugins><plugin><artifactId>quarkus-maven-plugin</artifactId></plugin></plugins></build></project>',
+    'back/src/main/resources/application.properties': [
+      'quarkus.http.port=8080',
+      'quarkus.datasource.jdbc.url=jdbc:postgresql://localhost:5432/shop',
+      'quarkus.datasource.read.jdbc.url=jdbc:postgresql://localhost:5433/shop',
+      // the address the mails it sends link to: a person opens it, the backend never calls it
+      'auth.email.url=http://frontend:3000',
+    ].join('\n'),
+    'front/package.json': JSON.stringify({ name: 'front', dependencies: { next: '16.1.1', react: '19', 'react-dom': '19' }, scripts: { build: 'next build', start: 'next start' } }),
+  });
+  await addRepo(ws, code, { name: 'shop' });
+  const { map } = await refreshMap(ws);
+  const out = map.facts.filter((f) => f.s === 'svc:backend' && (f.p === 'calls' || f.p === 'uses')).map((f) => `${f.p} ${f.o} ${f.note}`);
+  assert.equal(map.nodes.find((n) => n.id === 'svc:frontend')?.kind, 'web');
+  assert.ok(!out.some((c) => c.includes('svc:frontend')), out.join('\n'));
+  assert.ok(out.some((c) => /^uses ds:postgres-master config quarkus\.datasource\.jdbc\.url$/.test(c)), `localhost:5432 is the master's published port: ${out.join(' | ')}`);
+  assert.ok(out.some((c) => /^calls svc:postgres-replica config quarkus\.datasource\.read\.jdbc\.url$/.test(c)), 'and 5433 the replica\'s');
+});
+
 test('a project’s group (the application it belongs to) is read, kept when the project is added again, reaches the map, and is refused empty', async () => {
   const fx = makeFixture();
   const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });

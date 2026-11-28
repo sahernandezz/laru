@@ -103,8 +103,8 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
   const calls = edges.filter((e) => e.kind === 'call');
 
   // Rank: longest chain of calls reaching the service. A cycle is cut where a walk from the entrances closes it (the
-  // people first, then the services nobody calls), so whoever they reach first stays ahead; cut where a walk happened to
-  // start, a backend its frontend calls back and forth stood at the entrance.
+  // people first, then the fronts they open, then the services nobody calls), so whoever they reach first stays ahead;
+  // cut where a walk happened to start, a backend its frontend calls back and forth stood at the entrance.
   const back = new Set<MapEdge>();
   const state = new Map<string, 'on' | 'done'>();
   const walk = (id: string) => {
@@ -115,7 +115,7 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
     }
     state.set(id, 'done');
   };
-  const entrances = [...services.filter((s) => s.kind === 'actor'), ...services.filter((s) => !calls.some((e) => e.to === s.id))];
+  const entrances = [...services.filter((s) => s.kind === 'actor'), ...services.filter((s) => s.kind === 'web' || s.kind === 'mobile'), ...services.filter((s) => !calls.some((e) => e.to === s.id))];
   for (const s of [...entrances, ...services]) if (!state.has(s.id)) walk(s.id);
   const forward = calls.filter((e) => !back.has(e));
   const rank = new Map<string, number>();

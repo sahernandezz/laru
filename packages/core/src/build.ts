@@ -16,6 +16,8 @@ import type { ServiceOverride, StoreDecl, Workspace } from './workspace.ts';
 type Located<F extends Finding = Finding> = F & { file: string; repo: string; commit: string };
 const STRONG: Tech[] = ['quarkus', 'spring', 'node', 'web', 'mobile'];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', 'host.docker.internal']);
+/** The kinds of service a person opens: never called by another service, whatever its config names. */
+const FRONT_KINDS = new Set(['web', 'mobile']);
 
 export const IMAGE_KINDS: Array<[RegExp, 'datastore' | 'external', string]> = [
   [/postgres|mysql|mariadb|mssql|sqlserver|oracle|cockroach/, 'datastore', 'relational'],
@@ -61,7 +63,7 @@ class Builder {
 interface Service {
   /** `local`: the name inside its own project (compose or detected); `name`: unique in the workspace */
   id: string; name: string; local: string; repo: string; commit: string; dir: string; tech: Tech; stack?: string; platform?: string; base?: string;
-  findings: Located[]; ports: Set<number>; config: Map<string, Array<{ value: string; profile?: string; at: Anchor }>>;
+  findings: Located[]; ports: Set<number>; /** the ports its compose publishes on the host: what `localhost:<port>` reaches */ published?: Set<number>; config: Map<string, Array<{ value: string; profile?: string; at: Anchor }>>;
   /** what laru.yaml says of it; `container`: it is a compose container of its project, not a folder of code */
   declared?: ServiceOverride; container?: boolean;
 }
@@ -170,7 +172,7 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
   for (const f of located) {
     if (f.kind !== 'compose-service') continue;
     const built = builds(f as Located<FindingOf<'compose-service'>>);
-    if (built) { composeBuilt.set(`${f.repo}/${f.name}`, built); for (const p of f.ports) { if (p.host) built.ports.add(p.host); built.ports.add(p.container); } continue; }
+    if (built) { composeBuilt.set(`${f.repo}/${f.name}`, built); for (const p of f.ports) { if (p.host) { built.ports.add(p.host); (built.published ??= new Set()).add(p.host); } built.ports.add(p.container); } continue; }
     // What laru.yaml says a container is wins over what its image suggests; an image Laru does not know is infrastructure until said.
     const said = (ws.stores ?? []).find((d) => d.name === f.name && (!d.repo || d.repo === f.repo));
     if ((!f.image && !said) || (!said && /(^|-)init$|setup$/.test(f.name))) continue;
@@ -216,11 +218,12 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       }
     }
     if (LOCAL_HOSTS.has(t.host) && t.port) {
-      const svc = services.find((s) => s !== from && s.ports.has(t.port!));
+      // what a compose publishes on the host first (a replica's 5433:5432 is not the master's 5432), then a port of its own
+      const svc = services.find((s) => s !== from && s.published?.has(t.port!));
       if (svc) return svc.id;
       const inf = [...infra.values()].find((i) => i.ports.includes(t.port!));
       if (inf) return inf.id;
-      return null;
+      return services.find((s) => s !== from && s.ports.has(t.port!))?.id ?? null;
     }
     if (LOCAL_HOSTS.has(t.host) || !/[a-z]/i.test(t.host)) return null;
     if (storeByName.has(t.host)) return storeByName.get(t.host)!;
@@ -279,6 +282,8 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
         for (const t of targetsIn(e.value)) {
           const target = resolveTarget(t, s);
           if (!target) continue;
+          // a front is where people go: its address in config (a mail's link, a redirect, an allowed origin) is no call
+          if (FRONT_KINDS.has(b.nodes.get(target)?.kind ?? '')) continue;
           link(s, target, e.at, 'extracted', `config ${key}${e.profile ? ` (${e.profile})` : ''}`);
           const node = b.nodes.get(target)!;
           if (node.type === 'datastore' && node.kind === 'relational' && /datasource|jdbc/.test(key)) stores.relational ??= target;

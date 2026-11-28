@@ -246,6 +246,15 @@ test('the documentation model over a real workspace', async (t) => {
   });
 });
 
+test('an application with flows and no front in its map is told to declare the one people open: its map would start at a backend', () => {
+  const clean = { issues: [], pieces: 2, stale: [] };
+  const g = (kind: string) => ({ nodes: new Map([['svc:shop', { id: 'svc:shop', type: 'service', name: 'shop', kind }], ['svc:api', { id: 'svc:api', type: 'service', name: 'api', kind: 'docker' }]]) }) as never;
+  const k = { pieces: [{ type: 'application' }, { type: 'flow' }] } as never;
+  assert.match(todoOf(clean, g('docker'), k), /## The map «Mapa y servicios»\n- No front in the map[^\n]*`kind: web`/);
+  assert.match(todoOf(clean, g('web'), k), /^Nothing left to document/, 'a web front is there: nothing to say');
+  assert.match(todoOf(clean, g('docker'), { pieces: [{ type: 'application' }] } as never), /^Nothing left to document/, 'no flows, no reason to think it has a front');
+});
+
 test('check and the docs tree keep their size whatever the workspace: errors first, and what was left out counted', () => {
   const issue = (level: 'error' | 'warning', key: string) => ({ level, key, at: 'x', message: 'm', path: 'p', block: 'structure' as const });
   const r = { pieces: 3, stale: ['a', 'b', 'c'], issues: [issue('warning', 'required'), issue('warning', 'required'), issue('error', 'broken'), issue('warning', 'stale')] };
