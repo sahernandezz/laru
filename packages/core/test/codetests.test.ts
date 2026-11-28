@@ -147,8 +147,9 @@ test('a JVM project runs with the Java it asks for, the newest JDK of that versi
     'kts/build.gradle.kts': 'java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }',
     'groovy/build.gradle': "sourceCompatibility = '11'",
     'none/pom.xml': '<project/>',
+    'odd/pom.xml': '<project><properties><jdk+lts>17</jdk+lts><java.version>${jdk+lts}</java.version></properties></project>',
   });
-  assert.deepEqual(['boot', 'plain', 'kts', 'groovy', 'none'].map((p) => javaOf(join(checkout, p))), [21, 8, 17, 11, undefined]);
+  assert.deepEqual(['boot', 'plain', 'kts', 'groovy', 'none', 'odd'].map((p) => javaOf(join(checkout, p))), [21, 8, 17, 11, undefined, 17], 'a property named with a pattern\'s characters is read by its name');
   // JDKs as macOS, Homebrew and Linux lay them out, each said by its release file
   const roots = mkdtempSync(join(tmpdir(), 'laru-jdks-'));
   const jdk = (dir: string, v: string) => write(roots, { [`${dir}/release`]: `IMPLEMENTOR="x"\nJAVA_VERSION="${v}"\n`, [`${dir}/bin/java`]: '' });

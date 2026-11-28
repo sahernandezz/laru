@@ -47,6 +47,8 @@ export function readBlobs(cwd: string, blobs: string[], env?: Record<string, str
       }
       resolve(out);
     });
+    // git may exit before it reads what it was given: its exit code and its words say why, not the broken pipe
+    proc.stdin.on('error', () => { /* reported by close */ });
     proc.stdin.end(blobs.join('\n') + '\n');
   });
 }

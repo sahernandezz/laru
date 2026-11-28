@@ -206,12 +206,18 @@ test('a 64 KB body costs one pass, however it is built', () => {
   // costs about what 16 bodies of 4 KB cost (up to some 2.5× on an efficiency core); work that grows with the square
   // of the length costs 16× that.
   const cpu = () => { const u = process.threadCpuUsage(); return u.user + u.system; };
+  // the clock's step: a few µs on macOS, a scheduler tick on Linux (some 4 ms), where work shorter than that reads 0 µs
+  let was = cpu(), now: number;
+  while ((now = cpu()) === was);
+  was = now;
+  while ((now = cpu()) === was);
+  const tick = now - was;
   for (const [name, body] of bodies) for (const lang of LANGS) {
     const small = body.slice(0, K / 16);
     const runs = [() => highlight(body, lang, true), () => { for (let i = 0; i < 16; i++) highlight(small, lang, true); }];
     const best = runs.map(() => Infinity);
     for (let r = 0; r < 5; r++) runs.forEach((f, i) => { const t0 = cpu(); f(); best[i] = Math.min(best[i], cpu() - t0); });
-    assert.ok(best[0] < 5 * best[1], `${name} as ${lang}: 64 KB ${best[0]} µs, 16 × 4 KB ${best[1]} µs`);
+    assert.ok(best[0] < 5 * best[1] + 2 * tick, `${name} as ${lang}: 64 KB ${best[0]} µs, 16 × 4 KB ${best[1]} µs (clock step ${tick} µs)`);
   }
 });
 

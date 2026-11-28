@@ -15,6 +15,7 @@ import { addToPath, install, onWinPath, ours, profileLine, script, where, winDir
 import { homeOf, openRuns, openService, running, signIn, stopService, whenFree, type Open } from '../src/service.ts';
 import { COMMAND_LINE_TOOLS, servicePath } from '../src/shellenv.ts';
 import { assetName, check, compare, installWhenFree, newest } from '../src/updates.ts';
+import { noZsh } from './guard.ts';
 
 test('versions go in SemVer\'s order, a beta below its release and beta.10 above beta.9', () => {
   const order = ['0.1.0-beta.9', '0.1.0-beta.10', '0.1.0-beta.21', '0.1.0-rc.1', '0.1.0', '0.1.1-beta.1', '0.2.0', '1.0.0'];
@@ -38,7 +39,7 @@ test('the newest release is the highest version, drafts aside, with its app for 
     { tag_name: 'v0.1.0-beta.22', html_url: 'https://github.com/sahernandezz/laru/releases/tag/v0.1.0-beta.22', assets: [{ name: assetName('0.1.0-beta.22', 'x64'), browser_download_url: 'https://github.com/sahernandezz/laru/releases/download/v0.1.0-beta.22/Laru-0.1.0-beta.22-mac-x64.zip', size: 9 }] },
   ];
   assert.deepEqual(newest(list, 'arm64'), { version: '0.1.0-beta.22', page: 'https://github.com/sahernandezz/laru/releases/tag/v0.1.0-beta.22' }, 'no app for this Mac: the page to read');
-  assert.deepEqual(newest(list, 'x64')?.app, { name: 'Laru-0.1.0-beta.22-mac-x64.zip', url: 'https://github.com/sahernandezz/laru/releases/download/v0.1.0-beta.22/Laru-0.1.0-beta.22-mac-x64.zip', size: 9 });
+  assert.deepEqual(newest(list, 'x64')?.app, { name: assetName('0.1.0-beta.22', 'x64'), url: 'https://github.com/sahernandezz/laru/releases/download/v0.1.0-beta.22/Laru-0.1.0-beta.22-mac-x64.zip', size: 9 });
   assert.equal(newest({ message: 'API rate limit exceeded' }, 'arm64'), undefined, 'an error from GitHub is no release');
   // what a release names off Laru's own GitHub is neither downloaded nor opened: not another host, nor a path that climbs out
   const off = [{ tag_name: 'v0.1.0-beta.23', html_url: 'https://evil.example/laru', assets: [{ name: assetName('0.1.0-beta.23', 'arm64'), browser_download_url: 'https://github.com/sahernandezz/laru/../../evil/x/Laru.zip', size: 9 }] }];
@@ -135,6 +136,12 @@ test('a place off the PATH goes on it in the person\'s login shell, once, with a
   addToPath(p);
   addToPath(p);
   assert.equal(readFileSync(p.file, 'utf8'), `eval "$(/opt/homebrew/bin/brew shellenv)"\n# Laru: its \`laru\` command\n${p.line}\n`);
+});
+
+test('zsh reads that line and puts the folder first on its PATH', { skip: noZsh }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'laru-profile-')), dir = join(home, '.local/bin');
+  const p = profileLine('/bin/zsh', home, dir);
+  addToPath(p);
   assert.equal(execFileSync('/bin/zsh', ['-c', `source ${p.file} 2>/dev/null; print -r -- "$PATH"`], { encoding: 'utf8' }).split(':')[0], dir, 'first on the PATH');
 });
 

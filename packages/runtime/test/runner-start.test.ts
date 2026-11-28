@@ -20,7 +20,7 @@ async function withFakeDocker(body: (dir: string) => Promise<void>): Promise<{ a
 printf '%s\\n' "$*" >> '${dir}/argv.log'
 case "$1" in run|create) ;; *) exit 0;; esac
 while [ $# -gt 0 ]; do
-  if [ "$1" = --env-file ]; then cp "$2" '${dir}/seen.env'; (stat -f %Lp "$2" || stat -c %a "$2") > '${dir}/seen.mode' 2>/dev/null; fi
+  if [ "$1" = --env-file ]; then cp "$2" '${dir}/seen.env'; (stat -c %a "$2" || stat -f %Lp "$2") > '${dir}/seen.mode' 2>/dev/null; fi
   shift
 done
 [ -e '${dir}/fail' ] && { echo 'boom' >&2; exit 1; }

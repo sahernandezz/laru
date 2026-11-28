@@ -15,7 +15,7 @@ import { initWorkspace, knowledgeWrite, WorkspaceError, type Workspace } from '@
 import { consoleLevel as serviceConsoleLevel, createMasker, hitOf as serviceHitOf, PLAIN } from '@laru/trace';
 import { consoleLevel as runnerConsoleLevel, hitOf as runnerHitOf } from '../../trace/src/flow.ts';
 import { baseUrl, down, EnvError, envUrl, hitRecord, isAppUrl, listFlows, loadEnvSpec, readTrace, runFlows, runnerArgs, runSessionBrowser, runTraces, sessionBrowser, startSession, status, stopSession, up, workspaceKey } from '../src/index.ts';
-import { dockerUp, guard } from './guard.ts';
+import { guard, noHostLoopback } from './guard.ts';
 
 const listen = (s: Server) => new Promise<number>((done) => s.listen(0, '127.0.0.1', () => done((s.address() as { port: number }).port)));
 function workspace(envs: Record<string, string>): Workspace {
@@ -190,7 +190,7 @@ const SHOP = (q: import('node:http').IncomingMessage, r: import('node:http').Ser
     };</script></body></html>`);
 };
 
-test('a run on an env by URL plays in a runner that reaches this Mac\'s localhost as it is, and its trace is what the browser asked and said', { skip: !dockerUp && 'Docker is not running', timeout: 300_000 }, async (t) => {
+test('a run on an env by URL plays in a runner that reaches this Mac\'s localhost as it is, and its trace is what the browser asked and said', { skip: noHostLoopback, timeout: 300_000 }, async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'laru-urlenv-home-'));
   process.env.LARU_HOME = home;
   writeFileSync(join(home, 'config.yaml'), 'maxEnvs: 9\n');

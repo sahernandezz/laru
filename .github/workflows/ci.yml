@@ -82,8 +82,8 @@ jobs:
           exit 1
           SH
       - name: secrets (gitleaks, redacted)
-        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.24.2 git --redact --no-banner --config .gitleaks.toml .
+        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.24.2 git --redact --verbose --no-banner --config .gitleaks.toml .
       - name: code (semgrep)
-        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.119.0 semgrep scan --error --metrics=off --config p/typescript --config p/nodejsscan apps packages
+        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.119.0 semgrep scan --error --severity ERROR --metrics=off --config p/typescript --config p/nodejsscan apps packages
       - name: dependencies (osv-scanner)
         run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.0.2 scan source -r /src

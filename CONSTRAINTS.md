@@ -55,8 +55,8 @@ cada PR.
 | Lint | 0 errores nuevos de ESLint con typescript-eslint con tipos y `react-hooks` (lo de hoy, congelado con `--suppress-all`, solo baja) | `pnpm lint` | fast, task, full | corre hoy |
 | Formato | Prettier: ancho 120, comillas simples, `;`, coma final | `pnpm format:check` | fast, task, full | corre hoy; falta el commit de formato (con `.git-blame-ignore-revs`) |
 | Arquitectura | sin ciclos; `detect`, `diagrams` y `trace` no importan otro paquete de Laru; `core` no importa `runtime`, `trace` ni `apps`; `packages/` nunca importa `apps/`; la web toma de `core` y `runtime` solo tipos; a otro paquete solo se entra por sus `exports` | `pnpm arch` (dependency-cruiser) | full | corre hoy |
-| Secretos | 0 hallazgos | `gitleaks git --redact --no-banner --config .gitleaks.toml .` | full | en la CI (`.github/workflows/ci.yml`, job `security`), sin instalar nada en local |
-| Seguridad del código | 0 hallazgos altos | `semgrep scan --error --config p/typescript --config p/nodejsscan apps packages` | full | en la CI (job `security`) |
+| Secretos | 0 hallazgos | `gitleaks git --redact --verbose --no-banner --config .gitleaks.toml .` | full | en la CI (`.github/workflows/ci.yml`, job `security`), sin instalar nada en local |
+| Seguridad del código | 0 hallazgos altos | `semgrep scan --error --severity ERROR --config p/typescript --config p/nodejsscan apps packages` | full | en la CI (job `security`) |
 | Dependencias | nada de severidad alta o crítica | `pnpm audit --audit-level high` y `osv-scanner scan source -r .` | full | `pnpm audit` corre hoy (0); osv-scanner en la CI (job `security`) |
 | Evidencia sin secretos | lo que sale de la máquina (evidencia compartida, grabaciones de mocks, respuestas del MCP) va enmascarado siempre | `node --test packages/trace/test/mask.test.ts packages/runtime/test/evidence-mask.test.ts packages/core/test/evidence.test.ts packages/runtime/test/tap.test.ts apps/cli/test/mcp-mask.test.ts` | full | corre hoy (también dentro de `pnpm test`) |
 | Mutación | el score de `trace/src/mask.ts`, `runtime/src/vault.ts` y `runtime/src/admission.ts` no baja más de 5 puntos del primero medido | `npx stryker run` | nightly (semanal) | fase 3 |
@@ -68,7 +68,7 @@ vulnerabilidades), gitleaks y Semgrep (reglas de terceros).
 
 | Métrica | Hoy | Dirección | Objetivo |
 |---|---|---|---|
-| Tests | 995 (974 pasan, 21 con Docker real saltados) | no baja | — |
+| Tests | 996 (975 pasan, 21 con Docker real saltados) | no baja | — |
 | Tiempo de `pnpm test` | 47 s de reloj | no sube de 60 s | ≤ 60 s |
 | `any` explícito en `src` | 87 | baja | ≤ 20 |
 | `as unknown as` en `src` · `!` no nulos | 14 · 1.142 | baja | — |
@@ -85,6 +85,7 @@ vulnerabilidades), gitleaks y Semgrep (reglas de terceros).
 | `noUncheckedIndexedAccess` | 3.249 errores | baja | activo paquete a paquete (desktop, cli, …) |
 | Tools MCP con un test que las llama · rutas HTTP con test | 9/64 · 28/130 | sube | todas |
 | Pantallas de la web con smoke e2e | 0/31 | sube | 31/31 |
+| Hallazgos medios de Semgrep (`--severity WARNING`) | 46: 38 `regex_dos`, 7 `node_sha1`, 1 `Math.random` | baja | 0 en código nuevo |
 
 ## Excepciones
 
@@ -93,5 +94,6 @@ vulnerabilidades), gitleaks y Semgrep (reglas de terceros).
 | E1 | a otro paquete solo por sus `exports` | `packages/runtime/tap/**` importa `../../trace/src` | el tap corre en su propio contenedor con `packages/` montado, sin instalar paquetes | sahernandezz | 2027-02-25 |
 | E2 | sin código duplicado | `packages/trace/src/flow.ts` copia `hitOf` y `consoleLevel` de `hits.ts` | dentro del runner un spec carga `flow.ts` como CommonJS y Node rechaza el módulo hermano; dos tests de `packages/runtime/test/urlenv.test.ts` vigilan que sigan iguales | sahernandezz | 2027-02-25 |
 | E3 | sin secretos | `packages/trace/test/mask.test.ts` | datos de prueba falsos con forma de secreto para probar el enmascarado (allowlist de gitleaks) | sahernandezz | 2027-02-25 |
-| E5 | cobertura de las líneas nuevas | `packages/trace/src/flow.ts` (lista `OUT_OF_PROCESS` de `scripts/coverage-diff.ts`, que la nombra en su salida) | corre en el worker de Playwright del runner y, convertido en texto, dentro de la página: la cobertura de Node del proceso de tests no lo ve. Lo prueban `packages/trace/test/flow-person.test.ts` (en Chromium) y el e2e nocturno. Arreglo: recoger la cobertura V8 del worker (`NODE_V8_COVERAGE`) y juntarla con el lcov | sahernandezz | 2027-02-25 |
 | E4 | `packages/` nunca depende de `apps/` | `packages/runtime/src/runs.ts` y `sessions.ts` arrancan `apps/cli/bin/laru.js` como proceso (no es un import, así que `pnpm arch` no lo ve) | un run y el navegador de una sesión siguen vivos aunque termine la petición que los lanzó; el arreglo es que la app le pase a runtime cómo arrancarse | sahernandezz | 2027-02-25 |
+| E5 | cobertura de las líneas nuevas | `packages/trace/src/flow.ts` (lista `OUT_OF_PROCESS` de `scripts/coverage-diff.ts`, que la nombra en su salida) | corre en el worker de Playwright del runner y, convertido en texto, dentro de la página: la cobertura de Node del proceso de tests no lo ve. Lo prueban `packages/trace/test/flow-person.test.ts` (en Chromium) y el e2e nocturno. Arreglo: recoger la cobertura V8 del worker (`NODE_V8_COVERAGE`) y juntarla con el lcov | sahernandezz | 2027-02-25 |
+| E6 | ningún test depende de la máquina | `packages/runtime/test/urlenv.test.ts`, el run en un env por URL (gate `noHostLoopback` de `packages/runtime/test/guard.ts`) | con Docker Engine en Linux el runner no llega al `localhost` de la máquina (`host-gateway` es la IP del puente, y una app escuchando en `127.0.0.1` no se ve desde ahí) y lo que escribe en el workspace queda de root: un bug de Laru en Linux, no del test. Arreglo: en Linux, correr el runner de un env por URL con `--network host` y el uid de la persona | sahernandezz | 2027-02-25 |

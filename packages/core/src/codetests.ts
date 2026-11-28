@@ -153,7 +153,7 @@ const major = (v?: string) => { const m = v?.match(/^(?:1\.)?(\d+)/); return m ?
 export function javaOf(project: string): number | undefined {
   if (existsSync(join(project, 'pom.xml'))) {
     const x = readFileSync(join(project, 'pom.xml'), 'utf8');
-    const prop = (name: string, depth = 0): string | undefined => { const v = x.match(new RegExp(`<${name.replace(/\./g, '\\.')}>\\s*([^<\\s]+)\\s*</`))?.[1]; const ref = v?.match(/^\$\{(.+)\}$/); return ref ? (depth < 5 ? prop(ref[1], depth + 1) : undefined) : v; };
+    const prop = (name: string, depth = 0): string | undefined => { const v = x.match(new RegExp(`<${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>\\s*([^<\\s]+)\\s*</`))?.[1]; const ref = v?.match(/^\$\{(.+)\}$/); return ref ? (depth < 5 ? prop(ref[1], depth + 1) : undefined) : v; };
     return ['maven.compiler.release', 'java.version', 'maven.compiler.source', 'release', 'source'].map((n) => major(prop(n))).find(Boolean);
   }
   const f = ['build.gradle.kts', 'build.gradle'].map((b) => join(project, b)).find(existsSync);

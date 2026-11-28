@@ -341,13 +341,19 @@ test('linear time: masking an adversarial 64 KB body costs under 5× masking 16 
     'JS %u escapes': fill('%u0041'),
   };
   const cpu = () => { const u = process.threadCpuUsage(); return u.user + u.system; };
+  // the clock's step: a few µs on macOS, a scheduler tick on Linux (some 4 ms), where work shorter than that reads 0 µs
+  let was = cpu(), now: number;
+  while ((now = cpu()) === was);
+  was = now;
+  while ((now = cpu()) === was);
+  const tick = now - was;
   for (const [name, s] of Object.entries(bodies)) {
     const small = s.slice(0, n / 16);
     for (const [how, mask] of [['text', (x: string) => k.text(x)], ['json body', (x: string) => k.body(x, 'application/json')], ['form body', (x: string) => k.body(x, 'application/x-www-form-urlencoded')], ['query', (x: string) => k.query(x)]] as const) {
       const runs = [() => mask(s), () => { for (let i = 0; i < 16; i++) mask(small); }];
       const best = runs.map(() => Infinity);
-      for (let r = 0; r < 5 && !(best[0] < 5 * best[1]); r++) runs.forEach((f, i) => { const t0 = cpu(); f(); best[i] = Math.min(best[i], cpu() - t0); });
-      assert.ok(best[0] < 5 * best[1], `${name} as ${how}: 64 KB ${best[0]} µs, 16 × 4 KB ${best[1]} µs`);
+      for (let r = 0; r < 5 && !(best[0] < 5 * best[1] + 2 * tick); r++) runs.forEach((f, i) => { const t0 = cpu(); f(); best[i] = Math.min(best[i], cpu() - t0); });
+      assert.ok(best[0] < 5 * best[1] + 2 * tick, `${name} as ${how}: 64 KB ${best[0]} µs, 16 × 4 KB ${best[1]} µs (clock step ${tick} µs)`);
     }
   }
 });
