@@ -1,5 +1,5 @@
 /**
- * Laru's build cache (its own builder's, never Docker's shared one) is capped after each up, measured before and after: an older Docker that only knows
+ * Laru's build cache (its own builder's, never Docker's shared one) loses what no build used in a week and is capped after each up, measured before and after: an older Docker that only knows
  * `--keep-storage` still gets it, one that ignores the cap loses the cache no build uses, and a trim that fails says so,
  * never "trimmed". Against a fake docker first on PATH (one process per test file).
  */
@@ -15,7 +15,8 @@ const tmp = mkdtempSync(join(tmpdir(), 'laru-buildcache-'));
 const bin = join(tmp, 'bin');
 mkdirSync(bin);
 // `mode` says how Laru's builder answers `buildx prune`: ok, old (no --max-used-space), ignores (the cap does nothing),
-// broken, hang (on `buildx du`), none (no builder yet) or theirs (a `laru` builder Laru did not create); `size` is the cache in GB that `buildx du` reports
+// broken, hang (on `buildx du`), none (no builder yet) or theirs (a `laru` builder Laru did not create); `size` is the cache in GB that `buildx du` reports,
+// `aged` what is left of it once what no build used in a week goes (unset: all of it was used)
 writeFileSync(join(bin, 'docker'), `#!/bin/sh
 echo "$*" >> "${bin}/calls"
 mode=$(cat "${bin}/mode")
@@ -26,7 +27,9 @@ case "$*" in
   "buildx prune --builder laru"*)
     if [ "$mode" = broken ]; then echo "Error response from daemon: permission denied" >&2; exit 1; fi
     if [ "$mode" = old ] && echo "$*" | grep -q max-used-space; then echo "unknown flag: --max-used-space" >&2; exit 125; fi
-    if echo "$*" | grep -q -e max-used-space -e keep-storage; then [ "$mode" = ignores ] || echo 18 > "${bin}/size"; else echo 5 > "${bin}/size"; fi
+    if echo "$*" | grep -q until=; then [ -f "${bin}/aged" ] && cp "${bin}/aged" "${bin}/size"
+    elif echo "$*" | grep -q -e max-used-space -e keep-storage; then [ "$mode" = ignores ] || echo "$*" | sed -E 's/.*(max-used-space|keep-storage) ([0-9]+)gb.*/\\2/' > "${bin}/size"
+    else echo 1 > "${bin}/size"; fi
     echo "Total: 0B";;
 esac
 `);
@@ -37,26 +40,29 @@ process.env.LARU_DOCKER_CLEANUP = '1'; // the suite turns it off; here it is wha
 // the machine's own Laru home is read too (its apps are never leftovers): here, one of the test's
 process.env.HOME = join(tmp, 'user');
 const ws = { root: join(tmp, 'ws'), app: 'shop', repos: [] } as unknown as Workspace;
-const mode = (m: string, gb = 30) => { writeFileSync(join(bin, 'mode'), m); writeFileSync(join(bin, 'size'), String(gb)); writeFileSync(join(bin, 'calls'), ''); };
+const mode = (m: string, gb = 30, aged?: number) => { writeFileSync(join(bin, 'mode'), m); writeFileSync(join(bin, 'size'), String(gb)); writeFileSync(join(bin, 'calls'), ''); if (aged === undefined) rmSync(join(bin, 'aged'), { force: true }); else writeFileSync(join(bin, 'aged'), String(aged)); };
 const prunes = () => readFileSync(join(bin, 'calls'), 'utf8').split('\n').filter((l) => l.startsWith('buildx prune'));
 const cache = async () => (await prune(ws, { what: ['images'] })).buildCache;
 
-test('the build cache goes down to 20 GB, least used first, with --keep-storage on an older Docker; under the cap it is left alone', async () => {
+test('what no build used in a week goes first; then the cache goes down to 5 GB, least used first, with --keep-storage on an older Docker', async () => {
   mode('ok');
-  assert.deepEqual(await cache(), { gb: 20, trimmed: true, before: 30e9, after: 18e9 });
-  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --max-used-space 20gb']);
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: true, before: 30e9, after: 5e9 });
+  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --filter until=168h', 'buildx prune --builder laru --all --force --max-used-space 5gb']);
   mode('old');
-  assert.deepEqual(await cache(), { gb: 20, trimmed: true, before: 30e9, after: 18e9 });
-  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --max-used-space 20gb', 'buildx prune --builder laru --all --force --keep-storage 20gb']);
-  mode('ok', 10);
-  assert.deepEqual(await cache(), { gb: 20, trimmed: false, before: 10e9, after: 10e9 });
-  assert.deepEqual(prunes(), []);
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: true, before: 30e9, after: 5e9 });
+  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --filter until=168h', 'buildx prune --builder laru --all --force --max-used-space 5gb', 'buildx prune --builder laru --all --force --keep-storage 5gb']);
+  // under the cap, what a week did not use goes all the same, and the cap is not applied
+  mode('ok', 8, 4);
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: true, before: 8e9, after: 4e9 });
+  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --filter until=168h']);
+  mode('ok', 3);
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: false, before: 3e9, after: 3e9 });
 });
 
 test('a Docker that ignores the cap loses the cache no build uses; the sizes are the ones measured', async () => {
   mode('ignores');
-  assert.deepEqual(await cache(), { gb: 20, trimmed: true, before: 30e9, after: 5e9 });
-  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --max-used-space 20gb', 'buildx prune --builder laru --all --force']);
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: true, before: 30e9, after: 1e9 });
+  assert.deepEqual(prunes(), ['buildx prune --builder laru --all --force --filter until=168h', 'buildx prune --builder laru --all --force --max-used-space 5gb', 'buildx prune --builder laru --all --force']);
 });
 
 test('a trim that fails is reported as failed, with Docker\'s reason, and a dry run trims nothing', async () => {
@@ -69,7 +75,7 @@ test('a trim that fails is reported as failed, with Docker\'s reason, and a dry 
   assert.match(JSON.parse(readFileSync(join(tmp, 'home', 'docker-cleanup.json'), 'utf8')).buildCache.error, /permission denied/);
   assert.ok(readFileSync(join(bin, 'calls'), 'utf8').includes('image prune --force --filter label=keelson.app'), 'nameless images of Laru go too');
   mode('ok');
-  assert.deepEqual((await prune(ws, { what: ['images'], dryRun: true })).buildCache, { gb: 20, trimmed: false });
+  assert.deepEqual((await prune(ws, { what: ['images'], dryRun: true })).buildCache, { gb: 5, days: 7, trimmed: false });
   assert.deepEqual(prunes(), []);
 });
 
@@ -95,12 +101,12 @@ test('after a run or an up, the cleanup runs in a detached process: the command 
   cleanDockerDetached('shop');
   assert.ok(Date.now() - t0 < 200, `returned in ${Date.now() - t0} ms`);
   for (let i = 0; i < 100 && !existsSync(record); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.deepEqual(JSON.parse(readFileSync(record, 'utf8')).buildCache, { gb: 20, trimmed: true, before: 30e9, after: 18e9 });
+  assert.deepEqual(JSON.parse(readFileSync(record, 'utf8')).buildCache, { gb: 5, days: 7, trimmed: true, before: 30e9, after: 5e9 });
 });
 
 test('what each workspace weighs: two workspaces of one app each show its images, the whole counts them once', async () => {
   mode('ok', 2);
-  writeFileSync(join(bin, 'images'), [{ Repository: 'ks-shop/api', Tag: 'a', ID: 'a1', CreatedAt: '', Size: '1GB', Labels: 'keelson.app=shop' }, { Repository: 'postgres', Tag: '16', ID: 'p1', CreatedAt: '', Size: '400MB' }].map((r) => JSON.stringify(r)).join('\n'));
+  writeFileSync(join(bin, 'images'), [{ Repository: 'ks-shop/api', Tag: 'a', ID: 'a1', CreatedAt: '', Size: '1GB', Labels: 'keelson.app=shop' }, { Repository: 'ks-shop/api', Tag: 'b', ID: 'a1', CreatedAt: '', Size: '1GB', Labels: 'keelson.app=shop' }, { Repository: 'postgres', Tag: '16', ID: 'p1', CreatedAt: '', Size: '400MB' }].map((r) => JSON.stringify(r)).join('\n'));
   for (const d of ['one', 'two']) await register(initWorkspace(join(tmp, d), { app: 'shop' }).root);
   // the app's snapshot lives in Laru's home
   mkdirSync(join(tmp, 'home', 'shop', 'snapshots', 'api@c1'), { recursive: true });
@@ -110,7 +116,7 @@ test('what each workspace weighs: two workspaces of one app each show its images
   const snap = r.workspaces[0].bytes.snapshots;
   assert.ok(snap >= 64 * 1024, `the snapshot is counted: ${snap}`);
   assert.equal(r.home.bytes + snap, dirBytes(join(tmp, 'home')), 'Laru\'s home is shown without the snapshots, which go by app');
-  assert.deepEqual(r.workspaces.map((w) => w.bytes.images), [1e9, 1e9], 'each shows its app\'s images, not another\'s');
+  assert.deepEqual(r.workspaces.map((w) => w.bytes.images), [1e9, 1e9], 'each shows its app\'s images, not another\'s, and two tags of one image once');
   assert.equal(r.buildCache.bytes, 2e9);
   const own = r.workspaces.reduce((n, w) => n + w.total - w.bytes.images! - w.bytes.snapshots, 0);
   assert.equal(r.total, own + 1e9 + snap + r.home.bytes + 2e9, 'the app\'s images and snapshots once, then the rest of Laru\'s home and the build cache');
@@ -154,10 +160,10 @@ test('Docker\'s own build cache, shared with every project on the machine, is ne
   const calls = readFileSync(join(bin, 'calls'), 'utf8').split('\n').filter((l) => /prune/.test(l));
   assert.ok(calls.length && calls.every((l) => !l.startsWith('builder') && !l.startsWith('system') && (l.startsWith('image prune --force --filter label=') || l.includes('--builder laru'))), calls.join('\n'));
   mode('none');
-  assert.deepEqual(await cache(), { gb: 20, trimmed: false, before: 0, after: 0 });
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: false, before: 0, after: 0 });
   assert.deepEqual(prunes(), []);
   // a builder named `laru` that Laru did not create (no mark) is someone else's: not measured, not trimmed
   mode('theirs');
-  assert.deepEqual(await cache(), { gb: 20, trimmed: false, before: 0, after: 0 });
+  assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: false, before: 0, after: 0 });
   assert.deepEqual(prunes(), []);
 });

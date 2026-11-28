@@ -223,8 +223,8 @@ export interface PruneReport {
   snapshots: Array<{ path: string; bytes: number }>;
   images: Array<{ ref: string; bytes: number }>;
   volumes: string[];
-  /** Docker's build cache: the cap applied (gb 0: left alone), and why it could not be trimmed */
-  buildCache?: { gb: number; trimmed: boolean; before?: number; after?: number; error?: string };
+  /** Laru's build cache: the cap and the days applied (0: that rule off), and why it could not be trimmed */
+  buildCache?: { gb: number; days?: number; trimmed: boolean; before?: number; after?: number; error?: string };
   shadow: string[];
   bytes: number;
 }
@@ -293,16 +293,20 @@ const oldImages = async (app: string) => {
   return staleImages(rows, (await docker(['ps', '-a', '--format', '{{.Image}}'])).split('\n').filter(Boolean), knownApps(app));
 };
 /**
- * Laru's build cache (its own builder's, never Docker's, which other projects share) down to `gb` (0: left alone),
- * measured before and after. Each build of a project's Dockerfile leaves its layers (an `npm ci` per change of the code)
- * and BuildKit does not trim them on its own. First the least recently used go (`--max-used-space`; `--keep-storage` on
- * an older buildx); if it stays above the cap, all of it no build is using: the next build of each image starts from
- * scratch, nothing else is lost (an image keeps its own layers).
+ * Laru's build cache (its own builder's, never Docker's, which other projects share), measured before and after. Each
+ * build of a project's Dockerfile leaves its layers (an `npm ci` per change of the code) and BuildKit does not trim them on
+ * its own. Two rules: what no build used in `days` goes whatever the size (an old version's layers, an app no longer
+ * built: on a real machine, 3.6 of its 8.5 GB); then, above `gb`, the least recently used (`--max-used-space`;
+ * `--keep-storage` on an older buildx), and if it stays above, all of it no build is using: the next build of each image
+ * starts from scratch, nothing else is lost (an image keeps its own layers). 0 turns a rule off.
  */
-async function trimBuildCache(gb: number): Promise<{ before: number; after: number }> {
+async function trimBuildCache(gb: number, days: number): Promise<{ before: number; after: number }> {
   const cap = gb * 1e9, before = await buildCacheBytes();
-  if (before <= cap) return { before, after: before };
   const args = ['buildx', 'prune', '--builder', BUILDER, '--all', '--force'], o = { timeoutMs: 600_000 }; // a hung Docker never holds the cleanup
+  // no builder of its own yet (or someone else's named laru): nothing of Laru's to trim
+  if (!before) return { before, after: before };
+  const aged = days ? (await docker([...args, '--filter', `until=${days * 24}h`], o), await buildCacheBytes()) : before;
+  if (!gb || aged <= cap) return { before, after: aged };
   await docker([...args, '--max-used-space', `${gb}gb`], o).catch((e: Error) => {
     if (!/unknown flag/i.test(e.message)) throw e;
     return docker([...args, '--keep-storage', `${gb}gb`], o);
@@ -371,8 +375,8 @@ export async function prune(ws: Workspace, o: { dryRun?: boolean; what?: PruneWh
     if (!o.dryRun) for (const v of report.volumes) await docker(['volume', 'rm', v], { timeoutMs: 120_000 }).catch(() => undefined);
     // a tag built again leaves the image it pointed at without a name: Laru's (an app's, the runner's) go too
     if (!o.dryRun) for (const l of [LABEL.app, LABEL.tool]) await docker(['image', 'prune', '--force', '--filter', `label=${l}`], { timeoutMs: 120_000 }).catch(() => undefined);
-    const gb = readConfig().buildCacheGB;
-    report.buildCache = o.dryRun || !gb ? { gb, trimmed: false } : await trimBuildCache(gb).then((x) => ({ gb, trimmed: x.after < x.before, ...x }), (e: Error) => ({ gb, trimmed: false, error: e.message }));
+    const { buildCacheGB: gb, buildCacheDays: days } = readConfig();
+    report.buildCache = o.dryRun || (!gb && !days) ? { gb, days, trimmed: false } : await trimBuildCache(gb, days).then((x) => ({ gb, days, trimmed: x.after < x.before, ...x }), (e: Error) => ({ gb, days, trimmed: false, error: e.message }));
     if (!o.dryRun) mkdirSync(laruHome(), { recursive: true });
     if (!o.dryRun) writeFileSync(cleanupFile(), JSON.stringify({ at: new Date().toISOString(), images: report.images.length, imagesBytes: sum(report.images), volumes: report.volumes.length, buildCache: report.buildCache }, null, 2));
   }
@@ -419,7 +423,7 @@ export async function diskReport(ws: Workspace) {
     vaultKey: { store: keyStore(), service: 'laru-vault', account: ws.app },
     machine: { path: laruHome(), files: existsSync(laruHome()) ? readdirSync(laruHome()).filter((f) => !f.startsWith('.')).sort() : [] },
     images,
-    docker: { buildCacheBytes: await buildCacheBytes().catch(() => null), buildCacheGB: readConfig().buildCacheGB, lastCleanup: lastCleanup() },
+    docker: { buildCacheBytes: await buildCacheBytes().catch(() => null), buildCacheGB: readConfig().buildCacheGB, buildCacheDays: readConfig().buildCacheDays, lastCleanup: lastCleanup() },
   };
 }
 export type DiskReport = Awaited<ReturnType<typeof diskReport>>;
@@ -450,7 +454,9 @@ export const lastRunsPrune = (ws: Pick<Workspace, 'root'>): { at: string; remove
 export async function workspacesDisk() {
   const images = new Map<string, number>();
   const rows = await docker(['image', 'ls', '--format', '{{json .}}']).then((o) => o.split('\n').filter(Boolean).map((l) => JSON.parse(l) as ImageRow), () => null);
-  for (const r of rows ?? []) { const m = /^ks-([^/]+)\//.exec(r.Repository); if (m) images.set(m[1], (images.get(m[1]) ?? 0) + sizeBytes(r.Size)); }
+  // an image once, however many tags point at it (an env and a flow's env built from the same inputs share it)
+  const counted = new Set<string>();
+  for (const r of rows ?? []) { const m = /^ks-([^/]+)\//.exec(r.Repository); if (m && !counted.has(r.ID)) { counted.add(r.ID); images.set(m[1], (images.get(m[1]) ?? 0) + sizeBytes(r.Size)); } }
   const workspaces = loadRegistry().flatMap((x) => {
     let w: Workspace;
     try { w = loadWorkspace(x.root); } catch { return []; }

@@ -29,9 +29,11 @@ export interface MachineConfig {
   mask: boolean;
   /** Laru's build cache (its own builder's; Docker's, shared with other projects, is never touched) is trimmed to this after each up, least recently used first; 0: left alone */
   buildCacheGB: number;
+  /** what no build of Laru's used in this many days leaves its build cache whatever its size (an old version's layers, an app no longer built); 0: kept */
+  buildCacheDays: number;
 }
 
-export const CONFIG_DEFAULTS: MachineConfig = { maxEnvs: 0, videoOffsetMs: 0, retention: { videoDays: 7, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 20 };
+export const CONFIG_DEFAULTS: MachineConfig = { maxEnvs: 0, videoOffsetMs: 0, retention: { videoDays: 7, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7 };
 const file = () => join(laruHome(), 'config.yaml');
 const num = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : dflt);
 
@@ -39,7 +41,7 @@ export function readConfig(): MachineConfig {
   const raw = (existsSync(file()) ? parseDocument(readFileSync(file(), 'utf8')).toJS() : null) as Record<string, any> | null;
   const r = raw?.retention ?? {}, d = CONFIG_DEFAULTS;
   return {
-    maxEnvs: num(raw?.maxEnvs, d.maxEnvs), videoOffsetMs: num(raw?.videoOffsetMs, d.videoOffsetMs), workers: num(raw?.workers, d.workers), stepHoldMs: Math.max(0, num(raw?.stepHoldMs, d.stepHoldMs)), ...(raw?.storyPaceMs !== undefined ? { storyPaceMs: Math.max(0, num(raw.storyPaceMs, 0)) } : {}), mask: raw?.mask === true, buildCacheGB: Math.max(0, num(raw?.buildCacheGB, d.buildCacheGB)),
+    maxEnvs: num(raw?.maxEnvs, d.maxEnvs), videoOffsetMs: num(raw?.videoOffsetMs, d.videoOffsetMs), workers: num(raw?.workers, d.workers), stepHoldMs: Math.max(0, num(raw?.stepHoldMs, d.stepHoldMs)), ...(raw?.storyPaceMs !== undefined ? { storyPaceMs: Math.max(0, num(raw.storyPaceMs, 0)) } : {}), mask: raw?.mask === true, buildCacheGB: Math.max(0, num(raw?.buildCacheGB, d.buildCacheGB)), buildCacheDays: Math.max(0, num(raw?.buildCacheDays, d.buildCacheDays)),
     retention: { videoDays: num(r.videoDays, d.retention.videoDays), keepRuns: Math.max(0, Math.floor(num(r.keepRuns, d.retention.keepRuns))), maxGB: num(r.maxGB, d.retention.maxGB) },
   };
 }

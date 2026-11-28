@@ -10,8 +10,13 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 - **`knowledge_todo`, lo que le falta a la documentación del aplicativo, sección por sección.** La herramienta MCP (y `laru docs todo`) lista, en el orden de escribirlo, lo que aún debe cada sección de Laru: proyectos, servicios, almacenes y sistemas externos, clientes, las piezas del aplicativo por etapa, módulos con sus escenarios y flujos, contratos, secciones obligatorias vacías y diagramas que no se dibujan. La guía del agente dice que documentar el aplicativo es recorrer todas esas secciones y que no ha terminado mientras la lista tenga algo; lo que solo sabe la persona (el plan, su forma de trabajo) se lo pregunta en vez de inventarlo.
 
+### Cambiado
+
+- **La caché de compilación de Laru ocupa mucho menos.** Antes solo se recortaba por encima de 20 GB, así que nunca se recortaba: en una máquina real tenía 8,5 GB, de los que 3,6 GB llevaban más de una semana sin que ninguna compilación los usara. Ahora la limpieza borra siempre lo que ninguna compilación usó en 7 días (`buildCacheDays`) y deja el resto en 5 GB como mucho (`buildCacheGB`), lo menos usado primero. La caché de Docker, que comparten tus otros proyectos, sigue sin tocarse.
+
 ### Corregido
 
+- **El peso de cada workspace cuenta cada imagen de Docker una vez.** «Archivos locales» sumaba el tamaño de cada etiqueta, y una imagen con dos etiquetas (un entorno y el de un flujo construidos igual) contaba doble: ecommerce decía 2,5 GB de imágenes cuando Docker tenía 1,48 GB.
 - **Un front hecho con Next.js aparece en «Clientes».** El detector daba Next.js por un servidor de Node, así que su front no contaba como cliente y la pestaña no salía. Ahora es un front web con su stack `next`, salvo que el proyecto traiga además un servidor propio como express. Los detectores suben a la versión 13, así que el siguiente «Releer el código» vuelve a leer cada repositorio.
 
 - **Un diagrama que no se dibuja ya no entra en la documentación.** Al escribir una pieza, Laru solo pasaba sus diagramas por las reglas de su clase y nunca los dibujaba, así que uno roto llegaba a la página como «No se puede dibujar» sin que nadie lo avisara. Ahora cada diagrama se dibuja con el mismo motor que la página: `knowledge_write` del agente lo rechaza con el motivo, la web lo guarda con el aviso y `check` falla mientras quede uno. El diagrama de ramas, además, acepta una rama principal que no se llame `main` con `mainBranchName`, como Mermaid, y su ficha y el error explican cómo.

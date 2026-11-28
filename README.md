@@ -182,8 +182,9 @@ Tras cada `up`, tras cada run, al arrancar el servicio y cada 6 horas, Laru reco
 - **Docker:** de cada servicio conserva la imagen más nueva, así un entorno parado vuelve sin construir,
   y borra las de apps que ya no tienes y sus volúmenes. Solo toca imágenes, volúmenes y contenedores con la
   etiqueta de Laru, nunca uno en uso.
-- **Caché de compilación:** Laru compila con su propio builder (`laru`), así su caché queda aparte y la deja
-  en 20 GB como mucho. La caché de Docker, que comparten tus otros proyectos, no la toca nunca. Un entorno que
+- **Caché de compilación:** Laru compila con su propio builder (`laru`), así su caché queda aparte: borra lo que
+  ninguna compilación usó en 7 días y la deja en 5 GB como mucho (`buildCacheDays` y `buildCacheGB` en
+  `~/.laru/config.yaml`). La caché de Docker, que comparten tus otros proyectos, no la toca nunca. Un entorno que
   ese builder no puede compilar (una imagen base que solo está en tu máquina, un registro que no alcanza) se
   compila con el de Docker, y esa caché tampoco se toca.
 
