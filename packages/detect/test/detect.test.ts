@@ -192,6 +192,9 @@ test('a topic a service creates says its partitions, by literal or by constant',
 test('fronts: the stack of a web one and every kind of mobile app', () => {
   const root = (path: string, src: string) => pick(detectFile(path, src), 'service-root')[0];
   assert.deepEqual([root('web/package.json', '{"name":"web","dependencies":{"react-dom":"1"},"scripts":{"build":"vite build"}}').tech, root('web/package.json', '{"name":"web","dependencies":{"react-dom":"1"},"scripts":{"build":"x"}}').stack], ['web', 'react']);
+  // Next.js serves pages too, but what it makes is the front a person opens: a web one, never a node server
+  assert.deepEqual(root('shop/package.json', '{"name":"shop","dependencies":{"next":"16.1.1","react":"19","react-dom":"19"},"scripts":{"build":"next build","start":"next start"}}'), { kind: 'service-root', tech: 'web', name: 'shop', line: 1, stack: 'next' });
+  assert.equal(root('api/package.json', '{"name":"api","dependencies":{"next":"16","express":"5"},"scripts":{"start":"node server.js"}}').tech, 'node', 'with a server of its own beside it, it is that server');
   assert.deepEqual(root('app/package.json', '{"name":"app","dependencies":{"expo":"1","react-native":"1"},"scripts":{"start":"expo start"}}'), { kind: 'service-root', tech: 'mobile', name: 'app', line: 1, stack: 'expo', platform: 'cross' });
   assert.equal(root('mobile/pubspec.yaml', 'name: pay\nflutter:\n  uses-material-design: true\n').stack, 'flutter');
   assert.deepEqual(['android/app/build.gradle.kts', 'pay/app/build.gradle', 'build.gradle'].map((f) => root(f, 'plugins { id("com.android.application") }').name), ['android', 'pay-android', 'app-android']);

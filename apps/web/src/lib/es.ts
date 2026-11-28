@@ -28,7 +28,7 @@ export const KIND: Record<string, string> = {
   directory: tr('directorio'), saas: tr('SaaS'), partner: tr('socio'), corporate: tr('corporativo'), infra: tr('infraestructura'),
 };
 /** What a front is made with, and where a mobile one runs. */
-export const STACK: Record<string, string> = { react: 'React', angular: 'Angular', vue: 'Vue', svelte: 'Svelte', solid: 'Solid', vite: 'Vite', expo: 'Expo', 'react-native': 'React Native', nativescript: 'NativeScript', flutter: 'Flutter', android: 'Android nativo', ios: 'iOS nativo' };
+export const STACK: Record<string, string> = { next: 'Next.js', react: 'React', angular: 'Angular', vue: 'Vue', svelte: 'Svelte', solid: 'Solid', vite: 'Vite', expo: 'Expo', 'react-native': 'React Native', nativescript: 'NativeScript', flutter: 'Flutter', android: 'Android nativo', ios: 'iOS nativo' };
 export const PLATFORM: Record<string, string> = { ios: 'iOS', android: 'Android', cross: tr('iOS y Android') };
 export const STATUS: Record<string, string> = {
   draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptada'), superseded: tr('Sustituida'), rejected: tr('Rechazada'), implemented: tr('Implementado'),

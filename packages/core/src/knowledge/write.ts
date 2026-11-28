@@ -237,6 +237,39 @@ export function checkDigest(r: CheckResult, max = 50) {
   };
 }
 
+/**
+ * What documenting the whole application still owes, section by section of Laru in the order to write them, read from a
+ * check: what `knowledge_todo` hands the agent so that no section is left undocumented. Done only when it is empty.
+ */
+export function todoOf(r: CheckResult, g: Graph | null, k: Pick<Knowledge, 'pieces'>): string {
+  if (!k.pieces.some((p) => p.type === 'application')) return 'Nothing is documented yet. Start with the application («Resumen»): knowledge_shape application, then knowledge_write; then run knowledge_todo again.';
+  const of = (key: string) => r.issues.filter((i) => i.key === key);
+  const front = (id?: string) => ['web', 'mobile'].includes(g?.nodes.get(id ?? '')?.kind ?? '');
+  const write = (i: CheckResult['issues'][number]) => `- ${i.id}: knowledge_write type ${i.params?.type}, id ${i.id}`;
+  const said = (i: CheckResult['issues'][number]) => `- ${i.id}: ${i.message}`;
+  const undocumented = of('undocumented'), coverage = of('coverage');
+  const sections: Array<[string, string[]]> = [
+    ['Projects «Proyectos»', undocumented.filter((i) => i.params?.type === 'project').map(write)],
+    ['Services, stores and external systems «Mapa y servicios»', undocumented.filter((i) => i.params?.type !== 'project' && !front(i.id)).map(write)],
+    ['Fronts «Clientes»', undocumented.filter((i) => front(i.id)).map(write)],
+    ['The application\'s pieces «Piezas» (what each stage still lacks)', coverage.filter((i) => i.id?.startsWith('app:')).map(said)],
+    ['Modules, processes and services: their stages, scenarios and flows «Módulos», «Escenarios y flujos»', coverage.filter((i) => !i.id?.startsWith('app:')).map(said)],
+    ['Contracts «Interfaces»', of('endpoint-without-contract').map(said)],
+    ['Required sections left empty', of('required').map((i) => `- ${i.id}: ${i.at}`)],
+    ['Diagrams that do not draw', of('diagram-draw').map((i) => `- ${i.id} ${i.at}: ${i.message}`)],
+    ['Stale pieces (their code changed)', r.stale.map((id) => `- ${id}: code_changes, update it, then knowledge_verify`)],
+    ['Errors', r.issues.filter((i) => i.level === 'error' && i.key !== 'diagram-draw').map((i) => `- ${i.id ?? i.path} ${i.at}: ${i.message}`)],
+  ];
+  const owed = sections.filter(([, lines]) => lines.length);
+  if (!owed.length) return 'Nothing left to document: every project, service, store, external system, front, module, stage, contract and diagram of the application is covered.';
+  return [
+    'Documenting the application still owes this, by section of Laru, in the order to write it:',
+    ...owed.flatMap(([title, lines]) => ['', `## ${title}`, ...lines]),
+    '',
+    'Done only when this says nothing is left: run knowledge_todo again after writing. What only the person knows (the plan, their working agreement) you ask them, never invent.',
+  ].join('\n');
+}
+
 /** Every file under a folder with its stat key, sorted; none when there is no folder. */
 const filesUnder = (dir: string, keep: (f: string) => boolean = () => true) => {
   let names: string[];

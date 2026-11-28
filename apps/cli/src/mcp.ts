@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
+import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
@@ -95,6 +95,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ files }) => {
     try { return text((await runTests(ws(), files)).text); } catch (e) { return text((e as Error).message); }
   });
+
+  server.registerTool('knowledge_todo', {
+    description: 'What documenting the whole application still owes, by section of Laru: projects, services, stores and external systems, fronts, the application\'s pieces, modules with their scenarios and flows, contracts, empty required sections and diagrams that do not draw. Run it before documenting and again until it says nothing is left.',
+    inputSchema: {},
+  }, async () => { const w = ws(); const g = graphOrNull(w); return text(todoOf(await checkWorkspace(w, g), g, loadKnowledge(w))); });
 
   server.registerTool('check', {
     description: 'Validate the documentation: broken references, misplaced files, stale pieces, conventions, coverage, and each service\'s endpoints that no contract declares yet.',

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addRepo, checkDigest, checkWorkspace, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece,
+  addRepo, checkDigest, checkWorkspace, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, todoOf,
   E2E_GUIDE, E2E_RULES, PIECE_TYPES, documentNote, refreshMap, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
 } from '../src/index.ts';
 import { EXAMPLE_ES } from '../src/knowledge/standard-es.ts';
@@ -235,8 +235,14 @@ test('the documentation model over a real workspace', async (t) => {
     assert.deepEqual([billing?.level, billing?.params?.type, billing?.block], ['warning', 'project', 'contrast'], JSON.stringify(before));
     assert.ok(!before.some((i) => i.id === 'svc:billing-api'), 'a service with its piece owes nothing');
     assert.match(docsTree(ws, now), /Not documented yet[^\n]*\n(.*\n)*  repo:billing \(project\)/);
+    // the agent's list of what documenting the application still owes, by section of Laru
+    const todo = todoOf(await checkWorkspace(ws, now), now, loadKnowledge(ws));
+    assert.match(todo, /## Projects «Proyectos»\n- repo:billing: knowledge_write type project, id repo:billing/);
+    assert.match(todo, /## Contracts «Interfaces»\n- svc:billing-api: /, 'what check owes as a warning is on it too');
+    assert.match(todo, /Done only when this says nothing is left/);
     assert.ok(knowledgeWrite(ws, { type: 'project', in: 'app:comercio', id: 'repo:billing', title: 'billing', summary: 'El código de los cobros.', fields: { responsibility: 'Cobrar y devolver.' } }, now).ok);
     assert.ok(!(await owed()).some((i) => i.id === 'repo:billing'), 'written, it is no longer owed');
+    assert.doesNotMatch(todoOf(await checkWorkspace(ws, now), now, loadKnowledge(ws)), /repo:billing/);
   });
 });
 

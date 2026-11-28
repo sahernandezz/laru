@@ -32,9 +32,10 @@ export function detectPom(src: string): Finding[] {
   return out;
 }
 
-const SERVER_DEPS = ['express', 'fastify', '@nestjs/core', 'koa', 'hono', '@hapi/hapi', 'next'];
-const WEB_DEPS = ['@angular/core', 'react-dom', 'vue', 'svelte', 'solid-js', 'vite'];
-const WEB_STACK: Record<string, string> = { '@angular/core': 'angular', 'react-dom': 'react', vue: 'vue', svelte: 'svelte', 'solid-js': 'solid', vite: 'vite' };
+const SERVER_DEPS = ['express', 'fastify', '@nestjs/core', 'koa', 'hono', '@hapi/hapi'];
+// Next.js renders on a server, but what it makes is the front a person opens: first, so its stack is next and not react
+const WEB_DEPS = ['next', '@angular/core', 'react-dom', 'vue', 'svelte', 'solid-js', 'vite'];
+const WEB_STACK: Record<string, string> = { next: 'next', '@angular/core': 'angular', 'react-dom': 'react', vue: 'vue', svelte: 'svelte', 'solid-js': 'solid', vite: 'vite' };
 const MOBILE_DEPS: Array<[string, string]> = [['expo', 'expo'], ['react-native', 'react-native'], ['@nativescript/core', 'nativescript']];
 
 export function detectPackageJson(src: string): Finding[] {

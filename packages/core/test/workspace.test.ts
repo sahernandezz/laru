@@ -147,9 +147,12 @@ test('an agent finds the same guide in CLAUDE.md and AGENTS.md: the loop, the st
   const claude = readFileSync(join(ws.root, 'CLAUDE.md'), 'utf8'), agents = readFileSync(join(ws.root, 'AGENTS.md'), 'utf8');
   for (const f of [claude, agents]) {
     assert.equal(f.split('<!-- laru:start -->').length, 2, 'one block, written again in place');
-    for (const w of ['knowledge_shape', 'knowledge_write', 'flow_run', 'guide:flujos-e2e', 'session_start', 'scenario_apply', 'code_changes', 'tests_run']) assert.ok(f.includes(w), w);
+    for (const w of ['knowledge_shape', 'knowledge_write', 'knowledge_todo', 'flow_run', 'guide:flujos-e2e', 'session_start', 'scenario_apply', 'code_changes', 'tests_run']) assert.ok(f.includes(w), w);
+    // documenting the application is every section of Laru, and it ends only when knowledge_todo has nothing left
+    assert.match(f, /«Proyectos».*«Mapa y servicios».*«Clientes».*«Módulos».*«Piezas».*until it says nothing is left/s);
   }
   assert.ok(agents.includes('`laru docs shape <type>`') && agents.includes('`laru test --affected`'), 'AGENTS.md says the shell commands too');
+  assert.ok(agents.includes('`laru docs todo`'), 'the list of what is left, from the shell too');
   assert.ok(agents.includes('`laru docs changes <id>`') && agents.includes('`laru tests run <repo:path>…`'), 'and the pull request of a piece and the project\'s own tests');
   assert.ok(!claude.includes('`laru docs shape'), 'CLAUDE.md keeps to the tools');
 });

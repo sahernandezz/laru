@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, ask, checkDigest, checkWorkspace, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -30,6 +30,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru path <from> <to>
   laru check [--json] [--all] [--worklist]   validate the documentation in three blocks (structure, contrast, policies); exits 1 on errors (for CI); the first 50 issues, errors first, unless --all; --worklist lists what each container still owes
   laru docs tree [--budget 2000]       containers with their coverage by stage
+  laru docs todo                       what documenting the application still owes, by section
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
   laru docs verify <id>                the anchored code was reviewed: record it as current
@@ -238,6 +239,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         const w = ws();
         let g = null; try { g = loadGraph(w); } catch { /* the map is optional for writing */ }
         if (args[0] === 'tree') { io.log(docsTree(w, g, Number(o.budget ?? 2000))); return 0; }
+        if (args[0] === 'todo') { io.log(todoOf(await checkWorkspace(w, g), g, loadKnowledge(w))); return 0; }
         if (args[0] === 'shape') {
           const shape = PIECE_TYPES.includes(args[1] as PieceType) ? knowledgeShape(w, args[1] as PieceType) : null;
           if (!shape) { io.err(`types are ${PIECE_TYPES.join(', ')}`); return 2; }
@@ -308,7 +310,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           for (const n of list) io.log(`${String(n.score).padStart(3)}  ${n.id}${n.owed.length ? `  owes ${n.owed.map((x) => x.at).join(', ')}` : ''}`);
           return 0;
         }
-        io.err('usage: laru docs tree | shape <type> | write <file.json|-> | verify <id> | new <type> "<title>" | move <id> <to> | rename <id> <slug> | migrate | note [id]'); return 2;
+        io.err('usage: laru docs tree | todo | shape <type> | write <file.json|-> | verify <id> | new <type> "<title>" | move <id> <to> | rename <id> <slug> | migrate | note [id]'); return 2;
       }
       case 'mcp': {
         const { serve } = await import('./mcp.ts');
