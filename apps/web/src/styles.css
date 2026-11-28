@@ -783,6 +783,17 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; fon
 #root { height: 100%; }
 .btn[disabled] { opacity: .5; cursor: default; }
 .btn .spin, .icon-btn .spin { animation: spin .8s linear infinite; }
+/* a click still waiting for the service (lib/pending.ts): after a moment its button turns its icon (or a ring, with none),
+   and the page's top edge carries a bar, which stays when the button is gone (a dialog that closed on «Confirmar») */
+[data-pending] { cursor: progress; }
+.btn[data-pending] > svg:first-child, .icon-btn[data-pending] > svg:first-child { animation: spin .8s linear .15s infinite; }
+.btn[data-pending]:not(:has(> svg))::after { content: ''; width: 10px; height: 10px; margin-left: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top: 0; left: 0; width: 30%; height: 2px; background: var(--accent); opacity: 0; pointer-events: none; animation: pending-bar 1.2s ease-in-out .4s infinite; }
+@keyframes pending-bar { from { opacity: 1; transform: translateX(-100%); } to { opacity: 1; transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn[data-pending] > svg:first-child, .icon-btn[data-pending] > svg:first-child, .btn[data-pending]::after { animation: none; }
+  html[data-pending] body::after { width: 100%; animation: none; opacity: 1; }
+}
 .dirs { list-style: none; margin: 0; padding: 10px 16px; font: 400 12.5px/24px var(--mono); color: var(--ink-2); max-height: 360px; overflow: auto; }
 .dirs li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .dirs li .svc { font-family: var(--sans); font-size: 12px; }

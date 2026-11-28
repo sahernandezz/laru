@@ -2904,6 +2904,7 @@ export const EN: Record<string, string> = {
   'Descargar todas las pantallas en un solo vídeo: la primera vez se unen': 'Download all the screens in a single video: the first time they are joined',
   'Descargar el vídeo que grabó el run': 'Download the video the run recorded',
   'Uniendo las pantallas…': 'Joining the screens…',
+  'Descargando {name}…': 'Downloading {name}…',
   'Otras pantallas de la prueba': 'Other screens of the test',
   'Ningún entorno está arriba. Levanta uno en': 'No environment is up. Bring one up in',
   'Todavía no hay escenarios. Escribe uno en': 'There are no scenarios yet. Write one in',

@@ -1732,7 +1732,8 @@ function FloatingScreen({ title, src, startMs, now, playing, speed, index, phone
 /** The video of the flow, from the header of the player: with several screens, all of them in one (made the first time, then kept); with one, its own. */
 function OneVideo({ run, slug, video, several }: { run: string; slug: string; video: string; several: boolean }) {
   const [busy, setBusy] = useState(false);
-  const save = (file: string, name: string) => { const a = document.createElement('a'); a.href = fileUrl(run, file); a.download = name; a.click(); };
+  // the browser keeps it where it keeps downloads, and the app's window may say nothing of it: the page says it started
+  const save = (file: string, name: string) => { const a = document.createElement('a'); a.href = fileUrl(run, file); a.download = name; a.click(); toast(tr('Descargando {name}…', { name })); };
   return (
     <button className="icon-btn labeled" aria-busy={busy || undefined} title={several ? tr('Descargar todas las pantallas en un solo vídeo: la primera vez se unen') : tr('Descargar el vídeo que grabó el run')} onClick={async () => {
       if (busy) return;

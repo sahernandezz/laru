@@ -28,6 +28,8 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
   - El reproductor de un run empieza a 1×, en vez de a 0,25×: la historia ya va al ritmo de una persona. Las demás velocidades siguen a un clic. «Seguimiento» se queda así 1,5 s en cada mensaje, en vez de 6 s; a 0,25× vuelve a quedarse 6 s.
   - `laru check` avisa (`flow-e2e-wait`) de un `delay` puesto a una tecla o a un clic para parecer humano: la historia ya lleva ese ritmo, y el aviso dice que se rellene o se pulse sin él.
 
+- **Un botón que espera al servicio lo dice, y no acepta un segundo clic.** Antes, una acción lenta (releer el código, unir los vídeos, correr flujos, levantar un entorno) no daba señal en muchos botones, y cada clic de más la pedía otra vez. Ahora el botón de cualquier pantalla gira su icono mientras espera, una barra fina lo dice arriba aunque el botón ya no esté (un diálogo que se cerró al confirmar), y los clics repetidos no llegan al servicio. Descargar un vídeo avisa de que empezó.
+
 ### Corregido
 
 - **El formulario de una pieza ya no llama a un hook después de salir antes de tiempo** (`PieceForm`): React exige el mismo orden de hooks en cada render, y ese orden cambiaba cuando la forma de la pieza aún no estaba. Además, los tipos cubren ahora los tests de la web, que escondían un error, y activan `noImplicitReturns`, `noImplicitOverride` y el resto de comprobaciones estrictas.
