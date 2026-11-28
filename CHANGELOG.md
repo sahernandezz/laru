@@ -8,6 +8,7 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **Documentar el aplicativo ya no deja fuera los proyectos ni los sistemas externos.** Nada le decía al agente qué proyectos, servicios, almacenes o sistemas externos del mapa seguían sin pieza: `tree` solo recorría lo ya documentado y `check` salía limpio aunque, por ejemplo, `repo:e-commerce` no tuviera documentación. Ahora `check` avisa de cada uno (`undocumented`, con el tipo y el id que hay que escribir), `tree` los lista al final como «Not documented yet», y la guía del agente dice que documentar el aplicativo los cubre todos.
 - **La integración continua ya no se cuelga en Linux.** La documentación que el servicio guarda en memoria vigila `docs/` con un `fs.watch` recursivo que se soltaba con `unref()`. En Linux, Node ignora ese `unref()` en el modo recursivo, así que el proceso de los tests nunca terminaba y el job `check` se cortaba a los 30 minutos. Ahora se abre con `persistent: false`, como el del servicio, y un test comprueba que un proceso que guarda la documentación termina solo.
 
 ## [0.1.0-beta.24] - 2026-11-27

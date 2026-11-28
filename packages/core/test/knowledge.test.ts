@@ -226,6 +226,18 @@ test('the documentation model over a real workspace', async (t) => {
     const item = sheetNote(ws, loadKnowledge(ws), now, loadKnowledge(ws).byId.get('svc:billing-api')!).items.find((i) => i.key === 'endpoint-contracts');
     assert.deepEqual([item?.ok, item?.params?.missing, item?.params?.endpoints], [false, 1, 2]);
   });
+
+  await t.test('every project, service, store and external system of the map is a piece to write: check and the tree say which are left', async () => {
+    const now = loadGraph(ws);
+    const owed = async () => (await checkWorkspace(ws, now)).issues.filter((i) => i.key === 'undocumented');
+    const before = await owed();
+    const billing = before.find((i) => i.id === 'repo:billing');
+    assert.deepEqual([billing?.level, billing?.params?.type, billing?.block], ['warning', 'project', 'contrast'], JSON.stringify(before));
+    assert.ok(!before.some((i) => i.id === 'svc:billing-api'), 'a service with its piece owes nothing');
+    assert.match(docsTree(ws, now), /Not documented yet[^\n]*\n(.*\n)*  repo:billing \(project\)/);
+    assert.ok(knowledgeWrite(ws, { type: 'project', in: 'app:comercio', id: 'repo:billing', title: 'billing', summary: 'El código de los cobros.', fields: { responsibility: 'Cobrar y devolver.' } }, now).ok);
+    assert.ok(!(await owed()).some((i) => i.id === 'repo:billing'), 'written, it is no longer owed');
+  });
 });
 
 test('check and the docs tree keep their size whatever the workspace: errors first, and what was left out counted', () => {

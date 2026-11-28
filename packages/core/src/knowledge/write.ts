@@ -17,7 +17,7 @@ import { agreementPath, anchorResolver, containerOf, DOCS_DIR, fingerprint, fres
 import { isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './standard.ts';
 import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
-import { coverage, endpointsWithoutContract, evaluateConventions } from './coverage.ts';
+import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
 import { DIAGRAM_STANDARDS } from '@laru/diagrams';
@@ -294,6 +294,8 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   if (g) for (const [svc, eps] of endpointsWithoutContract(g, k.pieces)) {
     out.push({ level: 'warning', at: 'operations', key: 'endpoint-without-contract', message: `${eps.length} endpoints in no contract: ${eps.map((e) => e.name).join(', ')}. Write each as an operation of a contract (knowledge_write, type contract), with its summary, request and response`, params: { service: svc, count: eps.length, endpoints: eps.map((e) => e.name).join(', ') }, path: k.byId.get(svc)?.path ?? svc, id: svc, block: 'contrast' });
   }
+  // Every project, service, store and external system of the map has its piece, with the map's id.
+  if (g) for (const n of undocumented(g, k)) out.push({ level: 'warning', at: 'id', key: 'undocumented', message: `in the map and not documented: write it with knowledge_write, type ${n.type}, id ${n.id}`, params: { type: n.type }, path: n.id, id: n.id, block: 'contrast' });
   // Policies, only when the workspace turns them on: a note under the minimum breaks the check.
   const memo = new Map();
   for (const p of k.pieces) {

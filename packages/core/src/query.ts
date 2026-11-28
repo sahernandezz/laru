@@ -15,7 +15,7 @@ import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type L
 import { coverage } from './knowledge/coverage.ts';
 import { isContainer } from './knowledge/standard.ts';
 import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
-import { conventionsFor } from './knowledge/coverage.ts';
+import { conventionsFor, undocumented } from './knowledge/coverage.ts';
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
@@ -331,6 +331,8 @@ export function docsTree(ws: Workspace, g: Graph | null, budget = 2000): string 
   walk(app, 0);
   const all = k.pieces.filter((p) => p === app || isContainer(p.type)).length;
   if (shown < all) out.push(`… ${all - shown} more containers: \`laru docs tree --budget ${budget * 4}\` shows more, \`context <id>\` one of them.`);
+  const owed = g ? undocumented(g, k) : [];
+  if (owed.length) out.push(`Not documented yet, in the map (knowledge_write with this id):`, ...owed.map((n) => `  ${n.id} (${n.type})`));
   return out.join('\n');
 }
 

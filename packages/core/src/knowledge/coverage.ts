@@ -44,6 +44,12 @@ export function endpointOwner(ws: Workspace, p: Pick<Loaded, 'anchors'>): (repo:
   return (repo, file, handler) => rules.some((r) => r.key === `${repo}:${file}` && symbolMatches(r.sym, handler));
 }
 
+/** The piece that documents each kind of container the map reads, with the map's own id (`repo:x` is a project). */
+const DOCUMENTED_AS: Partial<Record<MapNode['type'], 'project' | 'service' | 'datastore' | 'external'>> = { repository: 'project', service: 'service', datastore: 'datastore', external: 'external' };
+/** The map's projects, services, stores and external systems that no piece documents yet: what documenting still owes. */
+export const undocumented = (g: Graph, k: Pick<Knowledge, 'byId'>) =>
+  [...g.nodes.values()].flatMap((n) => { const type = DOCUMENTED_AS[n.type]; return type && !k.byId.has(n.id) ? [{ id: n.id, type }] : []; });
+
 /**
  * Each service's endpoints that no contract declares as an operation: what a documentation scan still owes. One its
  * code's OpenAPI file declares, or one that only forwards to others (a gateway's `/api/x/**`, or its route that passes a
