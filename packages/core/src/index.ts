@@ -67,3 +67,4 @@ export { onPrompt, preEdit, postEdit, preBash, stopCheck, type HookInput } from 
 export { runsDocker } from './shell.ts';
 export { instructions, MOMENTS, momentsOf, rulesFor, rulesForText, ruleText, type Instruction, type Moment } from './work.ts';
 export { agreementRules, agreementText, loadAgreement } from './agreement.ts';
+export { PLAYBOOKS, playbookText, playbooksFor, type Playbook } from './playbooks.ts';

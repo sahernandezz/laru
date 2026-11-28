@@ -226,6 +226,13 @@ const HOW = [
  * What an agent is told as its session starts: the workspace as it is now (where Docker is, as Laru reaches it; the envs
  * and their state; the flows), the working agreement in force, and how to begin. Said once, so it does not guess.
  */
+/** Flows grouped by their last result, each result said once: «passed in run 32: a, b, c; never run: d». */
+export const flowsByState = (flows: Array<{ slug: string; exists: boolean }>, last: Record<string, string>): string => {
+  const by = new Map<string, string[]>();
+  for (const f of flows) { const st = last[f.slug] ?? (f.exists ? 'never run' : 'no spec'); (by.get(st) ?? by.set(st, []).get(st)!).push(f.slug); }
+  return [...by].map(([st, slugs]) => `${st}: ${slugs.join(', ')}`).join('; ');
+};
+
 export async function sessionStart(w: Workspace): Promise<string> {
   const d = await dockerAvailable();
   const where = d.ok ? (await docker(['info', '--format', '{{.Name}} · {{.OperatingSystem}}'], { timeoutMs: 10_000 }).then((v) => v.trim(), () => '')) : '';
@@ -245,7 +252,7 @@ export async function sessionStart(w: Workspace): Promise<string> {
     `Docker, as Laru reaches it (Laru runs on ${process.platform}${inWsl() ? ' inside WSL2' : ''}${host}): ${d.ok ? `engine ${d.server}${where ? ` (${where})` : ''}` : `not answering: ${d.error}`}. Your own shell may not see Docker where Laru does (Windows with the engine in WSL, another DOCKER_HOST): never conclude there is none from \`docker\` in your shell, and never run docker or compose on Laru's envs yourself; ask env_status or \`laru doctor\`.`,
     `Envs: ${envs.join(', ') || 'none yet (laru env init local --from <repo>:<compose file>, or --url <address> for an app already running elsewhere)'}. A flow is worked on in its own env f-<flow> (flow_env up, then flow_run of that flow plays there): never on an env other flows or a person are using. An app by URL is played on itself (flow_run with its env).`,
     `Mail and messages the app sends: ${boxes.join('; ') || 'no env yet'}. The person reads them in Laru's mailbox («Correo y mensajes»), you with mail_list: a messaging mock you build publishes each message it receives to http://laru-mailbox/messages (see the guide), or a Laru sink receives them.`,
-    `Flows (${flows.length}): ${flows.slice(0, 30).map((f) => `${f.slug} ${last[f.slug] ?? (f.exists ? 'never run' : 'no spec')}`).join('; ') || 'none yet'}${flows.length > 30 ? '; …' : ''}.`,
+    `Flows (${flows.length}): ${flowsByState(flows.slice(0, 30), last) || 'none yet'}${flows.length > 30 ? '; …' : ''}.`,
     agr ? agreementText(agr) : 'No working agreement yet: when the person tells you how they work here, write it (knowledge_write, type agreement).',
     applicationText(w),
     HOW,

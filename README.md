@@ -221,6 +221,10 @@ Abre `claude` (o Codex) en el workspace y ya sabe dónde está todo:
 - **El estándar, también para el agente:** `knowledge_shape` le da qué va en cada pieza, los diagramas sugeridos
   y el catálogo entero, con cómo se dibuja cada uno. `knowledge_write` le avisa de lo que no se puede comprobar
   y rechaza un diagrama que no se dibuja o una pieza por debajo de la nota que exige tu política.
+- **Cada tarea con su procedimiento:** la guía del agente dice paso a paso, con sus herramientas y con cuándo
+  ha terminado, cómo se documenta, cómo se escribe o se arregla un flujo, cómo se cambia código y cómo se levanta
+  o se investiga un entorno con sus datos. Cuando pides una de esas tareas, el agente recibe su procedimiento
+  con tu petición, una vez por sesión.
 - **Nada queda sin documentar:** cuando le pides documentar el aplicativo, la guía del agente le dice que son todas
   las secciones de Laru (proyectos, servicios, almacenes y sistemas externos, clientes, módulos con sus flujos y las
   piezas del aplicativo), y `knowledge_todo` (`laru docs todo`) le lista lo que aún falta en cada una. No da la

@@ -157,6 +157,23 @@ test('each request brings the person\'s instructions about it, whole and once; w
   assert.match(again, /working agreement/, 'the line, every time');
 });
 
+test('each request also brings how Laru does that kind of task, the same steps the guide has, once per session; small talk brings none', async () => {
+  const { onPrompt, playbooksFor, agentGuide } = await import('../src/index.ts');
+  const ws = withAgreement('ws-playbooks', NOTES);
+  assert.deepEqual(playbooksFor('documenta todo el workflow').map((p) => p.id), ['document']);
+  assert.deepEqual(playbooksFor('Escribe el flujo de cancelar un pedido').map((p) => p.id), ['flow']);
+  assert.deepEqual(playbooksFor('arregla el bug del carrito y corre sus flujos').map((p) => p.id), ['flow', 'code']);
+  assert.deepEqual(playbooksFor('el entorno local no levanta, mira los logs').map((p) => p.id), ['env']);
+  assert.deepEqual(playbooksFor('¿qué hora es?'), []);
+  const say = (session: string, prompt: string) => (onPrompt(ws, { session_id: session, prompt }) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+  const first = say('b1', 'documenta la aplicación');
+  assert.match(first, /### Document the application, or a part of it\n1\. `knowledge_todo`/);
+  assert.ok(agentGuide(ws).includes(first.slice(first.indexOf('### Document'), first.indexOf('### Document') + 200)), 'the same words as the guide');
+  assert.doesNotMatch(say('b1', 'sigue documentando los módulos'), /### Document/, 'once per session');
+  assert.match(say('b2', 'documenta los módulos'), /### Document/, 'a new session gets it again');
+  assert.doesNotMatch(say('b3', '¿qué hora es?'), /###/);
+});
+
 test('Docker from the agent\'s shell is refused with what Laru does instead; a word «docker» elsewhere is not', () => {
   const fx = makeFixture();
   const ws = initWorkspace(join(fx.tmp, 'ws-docker'), { app: 'comercio', title: 'Comercio' });

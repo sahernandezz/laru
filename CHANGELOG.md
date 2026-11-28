@@ -8,6 +8,7 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Añadido
 
+- **Un procedimiento para cada tipo de tarea del agente.** La guía (la del MCP, `CLAUDE.md` y `AGENTS.md`) empieza por «How each task is done»: cómo se documenta el aplicativo, cómo se escribe, arregla o juega un flujo, cómo se cambia código y cómo se levanta o se investiga un entorno con sus datos, cada uno con sus pasos, sus herramientas y cuándo está terminado. El gancho de cada petición reconoce la tarea en sus palabras, en español o inglés, y le da al agente ese procedimiento en ese momento, una vez por sesión. Las viñetas de la guía que ahora repetían esos pasos se quitaron, y el inicio de sesión agrupa los flujos por su último resultado en vez de repetirlo en cada uno.
 - **`knowledge_todo`, lo que le falta a la documentación del aplicativo, sección por sección.** La herramienta MCP (y `laru docs todo`) lista, en el orden de escribirlo, lo que aún debe cada sección de Laru: proyectos, servicios, almacenes y sistemas externos, clientes, las piezas del aplicativo por etapa, módulos con sus escenarios y flujos, contratos, secciones obligatorias vacías y diagramas que no se dibujan. La guía del agente dice que documentar el aplicativo es recorrer todas esas secciones y que no ha terminado mientras la lista tenga algo; lo que solo sabe la persona (el plan, su forma de trabajo) se lo pregunta en vez de inventarlo.
 
 ### Cambiado

@@ -17,6 +17,7 @@ import { anchorCovers, DOCS_DIR, freshness, globRe, knowledgeFor, type Loaded } 
 import { estimateTokens } from './query.ts';
 import { momentsOf, rulesFor, rulesForText, ruleText } from './work.ts';
 import { runsDocker } from './shell.ts';
+import { playbooksFor, playbookText } from './playbooks.ts';
 import { stateDir, type Workspace } from './workspace.ts';
 
 export interface HookInput { session_id?: string; cwd?: string; prompt?: string; tool_name?: string; tool_input?: { file_path?: string; path?: string; command?: string }; stop_hook_active?: boolean }
@@ -162,6 +163,14 @@ export function onPrompt(ws: Workspace, input: HookInput): Record<string, unknow
     }
     mkdirSync(join(stateDir(ws), 'hooks'), { recursive: true });
     writeFileSync(servedFile, JSON.stringify([...served, ...shown]));
+  }
+  // and how Laru does what was asked: the playbook of each kind of task the request names, once per session
+  const seen = existsSync(servedFile) ? (JSON.parse(readFileSync(servedFile, 'utf8')) as string[]) : [];
+  const books = playbooksFor(input.prompt ?? '').filter((p) => !seen.includes(`playbook:${p.id}`));
+  if (books.length) {
+    out.push('How Laru does what was asked (the guide\'s «How each task is done»); follow these steps:', ...books.map((p) => playbookText(p, (tool) => `\`${tool}\``)));
+    mkdirSync(join(stateDir(ws), 'hooks'), { recursive: true });
+    writeFileSync(servedFile, JSON.stringify([...seen, ...books.map((p) => `playbook:${p.id}`)]));
   }
   return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: out.join('\n\n') } };
 }
