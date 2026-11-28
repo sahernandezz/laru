@@ -6,6 +6,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Corregido
+
+- **La integración continua ya no se cuelga en Linux.** La documentación que el servicio guarda en memoria vigila `docs/` con un `fs.watch` recursivo que se soltaba con `unref()`. En Linux, Node ignora ese `unref()` en el modo recursivo, así que el proceso de los tests nunca terminaba y el job `check` se cortaba a los 30 minutos. Ahora se abre con `persistent: false`, como el del servicio, y un test comprueba que un proceso que guarda la documentación termina solo.
+
 ## [0.1.0-beta.24] - 2026-11-27
 
 ### Añadido

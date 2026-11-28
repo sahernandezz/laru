@@ -134,6 +134,13 @@ test('a new process reads the indexes and finds the same; one that does not read
   assert.equal(there().stdout, here);
 });
 
+test('a process that keeps the documentation still ends on its own: its watch of docs/ holds it on no system', () => {
+  const ws = shop();
+  const core = pathToFileURL(join(import.meta.dirname, '..', 'src', 'index.ts')).href;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `const c = await import(${JSON.stringify(core)}); c.keepKnowledge(); c.knowledgeFor(c.loadWorkspace(${JSON.stringify(ws.root)}));`], { encoding: 'utf8', timeout: 20_000 });
+  assert.deepEqual([run.status, run.signal], [0, null], run.stderr);
+});
+
 // last in this file: keepKnowledge turns the process into one that keeps the documentation, as Laru's service is
 test('the service keeps the documentation in memory, and reads it again once docs/ or the agreement changes', async () => {
   const ws = shop();

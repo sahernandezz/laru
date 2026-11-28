@@ -126,8 +126,8 @@ export function knowledgeFor(ws: Workspace): Knowledge {
   let e = kept.get(ws.root);
   if (!e) {
     try {
-      const entry = { stale: true, agreement: '', watcher: watch(join(ws.root, DOCS_DIR), { recursive: true }, () => { entry.stale = true; }) };
-      entry.watcher.unref();
+      // persistent: false, never unref(): Linux's recursive watch (Node's own, in JS) ignores unref and the process never ends
+      const entry = { stale: true, agreement: '', watcher: watch(join(ws.root, DOCS_DIR), { recursive: true, persistent: false }, () => { entry.stale = true; }) };
       entry.watcher.on('error', () => { entry.watcher.close(); kept?.delete(ws.root); });
       kept.set(ws.root, (e = entry));
     } catch { return loadKnowledge(ws); /* no docs/ yet, or a folder the OS will not watch */ }
