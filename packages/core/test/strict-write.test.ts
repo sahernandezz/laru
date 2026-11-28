@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { diagramShape, documentNote, endpointIn, initWorkspace, knowledgeShape, knowledgeWrite, loadKnowledge, loadWorkspace, STANDARD } from '../src/index.ts';
+import { checkWorkspace, diagramShape, documentNote, endpointIn, initWorkspace, knowledgeShape, knowledgeWrite, loadKnowledge, loadWorkspace, STANDARD } from '../src/index.ts';
 
 test('the agent gets the suggested diagrams with how each is drawn, the whole catalogue, and the rule that any of them fits', () => {
   const ws = loadWorkspace(initWorkspace(join(mkdtempSync(join(tmpdir(), 'laru-shape-')), 'ws'), { app: 'tienda', title: 'Tienda' }).root);
@@ -40,6 +40,22 @@ test('a write is refused only for a diagram that does not draw or a note under t
   assert.ok(broken.issues.some((i) => i.key === 'diagram-unknown' && i.level === 'error'), 'a diagram of no class is refused');
   assert.ok(knowledgeWrite(ws, { ...mod, fields: { purpose: 'Devolver.' } }, null, { strict: true, dryRun: true }).issues.some((i) => i.key === 'policy-documento' && i.level === 'error'), 'and a note under 90');
   assert.equal(knowledgeWrite(ws, { ...mod, fields: { ...mod.fields, built: 'Así.\n\n```mermaid\nthis is not a diagram\n```' } }, null, { dryRun: true }).ok, true, 'the web and the scaffold still write it, with warnings');
+});
+
+test('a diagram is drawn as its page draws it: one the engine cannot draw is refused to the agent, and check fails on it', async () => {
+  const ws = loadWorkspace(initWorkspace(join(mkdtempSync(join(tmpdir(), 'laru-draw-')), 'ws'), { app: 'tienda', title: 'Tienda' }).root);
+  assert.ok(knowledgeWrite(ws, { type: 'application', title: 'Tienda', kind: 'product', status: 'active', summary: 'Una tienda que vende y devuelve pedidos pagados.', fields: { purpose: 'Vender.' } }).ok);
+  // it reads as a gitGraph and breaks no rule of its class, but its trunk is master, which it never names
+  const graph = (init = '') => `Así se ramifica.\n\n\`\`\`mermaid\n${init}gitGraph\n    commit\n    branch feature/x\n    commit\n    checkout master\n    merge feature/x\n\`\`\``;
+  const ver = (g: string) => ({ type: 'versioning' as const, id: 'ver:ramas', in: 'app:tienda', title: 'Ramas', summary: 'Cómo se ramifica y se entrega.', fields: { graph: g } });
+  const refused = knowledgeWrite(ws, ver(graph()), null, { strict: true, dryRun: true });
+  const why = refused.issues.find((i) => i.key === 'diagram-draw');
+  assert.equal(refused.ok, false);
+  assert.match(String(why?.message), /does not draw: gitGraph: checkout of master.*mainBranchName/);
+  assert.equal(knowledgeWrite(ws, ver(graph('%%{init: {"gitGraph": {"mainBranchName": "master"}}}%%\n')), null, { strict: true, dryRun: true }).issues.some((i) => i.key === 'diagram-draw'), false, 'named, it draws');
+  assert.ok(knowledgeWrite(ws, ver(graph())).ok, 'the web still saves it, with the warning');
+  const check = await checkWorkspace(ws, null);
+  assert.equal(check.issues.find((i) => i.key === 'diagram-draw' && i.id === 'ver:ramas')?.level, 'error', 'a documentation with a diagram that does not draw fails check');
 });
 
 test('assertive, not short: vague words, a repeated summary and an endpoint the code lacks are said; a diagram adds to the note', () => {

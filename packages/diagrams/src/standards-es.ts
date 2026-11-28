@@ -138,7 +138,7 @@ export const DIAGRAM_ES: Record<string, Es> = {
   versioning: {
     label: 'Ramas y versiones', question: '¿Cómo se ramifica y cómo se publica?',
     purpose: 'La estrategia de ramas: de dónde sale cada versión y cómo vuelve una corrección urgente.',
-    rules: { dialect: 'Escrito en `gitGraph`.', tags: 'Las versiones publicadas llevan un `tag`, sea cual sea el esquema de versionado.', hotfix: 'La corrección urgente también se dibuja: de dónde sale y adónde vuelve.' },
+    rules: { dialect: 'Escrito en `gitGraph`.', tags: 'Las versiones publicadas llevan un `tag`, sea cual sea el esquema de versionado.', hotfix: 'La corrección urgente también se dibuja: de dónde sale y adónde vuelve.', trunk: 'La rama principal conserva su nombre: si no es `main`, se nombra antes de `gitGraph` con `%%{init: {"gitGraph": {"mainBranchName": "master"}}}%%`.' },
   },
   capabilities: {
     label: 'Mapa de capacidades', question: '¿Qué sabe hacer esta aplicación?',

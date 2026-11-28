@@ -33,6 +33,14 @@ test('the branches and releases of a repository draw a lane per branch and the t
   assert.equal(r.error, undefined);
   assert.match(r.svg!, /develop/);
   assert.match(r.svg!, /v1\.0\.0/);
+  // a trunk that is not called main is named as Mermaid names it, in its init or in its front matter
+  const master = ['gitGraph', '    commit', '    branch feature/x', '    commit', '    checkout master', '    merge feature/x'];
+  assert.match(drawMermaid(master.join('\n')).error ?? '', /checkout of master, a branch that does not exist.*mainBranchName/);
+  for (const named of [`%%{init: {"gitGraph": {"mainBranchName": "master"}}}%%\n${master.join('\n')}`, `---\nconfig:\n  gitGraph:\n    mainBranchName: master\n---\n${master.join('\n')}`]) {
+    const m = drawMermaid(named);
+    assert.equal(m.error, undefined, named);
+    assert.match(m.svg!, />master</);
+  }
 });
 
 test('the classes of some code draw their members and the cardinality of what relates them', () => {

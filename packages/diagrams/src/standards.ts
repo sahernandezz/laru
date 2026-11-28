@@ -1011,6 +1011,7 @@ export const DIAGRAM_STANDARDS: Record<DiagramKind, DiagramStandard> = {
       { id: 'dialect', text: 'Written in `gitGraph`.', severity: 'error', check: (c) => /^\s*gitGraph\b/m.test(c) },
       { id: 'tags', text: 'Published versions carry a `tag`, with whichever versioning scheme is used.', severity: 'warning', check: (c) => /tag:/.test(c) },
       { id: 'hotfix', text: 'The urgent fix is drawn too: where it comes from and where it goes back to.', severity: 'warning' },
+      { id: 'trunk', text: 'The trunk keeps its own name: when it is not `main`, name it before `gitGraph` with `%%{init: {"gitGraph": {"mainBranchName": "master"}}}%%`.', severity: 'error' },
     ],
     maxNodes: 20,
     usedIn: ['versioning'],

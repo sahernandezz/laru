@@ -106,8 +106,10 @@ export function drawGantt(code: string, idPrefix = 'pd'): string {
 interface Commit { i: number; branch: string; id: string; tag?: string; parents: number[] }
 
 export function drawGitGraph(code: string, idPrefix = 'pd'): string {
-  const branches = ['main'], commits: Commit[] = [], head = new Map<string, number>(), start = new Map<string, number>();
-  let cur = 'main', n = 0;
+  // the trunk is main unless the text names it, as Mermaid reads it: `mainBranchName` in its init or its front matter
+  const trunk = /mainBranchName['"]?\s*:\s*['"]?([\w./-]+)/.exec(code)?.[1] ?? 'main';
+  const branches = [trunk], commits: Commit[] = [], head = new Map<string, number>(), start = new Map<string, number>();
+  let cur = trunk, n = 0;
   const add = (branch: string, id: string, tag?: string, extra?: number) => {
     const parents = [head.get(branch) ?? start.get(branch), extra].filter((p): p is number => p !== undefined);
     commits.push({ i: commits.length, branch, id, tag, parents });
@@ -121,7 +123,7 @@ export function drawGitGraph(code: string, idPrefix = 'pd'): string {
     const name = (w: string) => w.replace(/^"|"$/g, '');
     if (/^commit\b/.test(l)) add(cur, q('id') ?? `c${++n}`, q('tag'));
     else if ((m = /^branch\s+(\S+)/.exec(l))) { const b = name(m[1]); if (branches.includes(b)) throw new Error(`gitGraph: branch ${b} is created twice`); branches.push(b); const from = head.get(cur) ?? start.get(cur); if (from !== undefined) start.set(b, from); cur = b; }
-    else if ((m = /^(?:checkout|switch)\s+(\S+)/.exec(l))) { const b = name(m[1]); if (!branches.includes(b)) throw new Error(`gitGraph: checkout of ${b}, a branch that does not exist`); cur = b; }
+    else if ((m = /^(?:checkout|switch)\s+(\S+)/.exec(l))) { const b = name(m[1]); if (!branches.includes(b)) throw new Error(`gitGraph: checkout of ${b}, a branch that does not exist${trunk === 'main' ? ` (the trunk is main; another one is named with %%{init: {"gitGraph": {"mainBranchName": "${b}"}}}%%)` : ''}`); cur = b; }
     else if ((m = /^merge\s+(\S+)/.exec(l))) { const b = name(m[1]); if (!branches.includes(b)) throw new Error(`gitGraph: merge of ${b}, a branch that does not exist`); if (head.get(b) === undefined) throw new Error(`gitGraph: ${b} has no commits to merge`); add(cur, `merge ${b}`, q('tag'), head.get(b)); }
     else throw new Error(`gitGraph: «${l.split(/\s/)[0]}» is not read`);
   }

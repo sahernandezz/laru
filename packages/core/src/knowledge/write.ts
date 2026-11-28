@@ -273,7 +273,8 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
     const key = sha1(`${named}|${statKey(join(ws.root, p.path))}|${parent?.id}:${parent?.type}`);
     let mine = own.get(p.path, key);
     if (!mine) { mine = { issues: validatePiece(p, { ...known, parent, resolveAnchor: resolve }), fresh: freshness(ws, p) }; own.set(p.path, key, mine); }
-    for (const i of mine.issues) out.push({ ...i, path: p.path, id: p.id, block: BLOCK(i.key) });
+    // a diagram that does not draw is an error here too, as it is to the agent's write: it never stays in the documentation
+    for (const i of mine.issues) out.push({ ...i, level: i.key === 'diagram-draw' ? 'error' : i.level, path: p.path, id: p.id, block: BLOCK(i.key) });
     const f = mine.fresh;
     if (f === 'stale') { stale.push(p.id); out.push({ level: 'warning', at: 'anchors', key: 'stale', message: 'the anchored code changed since this piece was verified: review it, then `laru docs verify`', path: p.path, id: p.id, block: 'contrast' }); }
     if (f === 'unverified') out.push({ level: 'warning', at: 'anchors', key: 'unverified', message: 'never verified against the code: `laru docs verify`', path: p.path, id: p.id, block: 'contrast' });
