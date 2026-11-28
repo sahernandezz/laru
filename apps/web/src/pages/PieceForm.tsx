@@ -44,6 +44,8 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
     timer.current = setTimeout(() => api<WriteResult>('/api/knowledge/validate', { method: 'POST', body: v }).then((r) => { setIssues(r.issues); if (r.note) setNote(r.note); }).catch(() => {}), 350);
     return () => clearTimeout(timer.current);
   }, [v]);
+  // the diagram being edited: its field, the classes the field expects, and the block it replaces (none: a new one at the end)
+  const [editing, setEditing] = useState<{ field: string; kinds?: string[]; block?: { start: number; end: number; lang: string } } | null>(null);
   if (!shape) return <div className="page"><div className="notice">{tr('No existe el tipo «')}{type}».</div></div>;
 
   const at = (prefix: string) => issues.filter((i) => i.at === prefix || i.at.startsWith(prefix + '[') || i.at.startsWith(prefix + '.'));
@@ -51,8 +53,6 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
   const owes = (name: string) => note?.owed.some((o) => o.at === `fields.${name}`);
   const set = (patch: Partial<WriteInput>) => setV((x) => ({ ...x, ...patch }));
   const setField = (name: string, value: unknown) => setV((x) => ({ ...x, fields: { ...x.fields, [name]: value as never } }));
-  // the diagram being edited: its field, the classes the field expects, and the block it replaces (none: a new one at the end)
-  const [editing, setEditing] = useState<{ field: string; kinds?: string[]; block?: { start: number; end: number; lang: string } } | null>(null);
   const applyDiagram = (code: string) => {
     if (!editing) return;
     const text = String(v.fields[editing.field] ?? ''), b = editing.block;

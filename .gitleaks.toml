@@ -1,0 +1,8 @@
+# gitleaks: its default rules, and one exception (CONSTRAINTS.md, E3): the test data with the shape of a secret that
+# proves the masking works. Run with --redact, so a real finding never lands in a log.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake secrets that test the masking"
+paths = ['''packages/trace/test/mask\.test\.ts''']

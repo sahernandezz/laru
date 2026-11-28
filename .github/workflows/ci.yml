@@ -1,0 +1,89 @@
+# The quality bar of CONSTRAINTS.md, on every pull request and every push to main.
+# Until WARN_UNTIL, lint, format, coverage, architecture and security only warn; from that day they block, as
+# CONSTRAINTS.md says. The floor and the types block from the start.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WARN_UNTIL: '2026-12-11'
+  LARU_DOCKER_CLEANUP: '0'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # the story tests play in Chromium (packages/trace/test/flow-person.test.ts)
+      - run: pnpm exec playwright install --with-deps chromium
+
+      # a failure that only warns until WARN_UNTIL, then blocks
+      - name: define soft
+        run: |
+          cat > "$RUNNER_TEMP/soft.sh" <<'SH'
+          "$@" && exit 0
+          if [ "$(date -u +%F)" \< "$WARN_UNTIL" ]; then echo "::warning::$* failed: it blocks from $WARN_UNTIL (CONSTRAINTS.md)"; exit 0; fi
+          exit 1
+          SH
+
+      - name: floor
+        if: github.event_name == 'pull_request'
+        run: pnpm floor --base "origin/${{ github.base_ref }}"
+      - name: types
+        run: pnpm typecheck
+      - name: lint
+        run: bash "$RUNNER_TEMP/soft.sh" pnpm lint
+      - name: format of the changed files
+        if: github.event_name == 'pull_request'
+        run: bash "$RUNNER_TEMP/soft.sh" pnpm format:changed --base "origin/${{ github.base_ref }}"
+      - name: architecture
+        run: bash "$RUNNER_TEMP/soft.sh" pnpm arch
+      - name: tests with coverage
+        run: pnpm test:coverage
+      - name: real coverage, the files no test loads included
+        run: bash "$RUNNER_TEMP/soft.sh" node scripts/coverage-all.ts coverage/lcov.info --min-total=67 --min-web=35
+      - name: coverage of the new lines
+        if: github.event_name == 'pull_request'
+        run: bash "$RUNNER_TEMP/soft.sh" node scripts/coverage-diff.ts coverage/lcov.info --base "origin/${{ github.base_ref }}" --min=90
+      - name: dependencies
+        run: pnpm audit --audit-level high
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: define soft
+        run: |
+          cat > "$RUNNER_TEMP/soft.sh" <<'SH'
+          "$@" && exit 0
+          if [ "$(date -u +%F)" \< "$WARN_UNTIL" ]; then echo "::warning::$* failed: it blocks from $WARN_UNTIL (CONSTRAINTS.md)"; exit 0; fi
+          exit 1
+          SH
+      - name: secrets (gitleaks, redacted)
+        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.24.2 git --redact --no-banner --config .gitleaks.toml .
+      - name: code (semgrep)
+        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.119.0 semgrep scan --error --metrics=off --config p/typescript --config p/nodejsscan apps packages
+      - name: dependencies (osv-scanner)
+        run: bash "$RUNNER_TEMP/soft.sh" docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.0.2 scan source -r /src

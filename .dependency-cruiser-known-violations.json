@@ -1,0 +1,1009 @@
+[
+  {
+    "type": "cycle",
+    "from": "apps/web/src/api.ts",
+    "to": "apps/web/src/components/ui.tsx",
+    "unresolvedTo": "./components/ui.tsx",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/components/ui.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/api.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/Docs.tsx",
+    "to": "apps/web/src/pages/PieceForm.tsx",
+    "unresolvedTo": "./PieceForm.tsx",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/PieceForm.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/Docs.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/Docs.tsx",
+    "to": "apps/web/src/pages/Service.tsx",
+    "unresolvedTo": "./Service.tsx",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/Service.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/Docs.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/Docs.tsx",
+    "to": "apps/web/src/pages/Sheets.tsx",
+    "unresolvedTo": "./Sheets.tsx",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/Sheets.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/Docs.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "apps/web/src/pages/Service.tsx",
+    "to": "apps/web/src/pages/Sheets.tsx",
+    "unresolvedTo": "./Sheets.tsx",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "apps/web/src/pages/Sheets.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/Docs.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "apps/web/src/pages/Service.tsx",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/core/src/folder.ts",
+    "to": "packages/core/src/repos.ts",
+    "unresolvedTo": "./repos.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/core/src/repos.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/core/src/folder.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/core/src/init.ts",
+    "to": "packages/core/src/knowledge/write.ts",
+    "unresolvedTo": "./knowledge/write.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/core/src/knowledge/write.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/core/src/init.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/behavior.ts",
+    "to": "packages/runtime/src/runs.ts",
+    "unresolvedTo": "./runs.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/behavior.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/disk.ts",
+    "to": "packages/runtime/src/runs.ts",
+    "unresolvedTo": "./runs.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/explore/mail.ts",
+    "to": "packages/runtime/src/up.ts",
+    "unresolvedTo": "../up.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/scenarios.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/explore/mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/explore/reads.ts",
+    "to": "packages/runtime/src/explore/mail.ts",
+    "unresolvedTo": "./mail.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/explore/mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/state.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/explore/reads.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/explore/reads.ts",
+    "to": "packages/runtime/src/explore/sqs.ts",
+    "unresolvedTo": "./sqs.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/explore/sqs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/state.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/explore/reads.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/explore/reads.ts",
+    "to": "packages/runtime/src/up.ts",
+    "unresolvedTo": "../up.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/state.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/explore/reads.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/runs.ts",
+    "to": "packages/runtime/src/scenarios.ts",
+    "unresolvedTo": "./scenarios.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/scenarios.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/runs.ts",
+    "to": "packages/runtime/src/state.ts",
+    "unresolvedTo": "./state.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/state.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/explore/mail.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/runs.ts",
+    "to": "packages/runtime/src/up.ts",
+    "unresolvedTo": "./up.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/runtime/src/scenarios.ts",
+    "to": "packages/runtime/src/up.ts",
+    "unresolvedTo": "./up.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-cycle"
+    },
+    "cycle": [
+      {
+        "name": "packages/runtime/src/up.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/disk.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/runs.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      },
+      {
+        "name": "packages/runtime/src/scenarios.ts",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
+      }
+    ]
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/changes.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/cli.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/daemon-cache.test.ts",
+    "to": "packages/runtime/test/scenario-env.ts",
+    "unresolvedTo": "../../../packages/runtime/test/scenario-env.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/daemon-security.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/daemon.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/docker-stores.test.ts",
+    "to": "packages/runtime/test/guard.ts",
+    "unresolvedTo": "../../../packages/runtime/test/guard.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/fidelity.test.ts",
+    "to": "packages/runtime/test/scenario-env.ts",
+    "unresolvedTo": "../../../packages/runtime/test/scenario-env.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/mail-cli.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/mcp-mask.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/recorded-api.test.ts",
+    "to": "packages/runtime/test/scenario-env.ts",
+    "unresolvedTo": "../../../packages/runtime/test/scenario-env.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/scenarios-api.test.ts",
+    "to": "packages/runtime/test/scenario-env.ts",
+    "unresolvedTo": "../../../packages/runtime/test/scenario-env.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/scenarios-confirm.test.ts",
+    "to": "packages/runtime/src/index.ts",
+    "unresolvedTo": "../../../packages/runtime/src/index.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/scenarios-confirm.test.ts",
+    "to": "packages/runtime/test/scenario-env.ts",
+    "unresolvedTo": "../../../packages/runtime/test/scenario-env.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/session-start.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/cli/test/where-run.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../../packages/core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/desktop/test/desktop.test.ts",
+    "to": "packages/core/src/index.ts",
+    "unresolvedTo": "../../../packages/core/src/index.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "apps/desktop/test/desktop.test.ts",
+    "to": "packages/runtime/src/index.ts",
+    "unresolvedTo": "../../../packages/runtime/src/index.ts",
+    "dependencyTypes": [
+      "local",
+      "dynamic-import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/folder.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/mocks.test.ts",
+    "to": "packages/trace/src/mask.ts",
+    "unresolvedTo": "../../trace/src/mask.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/scenario-env.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/sink.test.ts",
+    "to": "packages/trace/src/mask.ts",
+    "unresolvedTo": "../../trace/src/mask.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/sink.test.ts",
+    "to": "packages/trace/src/mime.ts",
+    "unresolvedTo": "../../trace/src/mime.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/tap.test.ts",
+    "to": "packages/trace/src/mask.ts",
+    "unresolvedTo": "../../trace/src/mask.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/urlenv.test.ts",
+    "to": "packages/trace/src/flow.ts",
+    "unresolvedTo": "../../trace/src/flow.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "packages/runtime/test/vault.test.ts",
+    "to": "packages/core/test/fixture.ts",
+    "unresolvedTo": "../../core/test/fixture.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "package-by-exports"
+    }
+  }
+]

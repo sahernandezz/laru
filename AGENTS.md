@@ -28,3 +28,15 @@ its environments and keeps the evidence of its flows.
   docker or compose on Laru's envs: ask `env_status`, or `laru doctor` for the machine.
 - One flow, its own env: a flow is written, fixed and played in `f-<flow>` (`flow_env`), never on an env other flows or
   a person are using.
+
+## Developing Laru itself
+When the task is to change Laru (not to use it on a workspace), read `CONSTRAINTS.md` before writing code: it is the
+quality bar of this repository, with the command behind each rule. Never weaken it to make a change pass.
+- Read `docs/architecture.md` (what each package does, what runs where, where each datum lives) and `CONTRIBUTING.md`
+  (setup, tests, CHANGELOG, commits); the decisions behind the layout are in `docs/adr/`.
+- Run `pnpm check:fast` after each edit and `pnpm check:task` before calling a task done: it is not done while it fails.
+- An exception to a rule goes only in the Exceptions table of `CONSTRAINTS.md`, with an owner and an expiry date; never
+  as a suppression in the code.
+- Keep the layers: `detect`, `diagrams` and `trace` import no other Laru package, `core` never imports `runtime` or
+  `trace`, and the web takes only types from `core` and `runtime`.
+- No real customer data anywhere: examples are neutral (`SHOP-123`, `shop-api`, `acme`).

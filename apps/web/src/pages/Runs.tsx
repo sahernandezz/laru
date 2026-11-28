@@ -649,6 +649,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
   const actAlong = (d: number) => {
     const t = timeOf(cur);
     for (let i = pos >= 0 ? pos + d : d > 0 ? stops.findIndex((w) => w.t > t) : stops.findLastIndex((w) => w.t < t); i >= 0 && i < stops.length; i += d) if (stops[i].s.kind === 'act') return stops[i].s;
+    return undefined;
   };
   /** the last stop at or before `t`; moving `d` from the stop there when it would not move */
   const goAt = (t: number, d = 0) => {

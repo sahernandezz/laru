@@ -6,9 +6,37 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Un estándar de calidad escrito, con su comando detrás de cada regla.** `CONSTRAINTS.md` dice qué significa «listo para entregar» en el código de Laru: el mínimo que siempre bloquea (sin supresiones nuevas, sin trabajo a medias, sin tests saltados sin motivo, sin secretos ni datos de clientes reales), las reglas con números y las cifras de hoy como suelo, que ningún cambio puede empeorar. Lint, formato, cobertura, seguridad y arquitectura avisan hasta el 2026-12-11 y bloquean desde entonces.
+- **Lint, formato y arquitectura, con lo de hoy congelado.** `pnpm lint` (ESLint con typescript-eslint con tipos y las reglas de hooks de React en la web), `pnpm format:check` y `pnpm format:changed` (Prettier, ancho 120) y `pnpm arch` (dependency-cruiser con las capas de `CONSTRAINTS.md`). Lo que ya fallaba queda en `eslint-suppressions.json` y `.dependency-cruiser-known-violations.json`, y solo puede bajar. Las herramientas viven en `tools/quality`, con su propio TypeScript 5, porque el 7 de la raíz no trae la API que necesitan.
+- **Las etapas `check:fast`, `check:task` y `check:full`.** `pnpm floor` comprueba el mínimo sobre el diff contra `origin/main`; `check:task` corre solo los tests que alcanzan el cambio y pide el 90 % de sus líneas nuevas cubiertas; `pnpm test:coverage` falla si la cobertura baja de 91,3 % de líneas, 83,9 % de ramas y 81,4 % de funciones, y `scripts/coverage-all.ts` mide la cobertura real, contando los ficheros que ningún test carga (hoy 67,1 % en total y 35,1 % en la web).
+- **Integración continua en GitHub Actions.** Cada pull request y cada push a `main` pasan el mínimo, los tipos, el lint, el formato de lo cambiado, la arquitectura, la suite con cobertura, `pnpm audit`, gitleaks, Semgrep y osv-scanner. Cada noche corren los tests con Docker real, y los domingos los pesados (SQL Server y Oracle).
+- **Una guía para desarrollar Laru.** `CONTRIBUTING.md` explica cómo preparar el entorno, ejecutar Laru desde el código, correr cada etapa del estándar, escribir pruebas, el CHANGELOG y los commits. `docs/architecture.md` cuenta qué hace cada paquete, qué corre en tu máquina, en Docker y en el navegador, y el recorrido de un `laru up` y un `laru test`; `docs/adr/` recoge las cinco decisiones que dan forma al código.
+
 ### Quitado
 
 - **La lectura de la rama de un ticket y el worktree de cada ticket.** El «Código» de una pieza vuelve a comparar la copia enlazada de cada proyecto, como antes de 0.1.0-beta.23: ya no busca una rama por la clave de ticket del título o del id, ni por `branch` en su meta. Se quitan `code_worktree` (MCP), `laru docs worktree`, la opción `--piece` de `impact` y `tests run`, y lo que la guía del agente y los ganchos decían de esos worktrees.
+
+### Cambiado
+
+- **La historia grabada de un flujo se mueve como una persona, con un cursor que se ve en el vídeo.** Antes el ratón saltaba al instante a cada botón y los campos se llenaban de golpe; la pausa de `storyPaceMs` solo llegaba después de cada acción. Ahora:
+  - Una flecha sigue al ratón de la página y deja un anillo en cada clic. Antes de un clic, un doble clic, un toque, un hover, marcar una casilla o elegir una opción, se desliza en una curva suave hasta el centro de lo que va a tocar.
+  - Lo que el flujo rellena se escribe tecla a tecla, unos 70 ms por tecla, sobre lo que ya hubiera en el campo. Las fechas, los números, los campos deshabilitados y los textos de más de 120 caracteres siguen rellenándose de una vez. Lo que dejan las teclas es lo que la historia se queda, como le pasaría a una persona: un campo que se come un carácter al escribir (una coma, un espacio) se ve en el flujo, en vez de taparlo un relleno de golpe.
+  - En la traza, esos rellenos aparecen como «escribe», igual que antes. Un fallo sigue señalando la línea del spec, así que un `// app:` se sigue reconociendo.
+  - Solo cambian las historias grabadas: los casos y la preparación de los escenarios van a velocidad de máquina, y `storyPaceMs: 0` lo apaga todo.
+  - `laru check` avisa (`flow-e2e-wait`) de un `delay` puesto a una tecla o a un clic para parecer humano: la historia ya lleva ese ritmo, y el aviso dice que se rellene o se pulse sin él.
+
+### Corregido
+
+- **El formulario de una pieza ya no llama a un hook después de salir antes de tiempo** (`PieceForm`): React exige el mismo orden de hooks en cada render, y ese orden cambiaba cuando la forma de la pieza aún no estaba. Además, los tipos cubren ahora los tests de la web, que escondían un error, y activan `noImplicitReturns`, `noImplicitOverride` y el resto de comprobaciones estrictas.
+
+### Seguridad
+
+- **Lo que sale de tu máquina va siempre enmascarado, aunque tengas `mask: false`.** La evidencia que compartes por git (`evidence/`), las grabaciones de los mocks y las respuestas del MCP al agente ya no llevan valores del vault, cabeceras ni campos con nombre de secreto, ni credenciales con forma conocida, y el `trace.zip` de Playwright ya no se comparte. En tu pantalla sigues viendo lo que pasó, tal cual. `SECURITY.md` y el README decían que ya era así.
+- **`db_query` es de solo lectura de verdad.** En Postgres rechaza los comandos de `psql` (`\c`, `\!`) y el rol `ks_reader` empieza cada transacción en solo lectura; en MySQL lee con un usuario que solo tiene `SELECT`, en vez de como root, y sin los comandos propios del cliente.
+- **La interfaz solo ejecuta su propio código.** El servicio la sirve con una Content Security Policy: un script colado en lo que muestra (una pieza, una traza, un correo) no se ejecuta.
+- **Tus datos locales, solo para tu usuario.** El tráfico y el correo de cada entorno y la autoridad de certificados local se guardan con permisos `0700`/`0600`. El servicio rechaza peticiones de más de 10 MB y ya no se le puede usar para redirigir a otra web.
 
 ## [0.1.0-beta.23] - 2026-11-23
 

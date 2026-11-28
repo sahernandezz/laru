@@ -1,6 +1,8 @@
 packages:
   - packages/*
   - apps/*
+  # lint, format and architecture tools with their own TypeScript 5 (see its package.json)
+  - tools/quality
 
 # Patched versions of transitive dependencies with known advisories (pnpm audit): Excalidraw's nanoid, lodash-es
 # and katex, and the MCP SDK's body-parser and hono (its HTTP transport, which Laru's stdio server never loads). Drop
@@ -18,3 +20,10 @@ overrides:
 # failed download, or a system with no build, leaves it out and Laru uses the machine's ffmpeg).
 onlyBuiltDependencies:
   - ffmpeg-static
+
+# dependency-cruiser loads TypeScript (>=2 <7) only if it can resolve it, and declares no dependency on it: a peer
+# makes it resolve the typescript 5 of tools/quality instead of the typescript 7 of the root.
+packageExtensions:
+  dependency-cruiser:
+    peerDependencies:
+      typescript: "*"

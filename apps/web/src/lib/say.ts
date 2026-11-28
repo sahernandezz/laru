@@ -321,6 +321,7 @@ function objectSaid(e: Exchange, ctx: SayCtx): string | undefined {
   if (e.method === 'PUT') return tr('{from} sube {key} al bucket {bucket} de {to} ({p4} B).', { from, key, bucket, to, p4: e.req?.bytes ?? 0 });
   if (e.method === 'GET' || e.method === 'HEAD') return tr('{from} lee {key} del bucket {bucket} de {to}.', { from, key, bucket, to });
   if (e.method === 'DELETE') return tr('{from} borra {key} del bucket {bucket} de {to}.', { from, key, bucket, to });
+  return undefined;
 }
 const DYNAMO: Array<[RegExp, string]> = [[/^(Get|BatchGet|Query|Scan)/, tr('lee de')], [/^(Put|BatchWrite)/, tr('escribe en')], [/^Update/, tr('actualiza en')], [/^Delete/, tr('borra de')], [/^(Execute|BatchExecute)/, tr('ejecuta PartiQL sobre')]];
 

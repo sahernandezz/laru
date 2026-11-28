@@ -31,6 +31,7 @@ export function MountAll() {
   useEffect(() => {
     if (busy) { was.current = true; const t = setInterval(() => envs.reload(), 2500); return () => clearInterval(t); }
     if (was.current) { was.current = false; if (op?.error) toast(tr('No se pudo montar: {error}', { error: fromService(op.error) })); else void read()?.then(() => setOpen(true)); }
+    return undefined;
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = mounted;
   if (!env) return null;
