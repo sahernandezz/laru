@@ -10,11 +10,11 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
-import { loadGraph, loadKnowledge, parseLimit, parseScreen, shareEvidence, stateDir, type Row, type Workspace } from '@laru/core';
+import { loadGraph, loadKnowledge, parseLimit, parseScreen, shareEvidence, stateDir, type EvidenceMask, type Row, type Workspace } from '@laru/core';
 import { parse } from 'yaml';
 import { interpolations } from './compose.ts';
 import { ksVar, type TrafficRecord } from './types.ts';
-import { assemble, isGreen, MASK_KEYS, parseKafkaDump, parsePgLog, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type SqlLine, type Trace } from '@laru/trace';
+import { assemble, isGreen, MASK_KEYS, parseKafkaDump, parsePgLog, type Exchange, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type SqlLine, type Trace } from '@laru/trace';
 import { readConfig } from './config.ts';
 import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
@@ -346,6 +346,65 @@ export const withFields = (m: Masker): Masker => ({
 });
 
 /**
+ * The masker of what leaves the machine (shared evidence, the MCP's answers): on whatever `mask` says, with the values
+ * of the env a run played on. An ephemeral run's own values go with it: then the env's, and the patterns, header names
+ * and keys any masker knows.
+ */
+export function sharedMasker(ws: Workspace, env: string, run?: string): Masker {
+  const own = run !== undefined && existsSync(join(envDir(ws, env), 'runs', run, 'tap', 'mask.json'));
+  return withFields(envMasker(ws, env, own ? run : undefined, { allowMissing: true, always: true }));
+}
+
+/**
+ * A trace masked as the tap masks at capture: headers by their names, a query by its keys, a body by its type, a
+ * statement's result by its columns, every other string as text. What is masked already reads the same again.
+ */
+export function maskTrace(t: Trace, m: Masker): Trace {
+  const type = (h?: Record<string, string>) => Object.entries(h ?? {}).find(([k]) => /^content-type$/i.test(k))?.[1];
+  const body = (b: Exchange['req'], h?: Record<string, string>) =>
+    (b?.text === undefined ? b : { ...b, text: m.body(b.text, type(h)) });
+  const cell = (cols: string[]) => (v: string, i: number) =>
+    (MASK_KEYS.test(cols[i] ?? '') && v !== 'NULL' ? '••••' : m.text(v));
+  return {
+    ...maskJson({ ...t, exchanges: [] }, m),
+    exchanges: t.exchanges.map((e) => ({
+      ...maskJson(e, m),
+      ...(e.query !== undefined ? { query: m.query(e.query) } : {}),
+      ...(e.reqHeaders ? { reqHeaders: m.headers(e.reqHeaders) } : {}),
+      ...(e.resHeaders ? { resHeaders: m.headers(e.resHeaders) } : {}),
+      ...(e.req ? { req: body(e.req, e.reqHeaders) } : {}),
+      ...(e.res ? { res: body(e.res, e.resHeaders) } : {}),
+      ...(e.result ? { result: { ...e.result, rows: e.result.rows.map((r) => r.map(cell(e.result!.cols))) } } : {}),
+    })),
+  };
+}
+
+/**
+ * Each text file of a shared evidence, masked: a trace field by field (it no longer names Playwright's trace, which is
+ * not shared), any other JSON value by value, the rest as text.
+ */
+export const evidenceMask = (m: Masker): EvidenceMask => (name, text) => {
+  const trace = (t: Trace): Trace => ({ ...maskTrace(t, m), pwTrace: undefined });
+  const json = (s: string) => {
+    const v = JSON.parse(s);
+    return name === 'trace.json' ? trace(v) : name === 'variants.json' ? (v as Trace[]).map(trace) : maskJson(v, m);
+  };
+  const line = (l: string) => { try { return JSON.stringify(json(l)); } catch { return m.text(l); } };
+  if (name.endsWith('.jsonl')) return text.split('\n').filter(Boolean).map((l) => `${line(l)}\n`).join('');
+  try { return JSON.stringify(json(text), null, text.includes('\n') ? 2 : undefined); } catch { return m.text(text); }
+};
+
+/**
+ * A passed flow of a run as its shared evidence (evidence/<flow>/, which git takes to the team), masked whatever `mask`
+ * says; `m`: the run's own masker, made while its values are there.
+ */
+export function shareRunEvidence(ws: Workspace, id: string, slug: string, m?: Masker): boolean {
+  const r = readRun(ws, id);
+  if (!r) return false;
+  return shareEvidence(ws, id, slug, evidenceMask(m ?? sharedMasker(ws, r.env, r.ephemeral ? id : undefined)));
+}
+
+/**
  * The runner's own files, masked in place once it has stopped: its events, and the text Playwright leaves next to a
  * failed test (error-context.md quotes the page, typed values included, and the spec). Videos and screenshots cannot be
  * masked; they stay.
@@ -390,7 +449,7 @@ export function runnerArgs(ws: Workspace, env: string, runLabel: string | undefi
   // host.docker.internal (an app on localhost, through KS_HOST_RULES); its browser keeps what it asked in /ks/out.
   const byUrl = Boolean(envUrl(ws, env));
   // A missing file would be mounted as an empty folder: the journal exists before the runner starts.
-  if (!byUrl && !existsSync(join(tap, 'traffic.jsonl'))) writeFileSync(join(tap, 'traffic.jsonl'), '');
+  if (!byUrl && !existsSync(join(tap, 'traffic.jsonl'))) writeFileSync(join(tap, 'traffic.jsonl'), '', { mode: 0o600 });
   return ['run', '-d', '--init', '--shm-size=1g', ...(byUrl ? ['--add-host', 'host.docker.internal:host-gateway'] : ['--network', projectName(ws, env, runLabel)]),
     '--label', `${LABEL.workspace}=${workspaceKey(ws)}`, '--label', `${LABEL.app}=${ws.app}`, '--label', `${LABEL.env}=${env}`, '--label', `${LABEL.run}=${id}`, '--label', `${LABEL.service}=runner`,
     '-v', `${join(import.meta.dirname, '..', '..')}:/ks/packages:ro`, '-v', `${ws.root}:/ks/ws:ro`, '-v', `${out}:/ks/out`,
@@ -485,6 +544,8 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   if (missing.length) { run.status = 'error'; run.error = `no spec for ${missing.map((f) => f.slug).join(', ')}: laru flow scaffold ${missing[0].id}`; run.phase = 'done'; run.endedAt = new Date().toISOString(); save(); return run; }
 
   const runLabel = o.ephemeral ? id : undefined;
+  /** the masker of the evidence git shares, made while the run's values are there (an ephemeral run's go with it) */
+  let share: Masker | undefined;
   const runners = new Set<string>();
   // A flow that needs a project the env does not run is reported, not played.
   let graph = null;
@@ -675,6 +736,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       const t1 = Date.now();
       // what a mail or SMS sink learned while the tests ran (its codes, its links' tokens) is masked in everything the run kept: the masker made at the start did not know it
       masker = withFields(envMasker(ws, o.env, runLabel));
+      share = sharedMasker(ws, o.env, runLabel);
       maskOutput(out, masker);
 
       // evidence: the window's traffic, SQL, Kafka and logs, masked, assembled per flow.
@@ -756,7 +818,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
     save();
   }
   // Each flow that passed becomes its shared evidence (evidence/<flow>/), the one git carries to the team.
-  for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareEvidence(ws, id, slug); } catch { /* the run stands without it */ }
+  for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareRunEvidence(ws, id, slug, share); } catch { /* the run stands without it */ }
   // Retention runs after every run (this one is the newest of its flows, so it stays); Docker is cleaned in a process of
   // its own, what the run's instance held is free now, without holding the run's end or `laru test`'s exit.
   await prune(ws, { what: ['runs'] }).catch(() => undefined);

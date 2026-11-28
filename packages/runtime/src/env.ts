@@ -273,14 +273,18 @@ export function writeState(ws: Workspace, env: string, state: EnvState): void {
 /** The compose project of an env (and of one ephemeral run of it). */
 export const projectName = (ws: Workspace, env: string, run?: string) => `ks-${ws.app}-${env}${run ? `-r${run}` : ''}`;
 
-/** The masker of an env (or of one ephemeral run of it): the vault's secrets the tap was given at its last up. */
-export function envMasker(ws: Workspace, env: string, run?: string, o: { allowMissing?: boolean } = {}): Masker {
+/**
+ * The masker of an env (or of one ephemeral run of it): the vault's secrets the tap was given at its last up. `always`:
+ * on whatever `mask` says, for what leaves the machine.
+ */
+export function envMasker(ws: Workspace, env: string, run?: string, o: { allowMissing?: boolean; always?: boolean } = {})
+  : Masker {
   const file = join(envDir(ws, env), ...(run ? ['runs', run] : []), 'tap', 'mask.json');
   // A flow's environment has its own values: with its mask gone Laru cannot tell a secret from any other text there, so it shows nothing.
   if (isInstance(env) && !o.allowMissing && !existsSync(file)) throw new Error(`${env} has no mask of its own (it was never brought up, or was taken down): bring it up before looking inside`);
   // what a mail or SMS sink learned (codes, tokens of its messages) is masked wherever Laru shows evidence
   const learned = readLearned(join(file, '..', 'learned.json'));
-  return maskerOf(readMaskFile(file), learned, { short: learned });
+  return maskerOf(readMaskFile(file), learned, { short: learned, always: o.always });
 }
 
 /** JSON read from a store, masked as a JSON body is (secret-looking keys and known values, at any depth); the masked text when masking broke the JSON. */

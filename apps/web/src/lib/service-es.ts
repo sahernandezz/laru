@@ -46,6 +46,7 @@ export const SERVICE_ES: Record<string, string> = {
   'a map of <service not started>: <service used instead>': 'un mapa de <servicio que no se arranca>: <servicio que se usa en su lugar>',
   'a mode is one of {0}': 'un modo es uno de {0}',
   'a note between 0 and 100': 'una nota entre 0 y 100',
+  "a read is SQL only: psql's backslash commands (\\c, \\!, …) are not run": 'una lectura es solo SQL: los comandos de psql con barra invertida (\\c, \\!, …) no se ejecutan',
   'a recording is walked as it was left: filtering, sorting or choosing fields needs the live env': 'una grabación se recorre tal como quedó: filtrar, ordenar o elegir campos necesita el entorno en vivo',
   'a regular expression of the paths that send': 'una expresión regular de las rutas que envían',
   'a row is updated by its primary key; this table has none': 'una fila se actualiza por su clave primaria, y esta tabla no tiene',

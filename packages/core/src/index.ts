@@ -16,7 +16,7 @@ export { IMAGE_KINDS, targetsIn, type Target } from './build.ts';
 export { agentGuide, initWorkspace, outsideNote, writeAgentFiles } from './init.ts';
 export { LIMIT_MAX, LIMIT_MIN, parseLimit, parseScreen, type ScreenSize } from './limit.ts';
 export { git } from './git.ts';
-export { evidenceDir, importEvidence, shareEvidence, withEvidence } from './evidence.ts';
+export { evidenceDir, importEvidence, shareEvidence, withEvidence, type EvidenceMask } from './evidence.ts';
 export { withLock } from './lock.ts';
 export { agentRoot, appOf, byCwd, idOf, lastOpened, loadRegistry, realRoot, register, resolveId, resolveRoot, touch, unregister, type Registered } from './registry.ts';
 export { BIG as FOLDER_BIG, DEFAULT_IGNORE, gitOf, keepTree, refOf, scanFolder, shadowDir, shareFolder, shadowEnv, treeNow, type FolderScan } from './folder.ts';

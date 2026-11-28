@@ -25,7 +25,7 @@ export interface MachineConfig {
   stepHoldMs: number;
   /** a recorded story's pause before each action (Playwright's slowMo); unset, the runner's own (300 ms) */
   storyPaceMs?: number;
-  /** mask secrets in what Laru records and shows; off by default: it runs locally, and what it shows is what passed (an env's next up applies it) */
+  /** mask secrets in what Laru records and shows on this machine; off by default: what it shows here is what passed (an env's next up applies it). What leaves the machine (shared evidence, a mock's recordings, the MCP's answers) is masked whatever this says */
   mask: boolean;
   /** Laru's build cache (its own builder's; Docker's, shared with other projects, is never touched) is trimmed to this after each up, least recently used first; 0: left alone */
   buildCacheGB: number;

@@ -58,7 +58,7 @@ const MAILBOX = 'laru-mailbox';
 type Hit = { route: TapRoute; port: number; /** the Host a browser used at the entrance, when the request came that way */ entrance?: string };
 type Body = NonNullable<TrafficRecord['req']>;
 
-export async function startTap(o: { config: TapConfig; rules: TapRules; masker: Masker; out: string; host?: string; rotate?: number; mocks?: { root: string; openapiDir?: string }; /** where a sink's learned codes go, and how to build the masker again with them; `vault` is the masker with the vault's values only, which is what the mailbox itself uses */ learned?: { file: string; rebuild(): Masker; vault?(): Masker } }): Promise<Tap> {
+export async function startTap(o: { config: TapConfig; rules: TapRules; masker: Masker; out: string; host?: string; rotate?: number; mocks?: { root: string; openapiDir?: string; /** what a mock's recordings are masked with (default the tap's): they go to the workspace, which git shares */ masker?: () => Masker }; /** where a sink's learned codes go, and how to build the masker again with them; `vault` is the masker with the vault's values only, which is what the mailbox itself uses */ learned?: { file: string; rebuild(): Masker; vault?(): Masker } }): Promise<Tap> {
   const { config } = o;
   let { rules, masker } = o;
   // Mocks answer for their service: rebuilt when the rules change; a script keeps one state per env.
@@ -72,7 +72,7 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
         const oa = o.mocks?.openapiDir ? join(o.mocks.openapiDir, `${svc}.openapi.json`) : '';
         const openapi = oa && existsSync(oa) ? JSON.parse(readFileSync(oa, 'utf8')) : undefined;
         if (!mockState.has(svc)) mockState.set(svc, {});
-        next.set(svc, await loadMock(svc, spec, join(o.mocks?.root ?? o.out, spec.dir ?? svc), { openapi, state: mockState.get(svc), masker: () => masker, ...(spec.mode === 'sink' ? { sink: sinkFor(svc) } : {}) }));
+        next.set(svc, await loadMock(svc, spec, join(o.mocks?.root ?? o.out, spec.dir ?? svc), { openapi, state: mockState.get(svc), masker: o.mocks?.masker ?? (() => masker), ...(spec.mode === 'sink' ? { sink: sinkFor(svc) } : {}) }));
       } catch (e) { log(`mock ${svc}: ${(e as Error).message}`); }
     }
     // the mailbox the env's mocks publish to, when the env routes it: always loaded, whatever the rules say
@@ -597,7 +597,10 @@ export async function runTap(dir: string, host?: string): Promise<Tap> {
     return maskerOf(readMaskFile(file('mask.json')), learned, { short: learned });
   };
   const root = existsSync('/ks/mocks') ? '/ks/mocks' : join(dir, '..', '..', '..', '..', 'mocks');
-  const tap = await startTap({ config: JSON.parse(readFileSync(file('routes.json'), 'utf8')), rules: rules(), masker: masker(), out: dir, host, mocks: { root, openapiDir: file('mocks') }, learned: { file: file('learned.json'), rebuild: masker, vault: () => maskerOf(readMaskFile(file('mask.json'))) } });
+  // a mock's recordings are written to the workspace, which git shares: masked whatever `mask` says
+  const recorder = () => maskerOf(readMaskFile(file('mask.json')), [], { always: true });
+  let recording = recorder();
+  const tap = await startTap({ config: JSON.parse(readFileSync(file('routes.json'), 'utf8')), rules: rules(), masker: masker(), out: dir, host, mocks: { root, openapiDir: file('mocks'), masker: () => recording }, learned: { file: file('learned.json'), rebuild: masker, vault: () => maskerOf(readMaskFile(file('mask.json'))) } });
   const watch = (f: string, what: string, apply: () => void) => watchFile(file(f), { interval: 500 }, () => {
     try {
       apply();
@@ -611,6 +614,7 @@ export async function runTap(dir: string, host?: string): Promise<Tap> {
   watch('mask.json', 'mask', () => {
     if (!existsSync(file('mask.json'))) throw new Error('gone: the last values stay');
     tap.setMasker(masker());
+    recording = recorder();
   });
   return {
     ...tap,
@@ -645,7 +649,7 @@ export function openJournal(file: string, log: (msg: string) => void, rotate = R
     dropped = 0;
   };
   const open = () => {
-    stream = createWriteStream(file, { flags: 'a' }).on('drain', report).on('error', (e) => {
+    stream = createWriteStream(file, { flags: 'a', mode: 0o600 }).on('drain', report).on('error', (e) => {
       failedAt = Date.now();
       log(`${name}: ${e.message}`);
     });

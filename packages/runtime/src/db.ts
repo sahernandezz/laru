@@ -1,9 +1,10 @@
 /**
  * The databases of an env, through the client inside their own container: no driver, no port to open. SQL travels
  * on stdin, values as psql variables (`-v pN=…`, referenced as `:'pN'`), identifiers quoted by doubling `"`.
- * Reads run as `ks_reader` (pg_read_all_data), so a query cannot write whatever it does to its session; writes run
- * as the database owner and only through an explicit UPDATE the user has seen. Snapshot and reset copy the
- * database as a template, which takes seconds for hundreds of megabytes.
+ * Reads run as `ks_reader` (pg_read_all_data; in MySQL a user with SELECT alone), so a query cannot write whatever it
+ * does to its session, nor reach the client's own commands (psql's `\c`, `\!`; mysql's `system`), which would leave
+ * that identity; writes run as the database owner and only through an explicit UPDATE the user has seen. Snapshot and
+ * reset copy the database as a template, which takes seconds for hundreds of megabytes.
  */
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -118,8 +119,14 @@ type Result = { columns: string[]; rows: Array<Array<string | null>>; truncated:
 
 /** `execOnce`, and when the read-only role is not there (an instance that never ran its `up`'s step, a store restored from a snapshot) it is made and the query asked again, once. */
 async function exec(s: Store, sql: string, o: ExecOpts = {}): Promise<Result> {
+  // psql reads a backslash outside a string as one of its own commands (`\c - postgres` connects as the owner, `\! sh`
+  // runs a shell): a read carries none. Bound values sit inside E'' strings, where a backslash is data.
+  if (o.as === 'reader' && s.kind === 'postgres' && sql.includes('\\')) {
+    throw new DbError('a read is SQL only: psql\'s backslash commands (\\c, \\!, …) are not run');
+  }
   try { return await execOnce(s, sql, o); } catch (e) {
-    if (o.as === 'reader' && s.kind === 'postgres' && /role "ks_reader" does not exist/.test((e as Error).message)) { await ensureReader(s); return execOnce(s, sql, o); }
+    const missing = /role "ks_reader" does not exist|Access denied for user 'ks_reader'/.test((e as Error).message);
+    if (o.as === 'reader' && missing) { await ensureReader(s); return execOnce(s, sql, o); }
     throw e;
   }
 }
@@ -129,7 +136,8 @@ function execOnce(s: Store, sql: string, o: ExecOpts = {}): Promise<Result> {
   // Every client gets its password from the container's own environment (or a file only the container has).
   const args = s.kind === 'postgres'
     ? ['exec', '-i', '-e', 'PGOPTIONS=-c statement_timeout=15s', s.container, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '--csv', '-U', o.as === 'reader' ? 'ks_reader' : s.user, '-d', o.db ?? s.db, '-f', '-']
-    : s.kind === 'mysql' ? ['exec', '-i', s.container, 'sh', '-c', 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -B --raw -u root "$0"', o.db ?? s.db]
+    // --binary-mode: piped in, the client runs none of its own commands (`system`, `\!`, `source`, `connect`)
+    : s.kind === 'mysql' ? ['exec', '-i', s.container, 'sh', '-c', o.as === 'reader' ? 'MYSQL_PWD="$(cat /tmp/ks_reader.pw)" exec mysql -B --raw --binary-mode -u ks_reader "$0"' : 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -B --raw -u root "$0"', o.db ?? s.db]
     : s.kind === 'mssql' ? ['exec', '-i', s.container, 'sh', '-c', 'SQLCMDPASSWORD="${MSSQL_SA_PASSWORD:-$SA_PASSWORD}" exec "$(ls /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd 2>/dev/null | head -1)" -C -S localhost -U sa -d "$0" -b -W -w 65535 -s "$(printf \'\\037\')" -i /dev/stdin', o.db ?? s.db]
     : ['exec', '-i', s.container, 'sh', '-c', o.as === 'reader'
       ? 'exec sqlplus -S -L "ks_reader/\\"$(cat /tmp/ks_reader.pw)\\"@//localhost/$0"'
@@ -189,8 +197,22 @@ export async function ensureReader(s: Store): Promise<void> {
   IF pg_is_in_recovery() THEN RETURN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ks_reader') THEN CREATE ROLE ks_reader LOGIN; END IF;
   GRANT pg_read_all_data TO ks_reader;
+  ALTER ROLE ks_reader SET default_transaction_read_only = on;
 END $$;
 `);
+  }
+  if (s.kind === 'mysql') {
+    // Like Oracle's: a password made inside the container, in a file only it has, new at every up. A replica
+    // (read_only) takes its users from its primary.
+    await docker(['exec', '-i', s.container, 'sh', '-c', `set -e; export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+[ "$(mysql -N -B -u root -e 'SELECT @@global.read_only')" = 1 ] && exit 0
+PW="K$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \\n')"
+mysql -u root <<SQL
+CREATE USER IF NOT EXISTS 'ks_reader'@'localhost' IDENTIFIED BY '$PW';
+ALTER USER 'ks_reader'@'localhost' IDENTIFIED BY '$PW';
+GRANT SELECT, SHOW VIEW ON *.* TO 'ks_reader'@'localhost';
+SQL
+printf '%s' "$PW" > /tmp/ks_reader.pw && chmod 600 /tmp/ks_reader.pw`], { timeoutMs: 60_000 });
   }
   if (s.kind === 'mssql') {
     // A user without a login: queries switch to it with EXECUTE AS … WITH NO REVERT, so they cannot switch back.
@@ -239,11 +261,9 @@ FROM all_tab_columns c JOIN all_tables t ON t.owner = c.owner AND t.table_name =
 WHERE c.owner = ${lit(st.user.toUpperCase())} ORDER BY 1, 2, c.column_id;`,
 };
 
-/** Reads go through the read-only identity on every engine but MySQL (no ks_reader there yet: it reads as the owner). */
-const readAs = (s: Store): 'reader' | 'owner' => (s.kind === 'mysql' ? 'owner' : 'reader');
 
 export async function schema(s: Store): Promise<Table[]> {
-  const r = await exec(s, SCHEMA_SQL[s.kind](s), { as: readAs(s) });
+  const r = await exec(s, SCHEMA_SQL[s.kind](s), { as: 'reader' });
   const out = new Map<string, Table>();
   for (const [sch, name, rows, col, type, nullable, pk] of r.rows) {
     const key = `${sch}.${name}`;
@@ -278,13 +298,13 @@ export function browseSql(b: Browse, kind: Kind = 'postgres'): { sql: string; va
 export async function rows(s: Store, b: Browse) {
   const { sql, vars } = browseSql(b, s.kind);
   const size = Math.min(Math.max(b.pageSize ?? 100, 1), 1000);
-  return exec(s, s.kind === 'oracle' ? `${sql};` : sql, { as: readAs(s), vars, limit: size });
+  return exec(s, s.kind === 'oracle' ? `${sql};` : sql, { as: 'reader', vars, limit: size });
 }
 
 /** An arbitrary query: as the read-only identity unless the caller asked to write. */
 export async function query(s: Store, sql: string, o: { write?: boolean; limit?: number } = {}) {
   if (!sql.trim()) throw new DbError('empty query');
-  return exec(s, sql, { as: o.write ? 'owner' : readAs(s), limit: o.limit ?? 500 });
+  return exec(s, sql, { as: o.write ? 'owner' : 'reader', limit: o.limit ?? 500 });
 }
 
 export interface RowUpdate { schema: string; table: string; key: Record<string, string>; set: Record<string, string | null> }

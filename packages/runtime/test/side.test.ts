@@ -9,13 +9,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { addRepo, initWorkspace, type Workspace } from '@laru/core';
-import { down, EnvError, envLock, hold, machineLock, readState, up, withLock, workspaceKey, writeConfig, writeState, type EnvEvent } from '../src/index.ts';
+import { down, envDir, EnvError, envLock, hold, machineLock, readState, up, withLock, workspaceKey, writeConfig, writeState, type EnvEvent } from '../src/index.ts';
 
 const FAKE = `#!${process.execPath}
 const fs = require('fs');
@@ -131,6 +131,8 @@ test('side by side: two workspaces up at once; a persisted subnet, entrance and 
     await Promise.all([up(one, { env: 'local', onEvent: onEvent(one) }), up(two, { env: 'local', onEvent: onEvent(two) })]);
     const waited = [...logs.values()].flat().filter((l) => /^waiting for up /.test(l));
     assert.equal(waited.length, 1, waited.join('\n'));
+    // what passed through each env (its journal, its mail, mask.json) is this user's alone
+    for (const w of [one, two]) assert.equal(statSync(join(envDir(w, 'local'), 'tap')).mode & 0o777, 0o700);
   });
 
   await t.test('the second keeps nothing the first holds, and says what moved and who holds it', () => {

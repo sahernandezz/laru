@@ -3,8 +3,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { VERSION } from './version.ts';
-import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
-import { driftOf, sessionSummary, summarize } from '@laru/trace';
+import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
+import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -127,7 +127,8 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async () => { const w = ws(), { map, stats, ms } = await refreshMap(w); offered(graphOrNull(w)); return text(`${map.nodes.length} nodes, ${map.facts.length} facts in ${ms} ms\n${JSON.stringify(stats)}`); });
 
   // ---------- environments ----------
-  const masker = (w: Workspace, env: string) => envMasker(w, env);
+  // What the agent is answered leaves the machine: masked whatever `mask` says (the person's own screens follow it).
+  const masker = (w: Workspace, env: string) => envMasker(w, env, undefined, { always: true });
   const cap = (t: string, n = 8000) => (t.length > n ? `…${t.slice(-n)}` : t);
   const brief = (s: EnvStatus & { projects?: string[]; join?: string[]; share?: Record<string, string>; url?: string }) => [`${s.env}: ${s.url ? `the app at ${s.url} (an env by URL: Laru opens it, never runs it), ${s.state === 'ready' ? 'answers' : 'does not answer'}` : s.state}${s.source ? ` from ${s.sources?.join(' · ') ?? s.source}` : ''}${s.projects && ws().repos.length > 1 ? ` — projects ${s.projects.join(' · ')}` : ''}${s.join ? `, joins ${s.join.join(' + ')}` : ''}${s.share && Object.keys(s.share).length ? `, shares ${Object.entries(s.share).map(([a, b]) => `${a}→${b}`).join(', ')}` : ''}`,
     ...s.services.map((x) => `  ${x.service} ${x.health} (${x.mode}${x.built ? `, ${x.built}` : ''})${x.note && x.health !== 'healthy' ? ` ${x.note.split('\n').pop()}` : ''}`),
@@ -169,7 +170,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ env }) => { const w = ws(), name = pickEnv(w, env); const r = await down(w, name); return text(`${name}: removed ${r.containers} containers, ${r.networks} networks, ${r.volumes} volumes${r.left.length ? `; still there: ${r.left.join(', ')}` : ''}`); });
 
   server.registerTool('env_logs', {
-    description: 'Last lines of one service of an env (or of all, prefixed); secrets masked only with mask: true in ~/.laru/config.yaml.',
+    description: 'Last lines of one service of an env (or of all, prefixed), masked.',
     inputSchema: { env: envArg, service: z.string().optional(), tail: z.number().int().min(1).max(500).default(80) }, annotations: { readOnlyHint: true },
   }, async ({ env, service, tail }) => {
     const w = ws(), name = pickEnv(w, env), m = masker(w, name), out: string[] = [];
@@ -178,7 +179,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('service_exec', {
-    description: 'Run sh -c inside a running service container. Output capped (masked only with mask: true); it can change the service.',
+    description: 'Run sh -c inside a running service container. Output capped and masked; it can change the service.',
     inputSchema: { env: envArg, service: z.string(), command: z.string() }, annotations: { destructiveHint: true },
   }, async ({ env, service, command }) => {
     const w = ws(), name = pickEnv(w, env);
@@ -199,8 +200,12 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   // ---------- data ----------
-  const table = (r: { columns: string[]; rows: Array<Array<string | null>>; truncated: boolean; ms: number }) =>
-    [r.columns.join(' | '), ...r.rows.map((x) => x.map((v) => (v === null ? 'NULL' : v)).join(' | ')), `(${r.rows.length} rows${r.truncated ? ', more not shown' : ''}, ${r.ms} ms)`].join('\n');
+  // masked as the tap masks a statement's result: a secret-looking column whole, then known values and patterns
+  const table = (r: { columns: string[]; rows: Array<Array<string | null>>; truncated: boolean; ms: number }, m: Masker) => {
+    const cell = (v: string | null, i: number) => (v === null ? 'NULL' : MASK_KEYS.test(r.columns[i] ?? '') ? '••••' : v);
+    const end = `(${r.rows.length} rows${r.truncated ? ', more not shown' : ''}, ${r.ms} ms)`;
+    return m.text([r.columns.join(' | '), ...r.rows.map((x) => x.map(cell).join(' | ')), end].join('\n'));
+  };
   const service = z.string().optional().describe('the database service; default the first one');
 
   server.registerTool('db_schema', {
@@ -212,11 +217,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('db_query', {
-    description: 'Run SQL as a read-only role (it cannot write). Output capped (masked only with mask: true).',
+    description: 'Run SQL as a read-only role: it cannot write, and psql\'s backslash commands are refused. Output capped and masked.',
     inputSchema: { env: envArg, service, sql: z.string(), limit: z.number().int().min(1).max(500).default(100) }, annotations: { readOnlyHint: true },
   }, async ({ env, service: svc, sql, limit }) => {
     const w = ws(), name = pickEnv(w, env), s = await storeOf(w, name, svc);
-    return text(cap(masker(w, name).text(table(await dbQuery(s, sql, { limit })))));
+    return text(cap(table(await dbQuery(s, sql, { limit }), masker(w, name))));
   });
 
   server.registerTool('db_write', {
@@ -224,7 +229,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { env: envArg, service, sql: z.string() }, annotations: { destructiveHint: true },
   }, async ({ env, service: svc, sql }) => {
     const w = ws(), name = pickEnv(w, env), s = await storeOf(w, name, svc);
-    return text(cap(masker(w, name).text(table(await dbQuery(s, sql, { write: true, limit: 50 })))));
+    return text(cap(table(await dbQuery(s, sql, { write: true, limit: 50 }), masker(w, name))));
   });
 
   server.registerTool('env_reset', {
@@ -238,7 +243,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   // ---------- flows and runs ----------
-  const traces = (w: Workspace, id: string) => runTraces(w, id);
+  // a run's evidence as the agent reads it: masked whatever `mask` says, with the values of the env it played on
+  const traces = (w: Workspace, id: string) => {
+    const r = readRun(w, id), m = r && sharedMasker(w, r.env, r.ephemeral ? id : undefined);
+    return m ? runTraces(w, id).map((t) => maskTrace(t, m)) : [];
+  };
 
   server.registerTool('flow_list', {
     description: 'The flows (flow.md and its spec) with step count and last result.',
@@ -347,7 +356,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     description: 'What a session saw since a cursor (ms; 0 all), within a budget: anomalies, each mark with its hops, the next cursor.',
     inputSchema: { session: z.string(), since: z.number().int().min(0).default(0), budget: z.number().int().min(200).max(4000).default(800) },
     annotations: { readOnlyHint: true },
-  }, async ({ session, since, budget: b }) => { const { run, trace } = await sessionTrace(ws(), session); return text(sessionSummary(run, trace, since, b)); });
+  }, async ({ session, since, budget: b }) => { const w = ws(), { run, trace } = await sessionTrace(w, session); return text(sessionSummary(run, maskTrace(trace, sharedMasker(w, run.env)), since, b)); });
 
   server.registerTool('behavior_diff', {
     description: "How a run's story differs from the flow's approved behavior.yaml, per step: hops missing, new or with another cause. Default: newest run.",
@@ -446,18 +455,20 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { env: envArg, id: z.string().optional(), kind: z.enum(['mail', 'sms', 'all']).optional(), query: z.string().optional(), since: z.number().optional(), limit: z.number().int().min(1).max(200).optional(), wait: z.number().min(1).max(60).optional(), part: z.enum(['text', 'html', 'source', 'headers']).optional() }, annotations: { readOnlyHint: true },
   }, async ({ env, id, kind, query, since, limit, wait, part }) => {
     const w = ws(), name = pickEnv(w, env);
+    // codes and links as received; the vault's values never, whatever `mask` says: the answer leaves the machine
+    const say = (t: string) => text(mail.vault(w, name, { always: true }).known(t));
     if (id) {
       const m = mail.message(w, name, id);
-      if (!m) return text(`no message ${id} in ${name}`);
-      if (part === 'html') return text(mail.part(w, name, id, 'html').body.toString());
-      if (part === 'source') return text(mail.part(w, name, id, 'eml').body.toString('latin1').slice(0, 256 * 1024));
-      if (part === 'headers') return text(JSON.stringify({ headers: m.headers, envelope: m.envelope, session: m.session, attachments: m.attachments_ }, null, 2));
-      return text(JSON.stringify({ ...row(m), unmasked: 'codes and links are shown as received', text: m.text, links: m.links, remote: m.remote, attachments: m.attachments_, ...(m.segments ? { segments: m.segments, states: m.states } : {}) }, null, 2));
+      if (!m) return say(`no message ${id} in ${name}`);
+      if (part === 'html') return say(mail.part(w, name, id, 'html').body.toString());
+      if (part === 'source') return say(mail.part(w, name, id, 'eml').body.toString('latin1').slice(0, 256 * 1024));
+      if (part === 'headers') return say(JSON.stringify({ headers: m.headers, envelope: m.envelope, session: m.session, attachments: m.attachments_ }, null, 2));
+      return say(JSON.stringify({ ...row(m), unmasked: 'codes and links are shown as received', text: m.text, links: m.links, remote: m.remote, attachments: m.attachments_, ...(m.segments ? { segments: m.segments, states: m.states } : {}) }, null, 2));
     }
     const k = kind === 'mail' || kind === 'sms' ? kind : undefined;
-    if (wait) { const hit = await mail.wait(w, name, { kind: k, query, since, ms: wait * 1000 }); return text(hit ? JSON.stringify(row(hit), null, 2) : `nothing arrived in ${wait} s`); }
+    if (wait) { const hit = await mail.wait(w, name, { kind: k, query, since, ms: wait * 1000 }); return say(hit ? JSON.stringify(row(hit), null, 2) : `nothing arrived in ${wait} s`); }
     const r = mail.list(w, name, { kind, query, since, limit: limit ?? 50 });
-    return text(JSON.stringify({ counts: r.counts, messages: r.messages.map(row) }, null, 2));
+    return say(JSON.stringify({ counts: r.counts, messages: r.messages.map(row) }, null, 2));
   });
   server.registerTool('mail_clear', {
     description: 'Empty an env\'s mailbox, or delete some messages (ids). Without confirm it only says what it would delete.',
@@ -498,7 +509,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
         parts.push(ts.map((t) => `${t.name}: ${t.messages} messages, ${t.partitions.length} partitions${[...new Set(gs.filter((g) => g.topic === t.name).map((g) => g.group))].map((g) => `; ${g} lag ${gs.filter((x) => x.group === g && x.topic === t.name).reduce((n, x) => n + (x.lag ?? 0), 0)}`).join('')}`).join('\n') || 'no topics');
       } else {
         const r = await rabbit.rabbitOf(w, name);
-        const [qs, bs] = await Promise.all([rabbit.queues(r), rabbit.bindings(r, envMasker(w, name))]);
+        const [qs, bs] = await Promise.all([rabbit.queues(r), rabbit.bindings(r, masker(w, name))]);
         parts.push(qs.map((q) => `${q.name}: ${q.messages} messages, ${q.consumers} consumers${bs.filter((b) => b.destination_name === q.name && b.source_name).map((b) => `; bound to ${b.source_name}${b.routing_key ? ` (${b.routing_key})` : ''}`).join('')}`).join('\n') || 'no queues');
       }
     }
@@ -510,11 +521,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ env, topic, limit, broker: named, reorder }) => {
     const w = ws(), name = pickEnv(w, env);
     if ((await pickBroker(w, name, named)) === 'rabbitmq') {
-      const msgs = await rabbit.get(await rabbit.rabbitOf(w, name), topic, envMasker(w, name), limit, reorder);
+      const msgs = await rabbit.get(await rabbit.rabbitOf(w, name), topic, masker(w, name), limit, reorder);
       return text(cap(msgs.map((x) => `${x.exchange || '(default)'} ${x.routing_key}${x.redelivered ? ' redelivered' : ''}${x.truncated ? ' (first 50 KB)' : ''} ${x.payload}`).join('\n') || 'no messages'));
     }
     const b = await kafka.brokerOf(w, name);
-    return text(cap((await kafka.peek(w, name, b, topic, limit)).map((m) => `${new Date(m.t).toISOString()} ${m.topic}/${m.partition}@${m.offset}${m.key ? ` key=${m.key}` : ''} ${m.value ?? ''}`).join('\n') || 'no messages'));
+    return text(cap((await kafka.peek(w, name, b, topic, limit, masker(w, name))).map((m) => `${new Date(m.t).toISOString()} ${m.topic}/${m.partition}@${m.offset}${m.key ? ` key=${m.key}` : ''} ${m.value ?? ''}`).join('\n') || 'no messages'));
   });
   server.registerTool('queue_publish', {
     description: 'Publish one message to a Kafka topic or a RabbitMQ exchange+routing key. Consumers act on it.',
@@ -532,11 +543,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   server.registerTool('redis_keys', {
     description: 'Keys of an env\'s Redis (or Valkey) matching a glob pattern, masked.',
     inputSchema: { env: envArg, service: redisService, pattern: z.string().default('*'), limit: z.number().int().min(1).max(500).default(200) }, annotations: { readOnlyHint: true },
-  }, async ({ env, service: svc, pattern, limit }) => { const w = ws(), name = pickEnv(w, env); return text((await redis.scan(await redis.redisOf(w, name, svc), envMasker(w, name), pattern, limit)).join('\n') || 'no keys'); });
+  }, async ({ env, service: svc, pattern, limit }) => { const w = ws(), name = pickEnv(w, env); return text((await redis.scan(await redis.redisOf(w, name, svc), masker(w, name), pattern, limit)).join('\n') || 'no keys'); });
   server.registerTool('redis_get', {
     description: 'One Redis key: type, TTL, size and value by type (capped; truncated/cut say so), masked.',
     inputSchema: { env: envArg, service: redisService, key: z.string() }, annotations: { readOnlyHint: true },
-  }, async ({ env, service: svc, key }) => { const w = ws(), name = pickEnv(w, env); return text(cap(JSON.stringify(await redis.read(await redis.redisOf(w, name, svc), key, envMasker(w, name)), null, 2))); });
+  }, async ({ env, service: svc, key }) => { const w = ws(), name = pickEnv(w, env); return text(cap(JSON.stringify(await redis.read(await redis.redisOf(w, name, svc), key, masker(w, name)), null, 2))); });
   server.registerTool('redis_del', {
     description: 'Delete one Redis key of an env. The services lose whatever it held (a session, a cache entry).',
     inputSchema: { env: envArg, service: redisService, key: z.string() }, annotations: { destructiveHint: true },
@@ -559,14 +570,14 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { env: envArg, service: mongoService, db: z.string(), collection: z.string(), filter: z.string().optional(), sort: z.string().optional(), projection: z.string().optional(), limit: z.number().int().min(1).max(100).default(20), skip: z.number().int().min(0).default(0) },
     annotations: { readOnlyHint: true },
   }, async ({ env, service: svc, ...q }) => {
-    const w = ws(), name = pickEnv(w, env), r = await mongo.find(await mongo.mongoOf(w, name, svc), q, envMasker(w, name));
+    const w = ws(), name = pickEnv(w, env), r = await mongo.find(await mongo.mongoOf(w, name, svc), q, masker(w, name));
     return text(cap([...r.docs.map((d) => JSON.stringify(d)), `(${r.docs.length} documents${r.more ? `, more: skip ${q.skip + r.docs.length}` : ''}, ${r.ms} ms)`].join('\n')));
   });
   server.registerTool('mongo_get', {
     description: 'One MongoDB document by its _id (a 24-hex ObjectId, a string, or Extended JSON such as {"$oid":"…"} or 42), masked.',
     inputSchema: { env: envArg, service: mongoService, db: z.string(), collection: z.string(), id: z.string() }, annotations: { readOnlyHint: true },
   }, async ({ env, service: svc, db, collection, id }) => {
-    const w = ws(), name = pickEnv(w, env), d = await mongo.get(await mongo.mongoOf(w, name, svc), db, collection, id, envMasker(w, name));
+    const w = ws(), name = pickEnv(w, env), d = await mongo.get(await mongo.mongoOf(w, name, svc), db, collection, id, masker(w, name));
     return text(d === null ? `no document with _id ${id} in ${db}.${collection}` : cap(JSON.stringify(d, null, 2)));
   });
   server.registerTool('storage_ls', {

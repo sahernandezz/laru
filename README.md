@@ -323,7 +323,8 @@ Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/ar
   La cookie sigue valiendo aunque el servicio se reinicie.
 - **Un workspace es código que se ejecuta.** `laru up` y `laru test` corren los flujos del workspace y el compose de sus proyectos tal cual
   (volúmenes, privilegios…). Abre así solo los de gente en la que confías, como harías al clonar un repositorio y ejecutar sus pruebas.
-- **Secretos:** van cifrados en disco y enmascarados en las trazas, los logs y los cuerpos que se muestran.
+- **Secretos:** van cifrados en disco. Lo que sale de tu máquina (la evidencia que comparte git, las grabaciones de los mocks y lo que responde el MCP) va siempre enmascarado.
+  En tu propia pantalla ves lo que pasó, tal cual, salvo que actives `mask: true` en `~/.laru/config.yaml`. Los vídeos y las capturas no se pueden enmascarar.
 - **Correos y SMS:** los que envía tu aplicativo en un entorno se quedan en ese entorno.
 
 ## Licencia

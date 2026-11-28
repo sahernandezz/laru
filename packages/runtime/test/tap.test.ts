@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect as connectH2, createServer as createH2Server } from 'node:http2';
 import { type AddressInfo, connect, createServer as createTcpServer, type Server } from 'node:net';
@@ -830,6 +830,32 @@ test('the tap as a script: hot-reloaded rules and mask.json, 20 MB streamed uplo
     assert.match(log, /listening on .*file-service/);
     assert.ok(!log.includes(SECRET));
   });
+});
+
+test('mask off: the journal keeps what passed for this machine, only for its user; a mock\'s recordings, which git shares, are masked anyway', async (t) => {
+  const ws = mkdtempSync(join(tmpdir(), 'ks-tap-rec-'));
+  const dir = join(ws, '.laru', 'envs', 'local', 'tap');
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(ws, 'mocks', 'partner'), { recursive: true });
+  const real = createServer((req, res) => res.writeHead(200, { 'content-type': 'application/json', 'x-api-key': 'never-in-the-recording' }).end(JSON.stringify({ balance: 3, token: 'nor-this-field', note: SECRET })));
+  const realPort = await listen(real);
+  const [partner, entrance] = await freePorts(2);
+  writeFileSync(join(dir, 'routes.json'), JSON.stringify({ app: 'shop', env: 'local', entrance, routes: [route('partner', partner, realPort)] }));
+  writeFileSync(join(dir, 'rules.json'), JSON.stringify({ ...NO_RULES, mocks: { partner: { mode: 'record' } } }));
+  writeMaskFile(join(dir, 'mask.json'), [SECRET], false);
+  const child = spawn(process.execPath, [TAP, dir, '127.0.0.1'], { stdio: ['ignore', 'inherit', 'inherit'] });
+  t.after(() => { child.kill('SIGTERM'); real.close(); });
+  await waitFor('tap up', () => existsSync(join(dir, 'tap.log')) && /listening/.test(readFileSync(join(dir, 'tap.log'), 'utf8')), 5000);
+  const r = await call(partner, { path: `/v1/balance?k=${SECRET}`, headers: { authorization: 'Bearer abc.def-778899' } });
+  assert.equal(r.status, 200);
+  const rec = await waitFor('recording', () => { try { const f = readdirSync(join(ws, 'mocks', 'partner', 'recordings')); return f.length ? f : undefined; } catch { return undefined; } });
+  const saved = rec.map((f) => f + readFileSync(join(ws, 'mocks', 'partner', 'recordings', f), 'utf8')).join('\n');
+  for (const x of [SECRET, 'never-in-the-recording', 'nor-this-field']) assert.ok(!saved.includes(x), `the recording holds ${x}`);
+  assert.equal(JSON.parse(readFileSync(join(ws, 'mocks', 'partner', 'recordings', rec[0]), 'utf8')).body.includes('"balance":3'), true, 'what is no secret replays as it was');
+  // the person's own view on this machine, as it passed: masking is off
+  const journal = await waitFor('journal', () => readRecords(dir).find((x) => x.svc === 'partner' && x.res));
+  assert.ok(JSON.stringify(journal).includes(SECRET));
+  for (const f of ['traffic.jsonl', 'tap.log']) assert.equal(statSync(join(dir, f)).mode & 0o777, 0o600, `${f} is this user's alone`);
 });
 
 test('mocks answer through the tap, and an h2c Upgrade is a plain request', async () => {

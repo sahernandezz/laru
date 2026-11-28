@@ -30,13 +30,15 @@ test('Postgres: reset of 100 MB under 10 s, and a reader that cannot write', { s
   assert.ok(r.ms < 10_000, `reset took ${r.ms} ms`);
   assert.equal((await query(s, 'SELECT count(*) FROM b')).rows[0][0], '400000');
   await assert.rejects(query(s, 'SET default_transaction_read_only = off; INSERT INTO b VALUES (0, $$x$$);'), /permission denied/);
+  assert.equal((await query(s, 'SHOW default_transaction_read_only')).rows[0][0], 'on', 'the reader starts every transaction read-only');
+  await assert.rejects(query(s, '\\c - app\nDELETE FROM b;'), /backslash commands/);
   const page = await rows(s, { schema: 'public', table: 'b', filters: [{ column: 'pad', op: 'contains', value: "'); DROP TABLE b; --" }] });
   assert.equal(page.rows.length, 0);
   assert.equal((await query(s, 'SELECT count(*) FROM b')).rows[0][0], '400000', 'nothing dropped');
   assert.deepEqual((await schema(s)).find((x) => x.name === 'b')?.columns.filter((c) => c.pk).map((c) => c.name), ['g']);
 });
 
-test('MySQL 8.4: schema and query', { skip: heavy, timeout: 300_000 }, async (t) => {
+test('MySQL 8.4: schema and query, read as a user that can only read', { skip: heavy, timeout: 300_000 }, async (t) => {
   const g = guard(KEY);
   const id = run('run', '-d', '--label', `keelson.workspace=${KEY}`, '-e', 'MYSQL_ROOT_PASSWORD=pw-test-123', '-e', 'MYSQL_DATABASE=shop', 'mysql:8.4');
   t.after(() => { run('rm', '-f', '-v', id); g.check(); });
@@ -46,6 +48,11 @@ test('MySQL 8.4: schema and query', { skip: heavy, timeout: 300_000 }, async (t)
   assert.deepEqual((await schema(s)).map((x) => `${x.name}:${x.columns.filter((c) => c.pk).map((c) => c.name)}`), ['orders:id']);
   const r = await rows(s, { schema: 'shop', table: 'orders', sort: { column: 'id' } });
   assert.deepEqual(r.rows, [['1', 'uno'], ['2', null]]);
+  // reads go as ks_reader, SELECT alone, and the client runs none of its own commands
+  assert.deepEqual((await query(s, 'SELECT CURRENT_USER()')).rows, [['ks_reader@localhost']]);
+  await assert.rejects(query(s, "INSERT INTO orders VALUES (3, 'tres')"), /denied/i);
+  for (const cmd of ['system id', '\\! id']) await assert.rejects(query(s, cmd), /syntax/i, cmd);
+  assert.equal((await query(s, 'SELECT count(*) FROM orders')).rows[0][0], '2');
 });
 
 test('Postgres with a read replica: the standby is left alone and gets the reader from its primary', { skip: heavy, timeout: 300_000 }, async (t) => {

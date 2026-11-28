@@ -3,7 +3,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { importEvidence, shareEvidence, stateDir, type Workspace } from '../src/index.ts';
+import { importEvidence, shareEvidence as share, stateDir, type EvidenceMask, type Workspace } from '../src/index.ts';
+
+/** The caller masks; these tests are about what travels, so their mask changes nothing. */
+const shareEvidence = (ws: Workspace, id: string, slug: string, mask: EvidenceMask = (_, t) => t) => share(ws, id, slug, mask);
 
 const wsAt = (root: string) => ({ root }) as Workspace;
 const index = (root: string) => readFileSync(join(stateDir({ root }), 'runs', 'index.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -86,4 +89,29 @@ test('a link anywhere on the way is never followed: not evidence/, not a flow\'s
   runOn(linked, '2', '2026-10-26T12:00:00.000Z', 'passed');
   assert.equal(shareEvidence(wsAt(linked), '2', 'login'), false);
   assert.equal(JSON.parse(readFileSync(join(mine, 'evidence', 'login', 'evidence.json'), 'utf8')).run.origin, '7', 'the folder behind the link is untouched');
+});
+
+test('what git takes leaves the machine: every text file through the mask, never Playwright\'s trace; shared again, the same run keeps what was masked then', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-ev-'));
+  runOn(root, '7', '2026-10-26T10:00:00.000Z', 'passed');
+  const flow = join(stateDir({ root }), 'runs', '7', 'flows', 'login');
+  writeFileSync(join(flow, 'trace.json'), '{"note":"hunter2-plain"}');
+  writeFileSync(join(flow, 'trace.zip'), 'the page and the network, unmasked');
+  writeFileSync(join(stateDir({ root }), 'runs', '7', 'run.json'), readFileSync(join(stateDir({ root }), 'runs', '7', 'run.json'), 'utf8').replace('"env":"local"', '"env":"local","error":"other flow: hunter2-plain"'));
+  const seen: string[] = [];
+  const mask: EvidenceMask = (name, text) => { seen.push(name); return text.replaceAll('hunter2-plain', '…m4sk'); };
+  assert.ok(shareEvidence(wsAt(root), '7', 'login', mask));
+  const ev = join(root, 'evidence', 'login');
+  assert.deepEqual(seen.sort(), ['events.jsonl', 'evidence.json', 'trace.json']);
+  for (const f of ['flows/login/trace.json', 'out/events.jsonl', 'evidence.json']) assert.ok(!readFileSync(join(ev, f), 'utf8').includes('hunter2-plain'), f);
+  assert.equal(readFileSync(join(ev, 'flows', 'login', 'trace.json'), 'utf8'), '{"note":"…m4sk"}');
+  assert.ok(!existsSync(join(ev, 'flows', 'login', 'trace.zip')), 'Playwright\'s trace is never shared');
+  assert.equal(readFileSync(join(ev, 'flows', 'login', 'video.webm'), 'utf8'), 'video', 'media goes byte for byte');
+  assert.ok(readFileSync(join(flow, 'trace.json'), 'utf8').includes('hunter2-plain'), 'the run on this machine keeps what passed');
+
+  // A screen's video comes after the run, when its env and its values are gone: what was masked stays as it was.
+  writeFileSync(join(flow, 'video-luis.webm'), 'luis');
+  assert.ok(shareEvidence(wsAt(root), '7', 'login'));
+  assert.equal(readFileSync(join(ev, 'flows', 'login', 'trace.json'), 'utf8'), '{"note":"…m4sk"}');
+  assert.equal(readFileSync(join(ev, 'flows', 'login', 'video-luis.webm'), 'utf8'), 'luis');
 });
