@@ -79,6 +79,7 @@ export function noiseOf(e: Exchange): Noise | undefined {
   if (isHello(e)) return 'hello';
   if (e.method === 'OPTIONS') return 'preflight';
   if (e.from === 'host') return 'foreign';
+  return undefined;
 }
 
 const writes = (e: Exchange) => (e.kind === 'sql' ? WRITE_SQL.has(e.label.split(' ')[0]) : e.kind === 'kafka' ? !isConsume(e) : e.kind === 'http' && ['PUT', 'POST', 'DELETE', 'PATCH'].includes(e.method ?? ''));

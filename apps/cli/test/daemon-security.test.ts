@@ -4,6 +4,7 @@
  * port is same-site, so the SameSite cookie goes with it), being framed, and a file the runner left that is a link.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -88,12 +89,13 @@ test('every page the service serves says that only its own origin may frame it',
     for (const [path, c] of [['/', cookie], ['/w/comercio/', cookie], ['/index.html', cookie], ['/#/runs', cookie], ['/', undefined]] as const) {
       const r = await send('GET', `${base}${path}`, { headers: c ? { cookie: c } : {} });
       // no page of another origin frames this one, and it frames nothing but itself (a mail's HTML and a PDF come from here, never from elsewhere)
-      assert.equal(r.headers['content-security-policy'], "frame-ancestors 'self'; frame-src 'self'", path);
+      for (const rule of ["frame-ancestors 'self'", "frame-src 'self'"]) assert.ok(String(r.headers['content-security-policy']).split('; ').includes(rule), `${path}: ${rule}`);
       assert.equal(r.headers['x-frame-options'], 'SAMEORIGIN', path);
       if (c) assert.match(String(r.headers['content-type']), /^text\/html/, `${path} is HTML`);
     }
     const api = await send('GET', `${base}/api/ping`);
     assert.equal(api.headers['x-frame-options'], 'SAMEORIGIN', 'and the answers that are not pages');
+    assert.equal(api.headers['content-security-policy'], "frame-ancestors 'self'; frame-src 'self'");
   } finally { await d.close(); }
 });
 
@@ -176,5 +178,43 @@ test('a peek that requeues what it reads is a POST: a link (a navigation sends t
     assert.deepEqual([get.status, JSON.parse(get.body).error], [404, 'Not found'], 'there is no GET to it');
     const post = await send('POST', `${api}/rabbit/get`, { headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ env: 'local', queue: 'q', reorder: true }) });
     assert.match(JSON.parse(post.body).error, /no env "local"/, 'the POST reaches the handler (which finds no env here)');
+  } finally { await d.close(); }
+});
+
+test('the interface runs its own scripts only: a CSP with the hash of its inline theme line, and nothing a page it shows could slip in', async () => {
+  const { fx, d, base, cookie } = await service();
+  try {
+    const theme = "document.documentElement.dataset.theme = 'abyssal';";
+    writeFileSync(join(fx.tmp, 'dist', 'index.html'), `<!doctype html><script>${theme}</script><script type="module" src="/assets/app.js"></script><title>Laru</title>`);
+    mkdirSync(join(fx.tmp, 'dist', 'assets'));
+    writeFileSync(join(fx.tmp, 'dist', 'assets', 'app.js'), 'export {};');
+    const rules = (r: { headers: Record<string, unknown> }) => new Map(String(r.headers['content-security-policy']).split('; ').map((x) => [x.split(' ')[0], x.split(' ').slice(1)]));
+    const page = rules(await send('GET', `${base}/w/comercio/`, { headers: { cookie } }));
+    assert.deepEqual(page.get('script-src'), ["'self'", `'sha256-${createHash('sha256').update(theme).digest('base64')}'`], 'no unsafe-inline, no unsafe-eval: the theme line by its hash');
+    assert.deepEqual([page.get('default-src'), page.get('object-src'), page.get('base-uri'), page.get('connect-src')], [["'self'"], ["'none'"], ["'none'"], ["'self'"]]);
+    assert.deepEqual(rules(await send('GET', `${base}/assets/app.js`, { headers: { cookie } })).get('script-src'), ["'self'"]);
+  } finally { await d.close(); }
+});
+
+test('the token exchange sends back to this service only: a path that reads as another host goes to one of its own', async () => {
+  const { d, base } = await service();
+  try {
+    for (const path of ['/.//evil.example/x?token=t', '//evil.example/?token=t', '/./\\evil.example?token=t']) {
+      const r = await send('GET', `${base}${path}`);
+      assert.equal(r.status, 303, path);
+      assert.match(String(r.headers.location), /^\/(?![/\\])/, `${path} → ${r.headers.location}`);
+    }
+  } finally { await d.close(); }
+});
+
+test('a JSON body over 10 MB is refused with 413 and never runs', async () => {
+  const { d, base, cookie } = await service();
+  try {
+    const before = readConfig().maxEnvs;
+    const big = JSON.stringify({ maxEnvs: before === 6 ? 7 : 6, pad: 'x'.repeat(11 * 2 ** 20) });
+    const r = await send('POST', `${base}/api/machine/config`, { headers: { cookie, 'content-type': 'application/json' }, body: big });
+    assert.equal(r.status, 413);
+    assert.equal(readConfig().maxEnvs, before);
+    assert.equal((await send('POST', `${base}/api/machine/config`, { headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ maxEnvs: 2, pad: 'é'.repeat(1000) }) })).status, 200, 'under it, as before');
   } finally { await d.close(); }
 });

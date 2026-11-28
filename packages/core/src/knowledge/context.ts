@@ -97,7 +97,6 @@ export function featuresIn(k: Knowledge, g: Graph, id: string): Loaded[] {
 }
 
 /** Pieces whose code anchors cover a file, innermost first. */
-export function piecesForFile(ws: Workspace, k: Knowledge, repo: string, path: string): Loaded[] {
-  const resolve = anchorResolver(ws);
-  return k.pieces.filter((p) => (p.anchors ?? []).some((a) => anchorCovers(resolve, a, repo, path))).sort((a, b) => ancestors(k, b.id).length - ancestors(k, a.id).length);
+export function piecesForFile(k: Knowledge, repo: string, path: string): Loaded[] {
+  return k.pieces.filter((p) => (p.anchors ?? []).some((a) => anchorCovers(a, repo, path))).sort((a, b) => ancestors(k, b.id).length - ancestors(k, a.id).length);
 }

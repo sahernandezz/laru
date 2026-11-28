@@ -2,10 +2,10 @@
  * The local service behind the interface: one per machine, a JSON API over every registered workspace plus the built
  * web app. A workspace's routes live under `/api/w/<id>/`; the machine's (`/api/workspaces`, `/api/machine`) beside
  * them. It listens on 127.0.0.1 only, accepts only `localhost` Host headers (DNS rebinding) and refuses a request that
- * another page makes (Fetch Metadata), a POST that is not JSON and being framed: that, not a password, is what keeps
- * a web page of this machine out. By default no sign-in is asked (a bookmark of http://127.0.0.1:4100/ is enough);
- * started with `laru serve --token`, every API call but `/api/ping` needs the session cookie, handed out once in
- * exchange for the token kept in ~/.laru/daemon.json (0600): for a machine other people log in to.
+ * another page makes (Fetch Metadata), a POST that is not JSON and being framed. `laru serve` and `laru open` always
+ * start it with a token (serveOptions): every API call but `/api/ping`, and every page, needs the session cookie, handed
+ * out once in exchange for the token kept in ~/.laru/daemon.json (0600), and kept across restarts. A container reaches
+ * 127.0.0.1 through host.docker.internal with any Host header it likes: only that secret keeps it out.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
@@ -17,12 +17,12 @@ import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { CLEANUP_EVERY_MS, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
-import { mail, sqs, vaultServices, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
+import { mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
-import { affected, doctorChecks, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
-import { agreementText, appHome, byCwd, envOf, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister } from '@laru/core';
+import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
+import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, shareEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -55,6 +55,23 @@ export { VERSION };
 
 export interface Daemon { url: string; port: number; token: string | null; close: () => Promise<void> }
 
+/**
+ * What the interface may run and load: its own scripts, and of inline ones only those of its index.html (the theme
+ * line, by their hashes); no plugin and no <base>; styles inline too (the diagrams' SVG and the canvas carry them);
+ * images and media also as data: and blob: (an export, a video); fonts its own, and the hand-drawn ones Excalidraw
+ * takes from its CDN; and it talks to this service alone. A script slipped into the page by what it shows (a piece, a
+ * trace, a mail) does not run.
+ */
+export const uiCsp = (html: string) => {
+  const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+    .map((m) => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join('');
+  return [
+    `default-src 'self'`, `script-src 'self'${inline}`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`,
+    `font-src 'self' data: https://esm.sh`, `media-src 'self' blob:`, `connect-src 'self'`, `worker-src 'self' blob:`,
+    `frame-src 'self'`, `frame-ancestors 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`,
+  ].join('; ');
+};
+
 /** An answer with its own status: 404 for what is gone, 400 for what is refused. */
 class HttpError extends Error {
   readonly status: number;
@@ -77,7 +94,26 @@ const tagged = (req: IncomingMessage, res: ServerResponse, body: unknown) => {
   if (req.headers['if-none-match'] === tag) { res.writeHead(304, { etag: tag, 'cache-control': 'no-store' }).end(); return; }
   res.writeHead(200, { 'content-type': 'application/json', etag: tag, 'cache-control': 'no-store' }).end(text);
 };
-const readBody = async (req: IncomingMessage) => { let s = ''; for await (const c of req) s += c; return s ? JSON.parse(s) : {}; };
+/** A JSON body, read up to 10 MB: a bigger one is refused (413) before it fills the service's memory. */
+const BODY_MAX = 10 * 2 ** 20;
+const readBody = (req: IncomingMessage) => new Promise<unknown>((ok, fail) => {
+  const parts: Buffer[] = [];
+  let size = 0;
+  // past the cap the rest is read and dropped, so the 413 reaches the client instead of a cut connection
+  req.on('data', (c: Buffer) => {
+    size += c.length;
+    if (size <= BODY_MAX) parts.push(c);
+    else if (size - c.length <= BODY_MAX) {
+      parts.length = 0;
+      fail(new HttpError(413, 'a request body over 10 MB is not read'));
+    }
+  });
+  req.on('end', () => {
+    if (size > BODY_MAX) return;
+    try { const s = Buffer.concat(parts).toString('utf8'); ok(s ? JSON.parse(s) : {}); } catch (e) { fail(e); }
+  });
+  req.on('error', fail);
+});
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 type Handler = (req: IncomingMessage, url: URL, body: any) => Promise<unknown>;
 type Stream = (req: IncomingMessage, url: URL, res: ServerResponse) => void;
@@ -417,7 +453,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       let size = 0, over = false;
       req.on('data', (c: Buffer) => { size += c.length; if (size > 2 ** 30 && !over) { over = true; req.destroy(); out.destroy(); } });
       req.pipe(out);
-      out.on('finish', () => { if (over || !size) { rmSync(tmp, { force: true }); return json(res, over ? 413 : 400, { error: over ? 'a video over 1 GiB is not kept' : 'no video in the request' }); } renameSync(tmp, file); try { shareEvidence(w, id, flow); } catch { /* the video is kept all the same */ } json(res, 200, { ok: true, bytes: size, video: `video-${screen}.webm` }); });
+      out.on('finish', () => { if (over || !size) { rmSync(tmp, { force: true }); return json(res, over ? 413 : 400, { error: over ? 'a video over 1 GiB is not kept' : 'no video in the request' }); } renameSync(tmp, file); try { shareRunEvidence(w, id, flow); } catch { /* the video is kept all the same */ } json(res, 200, { ok: true, bytes: size, video: `video-${screen}.webm` }); });
       out.on('error', () => { rmSync(tmp, { force: true }); if (!res.headersSent) json(res, 500, { error: 'could not keep the video' }); });
     },
     'GET /api/run-file': (req, url, res) => {
@@ -952,6 +988,7 @@ function recordedApi(ws: () => Workspace): Record<string, Stream> {
 export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: boolean; session?: string } = {}): Promise<Daemon> {
   const token = o.token ? randomBytes(24).toString('base64url') : null;
   const session = o.session ?? randomBytes(24).toString('base64url');
+  keepKnowledge(); // the hooks asked here read each workspace's documentation from memory
   // One handler table per workspace root, made on its first request: each keeps its own ops, memos and streams.
   const apis = new Map<string, ReturnType<typeof makeApi>>();
   const apiOf = (root: string) => apis.get(root) ?? apis.set(root, makeApi(root)).get(root)!;
@@ -987,7 +1024,8 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
         const good = token !== null && same(url.searchParams.get('token')!, token);
         if (token && !good && !authed) { res.writeHead(403).end('Wrong token'); return; }
         url.searchParams.delete('token');
-        res.writeHead(303, { ...(good ? { 'set-cookie': `laru_${actual}=${session}; HttpOnly; SameSite=Strict; Path=/` } : {}), location: url.pathname + url.search + url.hash });
+        // one slash: `/.//other.example` reads as `//other.example`, which a browser takes for another site
+        res.writeHead(303, { ...(good ? { 'set-cookie': `laru_${actual}=${session}; HttpOnly; SameSite=Strict; Path=/` } : {}), location: '/' + url.pathname.replace(/^\/+/, '') + url.search + url.hash });
         res.end();
         return;
       }
@@ -1037,8 +1075,9 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
       // inside the built folder itself, not a sibling whose name starts the same (dist-old/…); `sep`: Windows paths use \
       const target = file.startsWith(resolve(webDist) + sep) && existsSync(file) && statSync(file).isFile() ? file : join(webDist, 'index.html');
       if (!existsSync(target)) { res.writeHead(503).end('The interface is not built: run `pnpm --filter @laru/web build`.'); return; }
-      res.writeHead(200, { 'content-type': TYPES[extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-store' : 'public, max-age=31536000, immutable' });
-      res.end(readFileSync(target));
+      const body = readFileSync(target), page = target.endsWith('index.html');
+      res.writeHead(200, { 'content-type': TYPES[extname(target)] ?? 'application/octet-stream', 'cache-control': page ? 'no-store' : 'public, max-age=31536000, immutable', 'content-security-policy': uiCsp(page ? body.toString('utf8') : '') });
+      res.end(body);
     } catch (e) {
       if (res.headersSent) { res.end(); return; }
       json(res, e instanceof HttpError ? e.status : 500, { error: e instanceof Error ? e.message : String(e), ...(e instanceof HttpError ? e.extra : {}) });
@@ -1209,6 +1248,12 @@ function probeWorkspace(path: string) {
 function machineApi(port: () => number): Record<string, Handler> {
   return {
     'GET /api/workspaces': async () => workspaceRows(),
+    // An agent's hooks, asked by `laru hook` (bin/hook.js) with the cookie it reads from ~/.laru/session: the same answer the
+    // CLI works out, with the documentation this process keeps, so a hook waits a Node start and this request.
+    'POST /api/hook': async (_req, _url, b: { event?: string; input?: HookInput; cwd?: string }) => {
+      if (!b?.cwd) throw new HttpError(400, 'a hook says where it runs (cwd)');
+      return { out: await hookAnswer(String(b.event ?? ''), b.input ?? {}, b.cwd) };
+    },
     'GET /api/pulse': async () => ({ docker: look(), cleanup: { docker: lastCleanup() } }),
     'GET /api/workspaces/disk': async () => workspacesDisk(),
     'GET /api/workspaces/found': async () => {

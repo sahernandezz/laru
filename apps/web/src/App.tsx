@@ -143,10 +143,10 @@ export function App() {
 
 /** A screen that throws says so in its place; the shell keeps working, and going elsewhere clears it. */
 class Guard extends Component<{ at: string; children: ReactNode }, { error?: Error }> {
-  state: { error?: Error } = {};
+  override state: { error?: Error } = {};
   static getDerivedStateFromError(error: Error) { return { error }; }
-  componentDidUpdate(prev: { at: string }) { if (prev.at !== this.props.at && this.state.error) this.setState({ error: undefined }); }
-  render() {
+  override componentDidUpdate(prev: { at: string }) { if (prev.at !== this.props.at && this.state.error) this.setState({ error: undefined }); }
+  override render() {
     if (!this.state.error) return this.props.children;
     return <div className="page"><div className="notice" role="alert"><div><b>{tr('Esta pantalla falló al dibujarse.')}</b> <span className="mono">{this.state.error.message}</span><div className="faint notice-sub">{tr('El resto de Laru sigue funcionando. Vuelve a cargar la página para intentarlo otra vez.')}</div></div></div></div>;
   }

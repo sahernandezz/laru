@@ -1,0 +1,12 @@
+# Prettier also skips what .gitignore does. Lock, generated and data files keep their own shape.
+pnpm-lock.yaml
+eslint-suppressions.json
+.dependency-cruiser-known-violations.json
+**/fixtures/
+apps/web/src/generated/
+apps/web/src/lib/en.ts
+apps/web/src/lib/techIcons.ts
+dist/
+out/
+coverage/
+graphify-out/

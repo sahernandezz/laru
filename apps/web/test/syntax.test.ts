@@ -205,7 +205,9 @@ test('a 64 KB body costs one pass, however it is built', () => {
   // This thread's CPU time, the best of five taken in turns: a busy machine adds no waits and slows each alike. One pass
   // costs about what 16 bodies of 4 KB cost (up to some 2.5× on an efficiency core); work that grows with the square
   // of the length costs 16× that.
-  const cpu = () => { const u = process.threadCpuUsage(); return u.user + u.system; };
+  // This thread's CPU time. On Linux a thread's own only moves when the scheduler books it (a tick, or the thread
+  // stopping), so work shorter than that reads 0 µs: there, the process's, which the kernel brings up to date as it is read.
+  const cpu = () => { const u = process.platform === 'linux' ? process.cpuUsage() : process.threadCpuUsage(); return u.user + u.system; };
   for (const [name, body] of bodies) for (const lang of LANGS) {
     const small = body.slice(0, K / 16);
     const runs = [() => highlight(body, lang, true), () => { for (let i = 0; i < 16; i++) highlight(small, lang, true); }];

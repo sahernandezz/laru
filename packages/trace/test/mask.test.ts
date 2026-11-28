@@ -340,7 +340,9 @@ test('linear time: masking an adversarial 64 KB body costs under 5× masking 16 
     'unfinished entities': fill('&#x1234'),
     'JS %u escapes': fill('%u0041'),
   };
-  const cpu = () => { const u = process.threadCpuUsage(); return u.user + u.system; };
+  // This thread's CPU time. On Linux a thread's own only moves when the scheduler books it (a tick, or the thread
+  // stopping), so work shorter than that reads 0 µs: there, the process's, which the kernel brings up to date as it is read.
+  const cpu = () => { const u = process.platform === 'linux' ? process.cpuUsage() : process.threadCpuUsage(); return u.user + u.system; };
   for (const [name, s] of Object.entries(bodies)) {
     const small = s.slice(0, n / 16);
     for (const [how, mask] of [['text', (x: string) => k.text(x)], ['json body', (x: string) => k.body(x, 'application/json')], ['form body', (x: string) => k.body(x, 'application/x-www-form-urlencoded')], ['query', (x: string) => k.query(x)]] as const) {

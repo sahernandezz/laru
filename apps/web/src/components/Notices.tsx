@@ -109,7 +109,7 @@ export function Notices({ docker }: { docker?: DockerSeen }) {
     const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) close(); };
     addEventListener('pointerdown', away, true);
     return () => removeEventListener('pointerdown', away, true);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const dState: DotState = !docker || docker.ok === null ? 'idle' : docker.ok ? 'ok' : 'err';
   const dWord = !docker || docker.ok === null ? tr('Preguntando a Docker…') : docker.ok ? tr('Docker responde') : tr('Docker no responde');

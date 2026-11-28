@@ -6,6 +6,8 @@
  * Each machine numbers its own runs, so a shared evidence is imported as a run of this machine, with an id of its own,
  * the first time it is seen: everything that reads runs (the studio, coverage, impact) reads it as any other.
  * What comes through git is someone else's: only plain files with plain names are copied, never a link.
+ * What git takes leaves the machine, so it goes masked whatever `mask` says on it: every text file passes through the
+ * caller's mask, and Playwright's own trace (a zip that holds the page and the network unmasked) is never shared.
  */
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -20,6 +22,9 @@ const seenFile = (ws: Pick<Workspace, 'root'>) => join(runsOf(ws), 'shared.json'
 
 interface Shared { run: Record<string, unknown> & { startedAt: string }; index: Record<string, unknown> & { at: string } }
 const keyOf = (slug: string, at: string) => `${slug}@${at}`;
+/** A text file of the evidence (its name, its text) as it may leave the machine: masked. */
+export type EvidenceMask = (name: string, text: string) => string;
+const TEXT = /\.(json|jsonl|md|txt|log)$/;
 const readJson = <T>(f: string | undefined): T | undefined => { if (!f) return undefined; try { return JSON.parse(readFileSync(f, 'utf8')) as T; } catch { return undefined; } };
 /** The plain files, with plain names, of a folder with no link on its way from `base`. */
 const plainFiles = (base: string, ...parts: string[]) => {
@@ -43,7 +48,7 @@ const eventsOf = (text: string, slug: string) => {
  * Keeps a passed flow of a run as the flow's shared evidence, unless a newer one is already there.
  * Called when a run ends, and again when a screen's video reaches a finished run.
  */
-export function shareEvidence(ws: Workspace, id: string, slug: string): boolean {
+export function shareEvidence(ws: Workspace, id: string, slug: string, mask: EvidenceMask): boolean {
   if (!NAME.test(id) || !NAME.test(slug)) return false;
   const runDir = join(runsOf(ws), id);
   const run = readJson<Record<string, any>>(join(runDir, 'run.json'));
@@ -59,12 +64,23 @@ export function shareEvidence(ws: Workspace, id: string, slug: string): boolean 
   const tmp = join(evidenceDir(ws), `.${slug}.tmp`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(join(tmp, 'flows', slug), { recursive: true });
-  for (const f of plainFiles(runsOf(ws), id, 'flows', slug)) copyFileSync(f, join(tmp, 'flows', slug, basename(f)));
+  // The same run shared again (a screen's video came after it): its text stays as it was masked then, with the values
+  // its env had.
+  const again = there?.run.origin === id && there.run.startedAt === String(run.startedAt);
+  const put = (text: string, ...to: string[]) => {
+    const name = to.at(-1)!;
+    const kept = again && plainFiles(ws.root, 'evidence', slug, ...to.slice(0, -1)).find((f) => basename(f) === name);
+    writeFileSync(join(tmp, ...to), kept ? readFileSync(kept, 'utf8') : mask(name, text));
+  };
+  for (const f of plainFiles(runsOf(ws), id, 'flows', slug)) {
+    if (TEXT.test(f)) put(readFileSync(f, 'utf8'), 'flows', slug, basename(f));
+    else if (!f.endsWith('.zip')) copyFileSync(f, join(tmp, 'flows', slug, basename(f)));
+  }
   const events = plainFiles(runsOf(ws), id, 'out').find((f) => basename(f) === 'events.jsonl');
-  if (events) { mkdirSync(join(tmp, 'out')); writeFileSync(join(tmp, 'out', 'events.jsonl'), eventsOf(readFileSync(events, 'utf8'), slug)); }
+  if (events) { mkdirSync(join(tmp, 'out')); put(eventsOf(readFileSync(events, 'utf8'), slug), 'out', 'events.jsonl'); }
   const { pid: _pid, results: _r, flows: _f, id: _id, ...rest } = run;
   const shared: Shared = { run: { ...rest, origin: id, flows: [slug], results: { [slug]: result }, status: 'passed', startedAt: String(run.startedAt) }, index: { ...index, run: undefined } };
-  writeFileSync(join(tmp, 'evidence.json'), JSON.stringify(shared, null, 2) + '\n');
+  writeFileSync(join(tmp, 'evidence.json'), mask('evidence.json', JSON.stringify(shared, null, 2)) + '\n');
   rmSync(dest, { recursive: true, force: true });
   renameSync(tmp, dest);
   remember(ws, keyOf(slug, run.startedAt), id);

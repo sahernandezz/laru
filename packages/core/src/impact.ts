@@ -26,14 +26,14 @@ export interface Change { repo: string; path: string; status: 'M' | 'A' | 'D' | 
  * folder's, between the tree the map read and its tree now.
  */
 export async function changesFromWorktrees(ws: Workspace, repos?: string[]): Promise<Change[]> {
-  const out: Change[] = [];
-  for (const r of ws.repos) {
-    if (repos && !repos.includes(r.name)) continue;
+  // every project at once (each is its own git processes), in the workspace's order
+  return (await Promise.all(ws.repos.filter((r) => !repos || repos.includes(r.name)).map(async (r) => {
+    const out: Change[] = [];
     const checkout = ws.checkouts[r.name];
     const ex = loadExtraction(ws, r.name);
-    if (!checkout || !existsSync(checkout) || !ex) continue;
+    if (!checkout || !existsSync(checkout) || !ex) return out;
     let diff: string, untracked = '';
-    if (r.source === 'folder') diff = await git(checkout, ['diff-tree', '-r', '--name-status', '--no-renames', ex.commit, await treeNow(ws, r.name)], gitOf(ws, r.name).env).catch(() => '');
+    if (r.source === 'folder') { const now = await treeNow(ws, r.name); diff = now === ex.commit ? '' : await git(checkout, ['diff-tree', '-r', '--name-status', '--no-renames', ex.commit, now], gitOf(ws, r.name).env).catch(() => ''); }
     else {
       diff = await git(checkout, ['diff', '--name-status', '--no-renames', ex.commit]).catch(() => '');
       untracked = await git(checkout, ['ls-files', '-o', '--exclude-standard']).catch(() => '');
@@ -47,8 +47,8 @@ export async function changesFromWorktrees(ws: Workspace, repos?: string[]): Pro
       const content = status !== 'D' && existsSync(abs) && statSync(abs).size < 1_000_000 ? readFileSync(abs, 'utf8') : undefined;
       out.push({ repo: r.name, path, status, content });
     }
-  }
-  return out;
+    return out;
+  }))).flat();
 }
 
 export interface Impact {
@@ -126,9 +126,9 @@ export function impact(ws: Workspace, g: Graph, k: Knowledge, changes: Change[],
   const owners = k.pieces.filter((p) => p.type === 'module' || p.type === 'service');
   for (const c of changes.filter((x) => x.content !== undefined)) {
     const rulers = new Set<Loaded>();
-    for (const o of owners) if ((o.anchors ?? []).some((a) => anchorCovers(resolve, a, c.repo, c.path))) for (const cv of conventionsFor(k, o)) rulers.add(cv);
+    for (const o of owners) if ((o.anchors ?? []).some((a) => anchorCovers(a, c.repo, c.path))) for (const cv of conventionsFor(k, o)) rulers.add(cv);
     // and a convention anchored to the file itself, as the edit hook reads it
-    for (const cv of k.pieces) if (cv.type === 'convention' && (cv.anchors ?? []).some((a) => anchorCovers(resolve, a, c.repo, c.path))) rulers.add(cv);
+    for (const cv of k.pieces) if (cv.type === 'convention' && (cv.anchors ?? []).some((a) => anchorCovers(a, c.repo, c.path))) rulers.add(cv);
     for (const cv of rulers) for (const rule of (cv.fields.check as string[] | undefined) ?? []) {
       const m = /^(forbid|require):\s*(.+)$/.exec(rule);
       if (!m) continue;

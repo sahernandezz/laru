@@ -10,7 +10,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 export interface Masker {
-  /** false: masking is off on this machine (`mask: true` in ~/.laru/config.yaml turns it on), and every method gives back what it got */
+  /** false: masking is off on this machine (`mask: true` in ~/.laru/config.yaml turns it on) and this is a local view: every method gives back what it got */
   on: boolean;
   /** free text: known values (raw, base64, base64url, also inside percent, JSON and HTML escapes, however nested) and secret patterns */
   text(s: string): string;
@@ -187,8 +187,11 @@ export const PLAIN: Masker = {
   headers: (h) => Object.fromEntries(Object.entries(h).flatMap(([k, v]) => (v === undefined ? [] : [[k, Array.isArray(v) ? v.join(', ') : v]]))),
 };
 
-/** The masker of a `mask.json`: its values with its key, or PLAIN when it says not to mask. */
-export const maskerOf = (f: MaskFile, extra: string[] = [], o: { short?: string[] } = {}): Masker => (f.mask ? createMasker([...f.values, ...extra], f.key, o) : PLAIN);
+/**
+ * The masker of a `mask.json`: its values with its key, or PLAIN when it says not to mask. `always`: masked whatever it
+ * says, for what leaves the machine (shared evidence, a mock's recordings, the MCP's answers).
+ */
+export const maskerOf = (f: MaskFile, extra: string[] = [], o: { short?: string[]; always?: boolean } = {}): Masker => (f.mask || o.always ? createMasker([...f.values, ...extra], f.key, o) : PLAIN);
 
 export function createMasker(known: string[], key?: string, o: { short?: string[] } = {}): Masker {
   const mark = (v: string) => '…' + (key ? createHmac('sha256', key) : createHash('sha256')).update(v).digest('base64url').slice(0, 4);

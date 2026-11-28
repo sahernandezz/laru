@@ -274,7 +274,7 @@ test('every stop of 42 «limpio» has an address that leads back to it', () => {
 });
 
 test('a hop’s logs are its actor’s within its own span: the consumer’s lines a few ms later stay out', () => {
-  const at = (t: number, service: string, line: string): LogLine => ({ id: String(t), t, service, level: 'INFO', line });
+  const at = (t: number, service: string, line: string): LogLine => ({ id: String(t), t, service, level: 'info', line });
   const logs = [at(1680, 'file-service', 'antes'), at(1698, 'file-service', '[cat-handler-501] upload'), at(1701, 'file-service', '[cat-handler-501] stored'), at(1699, 'api-gateway', 'Forwarding POST'),
     at(1721, 'file-service', '[kafka-1] consumer'), at(1729, 'file-service', '[kafka-1] moved')];
   const fwd = ex('fwd', 'api-gateway', 'file-service', 1689, 1701, { method: 'POST' });

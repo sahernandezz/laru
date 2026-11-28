@@ -1,7 +1,11 @@
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { browseSql, ident, parseCsv, updateSql } from '../src/db.ts';
+import { browseSql, ensureReader, ident, parseCsv, query, rows, updateSql, type Store } from '../src/db.ts';
 import { connection, emitted, isMongo, script } from '../src/explore/mongo.ts';
 
 test('psql CSV: quotes, commas and newlines inside a value, NULL apart from the empty string', () => {
@@ -93,4 +97,54 @@ test('the shell line names the shell the image has: the legacy mongo before 6.0,
   assert.equal(at('5.0.31'), 'docker exec -it abcdef012345 mongo -u admin --authenticationDatabase admin');
   assert.equal(at('7.0.45'), 'docker exec -it abcdef012345 mongosh -u admin --authenticationDatabase admin');
   assert.equal(at(), 'docker exec -it abcdef012345 mongosh -u admin --authenticationDatabase admin');
+});
+
+test('a read never leaves the read-only identity: no psql command, MySQL as ks_reader without its client commands, made again when it is missing', async (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'ks-fake-docker-'));
+  const log = join(bin, 'log'), script = join(bin, 'script.sh'), denied = join(bin, 'denied');
+  // `docker exec`: the SQL a client is given comes on stdin; the reader is refused once when `denied` exists
+  writeFileSync(join(bin, 'docker'), `#!/bin/sh
+printf '%s\\n' "$*" >> "${log}"
+case "$*" in
+  *"CREATE USER"*) printf '%s' "$6" > "${script}"; exit 0 ;;
+  *ks_reader*) if [ -f "${denied}" ]; then rm "${denied}"; echo "ERROR 1045 (28000): Access denied for user 'ks_reader'@'localhost' (using password: YES)" >&2; exit 1; fi ;;
+esac
+case "$*" in *psql*|*"mysql -B"*) cat >> "${log}"; printf 'x\\n1\\n' ;; esac
+`);
+  chmodSync(join(bin, 'docker'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => { process.env.PATH = path; });
+  const said = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
+  const pg: Store = { service: 'db', kind: 'postgres', container: 'c1', user: 'app', db: 'app', port: 5432, image: 'postgres:16' };
+  const my: Store = { ...pg, kind: 'mysql', container: 'c2', user: 'root', db: 'shop', port: 3306, image: 'mysql:8.4' };
+
+  for (const sql of ['\\c - postgres', 'SELECT 1;\n\\! id', '\\gexec']) await assert.rejects(query(pg, sql), /backslash commands/);
+  assert.equal(said(), '', 'nothing reached psql');
+  await rows(pg, { schema: 'public', table: 't', filters: [{ column: 'c', op: '=', value: 'a\\b' }] });
+  assert.match(said(), /-U ks_reader/);
+  assert.ok(said().includes("E'a\\\\b'"), 'a bound value carries its backslash inside its string, where it is data');
+  await query(pg, 'DELETE FROM t', { write: true });
+  assert.match(said(), /-U app/, 'a write goes as the owner');
+
+  writeFileSync(log, '');
+  await query(my, 'SELECT 1');
+  assert.match(said(), /cat \/tmp\/ks_reader\.pw.*--binary-mode -u ks_reader/);
+  assert.ok(!/-u root/.test(said()), 'MySQL reads no longer as root');
+  await query(my, 'DELETE FROM t', { write: true });
+  assert.match(said(), /-u root/);
+
+  // the user is missing (an env up before this Laru): it is made and the read asked again, once
+  writeFileSync(denied, '');
+  writeFileSync(log, '');
+  assert.deepEqual((await query(my, 'SELECT 1')).rows, [['1']]);
+  const made = readFileSync(script, 'utf8');
+  assert.match(made, /CREATE USER IF NOT EXISTS 'ks_reader'@'localhost'/);
+  assert.match(made, /GRANT SELECT, SHOW VIEW ON \*\.\* TO 'ks_reader'@'localhost'/);
+  assert.ok(!/GRANT (ALL|INSERT|UPDATE|DELETE)/.test(made));
+  execFileSync('sh', ['-n', script]);
+
+  writeFileSync(log, '');
+  await ensureReader(pg);
+  assert.match(said(), /ALTER ROLE ks_reader SET default_transaction_read_only = on/);
 });

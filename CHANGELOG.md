@@ -6,9 +6,58 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+## [0.1.0-beta.24] - 2026-11-27
+
+### Añadido
+
+- **Un estándar de calidad escrito, con su comando detrás de cada regla.** `CONSTRAINTS.md` dice qué significa «listo para entregar» en el código de Laru: el mínimo que siempre bloquea (sin supresiones nuevas, sin trabajo a medias, sin tests saltados sin motivo, sin secretos ni datos de clientes reales), las reglas con números y las cifras de hoy como suelo, que ningún cambio puede empeorar. Lint, formato, cobertura, seguridad y arquitectura avisan hasta el 2026-12-11 y bloquean desde entonces.
+- **Lint, formato y arquitectura, con lo de hoy congelado.** `pnpm lint` (ESLint con typescript-eslint con tipos y las reglas de hooks de React en la web), `pnpm format:check` y `pnpm format:changed` (Prettier, ancho 120) y `pnpm arch` (dependency-cruiser con las capas de `CONSTRAINTS.md`). Lo que ya fallaba queda en `eslint-suppressions.json` y `.dependency-cruiser-known-violations.json`, y solo puede bajar. Las herramientas viven en `tools/quality`, con su propio TypeScript 5, porque el 7 de la raíz no trae la API que necesitan.
+- **Las etapas `check:fast`, `check:task` y `check:full`.** `pnpm floor` comprueba el mínimo sobre el diff contra `origin/main`; `check:task` corre solo los tests que alcanzan el cambio y pide el 90 % de sus líneas nuevas cubiertas; `pnpm test:coverage` falla si la cobertura baja de 91,3 % de líneas, 83,9 % de ramas y 81,4 % de funciones, y `scripts/coverage-all.ts` mide la cobertura real, contando los ficheros que ningún test carga (hoy 67,1 % en total y 35,1 % en la web).
+- **Integración continua en GitHub Actions.** Cada pull request y cada push a `main` pasan el mínimo, los tipos, el lint, el formato de lo cambiado, la arquitectura, la suite con cobertura, `pnpm audit`, gitleaks, Semgrep y osv-scanner. Cada noche corren los tests con Docker real, y los domingos los pesados (SQL Server y Oracle).
+- **Una guía para desarrollar Laru.** `CONTRIBUTING.md` explica cómo preparar el entorno, ejecutar Laru desde el código, correr cada etapa del estándar, escribir pruebas, el CHANGELOG y los commits. `docs/architecture.md` cuenta qué hace cada paquete, qué corre en tu máquina, en Docker y en el navegador, y el recorrido de un `laru up` y un `laru test`; `docs/adr/` recoge las cinco decisiones que dan forma al código.
+- **Un benchmark de escala, en la CI.** `pnpm bench:scale` genera un workspace sintético a 1×, 10× y 40× (unas 2.000 piezas y 10.000 archivos a 40×) y mide en un proceso nuevo los ganchos, `context`, `docs tree`, `check` y `map`; con `--check` falla cuando una operación tarda a 40× más veces su tiempo a 1× que su presupuesto. Corre en cada pull request (job `scale`).
+
 ### Quitado
 
 - **La lectura de la rama de un ticket y el worktree de cada ticket.** El «Código» de una pieza vuelve a comparar la copia enlazada de cada proyecto, como antes de 0.1.0-beta.23: ya no busca una rama por la clave de ticket del título o del id, ni por `branch` en su meta. Se quitan `code_worktree` (MCP), `laru docs worktree`, la opción `--piece` de `impact` y `tests run`, y lo que la guía del agente y los ganchos decían de esos worktrees.
+
+### Cambiado
+
+- **La historia grabada de un flujo se mueve como una persona, con un cursor que se ve en el vídeo.** Antes el ratón saltaba al instante a cada botón y los campos se llenaban de golpe; la pausa de `storyPaceMs` solo llegaba después de cada acción. Ahora:
+  - Una flecha sigue al ratón de la página y deja un anillo en cada clic. Antes de un clic, un doble clic, un toque, un hover, marcar una casilla o elegir una opción, se desliza en una curva suave hasta el centro de lo que va a tocar.
+  - Lo que el flujo rellena se escribe tecla a tecla, unos 70 ms por tecla, sobre lo que ya hubiera en el campo. Las fechas, los números, los campos deshabilitados y los textos de más de 120 caracteres siguen rellenándose de una vez. Lo que dejan las teclas es lo que la historia se queda, como le pasaría a una persona: un campo que se come un carácter al escribir (una coma, un espacio) se ve en el flujo, en vez de taparlo un relleno de golpe.
+  - En la traza, esos rellenos aparecen como «escribe», igual que antes. Un fallo sigue señalando la línea del spec, así que un `// app:` se sigue reconociendo.
+  - Solo cambian las historias grabadas: los casos y la preparación de los escenarios van a velocidad de máquina, y `storyPaceMs: 0` lo apaga todo.
+  - El reproductor de un run empieza a 1×, en vez de a 0,25×: la historia ya va al ritmo de una persona. Las demás velocidades siguen a un clic. «Seguimiento» se queda así 1,5 s en cada mensaje, en vez de 6 s; a 0,25× vuelve a quedarse 6 s.
+  - `laru check` avisa (`flow-e2e-wait`) de un `delay` puesto a una tecla o a un clic para parecer humano: la historia ya lleva ese ritmo, y el aviso dice que se rellene o se pulse sin él.
+
+- **Un botón que espera al servicio lo dice, y no acepta un segundo clic.** Antes, una acción lenta (releer el código, unir los vídeos, correr flujos, levantar un entorno) no daba señal en muchos botones, y cada clic de más la pedía otra vez. Ahora el botón de cualquier pantalla gira su icono mientras espera, una barra fina lo dice arriba aunque el botón ya no esté (un diálogo que se cerró al confirmar), y los clics repetidos no llegan al servicio. Descargar un vídeo avisa de que empezó.
+
+- **Los ganchos del agente ya no se frenan con el tamaño de la documentación.** A 40×, el de cada comando de shell baja de 0,53 a 0,23 s, lo mismo que a 1×, y el de cada edición de 0,55 a 0,40 s.
+  - El acuerdo de trabajo se lee de sus propios ficheros (`docs/agreements/` y el de la persona), sin cargar el resto de la documentación.
+  - Saber qué piezas describen un fichero ya no recorre la lista de ficheros del proyecto por cada ancla: se decide con el ancla sola, igual que antes.
+- **`laru check` y `laru docs tree` tienen un tamaño fijo, sea cual sea el workspace.** `check` muestra los primeros 50 avisos (errores primero), cuenta los que deja fuera por tipo y nombra 10 piezas desactualizadas; `--all` lo imprime todo y `--json` sigue dándolo entero. La herramienta `check` del MCP devuelve ese mismo resumen, en vez de todo el resultado (1 MB a 40×). `docs tree` se corta a 2.000 tokens y dice cuántos contenedores quedan; `--budget` da más.
+- **Laru recuerda lo que ya leyó y comprobó, y solo vuelve a hacer lo que cambió.** Guarda en `.laru/index/` (que git ignora) cada pieza ya leída, lo que `check` encontró en cada pieza y en cada spec, y el resultado de cada convención. Cada cosa lleva la huella de lo que la produjo: el fichero, los ids que puede nombrar, el código de sus anclas, los flujos y los ficheros de apoyo que alcanza, el correo de su última ejecución y el propio código de Laru. Si algo de eso cambia, se calcula otra vez.
+  - En un workspace de unas 2.000 piezas y 40 proyectos, `laru check` sin cambios baja de 4,5 a 0,7 s, el gancho de cada edición de 0,51 a 0,35 s, y `laru start` de 0,84 a 0,52 s. La primera vez, o después de actualizar Laru, sigue tardando lo de antes.
+  - Las convenciones de un mismo proyecto leen su código con un solo proceso de git, en vez de uno por convención: era la mayor parte de lo que tardaba `check`.
+  - El texto de cada pieza se lee del disco solo cuando algo lo pide.
+- **Los ganchos del agente preguntan al servicio de Laru y responden en unos 45 ms, sea cual sea el tamaño del workspace.** `laru hook` ya no carga Laru entero: lee la dirección del servicio en `~/.laru/daemon.json` y su cookie en `~/.laru/session`, y le pregunta. El servicio guarda en memoria la documentación de cada workspace y la vuelve a leer cuando un `fs.watch` sobre `docs/` avisa de un cambio, o cuando cambia tu acuerdo de trabajo.
+  - En un workspace de unas 2.000 piezas, cada gancho pasa de 0,30–0,37 s a 45–56 ms en el p95, lo mismo que con 50 piezas.
+  - Sin servicio, con uno de otra versión, o si tarda más de medio segundo, el gancho hace lo de siempre en local: no se pierde nada.
+  - El servicio que ya tengas en marcha no tiene esta ruta: reinícialo (cuando no haya ninguna ejecución ni sesión abierta) para estrenarla.
+- **Un proyecto de carpeta que no cambió no se vuelve a leer.** Laru pregunta a git qué ficheros cuenta (con sus propias reglas de `.gitignore`) y mira su tamaño, sus fechas y su modo: si son los del último escaneo y el mapa guarda ese árbol, no lo hashea otra vez, y un cambio de contenido, de fechas, de permisos, un fichero nuevo o uno que se ignora ahora sí se ve. La copia en `projects/` solo se reescribe cuando su árbol cambió o alguien la tocó, y el impacto de las copias de trabajo lee todos los proyectos a la vez.
+  - Con 40 proyectos de carpeta, `laru map` sin cambios baja de 5,7–7,7 s a 0,8 s, y la portada de la interfaz deja de esperar 4 s a que se calcule el impacto (ahora 0,7 s).
+
+### Corregido
+
+- **El formulario de una pieza ya no llama a un hook después de salir antes de tiempo** (`PieceForm`): React exige el mismo orden de hooks en cada render, y ese orden cambiaba cuando la forma de la pieza aún no estaba. Además, los tipos cubren ahora los tests de la web, que escondían un error, y activan `noImplicitReturns`, `noImplicitOverride` y el resto de comprobaciones estrictas.
+
+### Seguridad
+
+- **Lo que sale de tu máquina va siempre enmascarado, aunque tengas `mask: false`.** La evidencia que compartes por git (`evidence/`), las grabaciones de los mocks y las respuestas del MCP al agente ya no llevan valores del vault, cabeceras ni campos con nombre de secreto, ni credenciales con forma conocida, y el `trace.zip` de Playwright ya no se comparte. En tu pantalla sigues viendo lo que pasó, tal cual. `SECURITY.md` y el README decían que ya era así.
+- **`db_query` es de solo lectura de verdad.** En Postgres rechaza los comandos de `psql` (`\c`, `\!`) y el rol `ks_reader` empieza cada transacción en solo lectura; en MySQL lee con un usuario que solo tiene `SELECT`, en vez de como root, y sin los comandos propios del cliente.
+- **La interfaz solo ejecuta su propio código.** El servicio la sirve con una Content Security Policy: un script colado en lo que muestra (una pieza, una traza, un correo) no se ejecuta.
+- **Tus datos locales, solo para tu usuario.** El tráfico y el correo de cada entorno y la autoridad de certificados local se guardan con permisos `0700`/`0600`. El servicio rechaza peticiones de más de 10 MB y ya no se le puede usar para redirigir a otra web.
 
 ## [0.1.0-beta.23] - 2026-11-23
 
@@ -690,7 +739,8 @@ Primera beta pública.
   - `CLAUDE.md` y `AGENTS.md` generados.
   - Hooks para Claude Code.
 
-[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.23...HEAD
+[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.24...HEAD
+[0.1.0-beta.24]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.23...v0.1.0-beta.24
 [0.1.0-beta.23]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.22...v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.21...v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.20...v0.1.0-beta.21

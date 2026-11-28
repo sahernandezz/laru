@@ -7,6 +7,7 @@ import type { Mounted, Fidelity, Applied, Scenario, ScenarioState, Shown, Addres
 import type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace } from '@laru/trace';
 import { tr } from './lib/i18n.ts';
 import { fromService } from './lib/service-es.ts';
+import { pendingOn } from './lib/pending.ts';
 type S3Entry = storage.S3Entry;
 
 export type { Impact, TopicContract, Fact, Finding, FindingType, Issue, MapNode, PieceType, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult };
@@ -110,13 +111,15 @@ export class ApiError extends Error {
 
 /** GETs on their way: views that ask for the same thing at once (a page has several that read /api/envs) share one. */
 const inflight = new Map<string, Promise<unknown>>();
+/** The button whose click asked shows it is waiting and takes no second click until the service answers (lib/pending.ts). */
+const track = pendingOn(document);
 
 export function api<T>(asked: string, init?: { method?: 'GET' | 'POST'; body?: unknown }): Promise<T> {
   const path = withRun(asked);
-  if (init?.method === 'POST') return request<T>(path, init);
+  if (init?.method === 'POST') return track(request<T>(path, init));
   const p = inflight.get(path) ?? request<T>(path).finally(() => inflight.delete(path));
   inflight.set(path, p);
-  return p as Promise<T>;
+  return track(p as Promise<T>);
 }
 
 /**

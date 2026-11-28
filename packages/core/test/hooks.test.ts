@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addRepo, initWorkspace, knowledgeWrite, loadGraph, postEdit, preBash, preEdit, refreshMap, stopCheck } from '../src/index.ts';
+import { addRepo, initWorkspace, knowledgeWrite, loadAgreement, loadGraph, loadKnowledge, postEdit, preBash, preEdit, refreshMap, stopCheck } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('edit hooks: the conventions once per session and file, a block on a broken rule, silence elsewhere', async () => {
@@ -69,6 +69,7 @@ test('the working agreement and the docs: refused before the edit or the command
   const agr = w({ type: 'agreement', in: 'app:comercio', title: 'Tickets', summary: 'Tickets del sprint, una rama por ticket.', fields: { purpose: 'Desarrollar tickets.', protected: ['main', 'release/*'], never: ['cmd: git push --force', 'Tocar producción'], confirm: ['cmd: ^git push'] } });
   // each person's, out of git: in the state folder; only CLAUDE.local.md (ignored too) points at the file, the shared files say where it lives
   assert.equal(agr.path, join('.laru', 'agreement.md'));
+  assert.deepEqual(loadAgreement(ws), loadKnowledge(ws).pieces.find((p) => p.type === 'agreement'), 'read alone, it is the piece the whole documentation gives');
   assert.match(readFileSync(join(ws.root, '.gitignore'), 'utf8'), /^\.laru\/$/m);
   assert.match(readFileSync(join(ws.root, '.gitignore'), 'utf8'), /^CLAUDE\.local\.md$/m);
   assert.match(readFileSync(join(ws.root, 'CLAUDE.local.md'), 'utf8'), /@\.laru\/agreement\.md/);

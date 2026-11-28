@@ -4,6 +4,7 @@
  * renamed in flow.md and not in the spec is drift) and the spec inside Laru's e2e standard (`guide:flujos-e2e`):
  * the story is what a person does on screen, the API only prepares what another flow proves there.
  */
+import { statKey } from './cache.ts';
 import { parseScreen } from './limit.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -165,6 +166,8 @@ export function specSteps(src: string): string[] {
 const VISIBLE = /\.\s*(?:toBeVisible|toBeHidden|toHaveText|toContainText|toHaveValues?|toHaveCount|toBeChecked|toBeDisabled|toBeEnabled|toBeEditable|toBeEmpty|toBeFocused|toBeInViewport|toBeAttached|toHaveAttribute|toHaveClass|toHaveCSS|toHaveId|toHaveURL|toHaveTitle|toHaveAccessible(?:Name|Description)|toHaveRole|toHaveScreenshot|toMatchAriaSnapshot)\s*\(/g;
 const FORM = /\.\s*(?:fill|pressSequentially|selectOption|setInputFiles|setFiles|check|uncheck)\s*\(|\.keyboard\s*\.\s*(?:type|insertText)\s*\(/g;
 const WAIT = /\.\s*waitForTimeout\s*\(|(?<![\w$.])(?:setTimeout|sleep)\s*\(/g;
+// A pause put on a key or a click to look like a person: the recorded story already keeps a person's pace (storyPaceMs).
+const PACED = /\.\s*(?:pressSequentially|type|press|click|dblclick)\s*\([^;]*?\bdelay\s*:/g;
 // What acts underneath the screen: a service reached without it (the api fixture, fetch, a request context) or a
 // session the script sets itself (an injected script, cookies, storage, headers, a context's storageState,
 // extraHTTPHeaders or httpCredentials, written in full or as a shorthand).
@@ -699,6 +702,7 @@ export function lintSpec(src: string, p: Pick<Loaded, 'id' | 'fields'> & { meta?
     if (open.length) add(at, 'flow-e2e-validation', `the story fills a form through ${n}() and no validation step tests it: give this flow a validation step that fills it last with the function that fills it (not one that fills it on the way, like a sign-in that waits for the next page), or name in «Validaciones en» a flow whose validation step does`);
   }
   for (const i of positions(code, WAIT)) add(i, 'flow-e2e-wait', 'a fixed wait: wait for what the person sees (await expect(…).toBeVisible())');
+  for (const i of positions(code, PACED)) add(i, 'flow-e2e-wait', 'a delay on a key or a click: the recorded story keeps a person\'s pace by itself (its cursor glides and its fills are typed key by key, storyPaceMs); fill or click with no delay');
   for (const i of fake) if (!fns.some((f) => i >= f.open && i < f.end)) add(i, 'flow-e2e-fake', 'a mocked route, a synthetic event or the page changed by a script: the flow runs against the real services and the person changes the page');
   for (const i of positions(code, HIDDEN)) add(i, 'flow-e2e-hidden', 'a test skipped, left as fixme, expected to fail or hidden by an only: it runs; a deviation of the app is an expect.soft on what it should do, with // app:');
   for (const s of sw.spots) if (checks.some((i) => within(i, s.covers))) add(s.at, 'flow-e2e-hidden', 'a check whose failure is swallowed (a .catch or a two-argument .then on it, Promise.allSettled, any or race around it, a try whose catch does not always throw again, or a helper that does that to what it is handed) checks nothing: let it fail; a deviation of the app is an expect.soft on what it should do, with // app:');
@@ -753,16 +757,25 @@ export function holdsValidations(src: string, f: Pick<Loaded, 'id' | 'fields'>, 
   return new Set(validatedForms(code, fills, callsOf(src, code, 'step').filter((t) => inside(t, story)), f));
 }
 
-/** How many mail or SMS the flow's app sent in its last run (the story's, from `runs/index.jsonl`); 0 when it has none or was never run. */
-function messagesOf(ws: Workspace, slug: string): number {
+const sentBy = new Map<string, { at: string; sent: Map<string, number> }>();
+/**
+ * How many mail or SMS the flow's app sent in its last run (the story's, from `runs/index.jsonl`); 0 when it has none or
+ * was never run. The index is read once per process while it does not change, not once per flow.
+ */
+export function messagesOf(ws: Workspace, slug: string): number {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
   if (!existsSync(f)) return 0;
-  let n = 0;
-  for (const l of readFileSync(f, 'utf8').split('\n')) {
-    if (!l.includes(`"flow":"${slug}"`)) continue;
-    try { const r = JSON.parse(l) as { flow: string; status: string; msg?: number }; if (r.flow === slug && r.status !== 'error') n = r.msg ?? 0; } catch { /* a line cut by a crash */ }
+  const at = statKey(f);
+  let hit = sentBy.get(f);
+  if (hit?.at !== at) {
+    const sent = new Map<string, number>();
+    for (const l of readFileSync(f, 'utf8').split('\n')) {
+      if (!l.includes('"flow":')) continue;
+      try { const r = JSON.parse(l) as { flow: string; status: string; msg?: number }; if (r.status !== 'error') sent.set(r.flow, r.msg ?? 0); } catch { /* a line cut by a crash */ }
+    }
+    sentBy.set(f, (hit = { at, sent }));
   }
-  return n;
+  return hit.sent.get(slug) ?? 0;
 }
 
 /** Both directions: a Pasos row with no step, and a step with no Pasos row; the order counts too. Then the standard. */

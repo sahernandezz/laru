@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addRepo, checkWorkspace, coverage, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece,
+  addRepo, checkDigest, checkWorkspace, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece,
   E2E_GUIDE, E2E_RULES, PIECE_TYPES, documentNote, refreshMap, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
 } from '../src/index.ts';
 import { EXAMPLE_ES } from '../src/knowledge/standard-es.ts';
@@ -226,6 +226,25 @@ test('the documentation model over a real workspace', async (t) => {
     const item = sheetNote(ws, loadKnowledge(ws), now, loadKnowledge(ws).byId.get('svc:billing-api')!).items.find((i) => i.key === 'endpoint-contracts');
     assert.deepEqual([item?.ok, item?.params?.missing, item?.params?.endpoints], [false, 1, 2]);
   });
+});
+
+test('check and the docs tree keep their size whatever the workspace: errors first, and what was left out counted', () => {
+  const issue = (level: 'error' | 'warning', key: string) => ({ level, key, at: 'x', message: 'm', path: 'p', block: 'structure' as const });
+  const r = { pieces: 3, stale: ['a', 'b', 'c'], issues: [issue('warning', 'required'), issue('warning', 'required'), issue('error', 'broken'), issue('warning', 'stale')] };
+  const d = checkDigest(r, 2);
+  assert.deepEqual(d.issues.map((i) => i.key), ['broken', 'required'], 'errors first, then in order');
+  assert.deepEqual([d.errors, d.warnings, d.stale], [1, 3, ['a', 'b']]);
+  assert.deepEqual(d.omitted, { issues: 2, kinds: { required: 1, stale: 1 }, stale: 1, whole: 'laru check --json' });
+  assert.equal(checkDigest(r).omitted, undefined, 'nothing left out, nothing said');
+
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'comercio', title: 'Comercio' });
+  assert.ok(knowledgeWrite(ws, { type: 'application', title: 'Comercio', kind: 'product', status: 'active', summary: 'Tienda.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] } }).ok);
+  for (const m of ['pagos', 'envios', 'cuentas']) assert.ok(knowledgeWrite(ws, { type: 'module', id: `mod:${m}`, in: 'app:comercio', title: m, summary: 'Una parte de la tienda.', kind: 'area', fields: { purpose: 'Vender.' } }).ok);
+  const whole = docsTree(ws, null).split('\n'), cut = docsTree(ws, null, 40).split('\n');
+  assert.equal(whole.length, 5, 'the marks, the application and its three modules');
+  assert.ok(cut.length < whole.length);
+  assert.match(cut.at(-1)!, new RegExp(`^… ${whole.length - cut.length + 1} more containers: \`laru docs tree --budget 160\``));
 });
 
 test('a flow\'s timeout is a duration: a bad one is an error that names the field', () => {

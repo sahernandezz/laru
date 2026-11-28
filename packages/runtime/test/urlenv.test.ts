@@ -12,10 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initWorkspace, knowledgeWrite, WorkspaceError, type Workspace } from '@laru/core';
-import { createMasker, hitOf as serviceHitOf, PLAIN } from '@laru/trace';
-import { hitOf as runnerHitOf } from '../../trace/src/flow.ts';
+import { consoleLevel as serviceConsoleLevel, createMasker, hitOf as serviceHitOf, PLAIN } from '@laru/trace';
+import { consoleLevel as runnerConsoleLevel, hitOf as runnerHitOf } from '../../trace/src/flow.ts';
 import { baseUrl, down, EnvError, envUrl, hitRecord, isAppUrl, listFlows, loadEnvSpec, readTrace, runFlows, runnerArgs, runSessionBrowser, runTraces, sessionBrowser, startSession, status, stopSession, up, workspaceKey } from '../src/index.ts';
-import { dockerUp, guard } from './guard.ts';
+import { guard, noHostLoopback } from './guard.ts';
 
 const listen = (s: Server) => new Promise<number>((done) => s.listen(0, '127.0.0.1', () => done((s.address() as { port: number }).port)));
 function workspace(envs: Record<string, string>): Workspace {
@@ -92,6 +92,10 @@ test('the runner\'s browser keeps a request exactly as the session\'s does: one 
     if (a?.error) { a.t1 = 0; b!.t1 = 0; } // a failed request ends now
     assert.deepEqual(b, a);
   }
+});
+
+test('the runner\'s browser gives a console message the level the session\'s gives: the other copy of flow.ts (CONSTRAINTS.md, E2)', () => {
+  for (const t of ['error', 'pageerror', 'warning', 'debug', 'trace', 'log', 'info', 'dir', 'table', '']) assert.equal(runnerConsoleLevel(t), serviceConsoleLevel(t), t);
 });
 
 test('the session browser of an env by URL opens only the app\'s own addresses', () => {
@@ -186,7 +190,7 @@ const SHOP = (q: import('node:http').IncomingMessage, r: import('node:http').Ser
     };</script></body></html>`);
 };
 
-test('a run on an env by URL plays in a runner that reaches this Mac\'s localhost as it is, and its trace is what the browser asked and said', { skip: !dockerUp && 'Docker is not running', timeout: 300_000 }, async (t) => {
+test('a run on an env by URL plays in a runner that reaches this Mac\'s localhost as it is, and its trace is what the browser asked and said', { skip: noHostLoopback, timeout: 300_000 }, async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'laru-urlenv-home-'));
   process.env.LARU_HOME = home;
   writeFileSync(join(home, 'config.yaml'), 'maxEnvs: 9\n');

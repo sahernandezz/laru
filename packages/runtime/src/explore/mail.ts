@@ -18,10 +18,13 @@ import { FRAME_HEADERS, framePage, sanitizeHtml } from './html.ts';
 
 export const mailDir = (ws: Workspace, env: string) => join(envDir(ws, env), 'tap', 'mail');
 
-/** The mailbox is the one place a code or a link with a token shows: it is masked with the vault's values only, not with what the sinks learned. */
-const vault = (ws: Workspace, env: string): Masker => {
+/**
+ * The mailbox is the one place a code or a link with a token shows: it is masked with the vault's values only, not with
+ * what the sinks learned. `always`: whatever `mask` says, for what leaves the machine (the MCP's answers).
+ */
+export const vault = (ws: Workspace, env: string, o: { always?: boolean } = {}): Masker => {
   const f = join(envDir(ws, env), 'tap', 'mask.json');
-  try { return maskerOf(readMaskFile(f)); } catch { return createMasker([]); }
+  try { return maskerOf(readMaskFile(f), [], o); } catch { return createMasker([]); }
 };
 
 interface Line { id: string; kind: string; t: number; [k: string]: any }

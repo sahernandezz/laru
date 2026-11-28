@@ -41,6 +41,11 @@ export async function extractRepo(ws: Workspace, repo: RepoConfig): Promise<{ ex
   const ref = await refOf(ws, repo.name);
 
   const prev = loadExtraction(ws, repo.name);
+  // the same commit read by the same detectors: the same extraction
+  if (prev && prev.commit === ref.commit && prev.ref === ref.name && prev.detectors === DETECTORS_VERSION) {
+    const n = Object.keys(prev.files).length;
+    return { extraction: prev, stats: { repo: repo.name, commit: ref.commit, files: n, read: 0, reused: n, ms: Math.round(performance.now() - t0) } };
+  }
   const reuse = prev && prev.detectors === DETECTORS_VERSION ? prev.files : {};
   const all = await lsTree(checkout, ref.commit, env);
   const relevant = all.filter((f) => f.size <= MAX_BYTES && isRelevant(f.path));

@@ -346,3 +346,52 @@ test('laru.yaml says what an image does not: stores of any kind, topics, a servi
   const facts = map.facts.filter((f) => f.origin === 'declared' && f.s.startsWith('svc:') && f.p !== 'exposes').map((f) => `${f.s} ${f.p} ${f.o}`).sort();
   assert.deepEqual(facts, ['svc:apigw calls svc:usuarios', 'svc:pagos consumes topic:usuario-creado', 'svc:pagos uses ext:stripe', 'svc:usuarios publishes topic:usuario-creado', 'svc:usuarios uses ds:colas', 'svc:usuarios uses ds:ledger']);
 });
+
+test('a folder that looks as its last scan saw it is not hashed again; whatever git would hash that changes is seen, and its copy in projects/ is written again only when it differs', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
+  const dir = join(fx.tmp, 'code', 'audit');
+  fx.write(dir, { ...AUDIT, 'api/run.sh': 'echo run\n' });
+  await addRepo(ws, dir, { name: 'audit' });
+  const w = loadWorkspace(ws.root);
+  const state = join(process.env.LARU_HOME!, 'tienda', 'shadow', 'audit.git', 'laru-scan.json');
+  const at = () => statSync(state, { bigint: true }).mtimeNs;
+  const tree = async () => (await scanFolder(w, 'audit')).tree;
+
+  // a tree no ref keeps could be taken by gc: scanned again, not trusted
+  const first = await tree();
+  let was = at();
+  assert.equal(await tree(), first);
+  assert.notEqual(at(), was, 'not kept by a ref yet: hashed again');
+  await refreshMap(w); // the map keeps it
+  was = at();
+  assert.equal(await tree(), first);
+  assert.equal(at(), was, 'kept and looking the same: the last scan is the answer');
+
+  // each change git would hash is a new tree
+  const seen = new Set([first]);
+  const changed = async (why: string) => { const t = await tree(); assert.ok(!seen.has(t), why); seen.add(t); };
+  const f = join(dir, 'docker-compose.yml'), old = statSync(f);
+  writeFileSync(f, readFileSync(f, 'utf8').replace('postgres:16', 'postgres:17'));
+  await changed('the same size, other content');
+  writeFileSync(f, readFileSync(f, 'utf8').replace('postgres:17', 'postgres:18'));
+  utimesSync(f, old.atime, old.mtime);
+  await changed('and with its old dates put back');
+  execFileSync('chmod', ['+x', join(dir, 'api/run.sh')]);
+  await changed('made executable');
+  writeFileSync(join(dir, 'api/new.txt'), 'x\n');
+  await changed('a new file');
+  rmSync(join(dir, 'api/new.txt'));
+  writeFileSync(join(dir, '.gitignore'), 'web/\n');
+  await changed('a folder its .gitignore now leaves out');
+
+  // the copy in projects/: written once per tree, and again when someone touched it
+  await refreshMap(w);
+  const copy = join(ws.root, 'projects', 'audit', 'docker-compose.yml');
+  assert.equal(await shareFolder(w, 'audit', await tree()), false, 'the copy is that tree already');
+  writeFileSync(copy, 'edited by hand\n');
+  assert.equal(await shareFolder(w, 'audit', await tree()), true, 'touched: written again');
+  assert.equal(readFileSync(copy, 'utf8'), readFileSync(f, 'utf8'));
+  rmSync(join(ws.root, 'projects', 'audit'), { recursive: true });
+  assert.equal(await shareFolder(w, 'audit', await tree()), true, 'gone: written again');
+});

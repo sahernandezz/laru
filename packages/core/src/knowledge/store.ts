@@ -4,8 +4,9 @@
  * because its test lives next to it). There is no `parent:` field that could contradict the folders.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { join, relative } from 'node:path';
+import { cacheOf, statKey, type Cache } from '../cache.ts';
 import { loadExtraction } from '../extract.ts';
 import { stateDir, type Workspace } from '../workspace.ts';
 import { parsePiece, type Piece } from './piece.ts';
@@ -27,18 +28,34 @@ export interface Loaded extends Piece {
 export interface FileIssue { level: 'error' | 'warning'; path: string; at: string; key: string; message: string }
 export interface Knowledge { pieces: Loaded[]; byId: Map<string, Loaded>; issues: FileIssue[] }
 
+type Parsed = ReturnType<typeof parsePiece>;
+/**
+ * A piece file as Loaded, parsed again only when the file changed (an index of `cache.ts`: whoever saves it keeps only
+ * what it read, so one index per set of files). Its text, `source`, is read when something asks for it: most callers
+ * never do, and it is the documentation's whole weight.
+ */
+export function readPiece(ws: Workspace, file: string, dir: string, parent: string | null, index: Cache<Parsed>): Parsed & { loaded?: Loaded } {
+  const path = relative(ws.root, file), key = statKey(file);
+  let parsed = index.get(path, key), source: string | undefined;
+  if (!parsed) { source = readFileSync(file, 'utf8'); index.set(path, key, parsePiece(source)); parsed = index.get(path, key) ?? parsePiece(source); }
+  if (!parsed.piece) return parsed;
+  const loaded = { ...parsed.piece, path, dir: relative(ws.root, dir), parent } as Loaded;
+  if (source !== undefined) loaded.source = source;
+  else Object.defineProperty(loaded, 'source', { configurable: true, enumerable: true, get: () => { const text = readFileSync(file, 'utf8'); Object.defineProperty(loaded, 'source', { value: text, writable: true, enumerable: true, configurable: true }); return text; } });
+  return { ...parsed, loaded };
+}
+
 export function loadKnowledge(ws: Workspace): Knowledge {
   const root = join(ws.root, DOCS_DIR);
   const pieces: Loaded[] = [];
   const issues: FileIssue[] = [];
   const rel = (p: string) => relative(ws.root, p);
+  const index = cacheOf<Parsed>(ws, 'pieces');
   const read = (file: string, dir: string, parent: string | null, expect: PieceType) => {
-    const source = readFileSync(file, 'utf8');
-    const { piece, issues: pi } = parsePiece(source);
+    const { piece, issues: pi, loaded } = readPiece(ws, file, dir, parent, index);
     for (const i of pi) issues.push({ level: 'error', path: rel(file), ...i });
-    if (!piece) return null;
+    if (!piece || !loaded) return null;
     if (piece.type !== expect) issues.push({ level: 'error', path: rel(file), at: 'type', key: 'misplaced', message: `this folder holds a ${expect}, the file says ${piece.type}` });
-    const loaded: Loaded = { ...piece, path: rel(file), dir: rel(dir), parent, source };
     pieces.push(loaded);
     return loaded;
   };
@@ -85,6 +102,7 @@ export function loadKnowledge(ws: Workspace): Knowledge {
     issues.push({ level: 'error', path: DOCS_DIR, at: 'path', key: 'missing-file', message: 'docs/ needs an application.md at its root' });
   }
 
+  index.save();
   const byId = new Map<string, Loaded>();
   for (const p of pieces) {
     const prev = byId.get(p.id);
@@ -92,6 +110,31 @@ export function loadKnowledge(ws: Workspace): Knowledge {
     else byId.set(p.id, p);
   }
   return { pieces, byId, issues };
+}
+
+/**
+ * The documentation as Laru's service keeps it: in memory between requests, read again (through the index, so only what
+ * changed is parsed) once a watch on docs/ reports a change there or the person's agreement changes. Shared by every
+ * caller, so only for callers that read it and never change it: the hooks. Until a process turns it on
+ * (keepKnowledge), and for a workspace whose docs/ cannot be watched, it is loadKnowledge. The OS reports a change in
+ * milliseconds; a request in between gets the documentation as it was.
+ */
+let kept: Map<string, { k?: Knowledge; stale: boolean; agreement: string; watcher: FSWatcher }> | undefined;
+export const keepKnowledge = () => { kept ??= new Map(); };
+export function knowledgeFor(ws: Workspace): Knowledge {
+  if (!kept) return loadKnowledge(ws);
+  let e = kept.get(ws.root);
+  if (!e) {
+    try {
+      const entry = { stale: true, agreement: '', watcher: watch(join(ws.root, DOCS_DIR), { recursive: true }, () => { entry.stale = true; }) };
+      entry.watcher.unref();
+      entry.watcher.on('error', () => { entry.watcher.close(); kept?.delete(ws.root); });
+      kept.set(ws.root, (e = entry));
+    } catch { return loadKnowledge(ws); /* no docs/ yet, or a folder the OS will not watch */ }
+  }
+  const own = join(ws.root, agreementPath(ws)), agreement = existsSync(own) ? statKey(own) : '';
+  if (e.stale || !e.k || e.agreement !== agreement) { e.stale = false; e.agreement = agreement; e.k = loadKnowledge(ws); }
+  return e.k;
 }
 
 export const childrenOf = (k: Knowledge, id: string) => k.pieces.filter((p) => p.parent === id);
@@ -121,14 +164,15 @@ export function globRe(glob: string): RegExp {
 }
 
 /**
- * Whether an anchor covers one file of a repo: one it matches at the reference branch, or one its path or glob names
- * that is not there yet (a file the working copy just added), so a new file is ruled like the old ones next to it.
+ * Whether an anchor covers one file of a repo: one its path or glob names, at the reference branch or just added by the
+ * working copy, so a new file is ruled like the old ones next to it. Read from the anchor alone, never from the repo's
+ * file list: asked for every piece on every edit, it must not grow with the code.
  */
-export function anchorCovers(resolve: (anchor: string) => string[] | undefined, anchor: string, repo: string, path: string): boolean {
+export function anchorCovers(anchor: string, repo: string, path: string): boolean {
   const m = anchor.match(/^([a-z0-9][a-z0-9-]*):([^#\s]+)/);
   if (!m || m[1] !== repo) return false;
   const glob = m[2].replace(/\/$/, '/**');
-  return (resolve(anchor) ?? []).includes(path) || globRe(glob).test(path) || glob === path;
+  return glob === path || globRe(glob).test(path);
 }
 
 /** Files an anchor matches at the reference branch; undefined when the repo is not in the workspace. */

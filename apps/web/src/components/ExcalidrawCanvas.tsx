@@ -40,13 +40,13 @@ export default function ExcalidrawCanvas({ model, kind, kinds, onChangeKind, iss
     let alive = true;
     void import('../lib/libraryScene.ts').then((m) => m.templatesFor(kind)).then((t) => { if (!alive || !t.size) return; templates.current = t; setScene(compile(held.current)); }).catch(() => undefined);
     return () => { alive = false; };
-  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kind]);
 
   useEffect(() => {
     if (model === held.current || writeModel(model as never) === writeModel(held.current as never)) return;
     held.current = model;
     setScene(compile(model));
-  }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model]);
 
   useEffect(() => {
     if (!api) return;

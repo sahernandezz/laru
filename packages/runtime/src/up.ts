@@ -4,7 +4,8 @@
  * by this workspace's labels, never by name, and nothing without those labels is ever touched.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync }
+  from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { parse } from 'yaml';
@@ -488,7 +489,9 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       }
       const dir = opts.run ? join(envDir(ws, opts.env), 'runs', opts.run) : envDir(ws, opts.env);
       const tapDir = join(dir, 'tap');
-      mkdirSync(tapDir, { recursive: true });
+      // what passed through the env (its journal, its mail, mask.json) is this user's alone, in an older env too
+      mkdirSync(tapDir, { recursive: true, mode: 0o700 });
+      chmodSync(tapDir, 0o700);
       const user = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
       const packagesDir = join(import.meta.dirname, '..', '..');
       // Mocks: openapi.yaml compiled for the tap (stdlib only); an external reached through a variable points at its mock.
@@ -715,7 +718,12 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
 
       // 8. Databases: the read-only role always; seeds and the «base» snapshot once, after the first ready up.
       for (const db of await dbStores(ws, opts.env, opts.run)) {
-        await ensureReader(db);
+        // a MySQL whose root cannot be reached the usual way still comes up: its first read says why it cannot be read
+        await ensureReader(db).catch((e: Error) => {
+          if (db.kind !== 'mysql') throw e;
+          const why = e.message.split('\n')[0];
+          emit({ kind: 'log', source: 'laru', line: `warning: ${db.service}: no read-only user (${why})` });
+        });
         if (opts.run || !spec.persistent || db.kind !== 'postgres' || (await standby(db)) || (await hasSnapshot(db))) continue;
         const file = spec.seed[db.service];
         if (file) await seed(db, readFileSync(join(ws.root, file), 'utf8'));

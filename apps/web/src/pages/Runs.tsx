@@ -453,8 +453,8 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
 function useClock(video: HTMLVideoElement | null, duration: number) {
   const [now, setNow] = useState(0);
   const [playing, setPlaying] = useState(false);
-  // always starts slow (0,25×): a run is read, not watched
-  const [speed, setSpeed] = useState(0.25);
+  // starts at 1×: a story already moves at a person's pace (its cursor glides, its fills are typed); 0,25× is a click away
+  const [speed, setSpeed] = useState(1);
   const at = useRef(0), opts = useRef({ speed });
   opts.current = { speed };
   const show = (t: number) => { at.current = t; setNow(t); };
@@ -649,6 +649,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
   const actAlong = (d: number) => {
     const t = timeOf(cur);
     for (let i = pos >= 0 ? pos + d : d > 0 ? stops.findIndex((w) => w.t > t) : stops.findLastIndex((w) => w.t < t); i >= 0 && i < stops.length; i += d) if (stops[i].s.kind === 'act') return stops[i].s;
+    return undefined;
   };
   /** the last stop at or before `t`; moving `d` from the stop there when it would not move */
   const goAt = (t: number, d = 0) => {
@@ -1731,7 +1732,8 @@ function FloatingScreen({ title, src, startMs, now, playing, speed, index, phone
 /** The video of the flow, from the header of the player: with several screens, all of them in one (made the first time, then kept); with one, its own. */
 function OneVideo({ run, slug, video, several }: { run: string; slug: string; video: string; several: boolean }) {
   const [busy, setBusy] = useState(false);
-  const save = (file: string, name: string) => { const a = document.createElement('a'); a.href = fileUrl(run, file); a.download = name; a.click(); };
+  // the browser keeps it where it keeps downloads, and the app's window may say nothing of it: the page says it started
+  const save = (file: string, name: string) => { const a = document.createElement('a'); a.href = fileUrl(run, file); a.download = name; a.click(); toast(tr('Descargando {name}…', { name })); };
   return (
     <button className="icon-btn labeled" aria-busy={busy || undefined} title={several ? tr('Descargar todas las pantallas en un solo vídeo: la primera vez se unen') : tr('Descargar el vídeo que grabó el run')} onClick={async () => {
       if (busy) return;

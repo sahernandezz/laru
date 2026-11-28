@@ -7,7 +7,8 @@ export const RUNNER_DEFAULTS = {
   retries: 0,
   /**
    * a recorded story's pace: this long before each action (a click, a keystroke run, a navigation), so it moves as a
-   * person does and its video can be followed; `storyPaceMs` in ~/.laru/config.yaml changes it, 0 plays at machine speed.
+   * person does and its video can be followed; its cursor glides to what each action touches and its fills are typed key
+   * by key (flow.ts). `storyPaceMs` in ~/.laru/config.yaml changes it, 0 plays at machine speed, cursor and keys too.
    * Short cases and scenario setups are not recorded and play at full speed.
    */
   storyPaceMs: 300,

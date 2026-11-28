@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.23-22D3EE">
+  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.24-22D3EE">
   <img alt="Licencia" src="https://img.shields.io/badge/licencia-FSL--1.1--ALv2-0E3B45">
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2024-3c873a">
   <img alt="Local" src="https://img.shields.io/badge/todo%20corre-en%20tu%20m%C3%A1quina-444">
@@ -120,6 +120,10 @@ Cada flujo es una prueba de extremo a extremo con Playwright. Cada run guarda:
 - los datos que dejó al terminar: las tablas, las colecciones, las claves, las colas, los ficheros, los correos
   y las variables. Se ven en las mismas pantallas que en vivo, aunque el entorno esté apagado.
 
+La historia grabada se mueve como una persona: un cursor se desliza hasta lo que toca cada acción y lo que rellena
+se escribe tecla a tecla, así que el vídeo se sigue a velocidad normal. Los casos y la preparación de datos van a
+velocidad de máquina, y `storyPaceMs: 0` lo apaga.
+
 Cada flujo elige el tamaño de su pantalla (`screen: 1920x1080` o `390x844` para un móvil en su `flow.md`).
 Con `device: ios` o `device: android`, Maestro lo juega en un simulador de iOS o un emulador de Android de tu máquina, con su vídeo, sus pasos y la traza de lo que pidió el teléfono.
 Sus «Variantes» juegan la misma historia entera otra vez, con otros datos o desde otro escenario, cada una con su vídeo y su resultado.
@@ -134,6 +138,7 @@ Todo a la vez, sin hacer scroll:
 - una línea de tiempo con una pista por servicio.
 
 Para moverte: `Espacio` reproduce, `←` `→` pasan de mensaje en mensaje y `P` recorre paso a paso.
+Empieza a 1×; 0,25×, 0,5× y 2× están a un clic.
 La imagen de arriba del todo es el estudio.
 
 ### En vivo
@@ -205,7 +210,8 @@ Abre `claude` (o Codex) en el workspace y ya sabe dónde está todo:
   responde sobre el mapa y la documentación.
 - **Tu forma de trabajo:** para qué usas el workspace, tus ramas, las ramas donde no se edita código, lo que nunca
   se hace y lo que pide confirmación. Es de cada persona y no entra en git; el agente la lee siempre.
-- **Hooks para Claude Code que hacen cumplir:** antes de editar, el agente recibe las convenciones del archivo;
+- **Hooks para Claude Code que hacen cumplir, sin frenarlo:** preguntan al servicio de Laru, que tiene la documentación
+  en memoria, y responden en unos 45 ms aunque el workspace sea grande. Antes de editar, el agente recibe las convenciones del archivo;
   después, se bloquea si las rompe. No puede escribir `docs/` a mano, ni editar en una rama protegida, ni lanzar
   un comando que tu forma de trabajo prohíbe; uno que pide confirmación se detiene a preguntarte. Al terminar,
   se le pide revisar la documentación del código que tocó.
@@ -323,8 +329,16 @@ Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/ar
   La cookie sigue valiendo aunque el servicio se reinicie.
 - **Un workspace es código que se ejecuta.** `laru up` y `laru test` corren los flujos del workspace y el compose de sus proyectos tal cual
   (volúmenes, privilegios…). Abre así solo los de gente en la que confías, como harías al clonar un repositorio y ejecutar sus pruebas.
-- **Secretos:** van cifrados en disco y enmascarados en las trazas, los logs y los cuerpos que se muestran.
+- **Secretos:** van cifrados en disco. Lo que sale de tu máquina (la evidencia que comparte git, las grabaciones de los mocks y lo que responde el MCP) va siempre enmascarado.
+  En tu propia pantalla ves lo que pasó, tal cual, salvo que actives `mask: true` en `~/.laru/config.yaml`. Los vídeos y las capturas no se pueden enmascarar.
 - **Correos y SMS:** los que envía tu aplicativo en un entorno se quedan en ese entorno.
+
+## Desarrollar Laru
+
+Si quieres cambiar Laru, empieza por [CONTRIBUTING.md](CONTRIBUTING.md): cómo prepararlo, correrlo desde el código y probarlo.
+[CONSTRAINTS.md](CONSTRAINTS.md) es el estándar de calidad, con el comando que comprueba cada regla: `pnpm check:task` antes
+de dar algo por terminado. La integración continua de GitHub lo pasa en cada pull request, con gitleaks, Semgrep y osv-scanner.
+Cómo está hecho por dentro está en [docs/architecture.md](docs/architecture.md), y las decisiones que le dan forma, en [docs/adr/](docs/adr/).
 
 ## Licencia
 
