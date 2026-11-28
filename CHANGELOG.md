@@ -6,6 +6,8 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+## [0.1.0-beta.24] - 2026-11-27
+
 ### Añadido
 
 - **Un estándar de calidad escrito, con su comando detrás de cada regla.** `CONSTRAINTS.md` dice qué significa «listo para entregar» en el código de Laru: el mínimo que siempre bloquea (sin supresiones nuevas, sin trabajo a medias, sin tests saltados sin motivo, sin secretos ni datos de clientes reales), las reglas con números y las cifras de hoy como suelo, que ningún cambio puede empeorar. Lint, formato, cobertura, seguridad y arquitectura avisan hasta el 2026-12-11 y bloquean desde entonces.
@@ -737,7 +739,8 @@ Primera beta pública.
   - `CLAUDE.md` y `AGENTS.md` generados.
   - Hooks para Claude Code.
 
-[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.23...HEAD
+[Sin publicar]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.24...HEAD
+[0.1.0-beta.24]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.23...v0.1.0-beta.24
 [0.1.0-beta.23]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.22...v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.21...v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/sahernandezz/laru/compare/v0.1.0-beta.20...v0.1.0-beta.21
