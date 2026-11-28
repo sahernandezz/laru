@@ -25,6 +25,7 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
   - Lo que el flujo rellena se escribe tecla a tecla, unos 70 ms por tecla, sobre lo que ya hubiera en el campo. Las fechas, los números, los campos deshabilitados y los textos de más de 120 caracteres siguen rellenándose de una vez. Lo que dejan las teclas es lo que la historia se queda, como le pasaría a una persona: un campo que se come un carácter al escribir (una coma, un espacio) se ve en el flujo, en vez de taparlo un relleno de golpe.
   - En la traza, esos rellenos aparecen como «escribe», igual que antes. Un fallo sigue señalando la línea del spec, así que un `// app:` se sigue reconociendo.
   - Solo cambian las historias grabadas: los casos y la preparación de los escenarios van a velocidad de máquina, y `storyPaceMs: 0` lo apaga todo.
+  - El reproductor de un run empieza a 1×, en vez de a 0,25×: la historia ya va al ritmo de una persona. Las demás velocidades siguen a un clic. «Seguimiento» se queda así 1,5 s en cada mensaje, en vez de 6 s; a 0,25× vuelve a quedarse 6 s.
   - `laru check` avisa (`flow-e2e-wait`) de un `delay` puesto a una tecla o a un clic para parecer humano: la historia ya lleva ese ritmo, y el aviso dice que se rellene o se pulse sin él.
 
 ### Corregido

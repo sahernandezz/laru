@@ -453,8 +453,8 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
 function useClock(video: HTMLVideoElement | null, duration: number) {
   const [now, setNow] = useState(0);
   const [playing, setPlaying] = useState(false);
-  // always starts slow (0,25×): a run is read, not watched
-  const [speed, setSpeed] = useState(0.25);
+  // starts at 1×: a story already moves at a person's pace (its cursor glides, its fills are typed); 0,25× is a click away
+  const [speed, setSpeed] = useState(1);
   const at = useRef(0), opts = useRef({ speed });
   opts.current = { speed };
   const show = (t: number) => { at.current = t; setNow(t); };
