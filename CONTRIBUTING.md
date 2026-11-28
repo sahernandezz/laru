@@ -1,10 +1,12 @@
 # Desarrollar Laru
 
-Para quien cambia el código de Laru, persona o agente. Antes de escribir código, lee:
+Para quien cambia el código de Laru, persona o agente. Laru es un IDE de alto nivel: el aplicativo se desarrolla desde
+su documentación viva ([ADR 0006](docs/adr/0006-ide-desde-la-documentacion.md)). Un cambio a Laru se juzga por si ayuda a
+ir de la documentación al código y de vuelta. Antes de escribir código, lee:
 
 - [CONSTRAINTS.md](CONSTRAINTS.md): el estándar de calidad, con el comando detrás de cada regla;
 - [docs/architecture.md](docs/architecture.md): qué hace cada paquete, qué corre dónde y dónde vive cada dato;
-- [docs/adr/](docs/adr/README.md): por qué el código tiene la forma que tiene.
+- [docs/adr/](docs/adr/README.md): por qué el código tiene la forma que tiene, empezando por qué es Laru (ADR 0006).
 
 Para usar Laru sobre un aplicativo, el sitio es el [README](README.md).
 

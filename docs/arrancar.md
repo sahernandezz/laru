@@ -1,7 +1,7 @@
 # Arrancar Laru
 
-Laru es un **servicio local**: uno por máquina, en `127.0.0.1`, que sirve la interfaz web y la API de todos tus
-workspaces. La app de escritorio es una ventana sobre ese mismo servicio. Todas las formas de abajo arrancan ese
+Laru, el IDE de alto nivel con el que desarrollas tu aplicativo desde su documentación viva, corre como un **servicio
+local**: uno por máquina, en `127.0.0.1`, que sirve la interfaz web y la API de todos tus workspaces. La app de escritorio es una ventana sobre ese mismo servicio. Todas las formas de abajo arrancan ese
 servicio o encuentran el que ya está en marcha; nunca hay dos con el mismo home (`LARU_HOME`, por defecto `~/.laru`).
 
 **La forma predeterminada es la app de escritorio:** arranca más rápido y la sesión queda iniciada. Con la app

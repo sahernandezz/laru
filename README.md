@@ -51,10 +51,25 @@ lo escribes tú, o tu agente, con el editor de siempre. Tampoco despliega ni vig
 
 Todo corre en tu máquina. Nada sale de ella: ni el código, ni los datos, ni los correos que tu aplicativo envía.
 
-## Funcionalidades
+## Cómo se desarrolla con Laru
+
+Una funcionalidad nueva, por ejemplo devolver un pedido, de principio a fin:
+
+1. **La describes.** En su módulo escribes qué hace y sus reglas, la operación que añade a su contrato y los pasos
+   de su flujo. Puedes escribirla tú en la interfaz, o pedírselo a tu agente: «documenta las devoluciones». Laru
+   comprueba que cada pieza sea asertiva y que lo que nombra exista.
+2. **Tu agente la construye.** Le pides «desarrolla las devoluciones». Lee la pieza, recibe el contexto exacto del
+   código que toca y tus instrucciones, y escribe el código en el repositorio para que la cumpla.
+3. **Laru la prueba.** Levanta el entorno con sus datos y juega el flujo: queda el vídeo y la traza de cada servicio.
+   Si falla, el estudio dice dónde.
+4. **Queda viva.** La pieza se verifica contra el código. Si mañana alguien cambia ese código, Laru la marca como
+   desactualizada y te enseña qué cambió, como un pull request.
+
+## 1. Documentar
 
 ### Documentación viva, con un estándar
 
+La documentación es el origen de todo lo demás: dice qué debe ser el aplicativo, y desde ella se desarrolla.
 El aplicativo, sus módulos, flujos, escenarios, decisiones, modelos de datos, guías y arquitectura son
 **piezas** con un estándar que dice qué va en cada una, sin poner techo a cuánto. Cada pieza:
 - tiene una nota que mide que sea **asertiva**, no corta: avisa de un endpoint que el código no tiene,
@@ -71,6 +86,20 @@ El agente escribe el contrato de cada endpoint al escanear, y `laru check` seña
 Una pieza que sobra se elimina desde su cabecera o con `laru docs delete`; antes, Laru avisa de qué piezas la nombran.
 
 <img src="docs/images/documentacion.png" alt="La documentación del aplicativo: árbol de módulos y flujos y la ficha del aplicativo">
+
+### Qué falta por documentar
+
+Cada sección de Laru tiene su documentación: el aplicativo, sus proyectos, sus servicios, almacenes y sistemas
+externos, sus clientes (los fronts), sus módulos con sus contratos, modelos de datos, glosarios, planes de pruebas,
+escenarios y flujos, y las piezas del aplicativo (arquitectura, decisiones, convenciones, guías, stack,
+versionamiento, infraestructura y secretos).
+
+`laru docs todo` (para el agente, `knowledge_todo`) lista lo que aún falta en cada una, en el orden de escribirlo. Lo
+que el mapa lee del código y no tiene pieza también sale: un proyecto, un servicio o un sistema externo sin documentar.
+Cuando pides a tu agente documentar el aplicativo, no lo da por terminado mientras la lista tenga algo, y lo que solo
+sabes tú, como el plan, te lo pregunta.
+
+## 2. Desarrollar
 
 ### Desarrollar desde la documentación, con tu agente de IA
 
@@ -103,24 +132,11 @@ flujo y verifica que la documentación sigue diciendo lo que el código hace:
   ha terminado, cómo se documenta, cómo se escribe o se arregla un flujo, cómo se cambia código y cómo se levanta
   o se investiga un entorno con sus datos. Cuando pides una de esas tareas, el agente recibe su procedimiento
   con tu petición, una vez por sesión.
-- **Nada queda sin documentar:** cuando le pides documentar el aplicativo, la guía del agente le dice que son todas
-  las secciones de Laru (proyectos, servicios, almacenes y sistemas externos, clientes, módulos con sus flujos y las
-  piezas del aplicativo), y `knowledge_todo` (`laru docs todo`) le lista lo que aún falta en cada una. No da la
-  documentación por terminada mientras la lista tenga algo; lo que solo sabes tú, como el plan, te lo pregunta.
-
-### Un estado de un vistazo
-
-Qué entornos están en marcha, qué flujos pasan, qué tocan tus cambios y qué desacuerdos hay entre
-la documentación y el código.
-
-Las pantallas se actualizan solas cuando un agente, un editor o la CLI cambia algo del workspace, sin recargar.
-Lo que importa llega como aviso: un run que falló, Docker que dejó de responder o una limpieza que liberó espacio.
-
-<img src="docs/images/estado.png" alt="La pantalla de estado: entornos, flujos, últimos runs, tus cambios y desacuerdos">
 
 ### El mapa del sistema, leído del código
 
-Laru lee cada proyecto (Spring, Node, Angular, React y más) y construye el mapa:
+Antes de tocar el código, tú y tu agente ven qué hay. Laru lee cada proyecto (Spring, Node, Angular, React y más)
+y construye el mapa:
 - servicios y endpoints;
 - llamadas HTTP y eventos;
 - almacenes y externos.
@@ -136,9 +152,12 @@ Aparte, en «Datos reales», está lo que vieron los runs y en qué se aparta de
 
 <img src="docs/images/mapa.png" alt="El mapa del sistema: frontend, gateway, servicios, almacenes y las llamadas entre ellos">
 
+## 3. Probar lo que desarrollaste
+
 ### Entornos con datos, para explorar
 
-`laru up` levanta el sistema entero, construye solo lo que cambió y espera a que esté listo. Desde la interfaz exploras:
+Para probar lo que desarrollas, `laru up` levanta el sistema entero, construye solo lo que cambió y espera a que esté
+listo. Desde la interfaz exploras:
 - **Bases de datos:** Postgres, MySQL, MongoDB y Redis, con consultas, filtros y edición que enseña el `UPDATE` antes de aplicarlo.
 - **Colas:** Kafka y RabbitMQ, con temas, mensajes recientes y publicación.
 - **Almacenamiento:** S3 y MinIO.
@@ -153,7 +172,8 @@ Para volver a un estado, `laru snapshot` lo guarda y `laru reset` lo restaura en
 
 ### Pruebas grabadas, con la traza de todo el sistema
 
-Cada flujo es una prueba de extremo a extremo con Playwright. Cada run guarda:
+Un flujo es la prueba de que el aplicativo hace lo que su documentación dice: sus «Pasos» se escriben en la pieza y
+un spec de Playwright los juega de extremo a extremo. Cada run guarda:
 - el vídeo;
 - los pasos;
 - la traza de todo el sistema: cada petición HTTP con su cuerpo, cada consulta SQL con las filas que devolvió,
@@ -199,6 +219,18 @@ Laru no lo levanta ni lo cambia: lo abre en su navegador, y lo que ve ese navega
 Queda cada petición de la página, con su cuerpo y su respuesta, y lo que la página dice en su consola.
 Se graba en vivo, se convierte en flujo y sus pruebas corren contra esa dirección. Lo que pasa detrás, en sus servicios y sus bases, no se ve.
 
+## 4. Mantener viva la documentación
+
+### Un estado de un vistazo
+
+Dónde está tu desarrollo: qué entornos están en marcha, qué flujos pasan, qué tocan tus cambios y qué desacuerdos hay
+entre la documentación, el código y lo que vieron las pruebas.
+
+Las pantallas se actualizan solas cuando un agente, un editor o la CLI cambia algo del workspace, sin recargar.
+Lo que importa llega como aviso: un run que falló, Docker que dejó de responder o una limpieza que liberó espacio.
+
+<img src="docs/images/estado.png" alt="La pantalla de estado: entornos, flujos, últimos runs, tus cambios y desacuerdos">
+
 ### Compartido con tu equipo por git
 
 El workspace es un repositorio git más: súbelo y tu equipo trabaja sobre la misma documentación.
@@ -209,6 +241,8 @@ El workspace es un repositorio git más: súbelo y tu equipo trabaja sobre la mi
 Quien clona el workspace ejecuta `laru sync` para clonar los proyectos con git y `laru map` para leerlos; una carpeta la lee de su copia en `projects/`, salvo que la enlace a la suya con `laru repo link`. Al abrirlo, ve cada flujo con su último resultado y abre su estudio sin haberlo ejecutado.
 
 Cada flujo que pasa sustituye su evidencia en `evidence/`. Para un workspace que ya tenía runs, `laru runs share` comparte el último que pasó de cada flujo.
+
+## Y además
 
 ### Todos tus aplicativos en un solo sitio
 
@@ -288,9 +322,30 @@ laru repo add ~/code/portal
 # 3. Laru lee el código y construye el mapa
 laru map
 
-# 4. La interfaz: la app de escritorio si la tienes (--browser: la dirección para el navegador)
+# 4. Abre Laru: la app de escritorio si la tienes (--browser: la dirección para el navegador)
 laru open
+
+# 5. Un entorno para probar lo que desarrollas, a partir del compose de un proyecto
+laru env init local --from api:docker-compose.yml
+laru up
 ```
+
+Desde ahí desarrollas. Abre tu agente en la carpeta del workspace (`claude`, o Codex) y pídeselo con tus palabras:
+- **«Documenta el aplicativo»:** recorre cada sección de Laru hasta que no quede nada por documentar.
+- **«Desarrolla las devoluciones»:** primero escribe su documentación, luego construye el código para que la cumpla
+  y lo prueba con su flujo.
+- **«Escribe el flujo de comprar el carrito»:** lo escribe y lo juega en su propio entorno hasta que pase.
+
+Lo mismo, desde la terminal:
+
+```bash
+laru docs todo                  # lo que aún falta por documentar, sección por sección
+laru test                       # jugar los flujos y guardar su evidencia
+laru test --affected            # solo los que toca tu cambio
+laru session start --browser    # usar el aplicativo en vivo
+```
+
+`laru --help` lista todos los comandos.
 
 ### En Windows
 
@@ -313,19 +368,7 @@ Hay dos formas, y las dos funcionan:
 3. **Instala Node 24 y pnpm** en Ubuntu.
 4. **Guarda Laru y tus workspaces en el disco de Linux** (`~/…`), no en `/mnt/c`. Ahí git, Docker y la lectura del código van mucho más rápido.
 5. **Comprueba la instalación:** `laru doctor` revisa Docker, WSL y lo demás, aunque todavía no tengas un workspace. Si algo falla, dice cómo arreglarlo, y `laru doctor --fix` arregla Docker.
-6. **Abre la interfaz** en el navegador de Windows. La dirección que da `laru open` (`http://127.0.0.1:4100/…`) funciona tal cual, porque WSL reenvía los puertos.
-
-`laru open` arranca el servicio local si no está en marcha y te da la dirección del workspace,
-por ejemplo `http://127.0.0.1:4100/w/mi-app/`. Desde ahí:
-
-```bash
-laru env init local --from api:docker-compose.yml   # un entorno a partir del compose de un proyecto
-laru up                                             # levantarlo con datos
-laru test                                           # correr los flujos y guardar su evidencia
-laru session start --browser                        # usar el aplicativo en vivo
-```
-
-`laru --help` lista todos los comandos.
+6. **Abre la interfaz** en el navegador de Windows. La dirección que da `laru open --browser` (`http://127.0.0.1:4100/w/mi-app/…`) funciona tal cual, porque WSL reenvía los puertos.
 
 ### Formas de arrancarlo
 
@@ -341,7 +384,7 @@ Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/ar
 
 - **Nada se instala dentro de tus repositorios.** El workspace guarda la documentación y la configuración aparte.
 - **El servicio solo escucha en tu máquina.** Responde únicamente a `127.0.0.1` y `localhost`. Rechaza peticiones de otras páginas y que lo incrusten en otra web.
-- **Y solo a tu navegador.** La dirección que da `laru open` lleva un token que deja a ese navegador una cookie; sin ella, nada responde.
+- **Y solo a tu navegador.** La dirección que da `laru open --browser` lleva un token que deja a ese navegador una cookie; sin ella, nada responde.
   Así un contenedor de tus entornos, que llega al `127.0.0.1` de tu máquina por `host.docker.internal`, no puede leer tus secretos ni lanzar nada.
   La cookie sigue valiendo aunque el servicio se reinicie.
 - **Un workspace es código que se ejecuta.** `laru up` y `laru test` corren los flujos del workspace y el compose de sus proyectos tal cual

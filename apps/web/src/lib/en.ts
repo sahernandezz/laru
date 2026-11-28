@@ -1825,7 +1825,7 @@ export const EN: Record<string, string> = {
   'conexiones esperadas': 'expected connections',
   'Laru, todos los workspaces': 'Laru, all workspaces',
   'El servicio local escucha solo en 127.0.0.1': 'The local service listens only on 127.0.0.1',
-  'Cada workspace es un aplicativo con sus proyectos. Este servicio los sirve todos, cada uno en su dirección.': 'Each workspace is an application with its projects. This service serves them all, each at its address.',
+  'Cada workspace es un aplicativo que desarrollas desde su documentación viva, con sus proyectos, sus entornos y sus pruebas. Este servicio los sirve todos, cada uno en su dirección.': 'Each workspace is an application you develop from its living documentation, with its projects, its environments and its tests. This service serves them all, each at its own address.',
   'Añadir workspace': 'Add workspace',
   'Todavía no hay workspaces. Crea uno o añade uno que ya tengas — o en la terminal:': 'There are no workspaces yet. Create one or add one you already have — or in the terminal:',
   'No encontrado en esa carpeta': 'Not found in that folder',

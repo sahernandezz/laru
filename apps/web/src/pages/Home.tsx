@@ -35,7 +35,7 @@ export function Home() {
       <main id="main" tabIndex={-1}>
         <div className="page">
           <div className="head">
-            <div><h1>{tr('Workspaces')}</h1><p>{tr('Cada workspace es un aplicativo con sus proyectos. Este servicio los sirve todos, cada uno en su dirección.')}</p></div>
+            <div><h1>{tr('Workspaces')}</h1><p>{tr('Cada workspace es un aplicativo que desarrollas desde su documentación viva, con sus proyectos, sus entornos y sus pruebas. Este servicio los sirve todos, cada uno en su dirección.')}</p></div>
             <div className="actions"><button className="btn primary" onClick={() => setAdding(true)}><Plus />{tr('Añadir workspace')}</button></div>
           </div>
           {rows.error ? <div className="notice" role="alert">{rows.error}</div> : !rows.data || going ? <Skeleton lines={3} /> : !list.length ? (
