@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { addToPath, install, onWinPath, ours, profileLine, script, where, winDir, winPathCommand } from '../src/cli-install.ts';
-import { homeOf, openRuns, openService, running, signIn, stopService, whenFree, type Open } from '../src/service.ts';
-import { COMMAND_LINE_TOOLS, servicePath } from '../src/shellenv.ts';
+import { atWorkspace, homeOf, openRuns, openService, recordApp, running, signIn, stopService, whenFree, type Open } from '../src/service.ts';
+import { COMMAND_LINE_TOOLS, servicePath, shellPathKept } from '../src/shellenv.ts';
 import { assetName, check, compare, installWhenFree, newest } from '../src/updates.ts';
 import { noZsh } from './guard.ts';
 
@@ -101,6 +101,22 @@ test('the service runs with the person\'s PATH, the Command Line Tools first on 
   assert.equal(servicePath('C:\\Windows', () => true, 'win32'), undefined, 'Windows keeps the PATH the app was given');
 });
 
+test('the person\'s PATH is the one their shell gave last time, at once, and asked again for the next start; the first time it is waited for', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'laru-path-'));
+  let asks = 0;
+  const slow = (path: string) => () => { asks++; return new Promise<string>((ok) => setTimeout(() => ok(path), 150)); };
+  assert.equal(await shellPathKept(home, slow('/a/bin:/usr/bin')), '/a/bin:/usr/bin', 'nothing kept: waited for');
+  const t0 = Date.now();
+  assert.equal(await shellPathKept(home, slow('/b/bin:/usr/bin')), '/a/bin:/usr/bin', 'kept: at once');
+  assert.ok(Date.now() - t0 < 100, `${Date.now() - t0} ms`);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(asks, 2, 'asked again all the same');
+  assert.equal(await shellPathKept(home, slow('/b/bin:/usr/bin')), '/b/bin:/usr/bin', 'what it answered last is the next start\'s');
+  // where the app is, for `laru open`
+  recordApp(home, '/Applications/Laru.app/Contents/MacOS/Laru', '1.0.0');
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'app.json'), 'utf8')), { exec: '/Applications/Laru.app/Contents/MacOS/Laru', version: '1.0.0' });
+});
+
 test('`laru` goes over the app\'s own, asks before another one, else to the first writable place on the PATH', () => {
   const home = '/Users/a', files: Record<string, string> = {};
   const d = { read: (f: string) => files[f], writable: (dir: string) => dir !== '/usr/local/bin' };
@@ -172,6 +188,10 @@ test('the app starts Laru\'s service, signs in with its token, sees nothing runn
     assert.deepEqual(await openRuns(api), []);
     const again = await openService(l);
     assert.deepEqual([again.started, again.port], [false, s.port], 'one service per machine: found, not started twice');
+    // found by its file and its token, with no CLI to start: a CLI that cannot run changes nothing
+    const fast = await openService({ ...l, cli: join(home, 'no-such-cli.js') });
+    assert.deepEqual([fast.started, fast.port, fast.url], [false, s.port, s.url]);
+    assert.equal(atWorkspace(s.url, 'mi app'), s.url.replace('/?token=', '/w/mi%20app/?token='), 'and on a workspace\'s page, the token signing in there');
   } finally {
     await stopService(l);
   }

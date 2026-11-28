@@ -13,6 +13,7 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Cambiado
 
+- **La app de escritorio es la forma predeterminada de abrir Laru, y arranca en menos de la mitad del tiempo.** La app anota dónde está cada vez que arranca, y `laru open` la abre en el workspace desde el que lo llamas (si ya está abierta, cambia a ese workspace); `laru open --browser` da la dirección para un navegador, como antes. Al arrancar, la app ya no espera al shell de login para saber tu `PATH` (0,6 a 0,9 s en cada arranque): usa el de la vez anterior y lo vuelve a preguntar para la siguiente. Con el servicio en marcha lo encuentra por su fichero y su token, sin lanzar la CLI (otro cuarto de segundo), y cuando lo arranca comprueba cada 50 ms, no cada 200, si ya responde.
 - **La caché de compilación de Laru ocupa mucho menos.** Antes solo se recortaba por encima de 20 GB, así que nunca se recortaba: en una máquina real tenía 8,5 GB, de los que 3,6 GB llevaban más de una semana sin que ninguna compilación los usara. Ahora la limpieza borra siempre lo que ninguna compilación usó en 7 días (`buildCacheDays`) y deja el resto en 5 GB como mucho (`buildCacheGB`), lo menos usado primero. La caché de Docker, que comparten tus otros proyectos, sigue sin tocarse.
 
 ### Corregido

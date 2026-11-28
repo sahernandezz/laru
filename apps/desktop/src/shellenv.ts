@@ -4,6 +4,8 @@
  * person's tools. So the person's own PATH is asked once of their login shell. Windows gives an app the person's PATH.
  */
 import { execFile } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const MARK = '__LARU_PATH__';
 
@@ -15,6 +17,21 @@ export function shellPath(shell = process.env.SHELL || (process.platform === 'da
       ok(new RegExp(`${MARK}(.*?)${MARK}`, 's').exec(String(out ?? ''))?.[1] || undefined);
     });
   });
+}
+
+/**
+ * The person's PATH without waiting for their shell: the one it gave last time, at once, while it is asked again for the
+ * next start (a login shell takes 0.6 to 0.9 s, and the service could not start before it); the first time, waited for.
+ */
+export function shellPathKept(home: string, ask: () => Promise<string | undefined> = () => shellPath()): Promise<string | undefined> {
+  const file = join(home, 'shell-path.json');
+  let kept: string | undefined;
+  try { kept = (JSON.parse(readFileSync(file, 'utf8')) as { path?: string }).path || undefined; } catch { /* never asked yet */ }
+  const fresh = ask().then((path) => {
+    if (path && path !== kept) try { mkdirSync(home, { recursive: true }); writeFileSync(file, JSON.stringify({ path })); } catch { /* asked again next time */ }
+    return path;
+  });
+  return kept ? Promise.resolve(kept) : fresh;
 }
 
 export const COMMAND_LINE_TOOLS = '/Library/Developer/CommandLineTools/usr/bin';

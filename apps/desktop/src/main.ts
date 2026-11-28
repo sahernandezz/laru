@@ -14,8 +14,8 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { addToPath, install, onWinPath, profileLine, script, where, winDir, winPathCommand } from './cli-install.ts';
-import { openRuns, openService, signIn, stopService, whenFree, type Api, type Laru, type Open, type Service } from './service.ts';
-import { servicePath, shellPath } from './shellenv.ts';
+import { atWorkspace, homeOf, openRuns, openService, recordApp, signIn, stopService, whenFree, type Api, type Laru, type Open, type Service } from './service.ts';
+import { servicePath, shellPathKept } from './shellenv.ts';
 import { check, installWhenFree, type Release } from './updates.ts';
 
 const run = promisify(execFile);
@@ -36,13 +36,23 @@ const icon = join(app.getAppPath(), 'build', process.platform === 'win32' ? 'ico
 let laru: Laru, service: Service | undefined, api: Api | undefined, win: BrowserWindow | undefined, quitting = false;
 /** The person's PATH as their terminal has it, asked once. */
 let personPath: Promise<string | undefined> | undefined;
-const thePath = () => (personPath ??= shellPath());
+const thePath = () => (personPath ??= shellPathKept(homeOf(process.env)));
 
 const listOpen = async (): Promise<Open[]> => openRuns((api ??= await signIn(service!.url)));
 const describe = (o: Open) => `${o.kind === 'session' ? say('Sesión', 'Session') : 'Run'} #${o.id} · ${o.workspace}${o.title ? ` · ${o.title}` : ''}`;
 
+/** `laru open` from inside a workspace launches the app with `--workspace=<id>`: its page is the one the window opens. */
+const workspaceIn = (argv: string[]) => argv.find((a) => a.startsWith('--workspace='))?.slice('--workspace='.length) || undefined;
+let wanted = workspaceIn(process.argv);
+
 if (!app.requestSingleInstanceLock()) app.exit(0);
-app.on('second-instance', () => show());
+app.on('second-instance', (_e, argv) => {
+  const id = workspaceIn(argv);
+  // the window already signed in: its cookie opens the workspace's page; before it exists, the first load takes it
+  if (id && service && win && !win.isDestroyed()) void win.loadURL(`http://127.0.0.1:${service.port}/w/${encodeURIComponent(id)}/`);
+  else if (id) wanted = id;
+  show();
+});
 // Windows groups a window under its app's id, Electron's until it is named: the taskbar showed it as Electron
 if (process.platform === 'win32') app.setAppUserModelId('com.sahernandezz.laru');
 app.setAboutPanelOptions({ applicationName: 'Laru', applicationVersion: app.getVersion(), website: 'https://github.com/sahernandezz/laru', copyright: '@sahernandezz' });
@@ -69,7 +79,8 @@ function show(): void {
   win.webContents.on('will-navigate', (e, url) => { if (!own(url)) { e.preventDefault(); outside(url); } });
   win.once('ready-to-show', () => win?.show());
   // the address carries the token: the service answers with the session's cookie and the page without it
-  void win.loadURL(service.url);
+  void win.loadURL(atWorkspace(service.url, wanted));
+  wanted = undefined;
 }
 
 /** Starts the service, or takes the one running; the window follows it. */
@@ -254,6 +265,8 @@ app.on('activate', () => show());
 app.whenReady().then(async () => {
   // Electron's own binary (pnpm desktop) has Electron's icon in the Dock; the packed app has Laru's
   if (mac && !app.isPackaged) app.dock?.setIcon(icon);
+  // where this app is, for `laru open` to launch it instead of printing an address (the default way to open Laru)
+  if (app.isPackaged) recordApp(homeOf(process.env), process.execPath, app.getVersion());
   menu();
   const path = servicePath(await thePath(), existsSync);
   laru = { node: process.execPath, cli, env: path ? { ...process.env, PATH: path } : { ...process.env } };

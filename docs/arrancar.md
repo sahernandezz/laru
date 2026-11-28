@@ -4,20 +4,23 @@ Laru es un **servicio local**: uno por máquina, en `127.0.0.1`, que sirve la in
 workspaces. La app de escritorio es una ventana sobre ese mismo servicio. Todas las formas de abajo arrancan ese
 servicio o encuentran el que ya está en marcha; nunca hay dos con el mismo home (`LARU_HOME`, por defecto `~/.laru`).
 
+**La forma predeterminada es la app de escritorio:** arranca más rápido y la sesión queda iniciada. Con la app
+instalada, `laru open` la abre en el workspace donde estás; `laru open --browser` da la dirección para un navegador.
+
 Los comandos son los mismos en macOS, Linux y Windows (PowerShell o `cmd`). Las diferencias están al final.
 
 | Quieres | Con `laru` instalado | Desde el código (en la carpeta de Laru, tras `pnpm install`) |
 |---|---|---|
-| La interfaz en el navegador | `laru open` | `pnpm start` |
+| La app de escritorio (predeterminada) | `laru open`, o abrir la app Laru | `pnpm desktop` |
+| La interfaz en el navegador | `laru open --browser` | `pnpm start` |
 | El servicio en una terminal | `laru serve` | `pnpm laru serve` |
 | Pararlo | `laru serve --stop` | `pnpm laru serve --stop` |
 | La interfaz con recarga en caliente, para trabajar en ella | — | `pnpm dev` |
-| La app de escritorio | abrir la app Laru | `pnpm desktop` |
 | Construir la app de este sistema | — | `pnpm desktop:pack` |
 
 ## La interfaz en el navegador
 
-`laru open` arranca el servicio si no está en marcha, o encuentra el que ya corre, y escribe su dirección con el token:
+`laru open --browser` (o `laru open` sin la app instalada) arranca el servicio si no está en marcha, o encuentra el que ya corre, y escribe su dirección con el token:
 `http://127.0.0.1:4100/w/<workspace>/?token=…`. Ábrela en tu navegador. El token inicia la sesión de ese navegador
 y desaparece de la dirección. Laru no abre el navegador por su cuenta: así el token no pasa por la línea de comandos de
 otro programa.
@@ -63,8 +66,12 @@ PowerShell: `$env:LARU_API = "http://127.0.0.1:4110"; pnpm dev`.
 
 ## La app de escritorio
 
-La app arranca el servicio con `laru open`, o usa el que ya corre, y lo muestra en su ventana con la sesión iniciada. Lo
-que no es Laru se abre en tu navegador. Lleva Laru y Node dentro: quien la usa no necesita instalar nada más que Docker y
+La app usa el servicio que ya corre o lo arranca, y lo muestra en su ventana con la sesión iniciada. Lo
+que no es Laru se abre en tu navegador. Cada vez que arranca anota dónde está (`app.json` en el home de Laru), y así
+`laru open` la abre a ella, en el workspace desde el que lo llamas; si ya está abierta, cambia a ese workspace.
+
+Arranca sin esperas: encuentra el servicio en marcha por su fichero y su token, sin lanzar la CLI, y usa el `PATH` que
+tu shell le dio la vez anterior mientras se lo vuelve a preguntar para la siguiente (la primera vez lo espera). Lleva Laru y Node dentro: quien la usa no necesita instalar nada más que Docker y
 git.
 
 ### Desde el código
@@ -123,11 +130,12 @@ dependencias que ese sistema instaló (ffmpeg incluido). Hace falta `pnpm instal
 
 ## Si eres un agente
 
-- **El token es una credencial.** `laru open` escribe la dirección con el token: dásela a la persona. No la pases a otro
+- **El token es una credencial.** `laru open --browser` escribe la dirección con el token: dásela a la persona. No la pases a otro
   programa por su línea de comandos ni la dejes en un log.
 - **No cortes el trabajo de nadie.** Nunca pares ni reinicies un servicio con runs o sesiones abiertos: compruébalo antes,
   o pregunta.
 - **Prueba aparte.** Para probar un cambio en Laru, usa otro home y otro puerto (`LARU_HOME`, `--port`), nunca el
   servicio de la persona.
-- **Lo que ve la persona.** Para enseñarle la interfaz, dale la dirección de `laru open`. Si trabajas en `apps/web`,
+- **Lo que ve la persona.** `laru open` le abre la app de escritorio en el workspace; sin la app, o para un navegador,
+  dale la dirección de `laru open --browser`. Si trabajas en `apps/web`,
   `pnpm dev` la sirve en el 5180 con los cambios al momento.

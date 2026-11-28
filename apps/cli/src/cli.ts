@@ -91,7 +91,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru doctor [--fix]                  what this machine needs (Docker, WSL2, the vault key); --fix sets up Docker Engine in Linux and WSL2 so it answers (each sudo command shown first)
   laru mcp                             MCP server over stdio, for Claude Code
   laru serve [--port 4100] [--quiet] | serve --stop   one service for every workspace, on 127.0.0.1 only; open it at the address it prints (its token signs this browser in)
-  laru open                            start the service if it is not running and print this workspace's address
+  laru open [--browser]                open Laru in its desktop app, on this workspace (the default when the app is installed); --browser: start the service if needed and print the address for a browser
 `;
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
@@ -337,6 +337,16 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         let root: string | null = null;
         try { root = rootOf(); await register(root); } catch { /* none here */ }
         const address = (info: { port: number; token?: string | null }) => `http://127.0.0.1:${info.port}${root ? `/w/${encodeURIComponent(idOf(root) ?? '')}/` : '/'}${info.token ? `?token=${info.token}` : ''}`;
+        // The desktop app is how Laru opens by default: the one installed here (it says where each time it starts), on
+        // this workspace. It starts or finds the service itself; --browser keeps the address for a browser.
+        if (cmd === 'open' && !o.browser) {
+          const exec = installedApp();
+          if (exec) {
+            spawn(exec, root ? [`--workspace=${idOf(root) ?? ''}`] : [], { detached: true, stdio: 'ignore' }).unref();
+            io.log(`Laru opens in its desktop app${root ? `, on ${idOf(root)}` : ''}. The address for a browser: laru open --browser`);
+            return 0;
+          }
+        }
         const live = await d.liveDaemon();
         if (live) {
           if (cmd === 'open') io.log(address(live)); else if (!o.quiet) io.log(`Laru is already running on 127.0.0.1:${live.port}. Open:\n  ${address(live)}`);
@@ -346,8 +356,9 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           // Detached, quiet: the token never reaches its log. Nothing launches a browser (that would put it on argv).
           const log = openSync(join(laruHome(), 'daemon.log'), 'a');
           spawn(process.execPath, [join(import.meta.dirname, '..', 'bin', 'laru.js'), 'serve', '--quiet', ...(o.port ? ['--port', String(o.port)] : [])], { detached: true, stdio: ['ignore', log, log], cwd }).unref();
+          // asked every 50 ms: the service answers in about 300, and a coarser step only made the window wait
           let info = null;
-          for (let i = 0; i < 75 && !info; i++) { await new Promise((r) => setTimeout(r, 200)); info = await d.liveDaemon(); }
+          for (let i = 0; i < 300 && !info; i++) { await new Promise((r) => setTimeout(r, 50)); info = await d.liveDaemon(); }
           if (!info) { io.err(`The Laru service did not start; see ${join(laruHome(), 'daemon.log')}`); return 1; }
           io.log(address(info));
           return 0;
@@ -384,6 +395,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
     if (e instanceof Error && !envOf('DEBUG') && ['DbError', 'EnvError', 'DockerError', 'ScenarioError', 'Error'].includes(e.constructor.name)) { io.err(e.message); return 1; }
     throw e;
   }
+}
+
+/** The desktop app installed on this machine, as it wrote itself down when it last started (`app.json` in Laru's home), while it is still there. */
+function installedApp(): string | undefined {
+  try {
+    const { exec } = JSON.parse(readFileSync(join(laruHome(), 'app.json'), 'utf8')) as { exec?: string };
+    return exec && existsSync(exec) ? exec : undefined;
+  } catch { return undefined; /* never started here */ }
 }
 
 function printStatus(io: Out, rows: RepoStatus[], json: boolean): number {

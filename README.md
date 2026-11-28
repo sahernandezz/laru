@@ -281,7 +281,7 @@ laru repo add ~/code/portal
 # 3. Laru lee el código y construye el mapa
 laru map
 
-# 4. La interfaz, en tu navegador
+# 4. La interfaz: la app de escritorio si la tienes (--browser: la dirección para el navegador)
 laru open
 ```
 
@@ -324,10 +324,11 @@ laru session start --browser                        # usar el aplicativo en vivo
 
 Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/arrancar.md](docs/arrancar.md):
 
-- en el navegador (`laru open`);
+- como app de escritorio, la forma predeterminada: `laru open` la abre en tu workspace cuando está instalada, y se
+  construye para tu sistema con `pnpm desktop:pack` (o se arranca desde el código con `pnpm desktop`);
+- en el navegador (`laru open --browser`);
 - en una terminal (`laru serve`);
-- con la interfaz en recarga en caliente (`pnpm dev`);
-- como app de escritorio, desde el código (`pnpm desktop`) o construida para tu sistema (`pnpm desktop:pack`).
+- con la interfaz en recarga en caliente (`pnpm dev`).
 
 ## Privacidad y seguridad
 

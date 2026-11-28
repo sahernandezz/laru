@@ -4,7 +4,7 @@
  * is no other Node to install, and every rule of the service (one per machine, its token, its home) stays Laru's.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -41,16 +41,46 @@ export function running(home: string): { pid: number; port: number; version?: st
 /** The service: its address with the token (for the window to sign in), its port, its version, and whether the app started it. */
 export interface Service { url: string; port: number; version?: string; started: boolean }
 
-/** Starts the service, or finds the one already running, as `laru open` does. */
+/**
+ * The address with the token of the service daemon.json names, when it answers to that token: the app opens at once,
+ * with no CLI started to find it (a quarter of a second). Anything else (none, a stale file, another token) is undefined.
+ */
+async function liveService(home: string): Promise<Omit<Service, 'started'> | undefined> {
+  try {
+    const d = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8')) as { pid: number; port: number; token?: string; version?: string };
+    process.kill(d.pid, 0);
+    if (!d.token) return undefined;
+    const url = `http://127.0.0.1:${d.port}/?token=${encodeURIComponent(d.token)}`;
+    const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
+    return r.status === 303 ? { url, port: d.port, version: d.version } : undefined;
+  } catch { return undefined; /* no service, or not this one */ }
+}
+
+/** Starts the service, or finds the one already running: by its file first, else as `laru open --browser` does. */
 export async function openService(l: Laru): Promise<Service> {
-  const home = homeOf(l.env), before = running(home);
-  const url = (await laru(l, ['open'])).trim().split('\n').pop() ?? '';
+  const home = homeOf(l.env);
+  const live = await liveService(home);
+  if (live) return { ...live, started: false };
+  const before = running(home);
+  const url = (await laru(l, ['open', '--browser'])).trim().split('\n').pop() ?? '';
   if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) throw new Error('`laru open` gave no address');
   const now = running(home);
   return { url, port: Number(new URL(url).port), version: now?.version, started: !before || before.pid !== now?.pid };
 }
 
 export const stopService = (l: Laru): Promise<string> => laru(l, ['serve', '--stop']);
+
+/** The service's address on a workspace's page (`laru open` from inside one): the token signs in there as on the home page. */
+export function atWorkspace(url: string, id?: string): string {
+  if (!id) return url;
+  const u = new URL(url);
+  u.pathname = `/w/${encodeURIComponent(id)}/`;
+  return u.toString();
+}
+/** Where the app is, written by the app each time it starts: what `laru open` launches instead of printing an address. */
+export function recordApp(home: string, exec: string, version: string): void {
+  try { mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'app.json'), JSON.stringify({ exec, version })); } catch { /* a home it cannot write: laru open prints the address */ }
+}
 
 /** The API's session, in exchange for the token in the service's address: the cookie the page itself gets. */
 export interface Api { base: string; cookie: string }

@@ -17,6 +17,22 @@ const capture = () => {
   return { io: { log: (s: string) => out.push(s), err: (s: string) => err.push(s) }, out, err };
 };
 
+test('`laru open` opens Laru in its desktop app, on this workspace, when the app is installed; --browser is for an address', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws-open');
+  assert.equal(await run(['init', root, '--app', 'tienda'], capture().io), 0);
+  // the app, as it writes itself down when it starts: here a script that keeps what it was launched with
+  const said = join(fx.tmp, 'launched');
+  const exec = join(fx.tmp, 'Laru');
+  writeFileSync(exec, `#!/bin/sh\necho "$@" > "${said}"\n`, { mode: 0o755 });
+  writeFileSync(join(process.env.LARU_HOME!, 'app.json'), JSON.stringify({ exec, version: '1.0.0' }));
+  const c = capture();
+  assert.equal(await run(['open'], c.io, root), 0);
+  assert.match(c.out.join('\n'), /desktop app, on tienda\. The address for a browser: laru open --browser/);
+  for (let i = 0; i < 100 && !existsSync(said); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(readFileSync(said, 'utf8').trim(), '--workspace=tienda', 'the app opens on the workspace it was called from');
+});
+
 test('the CLI from init to context, with exit codes', async () => {
   const fx = makeFixture();
   const root = join(fx.tmp, 'ws');
