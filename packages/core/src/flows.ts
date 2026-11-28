@@ -165,6 +165,8 @@ export function specSteps(src: string): string[] {
 const VISIBLE = /\.\s*(?:toBeVisible|toBeHidden|toHaveText|toContainText|toHaveValues?|toHaveCount|toBeChecked|toBeDisabled|toBeEnabled|toBeEditable|toBeEmpty|toBeFocused|toBeInViewport|toBeAttached|toHaveAttribute|toHaveClass|toHaveCSS|toHaveId|toHaveURL|toHaveTitle|toHaveAccessible(?:Name|Description)|toHaveRole|toHaveScreenshot|toMatchAriaSnapshot)\s*\(/g;
 const FORM = /\.\s*(?:fill|pressSequentially|selectOption|setInputFiles|setFiles|check|uncheck)\s*\(|\.keyboard\s*\.\s*(?:type|insertText)\s*\(/g;
 const WAIT = /\.\s*waitForTimeout\s*\(|(?<![\w$.])(?:setTimeout|sleep)\s*\(/g;
+// A pause put on a key or a click to look like a person: the recorded story already keeps a person's pace (storyPaceMs).
+const PACED = /\.\s*(?:pressSequentially|type|press|click|dblclick)\s*\([^;]*?\bdelay\s*:/g;
 // What acts underneath the screen: a service reached without it (the api fixture, fetch, a request context) or a
 // session the script sets itself (an injected script, cookies, storage, headers, a context's storageState,
 // extraHTTPHeaders or httpCredentials, written in full or as a shorthand).
@@ -699,6 +701,7 @@ export function lintSpec(src: string, p: Pick<Loaded, 'id' | 'fields'> & { meta?
     if (open.length) add(at, 'flow-e2e-validation', `the story fills a form through ${n}() and no validation step tests it: give this flow a validation step that fills it last with the function that fills it (not one that fills it on the way, like a sign-in that waits for the next page), or name in «Validaciones en» a flow whose validation step does`);
   }
   for (const i of positions(code, WAIT)) add(i, 'flow-e2e-wait', 'a fixed wait: wait for what the person sees (await expect(…).toBeVisible())');
+  for (const i of positions(code, PACED)) add(i, 'flow-e2e-wait', 'a delay on a key or a click: the recorded story keeps a person\'s pace by itself (its cursor glides and its fills are typed key by key, storyPaceMs); fill or click with no delay');
   for (const i of fake) if (!fns.some((f) => i >= f.open && i < f.end)) add(i, 'flow-e2e-fake', 'a mocked route, a synthetic event or the page changed by a script: the flow runs against the real services and the person changes the page');
   for (const i of positions(code, HIDDEN)) add(i, 'flow-e2e-hidden', 'a test skipped, left as fixme, expected to fail or hidden by an only: it runs; a deviation of the app is an expect.soft on what it should do, with // app:');
   for (const s of sw.spots) if (checks.some((i) => within(i, s.covers))) add(s.at, 'flow-e2e-hidden', 'a check whose failure is swallowed (a .catch or a two-argument .then on it, Promise.allSettled, any or race around it, a try whose catch does not always throw again, or a helper that does that to what it is handed) checks nothing: let it fail; a deviation of the app is an expect.soft on what it should do, with // app:');

@@ -105,6 +105,9 @@ test("the spec's own helpers do what their bodies do: a visible check, the API, 
 test('flow-e2e-wait: a fixed wait, anywhere in the spec', () => {
   assert.deepEqual(keys(swap("    await page.getByRole('button', { name: 'Subir' }).click();", "    await page.waitForTimeout(500);\n    await page.getByRole('button', { name: 'Subir' }).click();")), ['flow-e2e-wait']);
   assert.deepEqual(keys(swap("    await signIn(page, ana.username);", "    await new Promise((r) => setTimeout(r, 200));\n    await signIn(page, ana.username);")), ['flow-e2e-wait']);
+  // a pause on keys or clicks to look like a person: the story already keeps that pace
+  assert.deepEqual(keys(swap("    await page.getByRole('button', { name: 'Subir' }).click();", "    await page.getByRole('button', { name: 'Subir' }).click({ delay: 120 });")), ['flow-e2e-wait']);
+  assert.deepEqual(keys(swap("    await page.getByRole('button', { name: 'Subir' }).click();", "    await page.getByLabel('Nombre').pressSequentially(String('informe'), { delay: 80 });\n    await page.getByRole('button', { name: 'Subir' }).click();")), ['flow-e2e-wait']);
 });
 
 test('flow-e2e-prepare: undeclared, not a row of Precondiciones, or the API with no flow proving it', () => {

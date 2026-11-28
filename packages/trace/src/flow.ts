@@ -5,7 +5,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
-import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type Page, type Request, type TestInfo } from '@playwright/test';
+import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type Request, type TestInfo } from '@playwright/test';
 
 export { expect };
 
@@ -107,7 +107,7 @@ export async function hitOf(q: Pick<Request, 'url' | 'method' | 'timing' | 'allH
   };
 }
 /** The level of a console message or of an error of the page; the same as hits.ts `consoleLevel`. */
-const consoleLevel = (type: string) => (type === 'error' || type === 'pageerror' ? 'error' : type === 'warning' ? 'warn' : type === 'debug' || type === 'trace' ? 'debug' : 'info');
+export const consoleLevel = (type: string) => (type === 'error' || type === 'pageerror' ? 'error' : type === 'warning' ? 'warn' : type === 'debug' || type === 'trace' ? 'debug' : 'info');
 /**
  * Keeps what a context's pages ask, and what they say in their console and the errors they throw (an env by URL only,
  * to KS_RECORD and KS_CONSOLE); the answer waits for the lines still being read, before the context closes.
@@ -263,6 +263,135 @@ function drawCaption() {
   el.textContent = text;
 }
 
+/**
+ * The cursor of a recorded story: an arrow that follows the page's mouse and rings when it presses, and glides
+ * (`__ksCursor.to`) along a slight curve to what the next action touches, so the video moves as a person's hand does.
+ * Its place is kept in sessionStorage across navigations, as the caption's text is. Top frame only.
+ */
+function drawCursor() {
+  const w = window as unknown as { __ksCursor?: { to(x: number, y: number): Promise<void> } };
+  if (window !== window.top || w.__ksCursor) return;
+  const KEY = 'ks-cursor', NS = 'http://www.w3.org/2000/svg';
+  let at: number[] | undefined;
+  try { at = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') ?? undefined; } catch { /* a page with no storage */ }
+  const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(at)); } catch { /* a page with no storage */ } };
+  const place = () => {
+    const root = document.documentElement;
+    if (!at || !root) return;
+    let c = document.getElementById(KEY);
+    if (!c) {
+      // built node by node: a page that enforces Trusted Types refuses innerHTML
+      const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+      for (const [k, v] of Object.entries({ id: KEY, width: '28', height: '28', viewBox: '0 0 24 24', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+      for (const [k, v] of Object.entries({ d: 'M5 3v16.5l4.4-4.2 3 6.3 3-1.4-2.9-6.1h6.1z', fill: '#111', stroke: '#fff', 'stroke-width': '1.5', 'stroke-linejoin': 'round' })) path.setAttribute(k, v);
+      svg.appendChild(path);
+      svg.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))';
+      root.appendChild(svg);
+      c = svg as unknown as HTMLElement;
+    }
+    // the arrow's tip (5,3 of 24, at 28 px) on the point
+    c.style.transform = `translate(${at[0] - 5.8}px,${at[1] - 3.5}px)`;
+  };
+  addEventListener('mousemove', (e) => { at = [e.clientX, e.clientY]; place(); keep(); }, true);
+  addEventListener('mousedown', (e) => {
+    at = [e.clientX, e.clientY];
+    place();
+    const ring = document.createElement('div');
+    ring.setAttribute('aria-hidden', 'true');
+    ring.style.cssText = `position:fixed;left:${at[0] - 14}px;top:${at[1] - 14}px;width:28px;height:28px;border-radius:50%;border:2px solid rgba(239,68,68,.9);z-index:2147483646;pointer-events:none`;
+    document.documentElement.appendChild(ring);
+    ring.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 450, easing: 'ease-out' }).onfinish = () => ring.remove();
+  }, true);
+  document.addEventListener('DOMContentLoaded', place);
+  w.__ksCursor = {
+    to: (x, y) => new Promise<void>((done) => {
+      const [x0, y0] = at ?? [innerWidth / 2, innerHeight / 2];
+      const dx = x - x0, dy = y - y0, d = Math.hypot(dx, dy);
+      const ms = d < 2 ? 0 : Math.min(1000, 280 + d * 0.6);
+      // the curve's middle pushed a little to one side: a hand never draws a straight line
+      const bend = (Math.random() - 0.5) * 0.3;
+      const cx = x0 + dx / 2 - dy * bend, cy = y0 + dy / 2 + dx * bend;
+      const t0 = performance.now();
+      let over = false;
+      const end = () => { if (over) return; over = true; at = [x, y]; place(); keep(); setTimeout(done, 120); };
+      const frame = (now: number) => {
+        if (over) return;
+        const p = ms ? Math.min(1, (now - t0) / ms) : 1, e = p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2, u = 1 - e;
+        at = [u * u * x0 + 2 * u * e * cx + e * e * x, u * u * y0 + 2 * u * e * cy + e * e * y];
+        place();
+        if (p < 1) requestAnimationFrame(frame); else end();
+      };
+      requestAnimationFrame(frame);
+      setTimeout(end, ms + 400); // a page whose frames stall still gets its action
+    }),
+  };
+}
+
+/** A recorded story's pages: a person's hand reaches what they act on first, and what they fill is typed key by key. */
+const people = new WeakSet<Page>();
+/** `storyPaceMs: 0` plays a story at machine speed, its hand too. */
+const PACED = process.env.KS_STORY_PACE_MS !== '0';
+/** A person's pause between two keys. */
+const KEY_MS = 70;
+/** The fields a person types into; any other (a date, a number, a disabled one) keeps Playwright's fill. */
+const typeable = (el: Element) => (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'email', 'password', 'search', 'tel', 'url'].includes((el as HTMLInputElement).type)))
+  && !(el as HTMLInputElement).disabled && !(el as HTMLInputElement).readOnly;
+
+/** Glides the story's cursor to the middle of what the next action touches. Whether the page is a person's. */
+async function reach(loc: Locator, opts: unknown): Promise<boolean> {
+  const o = opts as { force?: boolean; timeout?: number } | undefined;
+  if (!people.has(loc.page()) || o?.force) return false;
+  try {
+    const timeout = Math.min(o?.timeout || 5000, 5000);
+    await loc.scrollIntoViewIfNeeded({ timeout });
+    const b = await loc.boundingBox({ timeout });
+    if (b) await loc.page().evaluate(([x, y]) => (window as unknown as { __ksCursor?: { to(x: number, y: number): Promise<void> } }).__ksCursor?.to(x, y), [b.x + b.width / 2, b.y + b.height / 2]);
+  } catch { /* the action itself says what is wrong with its target */ }
+  return true;
+}
+
+/**
+ * Teaches Playwright's locators a person's hand, for a story's pages only (`people`): its clicks, hovers, checks and
+ * selects glide there first, and its fills type key by key, unless the field is not one a person types into. What the
+ * keys leave is what the person gets (a mask, a max length, a field that eats a character): never corrected with a fill,
+ * which would hide from the story what a person cannot type.
+ * ponytail: Playwright has no hook before an action, so its Locator's prototype is wrapped; page.click(selector) and an
+ * ElementHandle's actions keep machine speed.
+ */
+let taught = false;
+function teach(L: Record<string, (this: Locator, ...a: any[]) => Promise<unknown>>) {
+  taught = true;
+  // a failed action reports the spec's line, not this file's (a `// app:` mark is read on it), and the spec's own call:
+  // Playwright names it after the call that reached it here (`locator.apply`)
+  const own = (m: string, fn: (this: Locator, ...a: any[]) => Promise<unknown>) => async function (this: Locator, ...a: any[]) {
+    try { return await fn.apply(this, a); } catch (e) {
+      if (e instanceof Error) {
+        e.message = e.message.replace(/^locator\.(apply|call):/, `locator.${m}:`);
+        e.stack = e.stack?.replace(/locator\.(apply|call):/, `locator.${m}:`).split('\n').filter((l) => !(/^\s+at /.test(l) && /[\\/]flow\.ts:\d+/.test(l))).join('\n');
+      }
+      throw e;
+    }
+  };
+  for (const m of ['click', 'dblclick', 'tap', 'hover', 'check', 'uncheck', 'selectOption']) {
+    const act = L[m];
+    L[m] = own(m, async function (this: Locator, ...a: any[]) { await reach(this, a.at(-1)); return act.apply(this, a); });
+  }
+  const fill = L.fill;
+  L.fill = own('fill', async function (this: Locator, value: string, o?: { timeout?: number }) {
+    if (!(await reach(this, o)) || !value || value.length > 120 || !(await this.evaluate(typeable, undefined, { timeout: 1000 }).catch(() => false))) return fill.call(this, value, o);
+    if (await this.inputValue()) await this.selectText(o);
+    await this.pressSequentially(value, { delay: KEY_MS, timeout: o?.timeout });
+    return undefined;
+  });
+}
+
+/** A story's context: its pages draw the cursor and, paced, are played as a person does. */
+async function asPerson(context: BrowserContext) {
+  await context.addInitScript(`(${drawCursor.toString()})()`);
+  if (!PACED) return;
+  context.on('page', (p) => { people.add(p); if (!taught) teach(Object.getPrototypeOf(p.locator('html'))); });
+}
+
 /** In a joint env each spec file starts on its own project's front: `KS_BASE_URLS_JSON` = slug → URL. */
 const perFlow = JSON.parse(process.env.KS_BASE_URLS_JSON ?? '{}') as Record<string, string>;
 /** A flow's own time limit (`timeout` in its flow.md), in ms, by the name of its spec file; the runner passes them. */
@@ -315,6 +444,7 @@ export const test = base.extend<Fixtures>({
   context: async ({ browser, viewport }, use, info) => {
     const story = info.project.name === 'story';
     const context = await browser.newContext(story ? { recordVideo: { dir: info.outputPath('screen-main'), ...(viewport ? { size: viewport } : {}) } } : {});
+    if (story) await asPerson(context);
     const pages: Page[] = [];
     context.on('page', (p) => pages.push(p));
     const flush = recording(context);
@@ -355,6 +485,7 @@ export const test = base.extend<Fixtures>({
         const r = route.request();
         return own && new URL(r.url()).origin === own ? route.continue({ headers: { ...r.headers(), 'x-laru-screen': name } }) : route.continue();
       });
+      if (story) await asPerson(context);
       const page = await context.newPage();
       const m: (typeof made)[number] = { name, page, context, t0: Date.now(), flush: recording(context, name) };
       if (story) m.marker = await drawMarker(page);
