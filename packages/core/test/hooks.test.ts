@@ -165,6 +165,10 @@ test('each request also brings how Laru does that kind of task, the same steps t
   assert.deepEqual(playbooksFor('arregla el bug del carrito y corre sus flujos').map((p) => p.id), ['flow', 'code']);
   assert.deepEqual(playbooksFor('el entorno local no levanta, mira los logs').map((p) => p.id), ['env']);
   assert.deepEqual(playbooksFor('¿qué hora es?'), []);
+  // Laru is developed from its documentation: a feature starts there, before the code (docs/adr/0006)
+  const dev = playbooksFor('desarrolla la funcionalidad de devoluciones');
+  assert.deepEqual(dev.map((p) => p.id), ['code']);
+  assert.match(dev[0].steps((t) => t).join('\n'), /starts in the documentation, before the code/);
   const say = (session: string, prompt: string) => (onPrompt(ws, { session_id: session, prompt }) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
   const first = say('b1', 'documenta la aplicación');
   assert.match(first, /### Document the application, or a part of it\n1\. `knowledge_todo`/);

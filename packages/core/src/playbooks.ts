@@ -38,15 +38,16 @@ export const PLAYBOOKS: Playbook[] = [
   },
   {
     id: 'code',
-    title: 'Change code: a fix or a feature',
-    when: /\b(arregl\w*|corrig\w*|implement\w*|cambi\w*|refactor\w*|fix\w*|bugs?|features?|anad\w*|agreg\w*)\b/,
+    title: 'Develop a feature or a fix from the documentation',
+    when: /\b(arregl\w*|corrig\w*|implement\w*|cambi\w*|refactor\w*|fix\w*|bugs?|features?|anad\w*|agreg\w*|desarroll\w*|constru\w*|develop\w*|build)\b/,
     steps: (via) => [
-      `Before touching it, ${via('context', 'context <target>')} on the file, service or endpoint: who calls it, what it touches, its tests and its flows; and \`laru rules --for "<the task>"\`, the person's instructions about it.`,
-      'Edit in the project\'s repository, never workspace files there.',
+      `What the documentation says of it first: ${via('context', 'context <id>')} on the module, contract or flow it belongs to, then on the file, service or endpoint you will touch (who calls it, what it touches, its tests and its flows); and \`laru rules --for "<the task>"\`, the person's instructions about it.`,
+      `What changes what the application does starts in the documentation, before the code: write or update its pieces with ${via('knowledge_write', 'docs write <file.json>')} (the module's purpose and rules, the contract's operations, the flow's «Pasos»). A fix that makes the code do what the documentation already says changes none.`,
+      'Build it in the project\'s repository, to do what those pieces say; never workspace files there.',
       `${via('impact', 'impact')}: what the change reaches (flows, contracts, conventions, pieces).`,
-      `The project's own tests with ${via('tests_run', 'tests run <repo:path>…')}, and the affected flows with ${via('flow_run', 'test --affected')}; a failure: ${via('run_evidence', 'runs show <id>')}.`,
-      `The documentation it changed: a piece marked STALE with ${via('code_changes', 'docs changes <id>')}, updated, then ${via('knowledge_verify', 'docs verify <id>')}; a new endpoint, table or topic with ${via('map_refresh', 'map')} and its contract.`,
-      `Done when its tests and affected flows are green and ${via('check', 'check')} has no errors.`,
+      `The project's own tests with ${via('tests_run', 'tests run <repo:path>…')}, and the affected flows with ${via('flow_run', 'test --affected')}; a new behaviour gets its flow («Write, fix or play an end-to-end flow»). A failure: ${via('run_evidence', 'runs show <id>')}.`,
+      `The documentation still says what the code does: a piece marked STALE with ${via('code_changes', 'docs changes <id>')}, updated, then ${via('knowledge_verify', 'docs verify <id>')}; a new endpoint, table or topic with ${via('map_refresh', 'map')} and its contract.`,
+      `Done when the documentation, the code and the flows say the same: its tests and affected flows green and ${via('check', 'check')} with no errors.`,
     ],
   },
   {

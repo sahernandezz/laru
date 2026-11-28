@@ -35,7 +35,7 @@
     "check:full": "pnpm -s typecheck && pnpm -s floor && (pnpm -s lint || pnpm -s soft) && (pnpm -s format:check || pnpm -s soft) && (pnpm -s arch || pnpm -s soft) && pnpm -s test:coverage && (node scripts/coverage-all.ts coverage/lcov.info --min-total=67 --min-web=35 || pnpm -s soft) && (node scripts/coverage-diff.ts coverage/lcov.info || pnpm -s soft) && (pnpm audit --audit-level high || pnpm -s soft)",
     "check:nightly": "pnpm -s test:e2e && pnpm -s test:heavy",
     "laru": "node apps/cli/src/main.ts",
-    "start": "node apps/cli/src/main.ts open",
+    "start": "node apps/cli/src/main.ts open --browser",
     "dev": "pnpm --filter @laru/web dev",
     "desktop": "pnpm --filter @laru/desktop start",
     "desktop:pack": "node apps/desktop/scripts/pack.ts",

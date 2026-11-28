@@ -1,6 +1,8 @@
 # Laru — the tool's own folder
 
-This folder is Laru itself: the code of the tool, installed from GitHub. The work is not here. It lives in a **workspace**:
+This folder is Laru itself: the code of the tool, installed from GitHub. Laru is a high-level IDE: an application is
+developed from its living documentation (the documentation says what it must be, the code is built from it, recorded
+flows prove it, and Laru keeps the three in agreement; `docs/adr/0006-ide-desde-la-documentacion.md`). The work is not here. It lives in a **workspace**:
 a folder with `laru.yaml`, `envs/`, `docs/` and its own `CLAUDE.md` / `AGENTS.md`, which documents one application, runs
 its environments and keeps the evidence of its flows.
 
@@ -13,8 +15,10 @@ its environments and keeps the evidence of its flows.
   Its files are read by their path in that folder.
 
 ## Starting Laru
-- `laru open` starts Laru's service, or finds the one running, and prints its address with a token: a credential. Give
-  the address to the person; never pass it to another program's command line or write it in a log.
+- `laru open` opens Laru in its desktop app, on the workspace it is called from, when the app is installed: the
+  default way to open it. `laru open --browser` starts the service, or finds the one running, and prints its address
+  with a token: a credential. Give the address to the person; never pass it to another program's command line or write
+  it in a log.
 - The service is one per machine. Never stop or restart it (`laru serve --stop`) while a run or a live session is open:
   it cuts them.
 - The desktop app is a window on that same service. Every way to start Laru, on macOS, Linux and Windows, is in

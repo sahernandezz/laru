@@ -1,5 +1,14 @@
 # Arquitectura de Laru
 
+Laru es un IDE de alto nivel: el aplicativo se desarrolla desde su documentación viva. La documentación dice qué debe
+ser el aplicativo, el código se construye desde ella, los flujos grabados la prueban y Laru mantiene las tres cosas de
+acuerdo ([ADR 0006](adr/0006-ide-desde-la-documentacion.md)). Cada paquete sirve a un paso de ese ciclo:
+- **Documentar:** `core` y `diagrams`, la documentación con su estándar y sus diagramas.
+- **Desarrollar:** la CLI, el servicio y el MCP, que le dan al agente la documentación, su contexto y el procedimiento
+  de cada tarea.
+- **Probar:** `runtime` y `trace`, los entornos y las pruebas grabadas.
+- **Mantener viva la documentación:** `detect` y `core`, el mapa que se lee del código y los hallazgos.
+
 Para quien cambia el código de Laru. Lo que hace cada paquete, qué importa de quién, qué corre en el host, en Docker y
 en el navegador, el recorrido de `laru up` y de `laru test`, y dónde se guarda cada dato. Las decisiones detrás están
 en [docs/adr/](adr/README.md) y el estándar de calidad en [CONSTRAINTS.md](../CONSTRAINTS.md).

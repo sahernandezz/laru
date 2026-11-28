@@ -37,7 +37,7 @@ pnpm test
 |---|---|
 | Un comando de `laru` | `pnpm laru <comando>` (es `node apps/cli/src/main.ts`) |
 | `laru` en el PATH, apuntando a este checkout | `pnpm --dir apps/cli link --global` |
-| La interfaz | `pnpm start` (es `laru open`) |
+| La interfaz | `pnpm start` (es `laru open --browser`) |
 | El servicio en primer plano | `pnpm laru serve` |
 | La web con recarga en caliente | `pnpm dev`: Vite en `127.0.0.1:5180`, con la API del servicio del 4100 |
 | La app de escritorio | `pnpm desktop` |
