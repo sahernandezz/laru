@@ -52,6 +52,7 @@ export { deriveDeployment, deriveDiagram, derivedList, protocolOf, relationsOf, 
 export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource } from './terraform.ts';
 export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
+export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
 export { deliveryOf, jenkins, pipelinesOf, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
 export { appCoverage, changedLines, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';

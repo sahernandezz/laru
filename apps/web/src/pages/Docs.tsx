@@ -9,12 +9,13 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
+import { fromService } from '../lib/service-es.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
 import { docsTab } from '../lib/menu.ts';
 import { AgreementView } from './Agreement.tsx';
@@ -432,7 +433,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -985,6 +986,26 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 }
 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
+
+/** What each project's next version brings, since its last tag: the version it asks for, and its notes ready to copy. */
+function ReleaseLive() {
+  const notes = useApi<Array<(ReleaseNotes & { md: string }) | { repo: string; error: string }>>('/api/release-notes').data;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="rel-h">
+      <header><h3 id="rel-h">{tr('Lo que trae la siguiente versión')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <p className="api-note">{tr('De cada proyecto, desde su última etiqueta: las Specs hechas, los ADR aceptados y sus commits por tipo (Conventional Commits), con la versión que piden.')}</p>
+      {!notes ? <div className="body"><Skeleton lines={2} /></div> : !notes.length ? <div className="empty">{tr('Ningún proyecto con git.')}</div> : (
+        <ul className="feed">{notes.map((n) => 'error' in n ? <li key={n.repo}><span className="main mono">{n.repo}</span> <span className="faint">{fromService(n.error)}</span></li> : (
+          <li key={n.repo} className="feed-2 piece-row">
+            <span className="piece-row-h"><span className="main mono">{n.repo}</span><span className="faint">{n.since ? tr('desde {tag}', { tag: n.since.tag }) : tr('sin etiquetas todavía')}{n.next ? ` → ${n.next}` : ''}</span></span>
+            <span className="piece-row-d faint">{tr('{s} Specs hechas · {a} ADR · {c} commits', { s: n.specs.length, a: n.adrs.length, c: n.commits.length })}</span>
+            <details><summary className="linkish">{tr('Ver las notas')}</summary><pre className="trun-tail">{n.md}</pre><CopyButton value={n.md} label={tr('Copiar las notas')} /></details>
+          </li>
+        ))}</ul>
+      )}
+    </section>
+  );
+}
 
 const LEVEL_WORD: Record<string, string> = { unit: tr('unitarias'), integration: tr('integración'), contract: tr('contrato'), e2e: tr('e2e') };
 /** A test plan against what proves it: each target with the levels it asks for (met or not), what its code and flows have, and its coverage against its minimum. */
