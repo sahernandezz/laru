@@ -1,4 +1,5 @@
 /** Small text helpers shared by the detectors. */
+import type { Auth } from './types.ts';
 
 /** Line number (1-based) of a character offset, precomputed once per file. */
 export function lineIndex(src: string): (offset: number) => number {
@@ -85,3 +86,29 @@ export const normalizePath = (p: string): string =>
 
 /** MicroProfile / Spring relaxed binding: `stripe.webhook-secret` → `STRIPE_WEBHOOK_SECRET`. */
 export const envName = (key: string): string => key.replace(/[^A-Za-z0-9]/g, '_').toUpperCase();
+
+/** Named for authentication: `requireAuth`, `passport.authenticate`, `get_current_active_user`, `JwtAuthGuard`, `login_required`, `verify_token`; never `authors`, nor a `validateLogin` before the login itself. */
+const AUTH_NAME = /auth|login_?required|require_?login|logged_?in|jwt|bearer|oauth|passport|api_?key|current\w*user|signed_?in|(?:require|ensure|is)_?(?:user|admin)\b|(?:verify|validate|check|require)_?token|protect(?:ed)?\b/i;
+/** Named so and asking nothing: passport's setup on every request, a session store */
+const NOT_GUARD = /passport\.(?:initialize|session)\b/;
+/** Named for a role, a permission or a scope: what it is given are those roles (`requireRole('admin')`, `roles_required("admin")`). */
+const ROLE_NAME = /role|permission|scope/i;
+/** `authors`, `authorsRouter`: a word, not authentication (`authorize` is) */
+const AUTHORS = /[Aa]uthors?(?![a-z])/;
+const unquoted = (e: string) => e.replace(/(["'`])(?:\\.|(?!\1)[\s\S])*\1/g, '""');
+
+/**
+ * What the middlewares, dependencies or guards named where a route is registered ask of its caller: the roles a
+ * role-named one is given (`requireRole('admin')`), else a signed-in caller when one is named for authentication.
+ */
+export function authOfNames(exprs: string[]): Auth | undefined {
+  let out: Auth | undefined;
+  for (const e of exprs) {
+    if (NOT_GUARD.test(e)) continue;
+    const names = unquoted(e).match(/[\w.$:\\-]+/g) ?? [];
+    const role = names.find((t) => ROLE_NAME.test(t)), roles = role ? strings(e) : [];
+    if (role && roles.length) out = { need: 'roles', roles: [...(out?.roles ?? []), ...roles], via: out?.need === 'roles' ? out.via : role };
+    else { const name = names.find((t) => AUTH_NAME.test(t) && !AUTHORS.test(t)); if (name) out ??= { need: 'required', via: name }; }
+  }
+  return out;
+}

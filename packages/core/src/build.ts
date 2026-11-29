@@ -251,12 +251,21 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     const cfgDefault = (key: string) => s.config.get(key)?.find((c) => !c.profile)?.value;
     const root = cfgDefault('server.servlet.context-path') ?? cfgDefault('quarkus.http.root-path') ?? '';
     const eps: Array<{ id: string; method: string; path: string }> = [];
+    // the auth a handler declares away from its route (a Django view, a Rails controller), by the name the route gives it
+    // (`views.RefundView.as_view` → RefundView), its controller's (`refunds#*`), or every route's (`*`); the last written wins
+    const guards = s.findings.filter((f): f is Located<FindingOf<'guard'>> => f.kind === 'guard');
+    const guardOf = (symbol = '') => {
+      const name = symbol.replace(/\.as_view\b.*$/, '').replace(/^.*[./\\:]/, '');
+      for (const k of [name, name.includes('#') ? `${name.split('#')[0]}#*` : '', '*']) { const hit = guards.findLast((x) => x.symbol === k); if (hit) return hit.auth; }
+      return undefined;
+    };
     for (const f of s.findings) {
       if (f.kind !== 'endpoint') continue;
       const path = ('/' + root + '/' + f.path).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
       const id = `ep:${s.name}:${f.method} ${path}`;
-      // what its code says it takes, returns and answers: the start of its contract when nobody has written one
-      const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}) };
+      // what its code says it takes, returns and answers, and what it asks of a caller: the start of its contract when nobody has written one
+      const auth = f.auth ?? (guards.length ? guardOf(f.symbol) : undefined);
+      const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}), ...(auth ? { auth } : {}) };
       b.node({ id, type: 'endpoint', name: `${f.method} ${path}`, service: s.id, repo: s.repo, attrs: { method: f.method, path, ...(f.source === 'openapi' ? { contract: true } : { handler: f.symbol }), ...shape }, anchor: anchorOf(f) });
       b.fact(s.id, 'exposes', id, 'extracted', anchorOf(f), f.source === 'openapi' ? 'declared in an OpenAPI file' : undefined);
       eps.push({ id, method: f.method, path });

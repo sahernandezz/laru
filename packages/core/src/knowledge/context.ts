@@ -12,6 +12,7 @@ import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
+import { threatsToConsider } from './security.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -59,6 +60,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     ...undocumented.map((e) => `- A pipeline deploys to ${e}, and this piece does not name it among its environments.`),
     ...undeployed.map((e) => `- ${e} is among its environments and no pipeline of the repos deploys it (by hand, or from somewhere else: say so in «Entrega»).`),
   ])(deliveryOf(ws, k)) : [];
+  // the threats the map suggests the threat model consider, each marked when a row of «Modelo de amenazas» already does
+  const threats = p.type === 'architecture' ? threatsToConsider(k, g).map((t) => `- ${t.element} · ${t.stride}${t.modeled ? ' (in the model)' : ''}: ${t.text}`) : [];
   // a test plan against what proves it; a module's or a process's code, how much of it its tests run
   const proven = p.type === 'test-plan' ? testPlanContrast(ws, k, g, p).map((r) => `- ${r.target}${r.unknown ? ' (not a piece)' : ''}: asks ${r.levels.join(', ') || 'no level'}; has ${r.found.unit} unit, ${r.found.integration} integration, ${r.found.contract} contract cases and ${r.found.e2e} e2e (flows and tests)${r.missing.length ? `; MISSING ${r.missing.join(', ')}` : ''}${r.coverage ? `; coverage ${pct(r.coverage)}% of ${r.coverage.total} lines${r.minimum ? ` (minimum ${r.minimum}%${r.below ? ', UNDER IT' : ''})` : ''}` : r.minimum ? `; no coverage report for its code (minimum ${r.minimum}%)` : ''}`) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
@@ -85,6 +88,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     sections: [
       { title: 'Where it stands (from its flows and the pieces it changes)', lines: progress },
       { title: 'What it owes', lines: owed },
+      { title: 'Threats to consider, from the map (STRIDE: write each in «Modelo de amenazas» with its mitigation)', lines: threats },
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },

@@ -1,6 +1,6 @@
 /** Build, packaging and infrastructure files: pom.xml, package.json, Dockerfile, compose, nginx, SQL, env examples, OpenAPI, Prisma. */
 import { parse as parseYaml } from 'yaml';
-import type { Finding, Param, Tech } from './types.ts';
+import type { Auth, Finding, Param, Tech } from './types.ts';
 import { lineIndex } from './text.ts';
 
 const tag = (xml: string, name: string): string | undefined => xml.match(new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`))?.[1];
@@ -138,12 +138,12 @@ export function detectEnvFile(src: string): Finding[] {
 
 interface ApiSchema { $ref?: string; type?: string; items?: ApiSchema }
 interface ApiParam { name?: string; in?: string; required?: boolean; type?: string; schema?: ApiSchema }
-interface ApiOp { summary?: string; description?: string; parameters?: ApiParam[]; requestBody?: { required?: boolean; content?: Record<string, { schema?: ApiSchema }> }; responses?: Record<string, { content?: Record<string, { schema?: ApiSchema }>; schema?: ApiSchema }> }
+interface ApiOp { summary?: string; description?: string; security?: Array<Record<string, string[]>>; parameters?: ApiParam[]; requestBody?: { required?: boolean; content?: Record<string, { schema?: ApiSchema }> }; responses?: Record<string, { content?: Record<string, { schema?: ApiSchema }>; schema?: ApiSchema }> }
 /** `#/components/schemas/FileInfo` → FileInfo; an array of them → FileInfo[] */
 const schemaName = (s?: ApiSchema): string | undefined => s?.$ref?.split('/').pop() ?? (s?.type === 'array' && schemaName(s.items) ? `${schemaName(s.items)}[]` : s?.type);
 
 export function detectOpenApi(path: string, src: string): Finding[] {
-  let doc: { paths?: Record<string, Record<string, unknown>>; openapi?: string; swagger?: string };
+  let doc: { paths?: Record<string, Record<string, unknown>>; openapi?: string; swagger?: string; security?: ApiOp['security'] };
   try { doc = path.endsWith('.json') ? JSON.parse(src) : parseYaml(src); } catch { return []; }
   if (!doc?.paths || !(doc.openapi || doc.swagger)) return [];
   const lineOf = lineIndex(src);
@@ -164,7 +164,10 @@ export function detectOpenApi(path: string, src: string): Finding[] {
       const ok = Object.entries(op.responses ?? {}).find(([x]) => /^2\d\d$/.test(x))?.[1];
       const returns = schemaName(ok?.schema ?? Object.values(ok?.content ?? {})[0]?.schema);
       const summary = (op.summary ?? op.description)?.split('\n')[0].trim();
-      out.push({ kind: 'endpoint', method: verb.toUpperCase(), path: p, line: at >= 0 ? lineOf(at) : 1, source: 'openapi', ...(params.length ? { params } : {}), ...(returns ? { returns } : {}), ...(statuses.length ? { statuses } : {}), ...(summary ? { summary } : {}) });
+      // what it asks of a caller: its own `security`, else the document's; `[]` (or an empty requirement) lets anyone in, a scheme's scopes are its roles
+      const sec = op.security ?? doc.security, scopes = (sec ?? []).flatMap((r) => Object.values(r ?? {}).flat());
+      const auth: Auth | undefined = !Array.isArray(sec) ? undefined : !sec.length || sec.some((r) => !Object.keys(r ?? {}).length) ? { need: 'none', via: 'security' } : scopes.length ? { need: 'roles', roles: scopes, via: 'security' } : { need: 'required', via: 'security' };
+      out.push({ kind: 'endpoint', method: verb.toUpperCase(), path: p, line: at >= 0 ? lineOf(at) : 1, source: 'openapi', ...(params.length ? { params } : {}), ...(returns ? { returns } : {}), ...(statuses.length ? { statuses } : {}), ...(summary ? { summary } : {}), ...(auth ? { auth } : {}) });
     }
   }
   return out;

@@ -3,15 +3,17 @@
  * A file is walked token by token — annotation, type declaration, `name(` — so method annotations
  * are settled at the method they decorate. One top-level type per file, as Java mandates.
  */
-import type { Finding, Param } from './types.ts';
+import type { Auth, Finding, Param } from './types.ts';
 import { annotationValue, enclosed, envName, EXCEPTION_STATUS, lineIndex, STATUS_NAME, strings, stripComments, topLevel } from './text.ts';
 
 const TOKEN = /@(\w+)(\s*\((?:[^()"']|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()"]|"(?:[^"\\]|\\.)*")*\))*\))?|\b(class|interface|record|enum)\s+(\w+)|\b([A-Za-z_]\w*)\s*\(/g;
 const NOT_METHODS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new', 'super', 'this', 'synchronized', 'throw']);
 const JAXRS_VERBS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']);
 const SPRING_VERBS: Record<string, string> = { GetMapping: 'GET', PostMapping: 'POST', PutMapping: 'PUT', DeleteMapping: 'DELETE', PatchMapping: 'PATCH' };
-const METHOD_LEVEL = new Set([...JAXRS_VERBS, ...Object.keys(SPRING_VERBS), 'Path', 'RequestMapping', 'Incoming', 'Outgoing', 'KafkaListener', 'ResponseStatus']);
-const CLASS_LEVEL = new Set(['Path', 'RequestMapping', 'RestController', 'Controller', 'RegisterRestClient', 'FeignClient', 'Entity', 'Table']);
+/** Jakarta's, Spring Security's and Quarkus's: on a class they rule its methods, a method's own rules it */
+const AUTH_ANN = ['RolesAllowed', 'PreAuthorize', 'Secured', 'Authenticated', 'PermitAll', 'DenyAll'];
+const METHOD_LEVEL = new Set([...JAXRS_VERBS, ...Object.keys(SPRING_VERBS), 'Path', 'RequestMapping', 'Incoming', 'Outgoing', 'KafkaListener', 'ResponseStatus', ...AUTH_ANN]);
+const CLASS_LEVEL = new Set(['Path', 'RequestMapping', 'RestController', 'Controller', 'RegisterRestClient', 'FeignClient', 'Entity', 'Table', ...AUTH_ANN]);
 const INTEGRATION = /@(SpringBootTest|QuarkusTest|QuarkusIntegrationTest|DataJpaTest|WebMvcTest|Testcontainers|QuarkusTestResource)\b/;
 
 interface Ann { name: string; args?: string; offset: number }
@@ -63,7 +65,19 @@ function bodyType(t: string): string | undefined {
   return !x || /^(Response|ResponseEntity|Object|\?)$/.test(x) ? undefined : /^(void|Void)$/.test(x) ? 'void' : x.replace(/\s+/g, ' ');
 }
 
-interface TypeCtx { name: string; prefix?: string; jaxrs: boolean; controller: boolean; restClient?: string; feign?: { name?: string; url?: string } }
+interface TypeCtx { name: string; prefix?: string; jaxrs: boolean; controller: boolean; restClient?: string; feign?: { name?: string; url?: string }; auth?: Auth }
+
+/** What an auth annotation asks: `@PermitAll` nobody, `@Authenticated` a signed-in caller, the roles of `@RolesAllowed`, `@Secured` or `@PreAuthorize("hasRole('X')")`. */
+function javaAuth(anns: Ann[]): Auth | undefined {
+  const a = anns.find((x) => AUTH_ANN.includes(x.name));
+  if (!a) return undefined;
+  const via = `@${a.name}`, said = strings(a.args ?? '');
+  if (a.name === 'PermitAll' || (a.name === 'PreAuthorize' && /\bpermitAll\b/.test(said[0] ?? ''))) return { need: 'none', via };
+  if (a.name === 'DenyAll' || (a.name === 'PreAuthorize' && /\bdenyAll\b/.test(said[0] ?? ''))) return { need: 'roles', roles: [], via };
+  // a @PreAuthorize names its roles in its expression; any other expression still asks for someone
+  const roles = a.name === 'PreAuthorize' ? [...(said[0] ?? '').matchAll(/has(?:Any)?(?:Role|Authority)\s*\(([^)]*)\)/g)].flatMap((m) => strings(m[1])) : a.name === 'Authenticated' ? [] : said.filter((r) => r !== '**');
+  return roles.length ? { need: 'roles', roles, via } : { need: 'required', via };
+}
 
 const joinPath = (...parts: (string | undefined)[]): string =>
   '/' + parts.filter(Boolean).map((p) => p!.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
@@ -129,7 +143,8 @@ export function detectJava(path: string, raw: string): Finding[] {
       const body = after[brace] === '{' ? enclosed(src, sig.end + 1 + brace).inner : '';
       const returns = bodyType(src.slice(annEnd, nameAt).replace(/\b(public|protected|private|static|final|synchronized|abstract|default)\b/g, '').replace(/^\s*<[^>]*>/, ''));
       const params = javaParams(sig.inner, Boolean(type?.jaxrs));
-      const shape = { ...(params.length ? { params } : {}), ...(returns ? { returns } : {}), statuses: javaStatuses(body, pending.map((a) => a.args ?? '').join(' '), returns, type?.jaxrs) };
+      const auth = javaAuth(pending) ?? type?.auth;
+      const shape = { ...(params.length ? { params } : {}), ...(returns ? { returns } : {}), statuses: javaStatuses(body, pending.map((a) => a.args ?? '').join(' '), returns, type?.jaxrs), ...(auth ? { auth } : {}) };
       for (const method of verbs) {
         if (type?.restClient !== undefined) out.push({ kind: 'outbound', method, path: p, configKey: type.restClient || undefined, line: at(anchor), symbol: sym });
         else if (type?.feign) out.push({ kind: 'outbound', method, path: p, ...placeholderTarget(type.feign.url), line: at(anchor), symbol: sym });
@@ -166,6 +181,7 @@ export function detectJava(path: string, raw: string): Finding[] {
       controller: Boolean(has('RestController') || has('Controller')),
       restClient: rc ? (annotationValue(rc.args, 'configKey') ?? '') : undefined,
       feign: fc ? { name: annotationValue(fc.args, 'name', 'value'), url: annotationValue(fc.args, 'url') } : undefined,
+      auth: javaAuth(pending),
     };
     if (has('Entity')) {
       const t = has('Table');

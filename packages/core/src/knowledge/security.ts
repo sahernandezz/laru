@@ -1,0 +1,215 @@
+/**
+ * Security beside the documentation: what each endpoint's code asks of its caller (read in every language) against its
+ * contract operation's «Auth», and the threats the map suggests a threat model consider, STRIDE by STRIDE: endpoints
+ * that take calls with no auth in their code, calls to external systems, stores holding secrets as the Secrets piece
+ * says, endpoints that take files. A suggestion a row of the Architecture's «Modelo de amenazas» covers says so.
+ */
+import { normalizePath, type Auth } from '@laru/detect';
+import type { Graph } from '../graph.ts';
+import type { MapNode } from '../model.ts';
+import type { Row } from './piece.ts';
+import type { Knowledge, Loaded } from './store.ts';
+import type { STRIDE } from './standard.ts';
+
+export type Stride = (typeof STRIDE)[number];
+type Need = Omit<Auth, 'via'>;
+
+/** A contract operation's «Auth» as written: `none`, `required` or `roles: admin, support`; undefined when it says something else. */
+export function authCell(cell = ''): Need | undefined {
+  const c = cell.trim(),
+    roles = /^roles\s*:\s*(.*\S)$/i.exec(c)?.[1];
+  if (/^none$/i.test(c)) return { need: 'none' };
+  if (/^required$/i.test(c)) return { need: 'required' };
+  return roles
+    ? {
+        need: 'roles',
+        roles: roles
+          .split(',')
+          .map((r) => r.trim())
+          .filter(Boolean),
+      }
+    : undefined;
+}
+/** As a contract writes it: `none`, `required`, `roles: admin`. */
+export const authText = (a: Need) =>
+  a.need === 'roles' ? `roles: ${a.roles?.length ? a.roles.join(', ') : 'nobody'}` : a.need;
+/** `ROLE_ADMIN`, `Admin` and `admin` are one role. */
+const roleSet = (a: Need) =>
+  [...new Set((a.roles ?? []).map((r) => r.toLowerCase().replace(/^role_/, '')))].sort().join();
+
+export interface AuthMismatch {
+  contract: Loaded;
+  row: number;
+  op: string;
+  said: string;
+  code: string;
+  via: string;
+}
+/** Each operation whose «Auth» says other than what its endpoint's code asks; one whose code says nothing (a global filter, a gateway) is not judged. */
+export function authMismatches(k: Pick<Knowledge, 'pieces'>, g: Graph): AuthMismatch[] {
+  const out: AuthMismatch[] = [];
+  for (const c of k.pieces.filter((p) => p.type === 'contract'))
+    ((c.fields.operations ?? []) as Row[]).forEach((o, row) => {
+      const said = authCell(o.auth),
+        method = String(o.method ?? '').toUpperCase();
+      if (!said || !o.service) return;
+      const ep = g
+        .outOf(o.service)
+        .filter((f) => f.p === 'exposes')
+        .map((f) => g.nodes.get(f.o))
+        .find(
+          (n) =>
+            (n?.attrs?.method === method || n?.attrs?.method === 'ANY') &&
+            normalizePath(String(n.attrs?.path)) === normalizePath(o.path ?? ''),
+        );
+      const code = ep?.attrs?.auth as Auth | undefined;
+      if (code && (code.need !== said.need || roleSet(code) !== roleSet(said)))
+        out.push({
+          contract: c,
+          row,
+          op: `${method} ${o.path}`,
+          said: authText(said),
+          code: authText(code),
+          via: code.via,
+        });
+    });
+  return out;
+}
+
+/** A threat the map suggests: the element it threatens, its STRIDE category, and why, with a stable key and its values for the interface. */
+export interface ThreatHint {
+  element: string;
+  stride: Stride;
+  key: string;
+  text: string;
+  params: Record<string, string | number>;
+  modeled: boolean;
+}
+
+const PROBE = /\/(?:health\w*|ready\w*|live\w*|ping|status)$/i;
+const FILE_TYPE = /file|upload|multipart|blob|stream/i;
+// ponytail: an endpoint takes files when a parameter says so, else by its name; a route with no such words is missed
+const UPLOAD_NAME = /\b(?:uploads?|attach(?:ments?)?|imports?|avatars?|receipts?|files?)\b/;
+/** `uploadReceipt`, `file_upload`, `/api/files` as words: `profile` is no file */
+const words = (s: string) =>
+  s
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_\W]+/g, ' ')
+    .toLowerCase();
+const WRITES = new Set(['POST', 'PUT', 'PATCH', 'ANY']);
+/** The first five, and `…` for the rest: the count is said beside it */
+const some = (xs: string[], n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ', …' : '');
+const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
+
+/** What a threat model should consider, from the map and the Secrets pieces; `modeled` when a row of an Architecture's «Modelo de amenazas» has its element (or an end of its flow) and category. */
+export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null): ThreatHint[] {
+  if (!g) return [];
+  const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => (p.fields.threats ?? []) as Row[]);
+  const out: ThreatHint[] = [];
+  const add = (element: string, stride: Stride, key: string, text: string, params: ThreatHint['params']) =>
+    out.push({
+      element,
+      stride,
+      key,
+      text,
+      params,
+      modeled: rows.some(
+        (r) =>
+          r.stride === stride && (arrow(r.element) === element || element.split(' -> ').includes(arrow(r.element))),
+      ),
+    });
+
+  for (const svc of g.ofType('service')) {
+    const eps = g
+      .outOf(svc.id)
+      .filter((f) => f.p === 'exposes')
+      .map((f) => g.nodes.get(f.o))
+      .filter(
+        (n): n is MapNode => n?.type === 'endpoint' && !n.attrs?.declared && !String(n.attrs?.path).endsWith('/**'),
+      );
+    // those that change something first: they are the ones an anonymous caller hurts most
+    const open = eps
+      .filter(
+        (n) =>
+          [undefined, 'none'].includes((n.attrs?.auth as Auth | undefined)?.need) && !PROBE.test(String(n.attrs?.path)),
+      )
+      .sort((a, b) => Number(a.attrs?.method === 'GET') - Number(b.attrs?.method === 'GET'))
+      .map((n) => n.name);
+    if (open.length)
+      add(
+        svc.id,
+        'spoofing',
+        'threat-no-auth',
+        `${open.length} endpoints of ${svc.name} take calls with no auth in their code: ${some(open)}. Who may call them, and how does it know who calls?`,
+        { service: svc.name, count: open.length, endpoints: some(open) },
+      );
+    const files = eps
+      .filter(
+        (n) =>
+          WRITES.has(String(n.attrs?.method)) &&
+          (((n.attrs?.params ?? []) as Array<{ in: string; name: string; type?: string }>).some(
+            (p) => p.in === 'form' && FILE_TYPE.test(p.type ?? p.name),
+          ) ||
+            UPLOAD_NAME.test(words(`${n.attrs?.path} ${n.attrs?.handler ?? ''}`))),
+      )
+      .map((n) => n.name);
+    if (files.length)
+      add(
+        svc.id,
+        'tampering',
+        'threat-upload',
+        `${files.length} endpoints of ${svc.name} take files: ${some(files)}. Their size, type and content come from the caller: what limits and checks them before it is stored or read?`,
+        { service: svc.name, count: files.length, endpoints: some(files) },
+      );
+  }
+
+  // a service's calls to an external system (`uses` an API, `calls` a mail server): what leaves the system, and what comes
+  // back from outside it; a container its compose runs beside it (`infra`) is not outside
+  const calls = new Map<string, [MapNode, MapNode]>();
+  for (const f of g.map.facts) {
+    const ext = g.nodes.get(f.o),
+      from = g.nodes.get(f.s),
+      svc = from?.type === 'endpoint' && from.service ? g.nodes.get(from.service) : from;
+    if (
+      (f.p === 'calls' || f.p === 'uses') &&
+      ext?.type === 'external' &&
+      ext.kind !== 'infra' &&
+      svc?.type === 'service'
+    )
+      calls.set(`${svc.id} -> ${ext.id}`, [svc, ext]);
+  }
+  for (const [element, [svc, ext]] of calls)
+    add(
+      element,
+      'information-disclosure',
+      'threat-external',
+      `${svc.name} calls ${ext.name}: what it sends leaves the system and what it answers comes from outside. Over TLS, with which credentials, and what reaches it of the people's data?`,
+      { service: svc.name, external: ext.name },
+    );
+
+  // the stores and systems a Secrets piece says hold its secrets
+  const holders = new Map<string, { n: MapNode; secrets: string[]; piece: string }>();
+  const stores = [...g.ofType('datastore'), ...g.ofType('external')];
+  for (const sp of k.pieces.filter((p) => p.type === 'secrets'))
+    for (const r of (sp.fields.needs ?? []) as Row[]) {
+      const lives = r.lives ?? '';
+      for (const n of stores.filter(
+        (x) =>
+          lives.includes(x.id) ||
+          (x.name.length >= 3 &&
+            new RegExp(`(^|[^\\w-])${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`, 'i').test(lives)),
+      )) {
+        const h = holders.get(n.id) ?? holders.set(n.id, { n, secrets: [], piece: sp.title }).get(n.id)!;
+        if (r.secret) h.secrets.push(r.secret);
+      }
+    }
+  for (const { n, secrets, piece } of holders.values())
+    add(
+      n.id,
+      'information-disclosure',
+      'threat-secrets-store',
+      `${n.name} holds ${some(secrets)}, as «${piece}» says: who can read it, is it encrypted, and what does a leak open?`,
+      { store: n.name, secrets: some(secrets), piece },
+    );
+  return out;
+}

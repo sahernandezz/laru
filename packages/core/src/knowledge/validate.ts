@@ -5,7 +5,8 @@
 import { DERIVED_KINDS, DIAGRAM_KINDS, drawMermaid, kindOfCode, lintDiagramOfKind, mermaidBlocks, type DiagramKind } from '@laru/diagrams';
 import { parseLimit, parseScreen } from '../limit.ts';
 import { unknownEndpoints, vagueIn } from './lint.ts';
-import { hasValue, RELATIONS, type Piece } from './piece.ts';
+import { hasValue, RELATIONS, type Piece, type Row } from './piece.ts';
+import { authCell } from './security.ts';
 import { isContainer, STANDARD, type ContainerType } from './standard.ts';
 
 export interface Issue { level: 'error' | 'warning'; at: string; key: string; message: string; params?: Record<string, string | number> }
@@ -144,6 +145,12 @@ export function validatePiece(p: Piece, ctx: ValidateContext): Issue[] {
     const m = c.match(/^(forbid|require):\s*(.+)$/);
     if (!m) err(`fields.check[${i}]`, 'bad-check', '`forbid: <regex>` or `require: <regex>`');
     else try { new RegExp(m[2]); } catch { err(`fields.check[${i}]`, 'bad-check', 'the regular expression does not compile'); }
+  });
+  // a contract operation's Auth is contrasted with its code only when it is one of the three
+  if (p.type === 'contract') ((p.fields.operations ?? []) as Row[]).forEach((o, i) => { if (o.auth?.trim() && !authCell(o.auth)) warn(`fields.operations[${i}].auth`, 'bad-enum', 'one of none, required, roles: <role>, …', { options: 'none, required, roles: <rol>, …' }); });
+  // a threat of the model is mitigated, or accepted on purpose
+  if (p.type === 'architecture') ((p.fields.threats ?? []) as Row[]).forEach((t, i) => {
+    if (t.threat?.trim() && !t.mitigation?.trim() && t.status !== 'accepted') warn(`fields.threats[${i}].mitigation`, 'threat-unmitigated', `«${t.threat}» (${t.element ?? '?'}, ${t.stride ?? '?'}) has no mitigation: say how it is mitigated, or mark it accepted when the risk is taken on purpose`, { threat: t.threat, element: t.element ?? '', stride: t.stride ?? '' });
   });
   // a working agreement's commands: what the shell hook refuses or asks about has to compile
   if (p.type === 'agreement') for (const f of ['never', 'confirm']) (p.fields[f] as string[] | undefined)?.forEach((c, i) => {

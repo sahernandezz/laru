@@ -1,0 +1,290 @@
+/** Auth per endpoint against its contract, and the threat model against the threats the map suggests. */
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Finding } from '@laru/detect';
+import { buildSystemMap } from '../src/build.ts';
+import type { RepoExtraction } from '../src/extract.ts';
+import { saveMap } from '../src/graph.ts';
+import {
+  authCell,
+  authText,
+  checkWorkspace,
+  context,
+  Graph,
+  initWorkspace,
+  knowledgeWrite,
+  loadKnowledge,
+  threatsToConsider,
+} from '../src/index.ts';
+import type { Workspace } from '../src/workspace.ts';
+
+const ep = (
+  method: string,
+  path: string,
+  line: number,
+  more: Partial<Extract<Finding, { kind: 'endpoint' }>> = {},
+): Finding => ({ kind: 'endpoint', method, path, line, source: 'code', ...more });
+const extraction: RepoExtraction = {
+  repo: 'shop',
+  commit: 'c0ffee',
+  ref: 'main',
+  detectors: 0,
+  tree: {},
+  files: Object.fromEntries(
+    Object.entries({
+      'api/pom.xml': [{ kind: 'service-root', tech: 'spring', name: 'shop-api' }],
+      'api/src/main/java/acme/RefundController.java': [
+        ep('POST', '/refunds', 3, {
+          symbol: 'RefundController.create',
+          auth: { need: 'roles', roles: ['ROLE_SUPPORT'], via: '@Secured' },
+        }),
+        ep('GET', '/refunds/{id}', 5, {
+          symbol: 'RefundController.get',
+          auth: { need: 'required', via: '@PreAuthorize' },
+        }),
+        ep('DELETE', '/refunds/{id}', 7, { symbol: 'RefundController.remove' }),
+        ep('POST', '/receipts', 9, {
+          symbol: 'RefundController.receipt',
+          params: [{ in: 'form', name: 'file', type: 'MultipartFile' }],
+          auth: { need: 'required', via: '@Authenticated' },
+        }),
+        ep('GET', '/health', 11, { symbol: 'RefundController.health' }),
+        ep('PUT', '/profile', 13, {
+          symbol: 'RefundController.profile',
+          auth: { need: 'required', via: '@Authenticated' },
+        }),
+        { kind: 'outbound', method: 'POST', path: '/v1/refunds', url: 'https://api.stripe.com', line: 4 },
+      ],
+      'api/src/main/resources/application.properties': [
+        { kind: 'config', key: 'spring.datasource.url', value: 'jdbc:postgresql://orders-db:5432/shop', line: 1 },
+      ],
+      'backoffice/requirements.txt': [{ kind: 'service-root', tech: 'python', name: 'backoffice' }],
+      'backoffice/shop/urls.py': [
+        ep('ANY', '/refunds', 2, { symbol: 'views.RefundView.as_view' }),
+        ep('ANY', '/stats', 3, { symbol: 'views.stats' }),
+      ],
+      'backoffice/shop/views.py': [
+        { kind: 'guard', symbol: 'RefundView', auth: { need: 'required', via: 'LoginRequiredMixin' }, line: 4 },
+      ],
+      'portal/Gemfile': [{ kind: 'service-root', tech: 'ruby', name: 'portal' }],
+      'portal/config/routes.rb': [
+        ep('GET', '/refunds', 2, { symbol: 'refunds#index' }),
+        ep('POST', '/refunds', 2, { symbol: 'refunds#create' }),
+      ],
+      'portal/app/controllers/application_controller.rb': [
+        { kind: 'guard', symbol: '*', auth: { need: 'required', via: 'authenticate_user' }, line: 2 },
+      ],
+      'portal/app/controllers/refunds_controller.rb': [
+        {
+          kind: 'guard',
+          symbol: 'refunds#index',
+          auth: { need: 'none', via: 'skip_before_action authenticate_user' },
+          line: 3,
+        },
+      ],
+    } as Record<string, Finding[]>).map(([p, findings]) => [p, { blob: p, findings }]),
+  ),
+};
+
+function shop() {
+  const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-sec-')), {
+    app: 'tienda',
+    title: 'Tienda',
+    docsLanguage: 'es',
+  });
+  const map = buildSystemMap(
+    {
+      ...ws,
+      repos: [{ name: 'shop', source: 'git', url: 'https://x.test/shop.git', branch: 'main', role: 'service' }],
+    } as unknown as Workspace,
+    [extraction],
+  );
+  saveMap(ws, map);
+  return { ws, g: new Graph(map) };
+}
+const authOf = (g: Graph, id: string) => g.nodes.get(id)?.attrs?.auth as { need: string; via: string } | undefined;
+
+test("the map carries each endpoint's auth: its own, or what its handler declares in another file, by name, its controller's or every route's", () => {
+  const { g } = shop();
+  assert.deepEqual(authOf(g, 'ep:shop-api:POST /refunds'), { need: 'roles', roles: ['ROLE_SUPPORT'], via: '@Secured' });
+  assert.equal(authOf(g, 'ep:shop-api:DELETE /refunds/{id}'), undefined, 'its code says nothing');
+  assert.equal(
+    authOf(g, 'ep:backoffice:ANY /refunds')?.via,
+    'LoginRequiredMixin',
+    'urls.py names the view views.py guards',
+  );
+  assert.equal(authOf(g, 'ep:backoffice:ANY /stats'), undefined);
+  assert.equal(
+    authOf(g, 'ep:portal:GET /refunds')?.need,
+    'none',
+    'the controller skips what ApplicationController asks',
+  );
+  assert.equal(
+    authOf(g, 'ep:portal:POST /refunds')?.via,
+    'authenticate_user',
+    'ApplicationController rules every controller',
+  );
+  assert.match(context(g, shop().ws, 'ep:shop-api:POST /refunds'), /Auth: roles: ROLE_SUPPORT \(@Secured\)\./);
+});
+
+test("a contract operation's Auth is none, required or its roles, and check says where its code asks otherwise", async () => {
+  assert.deepEqual(
+    [
+      authCell('none'),
+      authCell(' Required '),
+      authCell('roles: admin, support'),
+      authCell('admins'),
+      authCell('roles:'),
+    ],
+    [{ need: 'none' }, { need: 'required' }, { need: 'roles', roles: ['admin', 'support'] }, undefined, undefined],
+  );
+  assert.equal(authText({ need: 'roles', roles: [] }), 'roles: nobody');
+  const { ws, g } = shop();
+  const w = (input: Parameters<typeof knowledgeWrite>[1]) => knowledgeWrite(ws, input, g);
+  assert.ok(
+    w({
+      type: 'application',
+      title: 'Tienda',
+      kind: 'product',
+      status: 'active',
+      summary: 'Tienda en línea.',
+      fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] },
+    }).ok,
+  );
+  assert.ok(
+    w({
+      type: 'module',
+      in: 'app:tienda',
+      title: 'Devoluciones',
+      kind: 'area',
+      status: 'active',
+      summary: 'Devolver un pedido.',
+      fields: { purpose: 'p' },
+    }).ok,
+  );
+  const op = (method: string, path: string, auth: string) => ({
+    method,
+    path,
+    service: 'svc:shop-api',
+    summary: 's',
+    request: 'r',
+    response: 'r',
+    auth,
+  });
+  const r = w({
+    type: 'contract',
+    in: 'mod:devoluciones',
+    title: 'API de devoluciones',
+    summary: 'Lo que llama el portal.',
+    fields: {
+      purpose: 'p',
+      auth: 'Token.',
+      operations: [
+        op('POST', '/refunds', 'roles: support'),
+        op('GET', '/refunds/{id}', 'none'),
+        op('DELETE', '/refunds/{id}', 'required'),
+        op('POST', '/receipts', 'admins'),
+      ],
+      errors: [{ status: '404', when: 'No existe' }],
+    },
+  });
+  assert.ok(r.ok, JSON.stringify(r.issues));
+  assert.deepEqual(
+    r.issues.filter((i) => i.at.endsWith('.auth')).map((i) => `${i.at} ${i.key}`),
+    ['fields.operations[3].auth bad-enum'],
+    'what is none of the three is said, not contrasted',
+  );
+  const mism = (await checkWorkspace(ws, g)).issues.filter((i) => i.key === 'auth-mismatch');
+  // ROLE_SUPPORT is support; the code that says nothing (DELETE) is not judged: its auth may be a global filter
+  assert.deepEqual(
+    mism.map((i) => [i.at, i.params?.said, i.params?.code, i.block]),
+    [['fields.operations[1].auth', 'none', 'required', 'contrast']],
+  );
+});
+
+test('the threat model: the threats the map suggests, those its rows already cover, and a row with no mitigation warned', () => {
+  const { ws, g } = shop();
+  const w = (input: Parameters<typeof knowledgeWrite>[1]) => knowledgeWrite(ws, input, g);
+  assert.ok(
+    w({
+      type: 'application',
+      title: 'Tienda',
+      kind: 'product',
+      status: 'active',
+      summary: 'Tienda en línea.',
+      fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] },
+    }).ok,
+  );
+  const store = g.ofType('datastore')[0];
+  assert.ok(store, 'the jdbc URL is a store of the map');
+  assert.ok(
+    w({
+      type: 'secrets',
+      in: 'app:tienda',
+      title: 'Secretos de la tienda',
+      summary: 'Los secretos de la tienda.',
+      fields: {
+        needs: [
+          { secret: 'DB_PASSWORD', lives: `En ${store.name}, cifrada` },
+          { secret: 'STRIPE_KEY', lives: 'Vault' },
+        ],
+      },
+    }).ok,
+  );
+  const r = w({
+    type: 'architecture',
+    in: 'app:tienda',
+    title: 'Arquitectura',
+    summary: 'Cómo está montada la tienda.',
+    fields: {
+      components: [{ component: 'shop-api', role: 'Pedidos' }],
+      threats: [
+        {
+          element: 'svc:shop-api → ext:api.stripe.com',
+          stride: 'information-disclosure',
+          threat: 'La tarjeta podría pasar por shop-api',
+          mitigation: 'Stripe Elements',
+          status: 'mitigated',
+        },
+        { element: 'svc:backoffice', stride: 'spoofing', threat: 'Cualquiera llama a /stats', status: 'open' },
+        { element: 'svc:portal', stride: 'spoofing', threat: 'El listado es público', status: 'accepted' },
+      ],
+    },
+  });
+  assert.ok(r.ok, JSON.stringify(r.issues));
+  assert.deepEqual(
+    r.issues.filter((i) => i.key === 'threat-unmitigated').map((i) => i.at),
+    ['fields.threats[1].mitigation'],
+    'an accepted risk needs no mitigation',
+  );
+  const hints = threatsToConsider(loadKnowledge(ws), g).map(
+    (t) => `${t.element} ${t.stride} ${t.key}${t.modeled ? ' modeled' : ''}`,
+  );
+  assert.deepEqual(hints, [
+    'svc:shop-api spoofing threat-no-auth',
+    'svc:shop-api tampering threat-upload',
+    'svc:backoffice spoofing threat-no-auth modeled',
+    'svc:portal spoofing threat-no-auth modeled',
+    'svc:shop-api -> ext:api.stripe.com information-disclosure threat-external modeled',
+    `${store.id} information-disclosure threat-secrets-store`,
+  ]);
+  const t = threatsToConsider(loadKnowledge(ws), g)[0];
+  assert.deepEqual(
+    [t.params.count, t.params.endpoints],
+    [1, 'DELETE /refunds/{id}'],
+    'a health probe is not a threat to model, and what has auth is not either',
+  );
+  assert.equal(
+    threatsToConsider(loadKnowledge(ws), g)[1].params.endpoints,
+    'POST /receipts',
+    'a file parameter takes files; a profile is no file',
+  );
+  assert.match(
+    context(g, ws, 'arch:arquitectura'),
+    /## Threats to consider, from the map[^\n]*\n- svc:shop-api · spoofing: 1 endpoints of shop-api take calls with no auth in their code: DELETE \/refunds\/\{id\}/,
+  );
+  assert.equal(threatsToConsider(loadKnowledge(ws), null).length, 0, 'no map, nothing to suggest');
+});

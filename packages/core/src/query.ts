@@ -10,7 +10,8 @@ import type { Graph } from './graph.ts';
 import { lastExchanges, lastParticipants } from './lastruns.ts';
 import { anchorText, type Anchor, type Fact, type MapNode } from './model.ts';
 import type { Workspace } from './workspace.ts';
-import type { Param } from '@laru/detect';
+import type { Auth, Param } from '@laru/detect';
+import { authText } from './knowledge/security.ts';
 import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './knowledge/store.ts';
 import { coverage } from './knowledge/coverage.ts';
 import { coverageLines, repoCoverage } from './codecoverage.ts';
@@ -290,7 +291,8 @@ function describe(g: Graph, n: MapNode): string {
       const params = (a.params ?? []) as Param[];
       const takes = params.length ? ` Takes ${params.map((p) => `${p.in} ${p.name}${p.type ? ` (${p.type}${p.required === false ? ', optional' : ''})` : p.required === false ? ' (optional)' : ''}`).join(', ')}.` : '';
       const gives = `${a.returns ? ` Returns ${a.returns}.` : ''}${(a.statuses as number[] | undefined)?.length ? ` Its code answers ${(a.statuses as number[]).join(', ')}.` : ''}`;
-      return `${a.method} ${a.path} on ${n.service}${a.handler ? `, handled by ${a.handler}` : ''}${a.contract ? ', declared in an OpenAPI file' : ''}${n.anchor ? ` (${anchorText(n.anchor)})` : ''}.${a.summary ? ` ${a.summary}.` : ''}${takes}${gives}`;
+      const asks = a.auth ? ` Auth: ${authText(a.auth as Auth)} (${(a.auth as Auth).via}).` : ' Its code says nothing of auth.';
+      return `${a.method} ${a.path} on ${n.service}${a.handler ? `, handled by ${a.handler}` : ''}${a.contract ? ', declared in an OpenAPI file' : ''}${n.anchor ? ` (${anchorText(n.anchor)})` : ''}.${a.summary ? ` ${a.summary}.` : ''}${takes}${gives}${asks}`;
     }
     case 'repository': return a.source === 'folder' ? `Folder project, read at ${String(a.commit).slice(0, 7)}, role ${n.kind}.` : `Repository ${a.url}, reference branch ${a.branch} at ${String(a.commit).slice(0, 7)}, role ${n.kind}.`;
     case 'datastore': case 'external': return `${n.type === 'datastore' ? 'Data store' : 'External system'} (${n.kind})${a.image ? `, image ${a.image}` : ''}${n.repo ? `, of project ${n.repo}` : ''}${a.via ? `, reached through ${a.via}` : ''}.`;

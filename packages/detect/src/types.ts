@@ -7,12 +7,20 @@ export interface Param { in: 'path' | 'query' | 'header' | 'cookie' | 'form' | '
 /** The package ecosystem a library comes from: Maven (and Gradle), npm, PyPI, Go modules, NuGet, RubyGems, Packagist, crates.io. */
 export type Ecosystem = 'maven' | 'npm' | 'pypi' | 'go' | 'nuget' | 'rubygems' | 'packagist' | 'cargo';
 
+/**
+ * What an endpoint's code asks of its caller: nobody (`none`, declared public: @PermitAll, [AllowAnonymous]), a signed-in
+ * caller (`required`), or one with a role, a permission or a scope (`roles`; none named: nobody may, as @DenyAll). `via`: what says so.
+ */
+export interface Auth { need: 'none' | 'required' | 'roles'; roles?: string[]; via: string }
+
 export type Finding =
   /** `stack`: what a front is made with (react, angular, expo, flutter, android…); `platform`: where a mobile front runs */
   | { kind: 'service-root'; tech: Tech; name?: string; line?: number; stack?: string; platform?: 'ios' | 'android' | 'cross'; /** a Dockerfile's: the image it builds from */ base?: string }
   | { kind: 'parent-module' }
-  /** `returns`: the body type its handler returns; `statuses`: the ones its handler answers by itself (exceptions thrown deeper are the runs' to see) */
-  | { kind: 'endpoint'; method: string; path: string; line: number; symbol?: string; source?: 'code' | 'openapi'; params?: Param[]; returns?: string; statuses?: number[]; summary?: string }
+  /** `returns`: the body type its handler returns; `statuses`: the ones its handler answers by itself (exceptions thrown deeper are the runs' to see); `auth`: what its code asks of a caller, absent when it says nothing */
+  | { kind: 'endpoint'; method: string; path: string; line: number; symbol?: string; source?: 'code' | 'openapi'; params?: Param[]; returns?: string; statuses?: number[]; summary?: string; auth?: Auth }
+  /** The auth a handler declares in a file other than its route's (a Django view, a Rails controller): `symbol` as the route names it (`RefundView`, `refunds#create`), `refunds#*` for every action of a controller, `*` for every route of the service */
+  | { kind: 'guard'; symbol: string; auth: Auth; line: number }
   | { kind: 'env-var'; name: string; line: number; via: 'placeholder' | 'getenv' | 'process.env' | 'config-mapping' | 'env-file' | 'dockerfile' | 'compose'; configKey?: string; hasDefault?: boolean }
   | { kind: 'config'; key: string; value: string; line: number; profile?: string }
   | { kind: 'outbound'; line: number; method?: string; path?: string; configKey?: string; envVar?: string; url?: string; relative?: boolean; symbol?: string }

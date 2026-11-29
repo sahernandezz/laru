@@ -77,6 +77,8 @@ const ISSUE: Record<string, (p: P) => string> = {
   'test-plan-level-missing': (p) => `${p?.target}: el plan pide pruebas de ${({ unit: 'unidad', integration: 'integración', contract: 'contrato', e2e: 'punta a punta (e2e)' } as Record<string, string>)[String(p?.level)] ?? p?.level} y ${p?.level === 'e2e' ? 'ningún flujo lo prueba' : 'su código no tiene'}.`,
   'test-plan-below-minimum': (p) => `${p?.target}: sus pruebas ejecutan el ${p?.got} % de su código, por debajo del mínimo del plan (${p?.want} %).`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
+  'auth-mismatch': (p) => `${p?.op}: el contrato dice auth ${p?.said} y su código pide ${p?.code} (${p?.via}). Ponlos de acuerdo, en el código o en el contrato.`,
+  'threat-unmitigated': (p) => `«${p?.threat}» (${p?.element}, ${p?.stride}) no tiene mitigación: di cómo se mitiga, o márcala aceptada si el riesgo se asume a propósito.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',
   'legacy-status': (p) => `Es un estado del estándar anterior; ahora: ${p?.options}. \`laru docs migrate\` lo cambia.`,

@@ -245,6 +245,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
 - **Plan de pruebas:** cada fila de su alcance se contrasta con las pruebas reales del código de su objetivo, en cualquier lenguaje, con sus flujos y con la cobertura frente a su mínimo; `laru check` avisa de lo que pide y nada prueba.
 - **Versionamiento:** la pieza dice qué trae la siguiente versión de cada proyecto desde su última etiqueta (Specs hechas, ADR aceptados, commits por tipo) y qué número le toca; `laru docs release-notes` lo da en Markdown.
 - **Secretos:** la pieza Secretos muestra los que están escritos en el código de los repos (claves de proveedores, claves privadas, credenciales en URLs, contraseñas en la configuración), en cualquier lenguaje, sin enseñar nunca el valor.
+- **Auth y modelo de amenazas:** lo que pide cada endpoint a quien llama sale de su código, en cualquier lenguaje, y se contrasta con la columna «Auth» de su contrato (`auth-mismatch`). La pieza Arquitectura tiene su modelo de amenazas STRIDE y la lista de las que sugiere el mapa (endpoints sin auth, llamadas a sistemas externos, almacenes con secretos, subidas de ficheros); `laru check` avisa de una amenaza sin mitigación.
 - **Vulnerabilidades de las librerías:**
   - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.
   - Se revisan en npm, Maven, PyPI, Go, NuGet, RubyGems, Packagist y crates.io; con lockfile entran también las dependencias de las dependencias.
