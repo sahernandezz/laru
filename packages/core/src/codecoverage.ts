@@ -7,6 +7,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { coverageDir } from './codetests.ts';
+import { loadExtraction } from './extract.ts';
+import { gitOf } from './folder.ts';
+import { git } from './git.ts';
 import type { Workspace } from './workspace.ts';
 
 export interface Counted { covered: number; total: number }
@@ -236,3 +239,62 @@ export const coverageLines = (r: RepoCoverage, worst = 5) => r.reports.flatMap((
 ]);
 
 export const pct = (c?: Counted) => (c?.total ? Math.round((c.covered / c.total) * 1000) / 10 : undefined);
+
+export interface DiffCoverage {
+  repo: string;
+  /** the commit the changes are measured from: the one the map read at the reference branch, or the one asked */
+  base: string;
+  /** each changed file the reports count, with its changed lines that ran and the ones that did not */
+  files: Array<{ file: string; covered: number; total: number; uncovered: number[] }>;
+  lines: Counted;
+  /** changed files of code no report counts: measured nothing yet */
+  unmeasured: string[];
+  /** a report older than the change: it says what the tests ran before it */
+  stale: boolean;
+  minimum: number;
+  below: boolean;
+}
+const CODE = /\.(java|kt|scala|groovy|[cm]?[jt]sx?|py|go|cs|fs|vb|rb|php|rs|swift|dart|ex|exs|clj|c|cc|cpp|h|hpp)$/;
+
+/** The lines of a unified diff's new side, by file: what was added or changed. */
+export function changedLines(diff: string): Map<string, Set<number>> {
+  const out = new Map<string, Set<number>>();
+  let file: string | undefined;
+  for (const l of diff.split('\n')) {
+    const f = /^\+\+\+ (?:b\/)?(.+)$/.exec(l);
+    if (f) { file = f[1] === '/dev/null' ? undefined : f[1]; continue; }
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (h && file) { const from = Number(h[1]), n = h[2] === undefined ? 1 : Number(h[2]); const set = out.get(file) ?? out.set(file, new Set()).get(file)!; for (let i = from; i < from + n; i++) set.add(i); }
+  }
+  return out;
+}
+
+/**
+ * How much of what changed its tests run: the lines added or changed in a checkout since the reference the map read
+ * (committed or not, new files whole), against the newest coverage reports. The minimum is the workspace's policy
+ * `cobertura`, 80 % without one.
+ */
+export async function diffCoverage(ws: Workspace, repo: string, base?: string): Promise<DiffCoverage> {
+  const root = ws.checkouts?.[repo];
+  if (!root || !existsSync(root)) throw new Error(`${repo} is not cloned on this machine`);
+  const { env } = gitOf(ws, repo), from = base ?? loadExtraction(ws, repo)?.commit;
+  if (!from) throw new Error(`the map has not read ${repo} yet: laru map`);
+  const changed = changedLines(await git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', from], env, { raw: true }));
+  for (const f of (await git(root, ['ls-files', '--others', '--exclude-standard'], env)).split('\n').filter(Boolean)) {
+    try { changed.set(f, new Set(readFileSync(join(root, f), 'utf8').split('\n').map((_, i) => i + 1))); } catch { /* a file that went away */ }
+  }
+  const hits = filesCovered(root, laruCoverage(ws, repo));
+  const files: DiffCoverage['files'] = [], unmeasured: string[] = [];
+  for (const [file, lines] of changed) {
+    const hit = hits.get(file);
+    if (!hit) { if (CODE.test(file) && !/(^|\/)(tests?|spec|__tests__)\/|[._-](test|spec)\.\w+$|Tests?\.\w+$|_test\.go$|(^|\/)test_[^/]+\.py$/.test(file)) unmeasured.push(file); continue; }
+    const counted = [...lines].filter((n) => hit.has(n));
+    if (!counted.length) continue;
+    const uncovered = counted.filter((n) => !hit.get(n)).sort((a, b) => a - b);
+    files.push({ file, covered: counted.length - uncovered.length, total: counted.length, uncovered });
+  }
+  const newest = Math.max(0, ...repoCoverage(repo, root, laruCoverage(ws, repo)).reports.map((r) => r.at));
+  const touched = Math.max(0, ...[...changed.keys()].map((f) => { try { return statSync(join(root, f)).mtimeMs; } catch { return 0; } }));
+  const lines = sum(files.map((f) => ({ covered: f.covered, total: f.total }))), minimum = ws.policies?.cobertura ?? 80;
+  return { repo, base: from, files, lines, unmeasured, stale: newest > 0 && newest < touched, minimum, below: lines.total > 0 && (pct(lines) ?? 0) < minimum };
+}

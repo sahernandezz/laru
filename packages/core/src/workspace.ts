@@ -54,7 +54,8 @@ export interface Workspace {
   /** which lifecycle stages each container class must cover; merged over the default */
   profile?: Record<string, Array<'plan' | 'design' | 'build' | 'test' | 'deploy' | 'operate'>>;
   /** minimum notes that make `laru check` fail; both off unless the workspace turns them on */
-  policies?: { documento?: number; hoja?: number };
+  /** what a check holds the workspace to: a document's note, a sheet's, and how much of the changed lines its tests run (`cobertura`) */
+  policies?: { documento?: number; hoja?: number; cobertura?: number };
   /** hosts the code names that are not part of the system (a search engine, a vendor's API): left off the map; `*` stands for any part */
   ignoreExternals?: string[];
 }
@@ -176,7 +177,7 @@ export function loadWorkspace(root: string): Workspace {
   }
   const policies = (raw.policies ?? undefined) as Workspace['policies'];
   for (const [name, v] of Object.entries(policies ?? {})) {
-    if (!['documento', 'hoja'].includes(name)) continue; // a policy Laru does not measure blocks nothing
+    if (!['documento', 'hoja', 'cobertura'].includes(name)) continue; // a policy Laru does not measure blocks nothing
     if (typeof v !== 'number' || v < 0 || v > 100) throw new WorkspaceError('a note between 0 and 100', `policies.${name}`);
   }
   const ignoreExternals = raw['ignore-externals'];

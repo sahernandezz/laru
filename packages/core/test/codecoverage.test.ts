@@ -93,3 +93,21 @@ test('every ecosystem\'s report reads the same, and each file is named from the 
   assert.equal(lines('php/src/Cart.php'), '4+ 5-');
   assert.equal(lines('rb/lib/cart.rb'), '2+ 3- 4+');
 });
+
+test('what changed since the reference, against the coverage: its lines that ran, the ones that did not, and what no report counts', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { changedLines, diffCoverage } = await import('../src/index.ts');
+  const root = mkdtempSync(join(tmpdir(), 'laru-diffcov-')), repo = join(root, 'shop');
+  const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
+  put(repo, { 'package.json': '{}', 'src/cart.js': 'export const a = 1;\nexport const b = 2;\n' });
+  g('init', '-q'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base');
+  const base = g('rev-parse', 'HEAD');
+  writeFileSync(join(repo, 'src/cart.js'), 'export const a = 1;\nexport const b = 3;\nexport function total(xs) {\n  if (!xs.length) return 0;\n  return xs.reduce((s, x) => s + x, 0);\n}\n');
+  put(repo, { 'src/pay.go': 'package pay\n', 'README.md': 'docs\n' });
+  put(repo, { 'coverage/lcov.info': `SF:${join(repo, 'src/cart.js')}\nDA:1,1\nDA:2,1\nDA:3,1\nDA:4,1\nDA:5,0\nend_of_record\n` });
+  assert.deepEqual([...changedLines('+++ b/x.ts\n@@ -1 +1,2 @@\n@@ -9,0 +12 @@\n+++ /dev/null\n@@ -1 +0,0 @@\n').entries()].map(([f, s]) => [f, [...s]]), [['x.ts', [1, 2, 12]]]);
+  const ws = { root: join(root, 'ws'), checkouts: { shop: repo }, repos: [{ name: 'shop', source: 'git' }], policies: { cobertura: 90 } } as unknown as Parameters<typeof diffCoverage>[0];
+  const d = await diffCoverage(ws, 'shop', base);
+  assert.deepEqual(d.files, [{ file: 'src/cart.js', covered: 3, total: 4, uncovered: [5] }], 'line 2 changed and lines 3-5 are new; 6 is no code the report counts');
+  assert.deepEqual([d.lines, d.minimum, d.below, d.unmeasured, d.stale], [{ covered: 3, total: 4 }, 90, true, ['src/pay.go'], false], 'a new Go file no report counts is said; a README is not code');
+});

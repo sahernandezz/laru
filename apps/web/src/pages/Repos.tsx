@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
-import { api, useApi, type AppCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoCoverage, type RepoStatus } from '../api.ts';
+import { api, useApi, type AppCoverage, type DiffCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoCoverage, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
@@ -205,6 +205,7 @@ function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string
   useEffect(() => { if (!busy) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [busy, runs.reload]);
   const ended = mine.length - going.length, seen = useRef(ended);
   useEffect(() => { if (ended > seen.current) reload(); seen.current = ended; }, [ended, reload]);
+  const diff = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo)}`).data;
   const measure = () => api<{ skipped: Array<{ name: string; key: string; why: string }> }>('/api/coverage/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); runs.reload(); });
   return (
     <section className="panel" aria-labelledby="cov-h">
@@ -213,6 +214,16 @@ function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string
       {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Midiendo {name} con {tool}…', { name: r.name, tool: r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {SKIPPED[s.key] ?? s.why}</div></div>)}
       {failed.map((r) => <div key={r.id} className="notice warn"><CircleX /><div><b>{tr('La medición de {name} terminó con {code}', { name: r.name, code: r.code ?? '' })}</b><pre className="trun-tail">{(r.errors.length ? r.errors : r.tail.slice(-14)).join('\n')}</pre></div></div>)}
+      {diff && (diff.lines.total > 0 || diff.unmeasured.length > 0) && (
+        <section className="link-group" aria-label={tr('Lo que cambiaste')}>
+          <h4>{tr('Lo que cambiaste')} <span className="faint">{tr('desde {base}', { base: diff.base.slice(0, 7) })}</span></h4>
+          {diff.lines.total > 0 && <p className="group-why"><span className={`chip ${diff.below ? 'err' : 'ok'}`}>{tr('{pct} % de {n} líneas cambiadas', { pct: pct(diff.lines) ?? 0, n: diff.lines.total })}</span>{' '}{tr('mínimo {m} %', { m: diff.minimum })}{diff.stale ? <span className="faint">{' · '}{tr('el informe es anterior al cambio: vuelve a medirla')}</span> : null}</p>}
+          <ul className="feed">
+            {diff.files.filter((f) => f.uncovered.length).map((f) => <li key={f.file}><span className="mono">{f.file}</span>{' '}<span className="faint">{tr('sin ejecutar: líneas {lines}', { lines: f.uncovered.join(', ') })}</span></li>)}
+            {diff.unmeasured.map((f) => <li key={f}><span className="mono">{f}</span>{' '}<span className="faint">{tr('ningún informe la cuenta')}</span></li>)}
+          </ul>
+        </section>
+      )}
       {!cov ? <div className="body"><Skeleton lines={3} /></div>
         : !cov.reports.length ? <div className="empty">{tr('Ningún build de este proyecto ha dejado un informe de cobertura. «Medir la cobertura» corre sus pruebas con ella, o la de su propio build aparece aquí.')}</div>
         : cov.reports.map((r) => (

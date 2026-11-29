@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, appCoverage, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, appCoverage, diffCoverage, pct, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -62,6 +62,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
+  laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru tests run <repo:path>…          a project's own tests (JUnit, Vitest, Jest) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
@@ -192,6 +193,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         return Object.values(a.services).some((x) => x.packages.length) ? 1 : 0;
       }
       case 'tests': {
+        if (args[0] === 'diff-coverage') {
+          if (!args[1]) { io.err('usage: laru tests diff-coverage <repo> [--base <commit>]   how much of what you changed its tests run'); return 2; }
+          const d = await diffCoverage(ws(), args[1], typeof o.base === 'string' ? o.base : undefined);
+          io.log(d.lines.total ? `${pct(d.lines)}% of the ${d.lines.total} changed lines its tests run (minimum ${d.minimum}%), since ${d.base.slice(0, 7)}${d.stale ? '; the newest report is older than the change: measure it again (laru tests coverage)' : ''}` : `No changed line any coverage report counts, since ${d.base.slice(0, 7)}`);
+          for (const f of d.files.filter((x) => x.uncovered.length)) io.log(`- ${f.file}: lines ${f.uncovered.join(', ')} did not run`);
+          for (const f of d.unmeasured) io.log(`- ${f}: no coverage report counts it`);
+          return d.below ? 1 : 0;
+        }
         if (args[0] === 'coverage') {
           if (!args[1]) { io.err('usage: laru tests coverage <repo>   every test of a project, with coverage'); return 2; }
           const w = ws(), { plans, skipped } = coveragePlan(w, args[1]);

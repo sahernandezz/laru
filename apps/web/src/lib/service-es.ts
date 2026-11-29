@@ -101,6 +101,7 @@ export const SERVICE_ES: Record<string, string> = {
   'not a zip': 'no es un zip',
   'no such project': 'no hay ningún proyecto así',
   'no such test plan': 'no hay ningún plan de pruebas así',
+  'the map has not read {0} yet: laru map': 'el mapa todavía no ha leído {0}: laru map',
   'no build of {0} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)': 'ningún build de {0} tiene pruebas que Laru pueda correr con cobertura (Maven, Gradle, Vitest o Jest)',
   'there is no map yet: read the code first': 'todavía no hay mapa: lee primero el código',
   'no container of {0} in {1}': 'no hay ningún contenedor de {0} en {1}',
