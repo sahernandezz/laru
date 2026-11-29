@@ -222,3 +222,27 @@ test("a project's coverage runs all its tests with coverage, each build with its
   assert.match(skipped[0].why, /@vitest\/coverage-v8/);
   assert.throws(() => coveragePlan(ws, 'nope'), /not cloned/);
 });
+
+test('coverage is measured in every ecosystem with its own tool; what a build lacks to be measured is said', () => {
+  const { ws, checkout } = shop({
+    'py/pyproject.toml': '[project]\ndependencies = []\n[project.optional-dependencies]\ndev = ["pytest-cov>=5"]\n', 'py/.venv/bin/python': '',
+    'py2/requirements-dev.txt': 'pytest\ncoverage==7.5\n', 'py3/requirements.txt': 'flask\n',
+    'svc/go.mod': 'module acme/svc\n',
+    'net/Shop.sln': '', 'net/tests/Shop.Tests.csproj': '<PackageReference Include="coverlet.collector" Version="6.0.0" />', 'net/src/Shop.csproj': '', 'net2/Api.csproj': '',
+    'rb/Gemfile': "gem 'rails'\ngroup :test do\n  gem 'rspec-rails'\n  gem 'simplecov', require: false\nend\n", 'rb2/Gemfile': "gem 'sinatra'\n",
+    'php/composer.json': '{"require-dev":{"phpunit/phpunit":"^10"}}', 'php/vendor/.keep': '',
+    'rs/Cargo.toml': '[package]\nname = "rs"\n',
+  });
+  const { plans, skipped } = coveragePlan(ws, 'shop');
+  const by = (name: string) => plans.find((p) => p.name === name)!, out = (d: string) => coverageDir(ws, 'shop', d);
+  assert.deepEqual(by('shop:py').steps, [{ cmd: join(checkout, 'py/.venv/bin/python'), args: ['-m', 'pytest', '--cov=.', `--cov-report=xml:${join(out('py'), 'coverage.xml')}`] }], 'its own virtualenv, with pytest-cov');
+  assert.deepEqual(by('shop:py2').steps.map((s) => s.args.slice(0, 3).join(' ')), ['-m coverage run', '-m coverage xml'], 'with coverage alone: run, then its XML');
+  assert.deepEqual(by('shop:svc').steps, [{ cmd: 'go', args: ['test', './...', `-coverprofile=${join(out('svc'), 'coverage.out')}`] }]);
+  assert.deepEqual(by('shop:net').steps, [{ cmd: 'dotnet', args: ['test', '--collect:XPlat Code Coverage', '--results-directory', join(out('net'), 'dotnet')] }], 'a solution runs its test projects; one inside it is not apart');
+  const rb = by('shop:rb');
+  assert.deepEqual([rb.tool, rb.steps[0].args, rb.env?.RUBYOPT], ['rspec', ['exec', 'rspec'], `-r${join(out('rb'), 'laru_simplecov.rb')}`], 'SimpleCov loaded before the specs, their helper untouched');
+  assert.match(rb.write!.text, /SimpleCov\.coverage_dir\(".*"\)\nSimpleCov\.start/);
+  assert.deepEqual([by('shop:php').steps, by('shop:php').env], [[{ cmd: 'php', args: ['vendor/bin/phpunit', '--coverage-clover', join(out('php'), 'clover.xml')] }], { XDEBUG_MODE: 'coverage' }]);
+  const reasons = Object.fromEntries(skipped.map((s) => [s.name, s.key]));
+  assert.deepEqual(reasons, { 'shop:py3': 'python-no-coverage', 'shop:net2': 'dotnet-no-coverlet', 'shop:rb2': 'ruby-no-simplecov', ...(by('shop:rs') ? {} : { 'shop:rs': 'rust-no-llvm-cov' }) });
+});

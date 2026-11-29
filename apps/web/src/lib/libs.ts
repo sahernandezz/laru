@@ -185,10 +185,19 @@ export function libInfo(coords: string): LibInfo | undefined {
 }
 
 /** Where a person reads about it: Maven Central or npm. */
+const REGISTRY: Record<string, (c: string) => { url: string; label: string }> = {
+  npm: (c) => ({ url: `https://www.npmjs.com/package/${c}`, label: 'npm' }),
+  maven: (c) => ({ url: `https://central.sonatype.com/artifact/${c.replace(':', '/')}`, label: 'Maven Central' }),
+  pypi: (c) => ({ url: `https://pypi.org/project/${c}/`, label: 'PyPI' }),
+  go: (c) => ({ url: `https://pkg.go.dev/${c}`, label: 'pkg.go.dev' }),
+  nuget: (c) => ({ url: `https://www.nuget.org/packages/${c}`, label: 'NuGet' }),
+  rubygems: (c) => ({ url: `https://rubygems.org/gems/${c}`, label: 'RubyGems' }),
+  packagist: (c) => ({ url: `https://packagist.org/packages/${c}`, label: 'Packagist' }),
+  cargo: (c) => ({ url: `https://crates.io/crates/${c}`, label: 'crates.io' }),
+};
+/** Where a library is described, in its ecosystem's registry (without one said, Maven's coordinates or npm's name). */
 export const registryOf = (coords: string, ecosystem?: string): { url: string; label: string } =>
-  ecosystem === 'npm' || !coords.includes(':')
-    ? { url: `https://www.npmjs.com/package/${coords}`, label: 'npm' }
-    : { url: `https://central.sonatype.com/artifact/${coords.replace(':', '/')}`, label: 'Maven Central' };
+  (REGISTRY[ecosystem ?? ''] ?? (coords.includes(':') ? REGISTRY.maven : REGISTRY.npm))(coords);
 
 /** The parents and BOMs that fix a version, by a name a person knows. */
 export const managedName = (by: string) => by

@@ -97,3 +97,40 @@ test('a lockfile of any of the three tools gives the versions it resolved, from 
   assert.deepEqual(lockPackages(join(root, 'old', 'app'), root), [{ name: 'lodash', version: '4.17.15' }]);
   assert.equal(lockPackages(join(root, 'pnpm', 'app'), join(root, 'pnpm', 'app')), null, 'never above the checkout');
 });
+
+test('every ecosystem is audited by its own lockfile, names and versions as its registry compares them', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-vulns-langs-')), shop = join(root, 'shop');
+  const files: Record<string, string> = {
+    'py/poetry.lock': '[[package]]\nname = "Django"\nversion = "4.2.0"\ndescription = "x"\n\n[[package]]\nname = "sqlparse"\nversion = "0.4.3"\n',
+    'go/go.mod': 'module acme/go\n\nrequire github.com/gin-gonic/gin v1.9.0\n\nrequire (\n\tgolang.org/x/net v0.17.0 // indirect\n)\n',
+    'net/packages.lock.json': JSON.stringify({ version: 1, dependencies: { 'net8.0': { 'Newtonsoft.Json': { type: 'Direct', resolved: '12.0.3' } } } }),
+    'rb/Gemfile.lock': 'GEM\n  remote: https://rubygems.org/\n  specs:\n    nokogiri (1.13.0-arm64-darwin)\n      racc (~> 1.4)\n    rack (2.2.3)\n\nPLATFORMS\n  arm64-darwin\n',
+    'php/composer.lock': JSON.stringify({ packages: [{ name: 'guzzlehttp/guzzle', version: 'v7.4.0' }] }),
+    'rs/Cargo.lock': '# auto\n[[package]]\nname = "tokio"\nversion = "1.18.0"\nsource = "x"\n',
+  };
+  for (const [f, t] of Object.entries(files)) { mkdirSync(join(shop, f, '..'), { recursive: true }); writeFileSync(join(shop, f), t); }
+  const svc = (id: string, dir: string, deps: Array<[string, string, string]>) => [[id, { id, type: 'service', repo: 'shop', attrs: { dir } }], ...deps.map(([kind, name, version]) => [`dep:${kind}:${name}`, { id: `dep:${kind}:${name}`, name, kind, attrs: { version } }])] as Array<[string, object]>;
+  const plan: Record<string, Array<[string, string, string]>> = {
+    'svc:py': [['pypi', 'django', '^4.2']], 'svc:go': [['go', 'github.com/gin-gonic/gin', 'v1.9.0']], 'svc:net': [['nuget', 'Newtonsoft.Json', '12.0.3']],
+    'svc:rb': [['rubygems', 'nokogiri', '~> 1.13']], 'svc:php': [['packagist', 'guzzlehttp/guzzle', '^7.4']], 'svc:rs': [['cargo', 'tokio', '1.18']],
+  };
+  const nodes = new Map<string, object>(Object.entries(plan).flatMap(([id, d]) => svc(id, id.slice(4), d)));
+  const g = { nodes, ofType: () => [...nodes.values()].filter((n) => (n as { type?: string }).type === 'service'), outOf: (id: string) => (plan[id] ?? []).map(([k, n]) => ({ s: id, p: 'depends-on', o: `dep:${k}:${n}` })) } as unknown as Graph;
+  const db: Record<string, Buffer> = {
+    PyPI: zip({ 'a.json': entry('PYSEC-django', 'PyPI', 'django', [{ introduced: '4.2' }, { fixed: '4.2.1' }]), 'b.json': entry('GHSA-sqlparse', 'PyPI', 'SQLParse', [{ introduced: '0' }, { fixed: '0.4.4' }]) }),
+    Go: zip({ 'a.json': entry('GO-gin', 'Go', 'github.com/gin-gonic/gin', [{ introduced: '0' }, { fixed: '1.9.1' }]), 'b.json': entry('GO-net', 'Go', 'golang.org/x/net', [{ introduced: '0' }, { fixed: '0.17.0' }]) }),
+    NuGet: zip({ 'a.json': entry('GHSA-json', 'NuGet', 'newtonsoft.json', [{ introduced: '0' }, { fixed: '13.0.1' }], { database_specific: { severity: 'HIGH' } }) }),
+    RubyGems: zip({ 'a.json': entry('GHSA-noko', 'RubyGems', 'nokogiri', [{ introduced: '0' }, { fixed: '1.13.2' }]), 'b.json': entry('GHSA-rack', 'RubyGems', 'rack', [{ introduced: '2.2.0' }, { fixed: '2.2.3.1' }]) }),
+    Packagist: zip({ 'a.json': entry('GHSA-guzzle', 'Packagist', 'guzzlehttp/guzzle', [{ introduced: '7.0.0' }, { fixed: '7.4.5' }]) }),
+    'crates.io': zip({ 'a.json': entry('RUSTSEC-tokio', 'crates.io', 'tokio', [{ introduced: '0.0.0-0' }, { fixed: '1.18.4' }]) }),
+  };
+  const a = await auditWorkspace({ root: join(root, 'ws'), checkouts: { shop } } as unknown as Workspace, g, { dir: join(root, 'osv'), get: async (url, to) => writeFileSync(to, db[decodeURIComponent(url.split('/').at(-2)!)]) });
+  const found = (svc: string) => a.services[svc].packages.map((p) => `${p.name}@${p.version}${p.direct ? '' : '*'} ${p.vulns.map((v) => v.id).join(',')}`);
+  assert.deepEqual(found('svc:py'), ['django@4.2.0 PYSEC-django', 'sqlparse@0.4.3* GHSA-sqlparse'], 'PyPI compares names without case; a dependency of a dependency from poetry.lock');
+  assert.deepEqual(found('svc:go'), ['github.com/gin-gonic/gin@v1.9.0 GO-gin'], 'Go\'s v is not part of the version; golang.org/x/net 0.17.0 is already fixed');
+  assert.deepEqual(found('svc:net'), ['newtonsoft.json@12.0.3 GHSA-json'], 'NuGet compares names without case');
+  assert.deepEqual(found('svc:rb'), ['nokogiri@1.13.0 GHSA-noko', 'rack@2.2.3* GHSA-rack'], 'a gem\'s platform is not its version');
+  assert.deepEqual(found('svc:php'), ['guzzlehttp/guzzle@v7.4.0 GHSA-guzzle']);
+  assert.deepEqual(found('svc:rs'), ['tokio@1.18.0 RUSTSEC-tokio']);
+  assert.deepEqual(Object.keys(a.db).sort(), ['Go', 'NuGet', 'Packagist', 'PyPI', 'RubyGems', 'crates.io']);
+});

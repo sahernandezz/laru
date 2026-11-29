@@ -146,7 +146,7 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  * How to run some test files of one project: its folder, the commands in order, and a config file to write first
  * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
  */
-export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest'; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
+export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo'; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
 
 /** The JDK a JVM project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters). */
 function javaEnv(project: string): Pick<TestPlan, 'env' | 'note'> {
@@ -262,7 +262,7 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
   });
 }
 
-/** Where Laru keeps the lcov of a JavaScript project whose tests it ran with coverage: beside its test reports, out of its code. */
+/** Where Laru keeps the coverage report of a build whose tests it ran with coverage, when its tool does not leave it in the build's own folder: beside its test reports, out of its code. */
 export const coverageDir = (ws: Pick<Workspace, 'root'>, repo: string, dir: string) => join(stateDir(ws), 'coverage', repo, (dir || '_').replace(/[\\/]/g, '~'));
 // ponytail: one JaCoCo for every Maven project; a Java newer than it knows needs the next one here
 const JACOCO = 'org.jacoco:jacoco-maven-plugin:0.8.13';
@@ -273,50 +273,89 @@ const GRADLE_JACOCO = [
   '',
 ].join('\n');
 
+/** Why Laru could not measure a build, by a code the pages say in their language. */
+export type CoverageSkip = { name: string; key: string; why: string };
+/** A command on this machine's PATH, or in the folder its tool installs to (`~/.cargo/bin`). */
+const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin')].some((d) => d && existsSync(join(d, cmd)));
+const read = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
+
 /**
- * How to measure a project's coverage: every test of each of its builds, run by its own tool with coverage on. Maven
- * with JaCoCo's agent and report (its pom untouched), Gradle with an init script that applies JaCoCo, Vitest with the
- * coverage provider the project has, Jest with its own. The whole suite, never a few files: a part of it would say less
- * of the code than its tests cover. A build Laru cannot measure is said, with why.
+ * How to measure a project's coverage: every test of each of its builds, run by its own tool with coverage on, in any
+ * of its ecosystems. Maven with JaCoCo's agent and report (its pom untouched), Gradle with an init script that applies
+ * JaCoCo, Vitest with the coverage provider the project has, Jest with its own, pytest with pytest-cov or coverage, Go
+ * with its cover profile, .NET with coverlet, Ruby with SimpleCov loaded before its tests, PHPUnit with Clover and Rust
+ * with cargo-llvm-cov. The whole suite, never a few files: a part of it would say less of the code than its tests
+ * cover. What Laru writes of its own (a JavaScript, Python, Go, .NET, Ruby, PHP or Rust report) goes to its state, out
+ * of the code. A build Laru cannot measure is said, with what it lacks.
  */
-export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; skipped: Array<{ name: string; key: string; why: string }> } {
+export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; skipped: CoverageSkip[] } {
   const checkout = ws.checkouts?.[repo];
   if (!checkout || !existsSync(checkout)) throw new Error(`${repo} is not cloned on this machine`);
-  const builds: string[] = [];
+  // each ecosystem by the files that make a folder a build of it; one inside another of the same is its module
+  const MARK: Array<[string, (names: string[]) => boolean]> = [
+    ['maven', (n) => n.includes('pom.xml')], ['gradle', (n) => n.some((x) => /^(build|settings)\.gradle(\.kts)?$/.test(x))], ['npm', (n) => n.includes('package.json')],
+    ['go', (n) => n.includes('go.mod')], ['dotnet', (n) => n.some((x) => /\.(sln|csproj|fsproj|vbproj)$/.test(x))], ['python', (n) => n.some((x) => /^(pyproject\.toml|setup\.py|setup\.cfg|requirements[\w.-]*\.txt)$/.test(x))],
+    ['ruby', (n) => n.includes('Gemfile')], ['php', (n) => n.includes('composer.json')], ['rust', (n) => n.includes('Cargo.toml')],
+  ];
+  const builds: Array<{ dir: string; eco: string }> = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 6) return;
     const names = readdirSync(dir);
-    // a build inside another of the same tool is one of its modules: the outer one runs it
-    const inside = (b: string[]) => builds.some((x) => dir.startsWith(x + sep) && b.some((f) => existsSync(join(x, f))));
-    if ((names.includes('pom.xml') && !inside(['pom.xml'])) || (names.some((n) => /^(build|settings)\.gradle(\.kts)?$/.test(n)) && !inside(['settings.gradle', 'settings.gradle.kts', 'build.gradle', 'build.gradle.kts'])) || (names.includes('package.json') && !dir.includes(`${sep}node_modules${sep}`))) builds.push(dir);
-    for (const n of names) if (!/^(node_modules|target|build|dist|coverage|\.\w+)$/.test(n) && statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
+    for (const [eco, is] of MARK) if (is(names) && (eco === 'npm' || !builds.some((b) => b.eco === eco && dir.startsWith(b.dir + sep)))) builds.push({ dir, eco });
+    for (const n of names) if (!/^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|venv|\.\w+)$/.test(n) && statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
   };
   walk(checkout, 0);
-  const plans: TestPlan[] = [], skipped: Array<{ name: string; key: string; why: string }> = [];
-  for (const project of builds) {
-    const dir = posix(relative(checkout, project)), base = { project, name: `${repo}:${dir || '.'}`, files: [] as string[] };
-    if (existsSync(join(project, 'pom.xml'))) {
+  const plans: TestPlan[] = [], skipped: CoverageSkip[] = [];
+  for (const { dir: project, eco } of builds) {
+    const dir = posix(relative(checkout, project)), base = { project, name: `${repo}:${dir || '.'}`, files: [] as string[] }, out = coverageDir(ws, repo, dir);
+    const skip = (key: string, why: string) => skipped.push({ name: base.name, key, why });
+    if (eco === 'maven') {
       const wrapper = upward(project, checkout, 'mvnw');
       // the report runs even when a test fails: what ran is still covered
       const args = ['-B', `${JACOCO}:prepare-agent`, 'test', `${JACOCO}:report`, '-Dmaven.test.failure.ignore=true'];
       plans.push({ ...base, ...javaEnv(project), tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] });
-      continue;
-    }
-    if (['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'].some((f) => existsSync(join(project, f)))) {
+    } else if (eco === 'gradle') {
       const wrapper = upward(project, checkout, 'gradlew'), script = join(project, '.laru-jacoco.gradle');
       const args = ['--init-script', script, 'test', '--continue'];
       plans.push({ ...base, ...javaEnv(project), tool: 'gradle', write: { path: script, text: GRADLE_JACOCO }, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
-      continue;
-    }
-    let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-    try { pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')); } catch { continue; }
-    const deps = { ...pkg.dependencies, ...pkg.devDependencies }, out = coverageDir(ws, repo, dir);
-    if (deps.vitest) {
-      const provider = deps['@vitest/coverage-v8'] ? 'v8' : deps['@vitest/coverage-istanbul'] ? 'istanbul' : undefined;
-      if (!provider) { skipped.push({ name: base.name, key: 'vitest-no-coverage', why: 'Vitest measures coverage with @vitest/coverage-v8 (or -istanbul), and the project does not have it: add it to its devDependencies' }); continue; }
-      plans.push({ ...base, tool: 'vitest', reports: out, steps: [...installSteps(project), { cmd: 'npx', args: ['vitest', 'run', '--coverage.enabled=true', `--coverage.provider=${provider}`, '--coverage.reporter=lcov', `--coverage.reportsDirectory=${out}`] }] });
-    } else if (deps.jest) {
-      plans.push({ ...base, tool: 'jest', reports: out, steps: [...installSteps(project), { cmd: 'npx', args: ['jest', '--ci', '--passWithNoTests', '--coverage', '--coverageReporters=lcov', `--coverageDirectory=${out}`] }] });
+    } else if (eco === 'npm') {
+      if (builds.some((b) => b.dir === project && (b.eco === 'maven' || b.eco === 'gradle'))) continue;
+      let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+      try { pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')); } catch { continue; }
+      const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+      if (deps.vitest) {
+        const provider = deps['@vitest/coverage-v8'] ? 'v8' : deps['@vitest/coverage-istanbul'] ? 'istanbul' : undefined;
+        if (!provider) { skip('vitest-no-coverage', 'Vitest measures coverage with @vitest/coverage-v8 (or -istanbul), and the project does not have it: add it to its devDependencies'); continue; }
+        plans.push({ ...base, tool: 'vitest', reports: out, steps: [...installSteps(project), { cmd: 'npx', args: ['vitest', 'run', '--coverage.enabled=true', `--coverage.provider=${provider}`, '--coverage.reporter=lcov', `--coverage.reportsDirectory=${out}`] }] });
+      } else if (deps.jest) {
+        plans.push({ ...base, tool: 'jest', reports: out, steps: [...installSteps(project), { cmd: 'npx', args: ['jest', '--ci', '--passWithNoTests', '--coverage', '--coverageReporters=lcov', `--coverageDirectory=${out}`] }] });
+      }
+    } else if (eco === 'go') {
+      plans.push({ ...base, tool: 'go', reports: out, steps: [{ cmd: 'go', args: ['test', './...', `-coverprofile=${join(out, 'coverage.out')}`] }] });
+    } else if (eco === 'dotnet') {
+      const projects = readdirSync(project, { recursive: true }).map(String).filter((f) => /\.(cs|fs|vb)proj$/.test(f) && !/(^|[\\/])(bin|obj)[\\/]/.test(f));
+      if (!projects.some((f) => /coverlet\.collector/.test(read(join(project, f))))) { skip('dotnet-no-coverlet', 'dotnet test measures coverage with the coverlet.collector package, and no test project of it has it: add it to the test project'); continue; }
+      plans.push({ ...base, tool: 'dotnet', reports: join(out, 'dotnet'), steps: [{ cmd: 'dotnet', args: ['test', '--collect:XPlat Code Coverage', '--results-directory', join(out, 'dotnet')] }] });
+    } else if (eco === 'python') {
+      const declared = ['pyproject.toml', 'setup.cfg', 'setup.py', ...readdirSync(project).filter((f) => /^requirements[\w.-]*\.txt$/.test(f))].map((f) => read(join(project, f))).join('\n').toLowerCase();
+      // its own environment when it has one, as its developers run it
+      const py = ['.venv/bin/python', 'venv/bin/python', '.venv/Scripts/python.exe'].map((p) => join(project, p)).find((p) => existsSync(p)) ?? 'python3';
+      if (/\bpytest-cov\b/.test(declared)) plans.push({ ...base, tool: 'pytest', reports: out, steps: [{ cmd: py, args: ['-m', 'pytest', '--cov=.', `--cov-report=xml:${join(out, 'coverage.xml')}`] }] });
+      else if (/(^|[^\w-])coverage\b/.test(declared)) plans.push({ ...base, tool: 'pytest', reports: out, steps: [{ cmd: py, args: ['-m', 'coverage', 'run', '-m', 'pytest'] }, { cmd: py, args: ['-m', 'coverage', 'xml', '-o', join(out, 'coverage.xml')] }] });
+      else skip('python-no-coverage', 'pytest measures coverage with pytest-cov (or coverage), and the project declares neither: add pytest-cov to its development dependencies');
+    } else if (eco === 'ruby') {
+      const gemfile = read(join(project, 'Gemfile'));
+      if (!/\bgem\s+['"]simplecov['"]/.test(gemfile)) { skip('ruby-no-simplecov', 'Ruby measures coverage with SimpleCov, and the Gemfile does not have it: add gem \'simplecov\' to its test group'); continue; }
+      // SimpleCov started before the tests load, writing to Laru's folder: neither the specs nor their helper are touched
+      const start = join(out, 'laru_simplecov.rb');
+      plans.push({ ...base, tool: /\bgem\s+['"]rspec/.test(gemfile) ? 'rspec' : 'minitest', reports: out, write: { path: start, text: `require 'simplecov'\nSimpleCov.coverage_dir(${JSON.stringify(out)})\nSimpleCov.start\n` }, env: { RUBYOPT: `-r${start}` },
+        steps: [{ cmd: 'bundle', args: /\bgem\s+['"]rspec/.test(gemfile) ? ['exec', 'rspec'] : ['exec', 'rake', 'test'] }] });
+    } else if (eco === 'php') {
+      if (!/"phpunit\/phpunit"/.test(read(join(project, 'composer.json')))) { skip('php-no-phpunit', 'PHP measures coverage with PHPUnit, and composer.json does not require it'); continue; }
+      plans.push({ ...base, tool: 'phpunit', reports: out, env: { XDEBUG_MODE: 'coverage' }, steps: [...(existsSync(join(project, 'vendor')) ? [] : [{ cmd: 'composer', args: ['install', '--no-interaction'] }]), { cmd: 'php', args: ['vendor/bin/phpunit', '--coverage-clover', join(out, 'clover.xml')] }] });
+    } else if (eco === 'rust') {
+      if (!onPath('cargo-llvm-cov')) { skip('rust-no-llvm-cov', 'Rust measures coverage with cargo-llvm-cov, and this machine does not have it: cargo install cargo-llvm-cov'); continue; }
+      plans.push({ ...base, tool: 'cargo', reports: out, steps: [{ cmd: 'cargo', args: ['llvm-cov', '--lcov', '--output-path', join(out, 'lcov.info')] }] });
     }
   }
   return { plans, skipped };
@@ -374,7 +413,7 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
     return 0;
   } finally {
     if (plan.write) rmSync(plan.write.path, { force: true });
-    if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true });
+    if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true, recursive: true });
   }
 }
 

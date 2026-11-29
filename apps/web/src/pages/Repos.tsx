@@ -182,9 +182,16 @@ function AddProject({ onClose, onDone }: { onClose: () => void; onDone: () => vo
  * that live in it (its conventions, guides, versioning, artifacts, stack). Its documentation is a piece whose id is the
  * project's own, as a service's is: written from here, read by the agents with the rest.
  */
-const TOOL: Record<string, string> = { jacoco: 'JaCoCo', lcov: 'lcov', cobertura: 'Cobertura' };
+const TOOL: Record<string, string> = { jacoco: 'JaCoCo', lcov: 'lcov', cobertura: 'Cobertura', goprofile: 'go test', clover: 'Clover', simplecov: 'SimpleCov' };
 /** Why Laru could not measure a build, by its code. */
-const SKIPPED: Record<string, string> = { 'vitest-no-coverage': tr('Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.') };
+const SKIPPED: Record<string, string> = {
+  'vitest-no-coverage': tr('Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.'),
+  'python-no-coverage': tr('pytest mide la cobertura con pytest-cov (o coverage) y el proyecto no declara ninguno: añade pytest-cov a sus dependencias de desarrollo.'),
+  'dotnet-no-coverlet': tr('dotnet test mide la cobertura con el paquete coverlet.collector y ningún proyecto de pruebas lo tiene: añádelo al proyecto de pruebas.'),
+  'ruby-no-simplecov': tr('Ruby mide la cobertura con SimpleCov y el Gemfile no lo tiene: añade gem «simplecov» a su grupo de pruebas.'),
+  'php-no-phpunit': tr('PHP mide la cobertura con PHPUnit y composer.json no lo pide.'),
+  'rust-no-llvm-cov': tr('Rust mide la cobertura con cargo-llvm-cov y esta máquina no lo tiene: cargo install cargo-llvm-cov.'),
+};
 
 /** What its own tests run of its code, by the report each of its builds left: lines and branches, and the least covered files. */
 function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string; reload: () => void }) {
@@ -202,7 +209,7 @@ function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string
   return (
     <section className="panel" aria-labelledby="cov-h">
       <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Gauge} disabled={busy} run={measure}>{tr('Medir la cobertura')}</ActionButton></div></header>
-      <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build: JaCoCo (Maven, Gradle), lcov (Vitest, Jest) o Cobertura (coverage.py). «Medir la cobertura» corre todas sus pruebas con cobertura, con su propia herramienta.')}</p>
+      <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build en su formato: JaCoCo, lcov, Cobertura, go test, Clover o SimpleCov. «Medir la cobertura» corre todas sus pruebas con cobertura, con la herramienta de cada lenguaje.')}</p>
       {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Midiendo {name} con {tool}…', { name: r.name, tool: r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {SKIPPED[s.key] ?? s.why}</div></div>)}
       {failed.map((r) => <div key={r.id} className="notice warn"><CircleX /><div><b>{tr('La medición de {name} terminó con {code}', { name: r.name, code: r.code ?? '' })}</b><pre className="trun-tail">{(r.errors.length ? r.errors : r.tail.slice(-14)).join('\n')}</pre></div></div>)}

@@ -6,13 +6,14 @@ import type { Finding } from './types.ts';
 import { detectJava } from './java.ts';
 import { detectJs } from './node.ts';
 import { detectProperties, detectYamlConfig } from './config.ts';
+import { detectCargo, detectComposer, detectCsproj, detectGemfile, detectGoMod, detectPyproject, detectRequirements, gradleDeps } from './manifests.ts';
 import { detectCompose, detectDockerfile, detectEnvFile, detectGradle, detectNginx, detectOpenApi, detectPackageJson, detectPom, detectPrisma, detectProxyConf, detectPubspec, detectSql, detectXcode } from './files.ts';
 
-export type { Finding, FindingOf, Param, Tech } from './types.ts';
+export type { Ecosystem, Finding, FindingOf, Param, Tech } from './types.ts';
 export { envName, normalizePath } from './text.ts';
 
 /** Bump when a detector changes what it emits: cached findings from an older version are re-read. */
-export const DETECTORS_VERSION = 13; // 13: a Next.js app is a web front (stack next), no longer a node server. 12: a topic says the type of the message its code sends or takes, its key and a consumer's group, and a data class its fields (`shape`); 11: a test case says its title (@DisplayName, the string of an `it`), and its file what it tests (its class's @DisplayName or Javadoc, its first `describe`); a Maven dependency's version is resolved from the pom's properties, or says the parent or BOM that fixes it; 10: a Dockerfile says the image it builds from (its last FROM); 9: an endpoint says its parameters, the body it returns and the statuses its handler answers (an OpenAPI one also its summary); 8: mobile fronts (React Native, Expo, Flutter, Android, iOS) and the stack of a web one; 7: Angular `new HttpRequest(verb, url)` is an outbound call; 6: a topic a service creates says its partitions; 5: a tests finding lists its cases by name and line; 4: an env-var finding says `hasDefault`, no longer the default's value
+export const DETECTORS_VERSION = 14; // 14: the libraries of Python, Go, .NET, Ruby, PHP, Rust and Gradle manifests. 13: a Next.js app is a web front (stack next), no longer a node server. 12: a topic says the type of the message its code sends or takes, its key and a consumer's group, and a data class its fields (`shape`); 11: a test case says its title (@DisplayName, the string of an `it`), and its file what it tests (its class's @DisplayName or Javadoc, its first `describe`); a Maven dependency's version is resolved from the pom's properties, or says the parent or BOM that fixes it; 10: a Dockerfile says the image it builds from (its last FROM); 9: an endpoint says its parameters, the body it returns and the statuses its handler answers (an OpenAPI one also its summary); 8: mobile fronts (React Native, Expo, Flutter, Android, iOS) and the stack of a web one; 7: Angular `new HttpRequest(verb, url)` is an outbound call; 6: a topic a service creates says its partitions; 5: a tests finding lists its cases by name and line; 4: an env-var finding says `hasDefault`, no longer the default's value
 
 const SKIP_DIR = /(^|\/)(node_modules|dist|build|target|\.git|vendor|coverage|\.next|\.angular|\.nuxt|out|bin|obj|\.idea|\.vscode|\.gradle|\.mvn)\//;
 
@@ -25,7 +26,14 @@ const RULES: Array<[RegExp, Detector]> = [
   [/(^|\/)pom\.xml$/, (_p, s) => detectPom(s)],
   [/(^|\/)package\.json$/, (_p, s) => detectPackageJson(s)],
   [/(^|\/)pubspec\.yaml$/, (_p, s) => detectPubspec(s)],
-  [/(^|\/)build\.gradle(\.kts)?$/, detectGradle],
+  [/(^|\/)build\.gradle(\.kts)?$/, (p, s) => [...detectGradle(p, s), ...gradleDeps(s)]],
+  [/(^|\/)requirements[\w.-]*\.txt$/, detectRequirements],
+  [/(^|\/)pyproject\.toml$/, (_p, s) => detectPyproject(s)],
+  [/(^|\/)go\.mod$/, (_p, s) => detectGoMod(s)],
+  [/\.(cs|fs|vb)proj$/, (_p, s) => detectCsproj(s)],
+  [/(^|\/)Gemfile$/, (_p, s) => detectGemfile(s)],
+  [/(^|\/)composer\.json$/, (_p, s) => detectComposer(s)],
+  [/(^|\/)Cargo\.toml$/, (_p, s) => detectCargo(s)],
   [/\.xcodeproj\/project\.pbxproj$/, (p) => detectXcode(p)],
   [/(^|\/)Dockerfile(\.[\w-]+)?$/, (_p, s) => detectDockerfile(s)],
   [/(^|\/)(docker-)?compose(\.[\w-]+)?\.ya?ml$/, (_p, s) => detectCompose(s)],

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appCoverage, coverageDir, coverageLines, parseCobertura, parseJacoco, parseLcov, pct } from '../src/index.ts';
+import { appCoverage, coverageDir, coverageLines, filesCovered, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -61,4 +61,35 @@ test('the coverage Laru measured is read beside the build\'s own, the newest win
   assert.match(coverageLines(appCoverage(ws).repos[0]).join('\n'), /- web: 90% of 10 lines \(lcov, measured by Laru, [\d-]+ [\d:]+\)\n {2}- src\/a\.ts: 9\/10/);
   utimesSync(join(shop, 'web/coverage/lcov.info'), new Date(), new Date(Date.now() + 60_000));
   assert.equal(appCoverage(ws).repos[0].reports[0].byLaru, undefined, 'a build\'s report written after it wins');
+});
+
+test('every ecosystem\'s report reads the same, and each file is named from the root of the checkout, line by line', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-cov-langs-'));
+  put(root, {
+    'svc/go.mod': 'module acme/svc\n\ngo 1.22\n', 'svc/handlers/pay.go': 'package handlers\n',
+    'svc/coverage.out': 'mode: set\nacme/svc/handlers/pay.go:3.10,5.2 2 1\nacme/svc/handlers/pay.go:7.10,8.2 1 0\n',
+    'php/composer.json': '{}', 'php/src/Cart.php': '<?php',
+    'php/clover.xml': `<coverage><project><file name="${join(root, 'php/src/Cart.php')}"><line num="3" type="method" count="1"/><line num="4" type="stmt" count="1"/><line num="5" type="stmt" count="0"/><metrics conditionals="2" coveredconditionals="1"/></file></project></coverage>`,
+    'rb/Gemfile': '', 'rb/lib/cart.rb': '',
+    'rb/coverage/.resultset.json': JSON.stringify({ RSpec: { coverage: { [join(root, 'rb/lib/cart.rb')]: { lines: [null, 1, 0, 2], branches: { if: { then: 1, else: 0 } } } } } }),
+    'py/pyproject.toml': '', 'py/app/main.py': '',
+    'py/coverage.xml': '<coverage><sources><source>app</source></sources><packages><package><classes><class filename="main.py"><lines><line number="1" hits="1"/><line number="2" hits="0"/></lines></class></classes></package></packages></coverage>',
+    'net/Shop.sln': '', 'net/src/Cart.cs': '',
+    'net/TestResults/0b1d/coverage.cobertura.xml': `<coverage><sources><source>${join(root, 'net')}/</source></sources><packages><package><classes><class filename="src/Cart.cs"><lines><line number="10" hits="3"/></lines></class></classes></package></packages></coverage>`,
+    'jvm/pom.xml': '', 'jvm/src/main/java/acme/Price.java': '',
+    'jvm/target/site/jacoco/jacoco.xml': '<report><package name="acme"><sourcefile name="Price.java"><line nr="3" mi="0" ci="2" mb="0" cb="0"/><line nr="4" mi="1" ci="0" mb="0" cb="0"/><counter type="LINE" missed="1" covered="1"/></sourcefile></package></report>',
+  });
+  assert.deepEqual(parseGoProfile('mode: set\na.go:3.1,4.2 1 1\na.go:4.3,6.2 1 0\n').map((f) => [f.file, f.lines.covered, f.lines.total]), [['a.go', 2, 4]], 'a line a block that ran touches is covered');
+  assert.deepEqual(parseClover(`<file name="x.php"><line num="3" type="method" count="1"/><line num="4" type="stmt" count="1"/><line num="5" type="stmt" count="0"/><metrics conditionals="2" coveredconditionals="1"/></file>`).map((f) => [f.lines.covered, f.lines.total, f.branches.covered]), [[1, 2, 1]], 'a method\'s line is not a statement');
+  assert.deepEqual(parseSimplecov(JSON.stringify({ a: { coverage: { 'x.rb': { lines: [null, 1, 0] } } }, b: { coverage: { 'x.rb': [null, 0, 4] } } })).map((f) => [f.lines.covered, f.lines.total]), [[2, 2]], 'two suites\' runs of one file join');
+
+  const byLang = Object.fromEntries(repoCoverage('shop', root).reports.map((r) => [r.project, `${r.tool} ${pct(r.lines)}`]));
+  assert.deepEqual(byLang, { jvm: 'jacoco 50', net: 'cobertura 100', php: 'clover 50', py: 'cobertura 50', rb: 'simplecov 66.7', svc: 'goprofile 60' });
+  const lines = (f: string) => [...(filesCovered(root).get(f) ?? new Map())].sort((a, b) => a[0] - b[0]).map(([n, ran]) => `${n}${ran ? '+' : '-'}`).join(' ');
+  assert.equal(lines('svc/handlers/pay.go'), '3+ 4+ 5+ 7- 8-', 'Go names it by its module');
+  assert.equal(lines('jvm/src/main/java/acme/Price.java'), '3+ 4-', 'JaCoCo names it by its package');
+  assert.equal(lines('py/app/main.py'), '1+ 2-', 'Cobertura from its source');
+  assert.equal(lines('net/src/Cart.cs'), '10+', 'coverlet from its results folder');
+  assert.equal(lines('php/src/Cart.php'), '4+ 5-');
+  assert.equal(lines('rb/lib/cart.rb'), '2+ 3- 4+');
 });

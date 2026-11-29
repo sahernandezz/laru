@@ -4,6 +4,9 @@ export type Tech = 'quarkus' | 'spring' | 'node' | 'web' | 'mobile' | 'docker';
 /** What an endpoint takes, as its handler (or its OpenAPI file) declares it: where it goes, its name and its type. */
 export interface Param { in: 'path' | 'query' | 'header' | 'cookie' | 'form' | 'body'; name: string; type?: string; required?: boolean }
 
+/** The package ecosystem a library comes from: Maven (and Gradle), npm, PyPI, Go modules, NuGet, RubyGems, Packagist, crates.io. */
+export type Ecosystem = 'maven' | 'npm' | 'pypi' | 'go' | 'nuget' | 'rubygems' | 'packagist' | 'cargo';
+
 export type Finding =
   /** `stack`: what a front is made with (react, angular, expo, flutter, android…); `platform`: where a mobile front runs */
   | { kind: 'service-root'; tech: Tech; name?: string; line?: number; stack?: string; platform?: 'ios' | 'android' | 'cross'; /** a Dockerfile's: the image it builds from */ base?: string }
@@ -20,7 +23,7 @@ export type Finding =
   /** A data class as its code declares it, by its type's name: a record's components or a class's fields, what a message or a body carries */
   | { kind: 'shape'; name: string; fields: Array<{ name: string; type: string }>; line: number }
   /** `property`: the build property its version came from (`jjwt.version`); `managedBy`: with no version of its own, the parent or BOM that fixes it (`spring-boot-starter-parent 3.4.1`) */
-  | { kind: 'dependency'; ecosystem: 'maven' | 'npm'; name: string; version?: string; scope?: string; property?: string; managedBy?: string }
+  | { kind: 'dependency'; ecosystem: Ecosystem; name: string; version?: string; scope?: string; property?: string; managedBy?: string }
   | { kind: 'port'; port: number; line: number }
   /** `title`: what a case says it checks in its own words (@DisplayName, the string of an `it`); the file's own, of its class or its first `describe` */
   | { kind: 'tests'; count: number; level: 'unit' | 'integration' | 'e2e'; cases?: Array<{ name: string; line: number; title?: string }>; title?: string }

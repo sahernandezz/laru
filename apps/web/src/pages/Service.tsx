@@ -415,8 +415,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
           <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton></>}</div></header>
       {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{error}</div>}
       {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
-      <Lead>{tr('Las librerías que declara su build (pom.xml, package.json), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
-      {!libs.length ? <div className="empty"><Missing how={tr('Laru las lee de pom.xml y package.json; un build de otro tipo no las muestra aquí.')}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , fs]) => fs.length).map(([label, why, fs]) => (
+      <Lead>{tr('Las librerías que declara su build (pom.xml, Gradle, package.json, requirements o pyproject, go.mod, .csproj, Gemfile, composer.json, Cargo.toml), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
+      {!libs.length ? <div className="empty"><Missing how={tr('Laru las lee de los manifiestos de Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust; un build de otro tipo no las muestra aquí.')}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , fs]) => fs.length).map(([label, why, fs]) => (
         <section key={label} className="link-group" aria-label={label}>
           <h4>{label} <span className="faint">{fs.length}</span></h4>
           <p className="group-why">{why}</p>

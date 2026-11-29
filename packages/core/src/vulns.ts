@@ -1,8 +1,10 @@
 /**
- * The known vulnerabilities of the libraries each service runs with, from OSV's public database. The database comes to
- * this machine (one zip per ecosystem, from osv-vulnerabilities.storage.googleapis.com) and is matched here: nothing
- * of the workspace leaves it, not even a library's name. npm versions are the ones its lockfile resolved, so what a
- * dependency of a dependency brings counts too; Maven's are the ones its pom.xml says.
+ * The known vulnerabilities of the libraries each service runs with, in every ecosystem OSV covers that Laru reads: npm,
+ * Maven, PyPI, Go, NuGet, RubyGems, Packagist and crates.io. The database comes to this machine (one zip per ecosystem,
+ * from osv-vulnerabilities.storage.googleapis.com) and is matched here: nothing of the workspace leaves it, not even a
+ * library's name. A version is the one its lockfile resolved (package-lock, pnpm-lock, yarn.lock, poetry.lock, uv.lock,
+ * Pipfile.lock, go.mod, packages.lock.json, Gemfile.lock, composer.lock, Cargo.lock), so what a dependency of a
+ * dependency brings counts too; Maven's is the one its pom says.
  */
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,7 +16,9 @@ import { parse as parseYaml } from 'yaml';
 import type { Graph } from './graph.ts';
 import { laruHome, stateDir, type Workspace } from './workspace.ts';
 
-export type Ecosystem = 'npm' | 'Maven';
+export type Ecosystem = 'npm' | 'Maven' | 'PyPI' | 'Go' | 'NuGet' | 'RubyGems' | 'Packagist' | 'crates.io';
+/** OSV's name of each ecosystem the map's libraries come from. */
+export const OSV_ECOSYSTEM: Record<string, Ecosystem> = { npm: 'npm', maven: 'Maven', pypi: 'PyPI', go: 'Go', nuget: 'NuGet', rubygems: 'RubyGems', packagist: 'Packagist', cargo: 'crates.io' };
 export interface Vuln { id: string; summary: string; severity: string; aliases?: string[]; fixed?: string }
 export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[] }
 /** One service: its vulnerable packages, how many were checked, and the libraries whose version is not known here. */
@@ -59,9 +63,9 @@ export function semverCmp(a: string, b: string): number {
   return 0;
 }
 
-const QUALIFIER = ['alpha', 'beta', 'milestone', 'rc', 'snapshot', '', 'sp'];
-const qualifier = (q: string) => { const k = ({ a: 'alpha', b: 'beta', m: 'milestone', cr: 'rc', ga: '', final: '', release: '' } as Record<string, string>)[q] ?? q; const i = QUALIFIER.indexOf(k); return i < 0 ? QUALIFIER.length : i; };
-/** Maven's order, as its ComparableVersion reads it in the usual cases: numbers as numbers, then its qualifiers. */
+const QUALIFIER = ['dev', 'alpha', 'beta', 'milestone', 'rc', 'snapshot', '', 'sp', 'post'];
+const qualifier = (q: string) => { const k = ({ a: 'alpha', b: 'beta', m: 'milestone', cr: 'rc', c: 'rc', pre: 'alpha', preview: 'alpha', ga: '', final: '', release: '' } as Record<string, string>)[q] ?? q; const i = QUALIFIER.indexOf(k); return i < 0 ? QUALIFIER.length : i; };
+/** Maven's order, as its ComparableVersion reads it in the usual cases: numbers as numbers, then its qualifiers; PEP 440's and RubyGems' read the same way (dev, a, b, rc, post; pre). */
 // ponytail: the usual cases; an exotic qualifier sorts after a release, by its text
 export function mavenCmp(a: string, b: string): number {
   const parts = (v: string) => v.toLowerCase().split(/[.-]|(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/).filter(Boolean);
@@ -80,11 +84,18 @@ interface OsvEvent { introduced?: string; fixed?: string; last_affected?: string
 interface OsvAffected { package?: { ecosystem?: string; name?: string }; ranges?: Array<{ type?: string; events?: OsvEvent[] }>; versions?: string[] }
 interface OsvEntry { id: string; summary?: string; details?: string; aliases?: string[]; withdrawn?: string; affected?: OsvAffected[]; database_specific?: { severity?: string } }
 
+/** How an ecosystem orders its versions: semver's, or Maven's way of numbers and qualifiers (PEP 440 and RubyGems read alike). */
+const cmpOf = (eco: Ecosystem) => (eco === 'Maven' || eco === 'PyPI' || eco === 'RubyGems' ? mavenCmp : semverCmp);
+/** A name as its registry compares it: PyPI's without case nor `_`/`.`, NuGet's without case. */
+export const normName = (eco: Ecosystem, n: string) => (eco === 'PyPI' ? n.toLowerCase().replace(/[-_.]+/g, '-') : eco === 'NuGet' ? n.toLowerCase() : n);
+/** A version as OSV writes it: Go's and Composer's without their `v`. */
+const normVersion = (eco: Ecosystem, v: string) => (eco === 'Go' || eco === 'Packagist' ? v.replace(/^v(?=\d)/, '') : v);
+
 /** Whether one of an entry's affected packages takes this version, and the version that fixes it when one does. */
-export function affects(e: OsvEntry, eco: Ecosystem, name: string, version: string): { fixed?: string } | null {
-  const cmp = eco === 'npm' ? semverCmp : mavenCmp;
+export function affects(e: OsvEntry, eco: Ecosystem, name: string, raw: string): { fixed?: string } | null {
+  const cmp = cmpOf(eco), version = normVersion(eco, raw);
   for (const a of e.affected ?? []) {
-    if (a.package?.ecosystem !== eco || a.package?.name !== name) continue;
+    if (a.package?.ecosystem !== eco || normName(eco, a.package?.name ?? '') !== normName(eco, name)) continue;
     if (a.versions?.includes(version)) return { fixed: fixedOf(a, cmp, version) };
     for (const r of a.ranges ?? []) {
       if (r.type === 'GIT') continue;
@@ -134,6 +145,33 @@ export function lockPackages(dir: string, stop: string): Array<{ name: string; v
   }
 }
 
+/** The first of a lockfile's names from a folder up to its checkout, read as `read` says; null when there is none. */
+function upwards<T>(dir: string, stop: string, names: string[], read: (file: string, text: string) => T): T | null {
+  for (let d = dir; ; d = dirname(d)) {
+    for (const n of names) if (existsSync(join(d, n))) { try { return read(n, readFileSync(join(d, n), 'utf8')); } catch { return null; } }
+    if (d === stop || dirname(d) === d || !d.startsWith(stop)) return null;
+  }
+}
+type Locked = Array<{ name: string; version: string }>;
+/** `[[package]]` tables with a name and a version: poetry.lock, uv.lock, Cargo.lock. */
+const tomlPackages = (text: string): Locked => text.split(/^\[\[package\]\]\s*$/m).slice(1).flatMap((b) => { const n = /^name\s*=\s*"([^"]+)"/m.exec(b)?.[1], v = /^version\s*=\s*"([^"]+)"/m.exec(b)?.[1]; return n && v ? [{ name: n, version: v }] : []; });
+const LOCKS: Partial<Record<Ecosystem, [string[], (file: string, text: string) => Locked]>> = {
+  PyPI: [['poetry.lock', 'uv.lock', 'Pipfile.lock'], (f, t) => f === 'Pipfile.lock'
+    ? Object.values(JSON.parse(t) as Record<string, Record<string, { version?: string }>>).filter((g) => typeof g === 'object').flatMap((g) => Object.entries(g).filter(([, x]) => typeof x?.version === 'string').map(([name, x]) => ({ name, version: x.version!.replace(/^==/, '') })))
+    : tomlPackages(t)],
+  Go: [['go.mod'], (_f, t) => [...t.matchAll(/^(?:require\s+|\s+)([^\s/()][^\s()]*\/[^\s()]+)\s+(v[^\s]+)/gm)].map((m) => ({ name: m[1], version: m[2] }))],
+  NuGet: [['packages.lock.json'], (_f, t) => Object.values((JSON.parse(t) as { dependencies?: Record<string, Record<string, { resolved?: string }>> }).dependencies ?? {}).flatMap((fw) => Object.entries(fw).filter(([, x]) => x.resolved).map(([name, x]) => ({ name, version: x.resolved! })))],
+  RubyGems: [['Gemfile.lock'], (_f, t) => [...t.matchAll(/^ {4}([\w.-]+) \(([^)]+)\)$/gm)].map((m) => ({ name: m[1], version: m[2].replace(/-(?=[a-z])[\w-]*$/, '') }))],
+  Packagist: [['composer.lock'], (_f, t) => { const l = JSON.parse(t) as { packages?: Array<{ name: string; version: string }>; 'packages-dev'?: Array<{ name: string; version: string }> }; return [...(l.packages ?? []), ...(l['packages-dev'] ?? [])].map((x) => ({ name: x.name, version: x.version })); }],
+  'crates.io': [['Cargo.lock'], (_f, t) => tomlPackages(t)],
+};
+/** What a service's lockfile resolved in an ecosystem, from its folder up to its checkout; null when it has none. */
+export function lockedOf(eco: Ecosystem, dir: string, stop: string): Locked | null {
+  if (eco === 'npm') return lockPackages(dir, stop);
+  const l = LOCKS[eco];
+  return l ? upwards(dir, stop, l[0], l[1]) : null;
+}
+
 /* -------------------------------------------------------------- the audit */
 
 const DB_URL = (eco: Ecosystem) => `https://osv-vulnerabilities.storage.googleapis.com/${eco}/all.zip`;
@@ -165,6 +203,9 @@ export function auditLines(a: Audit, only?: string): string[] {
   ]);
 }
 
+/** A version written whole, not a range: what can be matched without a lockfile. */
+const exact = (eco: Ecosystem, v: string) => (eco === 'Maven' ? !!v && !v.includes('${') && !/[[\](),]/.test(v) : eco === 'Go' ? /^v\d+\.\d+\.\d+/.test(v) : /^v?\d+(\.\d+)+([-.+]?[\w.]+)?$/.test(v) && !/[<>=^~*|, ]/.test(v));
+
 const auditFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'vulnerabilities.json');
 /** The last audit of this workspace, or null when none was run. */
 export function lastAudit(ws: Pick<Workspace, 'root'>): Audit | null {
@@ -180,19 +221,20 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
   const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean }> = [];
   const services: Record<string, ServiceAudit> = {};
   for (const s of g.ofType('service')) {
-    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => g.nodes.get(f.o)!).filter(Boolean);
+    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => g.nodes.get(f.o)!).filter((d) => d && OSV_ECOSYSTEM[d.kind ?? '']);
     if (!deps.length) continue;
     const a: ServiceAudit = (services[s.id] = { packages: [], checked: 0, unresolved: [] });
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
-    const npm = deps.filter((d) => d.kind === 'npm'), direct = new Set(npm.map((d) => d.name));
-    const lock = npm.length && checkout ? lockPackages(join(checkout, String(s.attrs?.dir ?? '')), checkout) : null;
-    if (lock) for (const p of lock) wanted.push({ service: s.id, eco: 'npm', name: p.name, version: p.version, direct: direct.has(p.name) });
-    // ponytail: Maven's are its pom's direct dependencies; their own need the dependency tree resolved
-    for (const d of deps) {
-      const v = String(d.attrs?.version ?? '').trim();
-      if (d.kind === 'npm' && lock) continue;
-      if (d.kind === 'npm' ? /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(v) : d.kind === 'maven' && v && !v.startsWith('${')) wanted.push({ service: s.id, eco: d.kind === 'npm' ? 'npm' : 'Maven', name: d.name, version: v, direct: true });
-      else a.unresolved.push(d.id);
+    for (const eco of [...new Set(deps.map((d) => OSV_ECOSYSTEM[d.kind!]))]) {
+      const mine = deps.filter((d) => OSV_ECOSYSTEM[d.kind!] === eco), direct = new Set(mine.map((d) => normName(eco, d.name)));
+      // ponytail: Maven's are its pom's direct dependencies; their own need the dependency tree resolved
+      const lock = checkout ? lockedOf(eco, join(checkout, String(s.attrs?.dir ?? '')), checkout) : null;
+      if (lock?.length) { for (const p of lock) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) }); continue; }
+      for (const d of mine) {
+        const v = String(d.attrs?.version ?? '').trim();
+        if (exact(eco, v)) wanted.push({ service: s.id, eco, name: normName(eco, d.name), version: v, direct: true });
+        else a.unresolved.push(d.id);
+      }
     }
   }
   const db: Audit['db'] = {};
@@ -206,9 +248,9 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       if (!z.name.endsWith('.json')) continue;
       const text = z.data().toString('utf8');
       // most entries name none of these packages: reading the names in the text spares parsing them
-      if (![...text.matchAll(/"name":\s*"([^"]+)"/g)].some((m) => names.has(m[1]))) continue;
+      if (![...text.matchAll(/"name":\s*"([^"]+)"/g)].some((m) => names.has(normName(eco, m[1])))) continue;
       const e = JSON.parse(text) as OsvEntry;
-      if (!e.withdrawn && e.affected?.some((x) => x.package?.ecosystem === eco && names.has(x.package?.name ?? ''))) entries.push(e);
+      if (!e.withdrawn && e.affected?.some((x) => x.package?.ecosystem === eco && names.has(normName(eco, x.package?.name ?? '')))) entries.push(e);
     }
     for (const w of wanted.filter((x) => x.eco === eco)) {
       const a = services[w.service];
