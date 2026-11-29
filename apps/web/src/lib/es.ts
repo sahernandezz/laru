@@ -14,11 +14,11 @@ type P = Record<string, string | number> | undefined;
 const PIECE: Record<string, string> = {
   application: tr('Aplicativo'), module: tr('Módulo'), process: tr('Proceso'), project: tr('Proyecto'), repository: tr('Proyecto'), service: tr('Servicio'), datastore: tr('Almacén'), external: tr('Sistema externo'),
   agreement: tr('Working agreement'), plan: tr('Plan'), specification: tr('Spec'), decision: tr('ADR'), contract: tr('Contrato'), 'data-model': tr('Modelo de datos'), convention: tr('Convención'), guide: tr('Guía'), 'test-plan': tr('Plan de pruebas'),
-  flow: tr('Flujo'), scenario: tr('Escenario'), artifact: tr('Artefacto'), architecture: tr('Arquitectura'), versioning: tr('Versionamiento'), stack: tr('Stack'), infrastructure: tr('Infraestructura'), secrets: tr('Secretos'), glossary: tr('Glosario'),
+  flow: tr('Flujo'), scenario: tr('Escenario'), artifact: tr('Artefacto'), architecture: tr('Arquitectura'), versioning: tr('Versionamiento'), stack: tr('Stack'), infrastructure: tr('Infraestructura'), secrets: tr('Secretos'), postmortem: tr('Postmortem'), glossary: tr('Glosario'),
 };
 const PIECES: Record<string, string> = {
   agreement: tr('Working agreements'), plan: tr('Planes'), specification: tr('Specs'), decision: tr('ADRs'), contract: tr('Contratos'), 'data-model': tr('Modelos de datos'), convention: tr('Convenciones'), guide: tr('Guías'), 'test-plan': tr('Planes de pruebas'),
-  flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), glossary: tr('Glosarios'),
+  flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), postmortem: tr('Postmortems'), glossary: tr('Glosarios'),
 };
 export const pieceLabel = (t: string) => PIECE[t] ?? t;
 export const piecesLabel = (t: string) => PIECES[t] ?? t;
@@ -76,6 +76,9 @@ const ISSUE: Record<string, (p: P) => string> = {
   required: () => 'Falta: es obligatoria y baja la nota del documento.',
   'test-plan-level-missing': (p) => `${p?.target}: el plan pide pruebas de ${({ unit: 'unidad', integration: 'integración', contract: 'contrato', e2e: 'punta a punta (e2e)' } as Record<string, string>)[String(p?.level)] ?? p?.level} y ${p?.level === 'e2e' ? 'ningún flujo lo prueba' : 'su código no tiene'}.`,
   'test-plan-below-minimum': (p) => `${p?.target}: sus pruebas ejecutan el ${p?.got} % de su código, por debajo del mínimo del plan (${p?.want} %).`,
+  'runbook-stale': (p) => `Nombra lo que ya no existe: ${p?.list}. Ponlo al día con lo que tienen ahora el mapa y Laru.`,
+  'postmortem-action-overdue': (p) => `«${p?.action}» vencía el ${p?.due} y no está hecha${p?.spec ? ` (${p.spec}: ${p.state === 'missing' ? 'sin escribir' : PROGRESS[String(p.state)]?.toLowerCase()})` : ''}.`,
+  'postmortem-action-spec': (p) => `«${p?.action}»: ${p?.spec} ${p?.state === 'missing' ? 'no está escrita' : `está ${PROGRESS[String(p?.state)]?.toLowerCase()}, no hecha`}.`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',

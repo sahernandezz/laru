@@ -12,6 +12,7 @@ import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
+import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -61,6 +62,9 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   ])(deliveryOf(ws, k)) : [];
   // a test plan against what proves it; a module's or a process's code, how much of it its tests run
   const proven = p.type === 'test-plan' ? testPlanContrast(ws, k, g, p).map((r) => `- ${r.target}${r.unknown ? ' (not a piece)' : ''}: asks ${r.levels.join(', ') || 'no level'}; has ${r.found.unit} unit, ${r.found.integration} integration, ${r.found.contract} contract cases and ${r.found.e2e} e2e (flows and tests)${r.missing.length ? `; MISSING ${r.missing.join(', ')}` : ''}${r.coverage ? `; coverage ${pct(r.coverage)}% of ${r.coverage.total} lines${r.minimum ? ` (minimum ${r.minimum}%${r.below ? ', UNDER IT' : ''})` : ''}` : r.minimum ? `; no coverage report for its code (minimum ${r.minimum}%)` : ''}`) : [];
+  // a runbook against the map and Laru; a postmortem's actions against what became of them
+  const verified = isRunbook(p) ? (({ items, missing }) => missing.length ? missing.map((m) => `- NO LONGER EXISTS: ${m.name} (${m.kind}, ${m.at})`) : items.length ? [`- every name it gives exists: ${items.map((i) => i.name).join(', ')}`] : [])(runbookCheck(ws, k, g, p)) : [];
+  const actions = p.type === 'postmortem' ? postmortemActions(ws, k, p).map((a) => `- "${a.action}" (${a.owner ?? 'no owner'}, due ${a.due ?? 'no date'}): ${a.done ? 'done' : a.overdue ? 'OVERDUE' : 'open'}${a.spec ? `; ${a.link} ${a.spec === 'missing' ? 'is not written' : `is ${a.spec}`}` : a.link ? `; ${a.link}` : ''}`) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
@@ -88,6 +92,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
+      { title: 'Verified against the map (runbook)', lines: verified },
+      { title: 'Its actions, against what became of them', lines: actions },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },
       { title: 'Declared', lines: fields },
       { title: 'Coverage by stage', lines: cov },

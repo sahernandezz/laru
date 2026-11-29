@@ -23,6 +23,7 @@ import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint,
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
 import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { isRunbook, postmortemActions, runbookCheck } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -611,6 +612,9 @@ let testRunIds = 0;
     },
     // how a change reaches each environment, by the repos' pipelines, beside what the infrastructure piece names
     // a test plan against what proves it, and how much of a piece's code its tests run
+    // a runbook against the map and Laru (null for a guide that is no runbook); a postmortem's actions against what became of them
+    'GET /api/runbook': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return isRunbook(p) ? runbookCheck(w, k, graph(w), p) : null; },
+    'GET /api/postmortem': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'postmortem') throw new WorkspaceError('no such postmortem', 'id'); return postmortemActions(w, k, p); },
     'GET /api/testplan': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return testPlanContrast(w, k, graph(w), p); },
     'GET /api/piece-coverage': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return pieceCoverage(w, k, graph(w), p) ?? null; },
     'GET /api/diff-coverage': async (_req, url) => diffCoverage(ws(), url.searchParams.get('repo') ?? ''),

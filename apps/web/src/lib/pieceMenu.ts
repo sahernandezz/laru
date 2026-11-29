@@ -4,7 +4,7 @@
  */
 import {
   Archive, BookOpen, Handshake, BookText, Bookmark, Box, Braces, CalendarRange, ClipboardCheck, Cloud, Container, Database, DatabaseBackup, FileText, GitBranch, GitFork, Globe, KeyRound,
-  Layers, ListChecks, Monitor, Network, Package, Puzzle, Radio, Route, Ruler, Scale, Server, Table, Tag, Workflow, type LucideIcon,
+  Layers, ListChecks, Monitor, Network, Package, Puzzle, Radio, Route, Ruler, Scale, Server, Siren, Table, Tag, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { createElement, forwardRef } from 'react';
 import type { DocPiece, KnowledgeData } from '../api.ts';
@@ -16,7 +16,7 @@ import { tr } from './i18n.ts';
 
 export const TYPE_ICON: Record<string, LucideIcon> = {
   application: Box, module: Layers, process: Workflow, project: GitBranch, service: Server, datastore: Database, external: Globe,
-  agreement: Handshake, plan: CalendarRange, specification: ClipboardCheck, decision: Scale, contract: Braces, 'data-model': Table, convention: Ruler, guide: BookOpen, 'test-plan': ListChecks, flow: Route, scenario: DatabaseBackup, artifact: Archive, architecture: Network, versioning: Tag, stack: Package, infrastructure: Cloud, secrets: KeyRound, glossary: BookText,
+  agreement: Handshake, plan: CalendarRange, specification: ClipboardCheck, decision: Scale, contract: Braces, 'data-model': Table, convention: Ruler, guide: BookOpen, 'test-plan': ListChecks, flow: Route, scenario: DatabaseBackup, artifact: Archive, architecture: Network, versioning: Tag, stack: Package, infrastructure: Cloud, secrets: KeyRound, postmortem: Siren, glossary: BookText,
 };
 const SECTION_ICON: Record<string, LucideIcon> = {
   summary: FileText, arch: Network, built: Layers, modules: Layers, processes: Workflow, fronts: Monitor, flows: Route, envs: Container, gov: Scale,doc: BookText, rel: GitFork,
