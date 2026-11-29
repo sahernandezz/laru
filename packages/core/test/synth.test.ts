@@ -79,6 +79,8 @@ test('each database as it wants its names, booleans and identities', () => {
   assert.doesNotMatch(mssql, /setval/);
   assert.match(synthSql(ddl, ['shop.tags'], { rows: 1, seed: '1', dialect: 'mysql' }), /^INSERT INTO `shop`\.`tags` \(`id`, `code`\) VALUES \(1001, 'code 1'\);$/m);
   assert.match(synthSql(ddl, ['shop.customers'], { rows: 1, seed: '1', dialect: 'oracle' }), /VALUES \(1001, '[^']+', '[^']+', '[^']+', DATE '\d{4}-\d\d-\d\d'\);/);
+  const loose = new Map([['notes', { columns: ['Id INT PK', 'slug LTREE', 'body TEXT'], refs: [], unique: [['id'], ['slug']] }]]);
+  assert.equal(synthSql(loose, ['notes'], { rows: 3, seed: '1', dialect: 'postgres' }).match(/^INSERT INTO "notes" \("id", "body"\)/gm)?.length, 3, 'a key written in another case is its column; one on a column left to its default is the database\'s');
   const quoted = new Map([['refund', { columns: ['id SERIAL PK', 'orderId INTEGER'], refs: [], unique: [['id']], quoted: 'Refund' }]]);
   assert.match(synthSql(quoted, ['refund'], { rows: 1, seed: '1', dialect: 'postgres' }), /^INSERT INTO "Refund" \("id", "orderId"\) VALUES \(1001, \d+\);$/m, 'Prisma\'s quoted names keep their case');
 });

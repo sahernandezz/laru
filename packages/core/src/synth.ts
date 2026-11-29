@@ -127,7 +127,10 @@ export function synthSql(ddl: Map<string, DdlTable>, names: string[], o: { rows:
     const fill = cols.filter((c) => c.kind || t.refs.some((r) => r.column === c.name));
     skipped.push(...cols.filter((c) => !fill.includes(c)).map((c) => `${name}.${c.name} (${c.type})`));
     const pks = cols.filter((c) => c.pk), rows: Array<Record<string, Value>> = [];
-    const seen = (t.unique ?? []).map(() => new Set<string>());
+    // the keys it fills, by its columns' own names (a key written `(Id)` is the column `id`); one with a column left to its default is the database's to keep
+    const named = (c: string) => fill.find((f) => f.name.toLowerCase() === c.toLowerCase())?.name;
+    const sets = (t.unique ?? []).filter((u) => u.every(named)).map((u) => u.map((c) => named(c)!));
+    const seen = sets.map(() => new Set<string>());
     for (let i = 0; i < o.rows; i++) {
       for (let attempt = 0; attempt < 20; attempt++) {
         const r = (k: string) => draw(o.seed, name, i, attempt, k);
@@ -143,7 +146,7 @@ export function synthSql(ddl: Map<string, DdlTable>, names: string[], o: { rows:
           } else if (pks.length === 1 && c.pk) row[c.name] = c.kind === 'int' || c.kind === 'decimal' ? 1001 + i : c.kind === 'text' ? `${bare(name)}-${i + 1}` : valueOf(name, t, c, i, (k) => r(`${c.name}\0${k}`), who);
           else row[c.name] = valueOf(name, t, c, i, (k) => r(`${c.name}\0${k}`), who);
         }
-        const keys = (t.unique ?? []).map((u) => JSON.stringify(u.map((c) => row[c] ?? null)));
+        const keys = sets.map((u) => JSON.stringify(u.map((c) => row[c])));
         if (keys.some((k, j) => seen[j].has(k))) continue;
         keys.forEach((k, j) => seen[j].add(k));
         rows.push(row);
