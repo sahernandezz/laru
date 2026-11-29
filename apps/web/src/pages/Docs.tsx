@@ -1044,7 +1044,7 @@ function SecretsLive() {
       <p className="api-note">{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs y contraseñas escritas en la configuración. Nunca muestra el valor.')}</p>
       {!fl.data ? <div className="body"><Skeleton lines={2} /></div> : !hits.length ? <div className="empty">{tr('Ningún secreto escrito en el código.')}</div> : (
         <ul className="owed-list">{hits.map((f) => (
-          <li key={f.key}><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {findingText(f)}</span>
+          <li key={f.key}><span className="owed-kind">{tr('Hallazgo')}</span><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {findingText(f)}</span>
             <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
         ))}</ul>
       )}
