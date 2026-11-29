@@ -432,7 +432,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -983,6 +983,26 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 }
 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
+
+/** Secrets written in the code of the repos, beside where the piece says they live: each by its rule and place, never its value. */
+function SecretsLive() {
+  const fl = useApi<Finding[]>('/api/findings');
+  const [accepting, setAccepting] = useState<Finding | null>(null);
+  const hits = (fl.data ?? []).filter((f) => f.type === 'secret-in-code' && !f.accepted).sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity]);
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="leak-h">
+      <header><h3 id="leak-h">{tr('Secretos escritos en el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <p className="api-note">{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs y contraseñas escritas en la configuración. Nunca muestra el valor.')}</p>
+      {!fl.data ? <div className="body"><Skeleton lines={2} /></div> : !hits.length ? <div className="empty">{tr('Ningún secreto escrito en el código.')}</div> : (
+        <ul className="owed-list">{hits.map((f) => (
+          <li key={f.key}><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {findingText(f)}</span>
+            <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
+        ))}</ul>
+      )}
+      {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => location.reload()} />}
+    </section>
+  );
+}
 
 const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('build'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint') };
 const CI_TOOL: Record<string, string> = { github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', azure: 'Azure Pipelines', bitbucket: 'Bitbucket Pipelines' };

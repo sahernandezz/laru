@@ -178,3 +178,9 @@ test('pieces keep the names the industry gives them, in Spanish too: never trans
   // what Spanish says as well as the industry stays Spanish
   assert.deepEqual(['contract', 'data-model', 'test-plan'].map(pieceLabel), ['Contrato', 'Modelo de datos', 'Plan de pruebas']);
 });
+
+test('a finding about a file of a project goes with that project when it is documented, else with the application', async () => {
+  const { ownerOf } = await import('../src/lib/findingOwner.ts');
+  const ids = new Set(['app:shop', 'repo:billing', 'svc:billing-api']);
+  assert.deepEqual([ownerOf('billing:api/src/x.properties', ids, 'app:shop'), ownerOf('portal:web/.env', ids, 'app:shop'), ownerOf('svc:billing-api', ids, 'app:shop'), ownerOf('ep:billing-api:GET /x', ids, 'app:shop')], ['repo:billing', 'app:shop', 'svc:billing-api', 'svc:billing-api']);
+});

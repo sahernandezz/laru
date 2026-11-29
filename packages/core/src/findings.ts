@@ -10,9 +10,10 @@ import type { Graph } from './graph.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
 import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
+import { scanSecrets } from './secretscan.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = 'secret-in-code' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
 
 export interface Finding {
   key: string;
@@ -171,6 +172,13 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
 
   // A flow whose projects no env runs together: it cannot be played anywhere.
   for (const gap of o.envGaps ?? []) add({ type: 'flow-env-missing', subject: gap.flow, severity: 'warning', message: `${gap.flow} necesita ${gap.projects.slice(0, -1).join(', ')}${gap.projects.length > 1 ? ' y ' : ''}${gap.projects.at(-1)}; ningún entorno los tiene` });
+
+  // A secret written in the code: an error where the code runs, a warning in its tests and examples (often fake, still worth a look).
+  // Its key is its fingerprint, so accepting it holds when its line moves; the value is never said.
+  for (const h of await scanSecrets(ws)) {
+    const subject = `${h.repo}:${h.file}`;
+    out.push({ key: `secret-in-code:${subject}:${h.rule}:${h.fingerprint}`, type: 'secret-in-code', subject, severity: h.test ? 'warning' : 'error', message: `${subject}:${h.line} holds a secret (${h.rule}): move it to the vault or the environment, and rotate it if it ever left this machine`, ...(ws.repos.length > 1 ? { project: h.repo } : {}) });
+  }
 
   // A flow that flips: at least 2 changes of result in its last 6 (infrastructure errors do not count).
   const byFlow = new Map<string, string[]>();
