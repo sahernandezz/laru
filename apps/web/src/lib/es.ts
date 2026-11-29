@@ -301,7 +301,7 @@ export function checkNote(note: string): string {
 export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
-  'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
+  'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'), 'visual-drift': tr('Regresión visual'),
 };
 export const SEVERITY: Record<string, { cls: 'high' | 'mid' | 'low'; label: string }> = { error: { cls: 'high', label: tr('Alta') }, warning: { cls: 'mid', label: tr('Media') }, info: { cls: 'low', label: tr('Baja') } };
 
@@ -329,6 +329,7 @@ export function findingText(f: { key: string; type: string; subject: string; mes
       const KIND: Record<string, string> = { missing: 'ya no hace', new: 'ahora hace', cause: 'cambió la causa de' };
       return (x = m.match(/^(\S+): (\d+) hop\(s\) differ from the behavior approved in run (\S+), in run (\S+); first, step «(.+)»: (missing|new|cause) (.+)$/)) ? `${bare(x[1])}: ${x[2]} ${x[2] === '1' ? 'salto distinto' : 'saltos distintos'} del comportamiento aprobado en el run ${x[3]}, en el run ${x[4]}; el primero, en «${x[5]}»: ${KIND[x[6]]} ${x[7]}.` : m;
     }
+    case 'visual-drift': return (x = m.match(/^(\S+): (\d+) step\(s\) look different from the screenshots approved in run (\S+), in run (\S+); first, step «(.+)»: (another screen size|([\d.]+)% of its pixels)$/)) ? `${bare(x[1])}: ${x[2]} ${x[2] === '1' ? 'paso se ve distinto' : 'pasos se ven distintos'} de las capturas aprobadas en el run ${x[3]}, en el run ${x[4]}; el primero, «${x[5]}»: ${x[7] ? `el ${x[7]} % de sus píxeles` : 'otro tamaño de pantalla'}.` : m;
     case 'scenario-broken':
       if ((x = m.match(/^(\S+) has no setup to play: (.+)$/))) return `${x[1]} no tiene preparación que jugar: falta ${x[2]}.`;
       if ((x = m.match(/^(\S+) failed its setup on (\S+): (.*)$/))) return `La preparación de ${x[1]} falló en ${x[2]}: ${x[3]}`;

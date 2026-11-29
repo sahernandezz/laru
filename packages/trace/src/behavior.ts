@@ -112,7 +112,7 @@ export function mergeBehaviors(runs: Behavior[]): Behavior {
 }
 
 /** The step of `now` that stands for an approved one: the same key, else the same place when the story has the same number of steps (a retitled step). */
-function pair(approved: Behavior, now: Behavior, a: BehaviorStep): BehaviorStep | undefined {
+export function pairStep<T extends { key: string; n: number }>(approved: { steps: Array<{ key: string; n: number }> }, now: { steps: T[] }, a: { key: string; n: number }): T | undefined {
   return now.steps.find((s) => s.key === a.key) ?? (approved.steps.length === now.steps.length ? now.steps.find((s) => s.n === a.n && !approved.steps.some((x) => x.key === s.key)) : undefined);
 }
 
@@ -127,7 +127,7 @@ export function driftOf(approved: Behavior, now: Behavior): Drift[] {
   const reached: Array<[BehaviorStep, BehaviorStep]> = [];
   const maybe = new Set(approved.steps.flatMap((a) => a.sometimes ?? []));
   for (const a of approved.steps) {
-    const b = pair(approved, now, a);
+    const b = pairStep(approved, now, a);
     if (!b) continue; // a step the run did not reach says nothing about the behavior
     reached.push([a, b]);
     // a hop that lands in the step before or after is the boundary's timing (an event the scan sends a moment earlier), not behavior

@@ -46,6 +46,8 @@ test('findings read in Spanish from their key and message shapes', () => {
   assert.equal(f('flow-unstable', 'flow:x', '', 'flow:x changed result 3 times in its last 5 runs (passed failed passed failed passed)'), 'x cambió de resultado 3 veces en sus últimos 5 runs (correcto, falló, correcto, falló, correcto).');
   assert.equal(f('scenario-broken', 'scn:x', 'local', 'scn:x failed its setup on local: expect(received).toBe(201)'), 'La preparación de scn:x falló en local: expect(received).toBe(201)');
   assert.equal(f('scenario-broken', 'scn:y', 'setup', 'scn:y has no setup to play: docs/scenarios/y/y.setup.ts'), 'scn:y no tiene preparación que jugar: falta docs/scenarios/y/y.setup.ts.');
+  assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 2 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: 1.25% of its pixels'), 'pedir: 2 pasos se ven distintos de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: el 1.25 % de sus píxeles.');
+  assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 1 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: another screen size'), 'pedir: 1 paso se ve distinto de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: otro tamaño de pantalla.');
   assert.equal(f('something-new', 's', '', 'english stays'), 'english stays');
 });
 

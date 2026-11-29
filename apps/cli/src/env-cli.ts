@@ -5,6 +5,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
+import { visualDiffOf, visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
   sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
@@ -629,7 +630,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       if (!flow || !['show', 'diff', 'approve'].includes(sub)) { io.err('usage: laru behavior show|diff|approve <flow> [--run id | --runs a,b,c | --last n]'); return 2; }
       if (sub === 'approve') {
         const r = approveBehavior(w, flow, { run: o.run as string | undefined, runs: o.runs ? String(o.runs).split(',') : undefined, last: o.last ? Number(o.last) : undefined });
-        io.log(`${flow}: ${r.hops} hops approved from ${r.runs.length > 1 ? `runs ${r.runs.join(', ')}, and ${r.sometimes} more as «sometimes»` : `run ${r.run}`}${r.soft ? `, with ${r.soft} step(s) whose soft checks failed (the app's own deviations)` : ''}\n  ${r.file}: commit it with the change that made it`);
+        io.log(`${flow}: ${r.hops} hops approved from ${r.runs.length > 1 ? `runs ${r.runs.join(', ')}, and ${r.sometimes} more as «sometimes»` : `run ${r.run}`}${r.soft ? `, with ${r.soft} step(s) whose soft checks failed (the app's own deviations)` : ''}${r.shots ? `, and its ${r.shots} step screenshot(s) as the visual baseline (visual/ beside it)` : ''}\n  ${r.file}: commit it with the change that made it`);
         return 0;
       }
       const a = readApproved(w, flow);
@@ -646,7 +647,10 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       const d = driftOf(a, behaviorIn(w, runId, flow).behavior);
       io.log(d.length ? `run ${runId}: ${d.length} hop(s) differ from run ${a.approved.run}` : `run ${runId} does what run ${a.approved.run} approved`);
       for (const x of d) io.log(`  «${x.step}» ${x.kind === 'missing' ? '−' : x.kind === 'new' ? '+' : '~'} ${x.hop}${x.kind === 'cause' ? `: ⟵ ${x.was} → ${x.now}` : ''}`);
-      return d.length ? 1 : 0;
+      // its screens against the approved screenshots, as the run compared them when it ended
+      const v = visualDiffOf(w, runId, flow.replace(/^flow:/, ''));
+      if (v) io.log(visualLines(v).map((l) => `  ${l.slice(2)}`).join('\n'));
+      return d.length || v?.steps.some((s) => s.drift) ? 1 : 0;
     }
     case 'fidelity': {
       const w = ws();

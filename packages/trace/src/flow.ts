@@ -593,7 +593,12 @@ export async function caption(text: string): Promise<void> {
 }
 
 const STEP_HOLD_MS = Math.max(0, Number(process.env.KS_STEP_HOLD_MS) || 0);
-/** One row of the flow's Pasos table. A failure leaves `s<n>.png` next to the run's output. */
+/** What a step's screenshot leaves out: the caption and the cursor Laru draws on the video, never the app's. */
+const SHOT_STYLE = `#${CAPTION}, #ks-cursor { visibility: hidden !important; }`;
+/**
+ * One row of the flow's Pasos table. A failure leaves `s<n>.png` next to the run's output; a recorded story leaves it at
+ * the end of every step, its screen as the visual regression compares it with the approved one.
+ */
 export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
   const n = ++current.n;
   return test.step(title, async () => {
@@ -602,7 +607,8 @@ export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
       const { page, info } = current;
       if (page && info && !page.isClosed()) {
         const path = info.outputPath(`s${n}.png`);
-        await page.screenshot({ path }).catch(() => undefined);
+        // animations at their end, so the same screen is the same pixels run after run
+        await page.screenshot({ path, animations: 'disabled', style: SHOT_STYLE }).catch(() => undefined);
         await info.attach(`s${n}`, { path, contentType: 'image/png' }).catch(() => undefined);
       }
     };
@@ -610,7 +616,7 @@ export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
     try {
       const out = await fn();
       // expect.soft does not throw: a step it failed still leaves its screenshot.
-      if ((current.info?.errors.length ?? 0) > softBefore) await shot();
+      if ((current.info?.errors.length ?? 0) > softBefore || current.info?.project.name === 'story') await shot();
       // a recorded story can hold each step's last screen still (stepHoldMs in ~/.laru/config.yaml), so its video can be followed
       if (STEP_HOLD_MS && current.info?.project.name === 'story') await new Promise((r) => setTimeout(r, STEP_HOLD_MS));
       return out;
@@ -627,4 +633,3 @@ export function todo(): never {
 }
 
 export const kx = { todo };
-void CAPTION;

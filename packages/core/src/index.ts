@@ -70,6 +70,7 @@ export { changesFromWorktrees, impact, renderImpact, workspaceChanges, type Chan
 export { codeReview, parsePatch, reviewText, type CodeReview, type DiffHunk, type DiffLine, type FileDiff, type ReviewSide } from './review.ts';
 export { queueContracts, type TopicContract } from './queues.ts';
 export { acceptFinding, computeFindings, findingsFile, loadAccepted, type Acceptance, type Finding, type FindingType } from './findings.ts';
+export { lastVisual, VISUAL_POLICY, visualDiffOf, visualLines, type VisualDiff, type VisualStep } from './visual.ts';
 export { onPrompt, preEdit, postEdit, preBash, stopCheck, type HookInput } from './hooks.ts';
 export { runsDocker } from './shell.ts';
 export { instructions, MOMENTS, momentsOf, rulesFor, rulesForText, ruleText, type Instruction, type Moment } from './work.ts';

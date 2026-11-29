@@ -12,6 +12,7 @@ import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
+import { lastVisual, visualLines } from '../visual.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -80,6 +81,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const vars = [...varFiles].map(([file, names]) => `- ${file}: ${names.join(', ')}`);
   const undeclared = [...new Set((live?.endpoints ?? []).filter((e) => !e.declared).map((e) => `- ${e.method} ${e.path}`))];
   const unbuilt = [...new Set((live?.declaredOnly ?? []).map((o) => `- ${o.method} ${o.path} (${o.contract})`))];
+  // a flow's newest run against the screenshots approved with its behavior
+  const visual = p.type === 'flow' ? lastVisual(ws, p.dir, p.id.replace(/^flow:/, '')) : null;
   return {
     header,
     sections: [
@@ -93,6 +96,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Coverage by stage', lines: cov },
       { title: 'Endpoints in the code and in no contract', lines: undeclared },
       { title: 'Endpoints in a contract and not in the code', lines: unbuilt },
+      { title: 'Visual regression (its step screenshots against the approved ones)', lines: visual ? visualLines(visual) : [] },
       { title: 'Tests of its code', lines: tests },
       { title: 'Variables its code reads', lines: vars },
       { title: 'Facets', lines: facets, more: 'context <id>' },
