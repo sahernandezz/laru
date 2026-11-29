@@ -281,7 +281,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
       { name: 'rationale', label: L('Why', 'Por qué'), type: 'markdown', required: true, hint: 'What goes wrong without it.' },
       { name: 'good', label: L('Good example', 'Ejemplo bueno'), type: 'markdown', required: true, hint: 'A short example that follows it, usually code.' },
       { name: 'bad', label: L('Bad example', 'Ejemplo malo'), type: 'markdown', hint: 'A short example that breaks it.' },
-      { name: 'check', label: L('Check', 'Comprobación'), type: 'list', hint: '`forbid: <regex>` or `require: <regex>`, applied to the files the convention covers.' },
+      { name: 'check', label: L('Check', 'Comprobación'), type: 'list', hint: '`forbid: <regex>` or `require: <regex>`, applied to the files the convention covers; `semgrep: <rule or ruleset>` (`p/owasp-top-ten`, a rule id, a rules file of the repo) runs Semgrep over them when it is installed.' },
       items('exceptions', 'Exceptions', 'Excepciones', 'Where it does not apply and why.', 'Dónde no aplica y por qué.', {}),
     ],
     example: { title: 'Errors as problem details', status: 'active', summary: 'HTTP errors answer RFC 9457 problem details.', fields: { rule: 'Every 4xx and 5xx answer has the `application/problem+json` shape.', rationale: 'Clients handle one error shape instead of one per service.', good: '`return ResponseEntity.of(ProblemDetail.forStatus(404)).build();`', check: ['forbid: ResponseEntity\\.status\\(\\d+\\)\\.body\\("'] } },

@@ -49,6 +49,20 @@ test('findings read in Spanish from their key and message shapes', () => {
   assert.equal(f('something-new', 's', '', 'english stays'), 'english stays');
 });
 
+test('every passive DAST finding reads in Spanish', () => {
+  const f = (type: string, subject: string, detail: string, message: string) => findingText({ key: `${type}:${subject}${detail ? `:${detail}` : ''}`, type, subject, message });
+  assert.equal(f('dast-csp', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without Content-Security-Policy'), 'portal responde GET / (una página HTML) sin Content-Security-Policy.');
+  assert.equal(f('dast-frame', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without X-Frame-Options or a CSP frame-ancestors: another site can frame it (clickjacking)'), 'portal responde GET / (una página HTML) sin X-Frame-Options ni frame-ancestors en su CSP: otro sitio puede enmarcarla (clickjacking).');
+  assert.equal(f('dast-referrer', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without Referrer-Policy'), 'portal responde GET / (una página HTML) sin Referrer-Policy.');
+  assert.equal(f('dast-hsts', 'env:qa', '', 'env:qa answers GET / over HTTPS without Strict-Transport-Security'), 'env:qa responde GET / por HTTPS sin Strict-Transport-Security.');
+  assert.equal(f('dast-nosniff', 'svc:api', '', 'svc:api answers GET /refunds without X-Content-Type-Options: nosniff'), 'api responde GET /refunds sin X-Content-Type-Options: nosniff.');
+  assert.equal(f('dast-cookie', 'svc:api', 'theme:HttpOnly', 'svc:api sets the cookie theme without HttpOnly (POST /refunds)'), 'api pone la cookie theme sin HttpOnly (POST /refunds).');
+  assert.equal(f('dast-cors', 'svc:api', '', 'svc:api answers POST /refunds with Access-Control-Allow-Origin: * and Access-Control-Allow-Credentials: true'), 'api responde POST /refunds con Access-Control-Allow-Origin: * y Access-Control-Allow-Credentials: true.');
+  assert.equal(f('dast-version', 'svc:portal', 'server', 'svc:portal says what it runs in server: nginx/1.25.3 (GET /)'), 'portal dice lo que corre en server: nginx/1.25.3 (GET /).');
+  assert.equal(f('dast-url-secret', 'svc:api', 'GET /refunds access_token', 'GET /refunds to svc:api carries access_token in its URL'), 'GET /refunds a api lleva access_token en su URL: queda en el historial, en los logs y en el Referer.');
+  assert.equal(f('dast-stacktrace', 'svc:api', 'GET /refunds/{id}', 'svc:api answered GET /refunds/{id} 500 with a stack trace (Java) in its body'), 'api respondió GET /refunds/{id} con un 500 y un stack trace (Java) en su cuerpo.');
+});
+
 test('impact reasons, faults and sizes', () => {
   assert.equal(whyText('its spec, flow.md or support changed'), 'cambió su spec, su flow.md o support/');
   assert.equal(whyText('step «Subir» runs on svc:file-service'), 'el paso «Subir» corre en svc:file-service');

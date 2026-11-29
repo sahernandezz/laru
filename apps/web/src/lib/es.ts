@@ -49,6 +49,7 @@ const REASON: Record<string, (p: P) => string> = {
   'no-anchors': () => 'Sin código anclado.',
   'anchors-empty': () => 'Las anclas no encuentran ficheros.',
   'convention-fails': (p) => `«${p?.title}»: ${p?.count} incumplimientos.`,
+  'convention-unchecked': (p) => `«${p?.title}»: no se pudo comprobar ${p?.rule} (${String(p?.reason).replace(/^semgrep is not installed: .*/, 'semgrep no está instalado: instálalo con pip install semgrep o brew install semgrep')}).`,
   'build-ok': (p) => `${p?.files ? `${p.files} ficheros anclados` : 'Código en su sitio'}${p?.conventions ? `, ${p.conventions} convenciones aplican` : ''}.`,
   'no-runs': () => 'Los flujos aún no se han ejecutado.',
   'flow-no-spec': (p) => `${p?.flow} no tiene su archivo spec.`,
@@ -76,6 +77,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   required: () => 'Falta: es obligatoria y baja la nota del documento.',
   'test-plan-level-missing': (p) => `${p?.target}: el plan pide pruebas de ${({ unit: 'unidad', integration: 'integración', contract: 'contrato', e2e: 'punta a punta (e2e)' } as Record<string, string>)[String(p?.level)] ?? p?.level} y ${p?.level === 'e2e' ? 'ningún flujo lo prueba' : 'su código no tiene'}.`,
   'test-plan-below-minimum': (p) => `${p?.target}: sus pruebas ejecutan el ${p?.got} % de su código, por debajo del mínimo del plan (${p?.want} %).`,
+  'convention-unchecked': (p) => `No se pudo comprobar «${p?.rule}»: ${String(p?.reason).replace(/^semgrep is not installed: .*/, 'semgrep no está instalado; instálalo con pip install semgrep o brew install semgrep y vuelve a comprobar')}. No cuenta como cumplida.`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',
@@ -302,6 +304,8 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
+  'dast-csp': tr('Sin Content-Security-Policy'), 'dast-hsts': tr('Sin HSTS'), 'dast-nosniff': tr('Sin X-Content-Type-Options'), 'dast-frame': tr('Se puede enmarcar (clickjacking)'), 'dast-referrer': tr('Sin Referrer-Policy'),
+  'dast-cookie': tr('Cookie sin sus atributos'), 'dast-cors': tr('CORS abierto con credenciales'), 'dast-version': tr('Versión del servidor a la vista'), 'dast-url-secret': tr('Secreto en la URL'), 'dast-stacktrace': tr('Stack trace en la respuesta'),
 };
 export const SEVERITY: Record<string, { cls: 'high' | 'mid' | 'low'; label: string }> = { error: { cls: 'high', label: tr('Alta') }, warning: { cls: 'mid', label: tr('Media') }, info: { cls: 'low', label: tr('Baja') } };
 
@@ -318,6 +322,15 @@ export function findingText(f: { key: string; type: string; subject: string; mes
   switch (f.type) {
     case 'test-unstable': return (x = m.match(/^(.+?): (.+) changed result (\d+) times in its last (\d+) runs of the same code \((.*)\)$/)) ? `${x[1]}: «${x[2]}» cambió de resultado ${x[3]} veces en sus últimas ${x[4]} ejecuciones sin que cambiara su código (${x[5]}).` : m;
     case 'secret-in-code': return (x = m.match(/^(.+?):(\d+) holds a secret \(([\w-]+)\)/)) ? `${x[1]}:${x[2]} tiene un secreto escrito (${x[3]}): llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.` : m;
+    case 'dast-csp': case 'dast-frame': case 'dast-referrer': case 'dast-hsts': case 'dast-nosniff': {
+      const LACKS: Record<string, string> = { 'dast-csp': 'Content-Security-Policy', 'dast-frame': 'X-Frame-Options ni frame-ancestors en su CSP: otro sitio puede enmarcarla (clickjacking)', 'dast-referrer': 'Referrer-Policy', 'dast-hsts': 'Strict-Transport-Security', 'dast-nosniff': 'X-Content-Type-Options: nosniff' };
+      return (x = m.match(/^(\S+) answers (.+?) (\(an HTML page\) )?(over HTTPS )?without /)) ? `${bare(x[1])} responde ${x[2]}${x[3] ? ' (una página HTML)' : ''}${x[4] ? ' por HTTPS' : ''} sin ${LACKS[f.type]}.` : m;
+    }
+    case 'dast-cookie': return (x = m.match(/^(\S+) sets the cookie (\S+) without (\w+) \((.+)\)$/)) ? `${bare(x[1])} pone la cookie ${x[2]} sin ${x[3]} (${x[4]}).` : m;
+    case 'dast-cors': return (x = m.match(/^(\S+) answers (.+?) with Access-Control/)) ? `${bare(x[1])} responde ${x[2]} con Access-Control-Allow-Origin: * y Access-Control-Allow-Credentials: true.` : m;
+    case 'dast-version': return (x = m.match(/^(\S+) says what it runs in (\S+): (.+) \((.+)\)$/)) ? `${bare(x[1])} dice lo que corre en ${x[2]}: ${x[3]} (${x[4]}).` : m;
+    case 'dast-url-secret': return (x = m.match(/^(.+) to (\S+) carries (\S+) in its URL$/)) ? `${x[1]} a ${bare(x[2])} lleva ${x[3]} en su URL: queda en el historial, en los logs y en el Referer.` : m;
+    case 'dast-stacktrace': return (x = m.match(/^(\S+) answered (.+) (\d{3}) with a stack trace \((.+)\) in its body$/)) ? `${bare(x[1])} respondió ${x[2]} con un ${x[3]} y un stack trace (${x[4]}) en su cuerpo.` : m;
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;
     case 'untested-endpoint': return `Ningún flujo recorre ${m.replace(/^no flow reaches /, '')}.`;

@@ -249,6 +249,8 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
   - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.
   - Se revisan en npm, Maven, PyPI, Go, NuGet, RubyGems, Packagist y crates.io; con lockfile entran también las dependencias de las dependencias.
   - Laru descarga la base pública de OSV y la cruza en tu máquina (`laru deps audit` también lo hace).
+- **SAST como convención:** una convención puede comprobarse con `semgrep: p/owasp-top-ten` (o el id de una regla, o un fichero de reglas del repo) además de `forbid:` y `require:`; si Semgrep está instalado, Laru lo corre sobre sus ficheros sin métricas, y si no, la convención dice que no se pudo comprobar.
+- **DAST pasivo en los flujos:** de lo que el navegador recibió de los servicios del aplicativo en los últimos runs, Laru dice las cabeceras de seguridad que faltan (CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy), las cookies sin Secure, HttpOnly o SameSite, el CORS `*` con credenciales, la versión del servidor, los tokens en las URLs y los stack traces de los 5xx. Se lee de las trazas, sin enviar nada a la aplicación, y se ve en la ficha de cada servicio.
 
 El agente lee todo esto en su `context`.
 

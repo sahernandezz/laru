@@ -47,7 +47,7 @@ export const HINT_ES: Record<string, string> = {
   'convention.rationale': 'Qué sale mal sin ella.',
   'convention.good': 'Un ejemplo corto que la cumple, normalmente código.',
   'convention.bad': 'Un ejemplo corto que la rompe.',
-  'convention.check': '`forbid: <regex>` o `require: <regex>`, aplicado a los ficheros que cubre la convención.',
+  'convention.check': '`forbid: <regex>` o `require: <regex>`, aplicado a los ficheros que cubre la convención; `semgrep: <regla o ruleset>` (`p/owasp-top-ten`, el id de una regla, un fichero de reglas del repo) les pasa Semgrep cuando está instalado.',
   'guide.goal': 'Qué puedes hacer una vez que la has seguido.',
   'guide.steps': 'En orden, una acción cada una.',
   'guide.troubleshooting': 'Síntoma y arreglo.',

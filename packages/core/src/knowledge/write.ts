@@ -320,6 +320,7 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
     if (f === 'stale') { stale.push(p.id); out.push({ level: 'warning', at: 'anchors', key: 'stale', message: 'the anchored code changed since this piece was verified: review it, then `laru docs verify`', path: p.path, id: p.id, block: 'contrast' }); }
     if (f === 'unverified') out.push({ level: 'warning', at: 'anchors', key: 'unverified', message: 'never verified against the code: `laru docs verify`', path: p.path, id: p.id, block: 'contrast' });
     if (p.type === 'convention') for (const v of conventions.get(p.id)?.violations ?? []) out.push({ level: 'warning', at: 'fields.check', key: 'convention-violated', message: `${v.file}${v.line ? `:${v.line}` : ''} breaks "${v.rule}"`, path: p.path, id: p.id, block: 'contrast' });
+    if (p.type === 'convention') for (const u of conventions.get(p.id)?.unchecked ?? []) out.push({ level: 'warning', at: 'fields.check', key: 'convention-unchecked', message: `"${u.rule}" could not be checked: ${u.reason}`, params: { rule: u.rule, reason: u.reason }, path: p.path, id: p.id, block: 'contrast' });
     if (p.type === 'flow') {
       const skey = sha1(`${reach}|${p.path}|${messagesOf(ws, p.id.replace(/^flow:/, ''))}`);
       let found = specs.get(p.path, skey);

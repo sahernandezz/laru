@@ -1,0 +1,260 @@
+{
+ "v": 1,
+ "run": "12",
+ "flow": "devolver-pago",
+ "test": "Devolver un pago",
+ "env": "local",
+ "t0": 0,
+ "durationMs": 3000,
+ "status": "passed",
+ "story": true,
+ "participants": [
+  {
+   "id": "browser",
+   "name": "Navegador",
+   "type": "browser",
+   "kind": "chromium"
+  },
+  {
+   "id": "portal",
+   "name": "portal",
+   "type": "service",
+   "node": "svc:portal",
+   "kind": "web"
+  },
+  {
+   "id": "billing-api",
+   "name": "billing-api",
+   "type": "service",
+   "node": "svc:billing-api",
+   "kind": "quarkus"
+  },
+  {
+   "id": "stripe",
+   "name": "stripe",
+   "type": "external",
+   "node": "ext:stripe"
+  }
+ ],
+ "steps": [
+  {
+   "n": 1,
+   "title": "Pide la devolución",
+   "t0": 0,
+   "t1": 3000,
+   "status": "passed"
+  }
+ ],
+ "exchanges": [
+  {
+   "id": "a1",
+   "kind": "http",
+   "from": "browser",
+   "to": "portal",
+   "t0": 120,
+   "t1": 160,
+   "label": "GET /",
+   "method": "GET",
+   "path": "/",
+   "status": 200,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "server": "nginx/1.25.3",
+    "content-type": "text/html",
+    "content-length": "812"
+   },
+   "res": {
+    "bytes": 812,
+    "text": "<!doctype html><html><head><title>Portal</title></head><body><app-root></app-root></body></html>"
+   }
+  },
+  {
+   "id": "a2",
+   "kind": "http",
+   "from": "browser",
+   "to": "portal",
+   "t0": 180,
+   "t1": 220,
+   "label": "GET /assets/main.js",
+   "method": "GET",
+   "path": "/assets/main.js",
+   "status": 200,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "server": "nginx/1.25.3",
+    "content-type": "application/javascript",
+    "x-content-type-options": "nosniff"
+   },
+   "asset": 12
+  },
+  {
+   "id": "a3",
+   "kind": "http",
+   "from": "browser",
+   "to": "billing-api",
+   "t0": 900,
+   "t1": 940,
+   "label": "POST /refunds",
+   "method": "POST",
+   "path": "/refunds",
+   "status": 201,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "content-type": "application/json",
+    "x-content-type-options": "nosniff",
+    "x-powered-by": "Express",
+    "access-control-allow-origin": "*",
+    "access-control-allow-credentials": "true",
+    "set-cookie": "SESSION=a1b2; Path=/; HttpOnly, theme=dark; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; SameSite=Lax"
+   },
+   "endpoint": "ep:billing-api:POST /refunds",
+   "reqHeaders": {
+    "content-type": "application/json"
+   },
+   "req": {
+    "bytes": 31,
+    "text": "{\"payment\":\"p-7\",\"amount\":1200}"
+   },
+   "res": {
+    "bytes": 40,
+    "text": "{\"id\":\"r-1\",\"status\":\"requested\"}"
+   }
+  },
+  {
+   "id": "a4",
+   "kind": "http",
+   "from": "browser",
+   "to": "billing-api",
+   "t0": 1400,
+   "t1": 1440,
+   "label": "GET /refunds",
+   "method": "GET",
+   "path": "/refunds",
+   "status": 200,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "content-type": "application/json",
+    "x-content-type-options": "nosniff",
+    "set-cookie": "…k3Jq"
+   },
+   "query": "status=open&access_token=…Xy1z",
+   "endpoint": "ep:billing-api:GET /refunds",
+   "res": {
+    "bytes": 2,
+    "text": "[]"
+   }
+  },
+  {
+   "id": "a5",
+   "kind": "http",
+   "from": "browser",
+   "to": "billing-api",
+   "t0": 1900,
+   "t1": 1940,
+   "label": "GET /refunds/42",
+   "method": "GET",
+   "path": "/refunds/42",
+   "status": 500,
+   "ok": false,
+   "origin": "observed",
+   "resHeaders": {
+    "content-type": "application/json",
+    "x-content-type-options": "nosniff"
+   },
+   "endpoint": "ep:billing-api:GET /refunds/{id}",
+   "res": {
+    "bytes": 230,
+    "text": "{\"error\": \"Internal Server Error\", \"trace\": \"java.lang.NullPointerException: refund 42\\n\\tat acme.RefundService.find(RefundService.java:42)\\n\\tat acme.RefundResource.get(RefundResource.java:18)\"}"
+   }
+  },
+  {
+   "id": "a6",
+   "kind": "http",
+   "from": "browser",
+   "to": "portal",
+   "t0": 2300,
+   "t1": 2340,
+   "label": "GET /old",
+   "method": "GET",
+   "path": "/old",
+   "status": 302,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "location": "/"
+   }
+  },
+  {
+   "id": "a7",
+   "kind": "http",
+   "from": "browser",
+   "to": "portal",
+   "t0": 2350,
+   "t1": 2390,
+   "label": "GET /",
+   "method": "GET",
+   "path": "/",
+   "status": 304,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {}
+  },
+  {
+   "id": "a8",
+   "kind": "http",
+   "from": "browser",
+   "to": "stripe",
+   "t0": 2400,
+   "t1": 2440,
+   "label": "GET /v3",
+   "method": "GET",
+   "path": "/v3",
+   "status": 200,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "content-type": "text/html"
+   }
+  },
+  {
+   "id": "a9",
+   "kind": "http",
+   "from": "browser",
+   "to": "billing-api",
+   "t0": 2500,
+   "t1": 2540,
+   "label": "GET /health",
+   "method": "GET",
+   "path": "/health",
+   "status": 200,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "content-type": "text/html"
+   },
+   "mock": "contract"
+  },
+  {
+   "id": "a10",
+   "kind": "http",
+   "from": "portal",
+   "to": "billing-api",
+   "t0": 2600,
+   "t1": 2640,
+   "label": "GET /refunds",
+   "method": "GET",
+   "path": "/refunds",
+   "status": 200,
+   "ok": true,
+   "origin": "observed",
+   "resHeaders": {
+    "content-type": "text/html"
+   }
+  }
+ ],
+ "logs": []
+}

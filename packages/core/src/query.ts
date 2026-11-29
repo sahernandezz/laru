@@ -16,6 +16,7 @@ import { coverage } from './knowledge/coverage.ts';
 import { coverageLines, repoCoverage } from './codecoverage.ts';
 import { coverageDir } from './codetests.ts';
 import { auditLines, lastAudit } from './vulns.ts';
+import { lastDast, loadAccepted } from './findings.ts';
 import { isContainer } from './knowledge/standard.ts';
 import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
 import { conventionsFor, undocumented } from './knowledge/coverage.ts';
@@ -244,6 +245,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
       { title: 'Depends on repositories', lines: group(outs.filter((f) => f.o.startsWith('repo:')), 'out', ['depends-on']) },
       { title: 'Libraries', lines: deps.map((f) => `- ${g.nodes.get(f.o)?.name}${g.nodes.get(f.o)?.attrs?.version ? ` ${g.nodes.get(f.o)!.attrs!.version}` : ''}`) },
       { title: `Known vulnerabilities of its libraries (OSV${audit ? `, checked ${audit.at.slice(0, 16).replace('T', ' ')}` : ''})`, lines: !deps.length ? [] : !audit?.services[n.id] ? ['- Not checked yet: `laru deps audit` matches its libraries against OSV on this machine.'] : auditLines(audit, n.id).length ? auditLines(audit, n.id) : [`- None of the ${audit.services[n.id].checked} checked has one.`] },
+      { title: 'What the browser received from it in the last runs (passive DAST)', lines: ws ? dastLines(ws, n.id) : [], more: 'findings' },
     ], budget);
   }
   if (n.type === 'endpoint') {
@@ -274,6 +276,13 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
     { title: 'Outbound', lines: lines(g, outs, 'out', home) },
     flows,
   ], budget);
+}
+
+/** A service's open passive DAST findings, each with the run that saw it. */
+function dastLines(ws: Workspace, id: string): string[] {
+  const accepted = loadAccepted(ws), today = new Date().toISOString().slice(0, 10);
+  const open = (key: string) => { const a = accepted[key]; return !a || (a.until !== undefined && a.until < today); };
+  return lastDast(ws).filter((h) => h.subject === id && open(`${h.type}:${h.subject}${h.detail ? `:${h.detail}` : ''}`)).map((h) => `- ${h.type} (${h.severity}): ${h.message} (${h.evidence})`);
 }
 
 function describe(g: Graph, n: MapNode): string {

@@ -12,9 +12,11 @@ import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
 import { unstableTests } from './codetests.ts';
+import { ownService, passiveDast, type DastTrace, type DastType } from './dast.ts';
+import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = DastType | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
 
 export interface Finding {
   key: string;
@@ -48,17 +50,17 @@ export function acceptFinding(ws: Workspace, key: string, a: Acceptance): void {
 }
 
 interface RunIndexRow { run: string; flow: string; status: string; at: string; fixed?: string[] }
-function runIndex(ws: Workspace): RunIndexRow[] {
+export function runIndex(ws: Workspace): RunIndexRow[] {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RunIndexRow) : [];
 }
 
-interface TraceLike { flow: string; run: string; test?: string; exchanges: Array<{ id: string; from: string; to: string; label: string; status?: number; endpoint?: string; method?: string; path?: string; drift?: string[]; kind: string; asset?: boolean; t0: number; t1?: number }> }
+interface TraceLike extends DastTrace { flow: string; run: string; test?: string; exchanges: Array<{ id: string; from: string; to: string; label: string; status?: number; endpoint?: string; method?: string; path?: string; drift?: string[]; kind: string; asset?: boolean; t0: number; t1?: number }> }
 /**
  * What the service sheet reads too: each flow's newest result that is not an error (a cached one read from the run
  * it reused), its story and its cases, each with its test so a finding says where to look.
  */
-function lastTraces(ws: Workspace, idx: RunIndexRow[]): TraceLike[] {
+export function lastTraces(ws: Workspace, idx = runIndex(ws)): TraceLike[] {
   const last = new Map<string, RunIndexRow>();
   for (const r of idx) if (r.status !== 'error') last.set(r.flow, r);
   const read = (f: string) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined);
@@ -67,6 +69,33 @@ function lastTraces(ws: Workspace, idx: RunIndexRow[]): TraceLike[] {
     const dir = join(stateDir(ws), 'runs', run, 'flows', r.flow), story = read(join(dir, 'trace.json')) as TraceLike | undefined;
     return [...(story ? [story] : []), ...((read(join(dir, 'variants.json')) ?? []) as TraceLike[])].map((t) => ({ ...t, flow: r.flow, run }));
   });
+}
+
+/**
+ * What the browser received from each service in the last runs (passive DAST), kept until the runs index changes; a
+ * participant with no map node counts as `svc:<name>`, so ask it by a service's id (`context` does).
+ */
+export const lastDast = (ws: Workspace) => byIndex(ws, 'dast', () => passiveDast(lastTraces(ws), (t, to) => {
+  const node = t.participants?.find((p) => p.id === to)?.node;
+  return !node || node.startsWith('svc:') ? { subject: node ?? `svc:${to}`, tls: false } : undefined;
+}));
+
+/**
+ * The application's own, for passive DAST: a map service, or in an env by URL the host of its address (the subject is
+ * the env, as Laru knows no service there), https when its address is.
+ */
+function ownOf(ws: Workspace, g: Graph | null) {
+  const urls = new Map<string, URL | null>();
+  const urlOf = (env: string) => {
+    if (!urls.has(env)) { try { const u = (parse(readFileSync(join(ws.root, 'envs', `${env}.yaml`), 'utf8')) as { url?: string } | null)?.url; urls.set(env, u ? new URL(u) : null); } catch { urls.set(env, null); } }
+    return urls.get(env);
+  };
+  return (t: DastTrace, to: string) => {
+    const mine = ownService(t, to) ?? (g?.nodes.get(`svc:${to}`)?.type === 'service' ? { subject: `svc:${to}`, tls: false } : undefined);
+    if (mine || !t.env) return mine;
+    const u = urlOf(t.env);
+    return u && u.host === to ? { subject: `env:${t.env}`, tls: u.protocol === 'https:' } : undefined;
+  };
 }
 
 /** `{x}`, `:x` and `${x}` as one placeholder, so a contract's path and the code's compare (as the web's contracts read them). */
@@ -180,6 +209,9 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
     const subject = `${h.repo}:${h.file}`;
     out.push({ key: `secret-in-code:${subject}:${h.rule}:${h.fingerprint}`, type: 'secret-in-code', subject, severity: h.test ? 'warning' : 'error', message: `${subject}:${h.line} holds a secret (${h.rule}): move it to the vault or the environment, and rotate it if it ever left this machine`, ...(ws.repos.length > 1 ? { project: h.repo } : {}) });
   }
+
+  // What the browser received from the application's own services: passive DAST of the last traces.
+  for (const h of passiveDast(traces, ownOf(ws, g))) add(h);
 
   // A test of the code that flips with its file unchanged: accepting it is its quarantine, as a flow's.
   for (const t of unstableTests(ws)) add({ type: 'test-unstable', subject: t.file, detail: t.name, severity: 'warning', message: `${t.file}: ${t.name} changed result ${t.flips} times in its last ${t.statuses.length} runs of the same code (${t.statuses.join(' ')})` });

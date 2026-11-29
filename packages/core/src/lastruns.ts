@@ -13,7 +13,7 @@ import { stateDir, type Workspace } from './workspace.ts';
  * written, so the same index means the same traces (read whole, each one, they cost a second in a big workspace).
  */
 const lastRead = new Map<string, { at: string; value: unknown }>();
-function byIndex<T>(ws: Workspace, name: string, read: () => T): T {
+export function byIndex<T>(ws: Workspace, name: string, read: () => T): T {
   const idx = join(stateDir(ws), 'runs', 'index.jsonl');
   let at = '-';
   try { const s = statSync(idx); at = `${s.mtimeMs}:${s.size}`; } catch { /* no runs yet */ }

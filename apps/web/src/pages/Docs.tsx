@@ -971,7 +971,8 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
         <div className="side-info">
           <Status state={statusDot(f.status)}>{STATUS[f.status] ?? f.status}</Status>
           {f.freshness === 'stale' && <span className="chip run">{tr('Desactualizado')}</span>}
-          {f.type === 'convention' && k.conventions[f.id] && <span className={`chip ${violations ? 'err' : 'ok'}`}>{violations ? tr('{violations} incumplimientos', { violations }) : tr('Se cumple')}</span>}
+          {f.type === 'convention' && k.conventions[f.id] && (violations || !k.conventions[f.id].unchecked?.length ? <span className={`chip ${violations ? 'err' : 'ok'}`}>{violations ? tr('{violations} incumplimientos', { violations }) : tr('Se cumple')}</span>
+            : <span className="chip run" title={k.conventions[f.id].unchecked!.map((u) => `${u.rule}: ${u.reason}`).join('\n')}>{tr('Sin comprobar')}</span>)}
           {from && <span className="inherited"><CornerLeftUp size={12} />{tr('Heredada de')}{' '}{from.title}</span>}
         </div>
       </div>
