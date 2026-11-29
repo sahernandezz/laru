@@ -2,11 +2,11 @@
  * What sits under the system map: every component in one table, or one component's sheet. A sheet puts together what
  * the code says (extracted), what someone wrote (declared) and what the flows saw on their last run (observed).
  */
-import { Braces, Database, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, type LucideIcon } from 'lucide-react';
+import { Braces, Database, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type DocPiece, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
+import { api, useApi, type Audit, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
-import { CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
+import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
 import { ago, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
@@ -135,7 +135,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
         {tab === 'data' && <ServiceData g={g} node={node} k={k} tables={[...tables]} />}
         {tab === 'vars' && <ServiceVars g={g} vars={vars} k={k} />}
         {tab === 'tests' && <ServiceTests g={g} node={node} flows={flows} mine={mine} />}
-        {tab === 'libs' && <Libs g={g} libs={libs} k={k} />}
+        {tab === 'libs' && <Libs g={g} libs={libs} k={k} id={node.id} />}
         {tab === 'flows' && <NodeFlows g={g} node={node} flows={flows} mine={mine} here={here} />}
         {tab === 'docs' && (!k ? <section className="panel"><div className="empty">—</div></section> : piece ? <><DesignList k={k} g={g} p={piece} seen={seen.data} /><PieceFields k={k} p={piece} /><div style={{ height: 16 }} />{piece.anchors?.length ? <><Anchors p={piece} /><div style={{ height: 16 }} /></> : null}<FacetList k={k} {...facetsOf(k, piece)} /></> : (
           <section className="panel"><div className="empty">{tr('Nadie ha escrito para qué está, qué no debe hacer ni qué hacer cuando falla.')}{' '}<a className="rowlink" href={href('docs', 'new', node.type, app?.id ?? '-', node.id)}>{tr('Documentar')}</a></div></section>
@@ -395,7 +395,14 @@ function whyOf(k: KnowledgeData | undefined, coords: string): string | undefined
  * the registry of any other), why this application needs it when the stack says so, and its version as resolved (a
  * property's value, the parent or BOM that fixes it). What it runs with first, then what only its tests and build use.
  */
-function Libs({ g, libs, k }: { g: Indexed; libs: Fact[]; k?: KnowledgeData }) {
+function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData; id: string }) {
+  const audit = useApi<{ last: Audit | null; running: boolean; error?: string }>('/api/vulnerabilities');
+  const { running, last, error } = audit.data ?? { running: false, last: null };
+  // while an audit goes on, ask how it goes
+  useEffect(() => { if (!running) return; const t = setTimeout(audit.reload, 2000); return () => clearTimeout(t); }, [running, audit.data, audit.reload]);
+  const mine = last?.services[id], unresolved = new Set(mine?.unresolved ?? []);
+  const vulnsOf = (name: string) => mine?.packages.find((p) => p.direct && p.name === name);
+  const transitive = mine?.packages.filter((p) => !p.direct) ?? [];
   const dev = (f: Fact) => /^(test|dev|provided)$/i.test(String(g.nodes.get(f.o)?.attrs?.scope ?? ''));
   const parts: Array<[string, string, Fact[]]> = [
     [tr('Con las que corre'), tr('Van dentro de la aplicación: sin ellas no arranca o no hace su trabajo.'), libs.filter((f) => !dev(f))],
@@ -403,14 +410,18 @@ function Libs({ g, libs, k }: { g: Indexed; libs: Fact[]; k?: KnowledgeData }) {
   ];
   return (
     <section className="panel" aria-labelledby="libs-h">
-      <header><h3 id="libs-h">{tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}</div></header>
+      <header><h3 id="libs-h">{tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}
+        {libs.length > 0 && <> · <span className="faint">{running ? tr('Revisando sus vulnerabilidades con OSV…') : last ? tr('Vulnerabilidades revisadas {ago} con OSV', { ago: ago(last.at) }) : tr('Vulnerabilidades sin revisar')}</span>{' '}
+          <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton></>}</div></header>
+      {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{error}</div>}
+      {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
       <Lead>{tr('Las librerías que declara su build (pom.xml, package.json), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
       {!libs.length ? <div className="empty"><Missing how={tr('Laru las lee de pom.xml y package.json; un build de otro tipo no las muestra aquí.')}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , fs]) => fs.length).map(([label, why, fs]) => (
         <section key={label} className="link-group" aria-label={label}>
           <h4>{label} <span className="faint">{fs.length}</span></h4>
           <p className="group-why">{why}</p>
           <div className="scroll-x"><table className="t lib-t">
-            <thead><tr><th>{tr('Librería')}</th><th>{tr('Para qué sirve')}</th><th>{tr('Versión')}</th></tr></thead>
+            <thead><tr><th>{tr('Librería')}</th><th>{tr('Para qué sirve')}</th><th>{tr('Versión')}</th>{mine && <th>{tr('Vulnerabilidades')}</th>}</tr></thead>
             <tbody>{fs.map((f) => {
               const n = g.nodes.get(f.o), coords = n?.name ?? f.o.replace(/^dep:[^:]+:/, ''), info = libInfo(coords), reason = whyOf(k, coords), reg = registryOf(coords, n?.kind);
               const v = String(n?.attrs?.version ?? ''), managed = n?.attrs?.managedBy ? managedName(String(n.attrs.managedBy)) : '', prop = n?.attrs?.property ? String(n.attrs.property) : '';
@@ -422,13 +433,39 @@ function Libs({ g, libs, k }: { g: Indexed; libs: Fact[]; k?: KnowledgeData }) {
                   <td className="two">{!v ? <><span>{managed ? managed.replace(/^.* /, '') : '—'}</span><span className="sub">{managed ? tr('la que fija {by}', { by: managed }) : tr('la que fije su build')}</span></>
                     : /^\$\{/.test(v) ? <><span className="mono">{v}</span><span className="sub">{tr('una propiedad que su build no define')}</span></>
                     : <><span className="mono">{v}</span>{prop && <span className="sub">{tr('de la propiedad {p}', { p: prop })}</span>}</>}</td>
+                  {mine && <td className="two"><VulnCell p={vulnsOf(n?.name ?? coords)} unresolved={unresolved.has(f.o)} declared={v} /></td>}
                 </tr>
               );
             })}</tbody>
           </table></div>
         </section>
       ))}
+      {transitive.length > 0 && (
+        <section className="link-group" aria-label={tr('Vulnerables entre las dependencias de sus dependencias')}>
+          <h4>{tr('Vulnerables entre las dependencias de sus dependencias')} <span className="faint">{transitive.length}</span></h4>
+          <p className="group-why">{tr('No las declara su build: las trae otra librería, según su lockfile. Se arreglan subiendo la que las trae.')}</p>
+          <div className="scroll-x"><table className="t lib-t"><thead><tr><th>{tr('Librería')}</th><th>{tr('Versión')}</th><th>{tr('Vulnerabilidades')}</th></tr></thead>
+            <tbody>{transitive.map((p) => <tr key={`${p.name}@${p.version}`}><td className="two mono">{p.name}</td><td className="two mono">{p.version}</td><td className="two"><VulnCell p={p} /></td></tr>)}</tbody></table></div>
+        </section>
+      )}
     </section>
+  );
+}
+
+const SEVERITY_WORD: Record<string, string> = { MALICIOUS: tr('maliciosa'), CRITICAL: tr('crítica'), HIGH: tr('alta'), MEDIUM: tr('media'), LOW: tr('baja@@gravedad'), UNKNOWN: tr('sin gravedad') };
+/** A library's known vulnerabilities: each by its id (to OSV's page) and how grave it is, and the version that fixes it. */
+function VulnCell({ p, unresolved, declared }: { p?: PackageVulns; unresolved?: boolean; declared?: string }) {
+  if (unresolved) return <span className="faint">{tr('Sin versión escrita aquí: no se puede revisar.')}</span>;
+  if (!p) return <span className="faint">{tr('Ninguna conocida')}</span>;
+  // the version that fixes them all: the highest of their fixes, compared by number (2.10 after 2.9)
+  const fixed = p.vulns.map((v) => v.fixed).filter((v): v is string => !!v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
+  return (
+    <>
+      <span className="chips-inline">{p.vulns.map((v) => <a key={v.id} className={`chip ${['MALICIOUS', 'CRITICAL', 'HIGH'].includes(v.severity) ? 'err' : 'warn'}`} href={`https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`} target="_blank" rel="noreferrer" title={v.summary}>{v.id} · {SEVERITY_WORD[v.severity] ?? v.severity}</a>)}</span>
+      {/* a range in the build: the version its lockfile installed is the one these are of */}
+      {declared && declared !== p.version && <span className="sub">{tr('En la {v} que instala su lockfile', { v: p.version })}</span>}
+      {fixed && <span className="sub">{tr('Corregida en {v}', { v: fixed })}</span>}
+    </>
   );
 }
 

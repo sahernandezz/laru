@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { composition, drawModel, fromMermaid, renderTyped } from '@laru/diagrams';
-import { addRepo, deriveDiagram, derivedList, initWorkspace, knowledgeWrite, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
+import { addRepo, deriveDeployment, deriveDiagram, derivedList, initWorkspace, terraformOf, knowledgeWrite, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('derived diagrams are read from the map and the documentation, drawn fast, and survive a trip through Mermaid', async () => {
@@ -57,4 +59,47 @@ test('scaffold starts the missing pieces from the code, creates only what does n
   for (const p of first) assert.ok(knowledgeWrite(ws, p, g).ok, JSON.stringify(p));
   assert.deepEqual(scaffoldPieces(ws, loadKnowledge(ws), g, ['local']).map((p) => p.type), [], 'a second scaffold has nothing left to create');
   assert.ok(!JSON.stringify(first).includes('sk_live'), 'names only');
+});
+
+test('the deployment is drawn from the Terraform of the checkouts: each cloud, its networks and clusters, what runs and what keeps data', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-tf-'));
+  mkdirSync(join(dir, 'infra', 'modules'), { recursive: true });
+  mkdirSync(join(dir, 'node_modules', 'x'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules', 'x', 'skip.tf'), 'resource "aws_s3_bucket" "nope" {}');
+  writeFileSync(join(dir, 'infra', 'main.tf'), [
+    '# the shop in one region',
+    'provider "aws" {', '  region = "eu-west-1"', '}',
+    'resource "aws_vpc" "main" {', '  cidr_block = "10.0.0.0/16"', '  tags = { Name = "shop" }', '}',
+    'resource "aws_subnet" "private" {', '  vpc_id = aws_vpc.main.id', '}',
+    'resource "aws_ecs_cluster" "shop" {', '  name = "shop"', '}',
+    'resource "aws_ecs_service" "api" {', '  name    = "billing-api"', '  cluster = aws_ecs_cluster.shop.id',
+    '  network_configuration {', '    subnets = [aws_subnet.private.id]', '  }',
+    '  environment = <<EOT', 'not { a block }', 'EOT', '}',
+    'resource "aws_db_instance" "orders" {', '  identifier = "postgres"', '  engine     = "postgres"', '  db_subnet_group_name = aws_subnet.private.id', '}',
+    'resource "aws_sqs_queue" "refunds" {', '  name = "refunds"', '}',
+    '/* resource "aws_s3_bucket" "commented" {} */',
+    'resource "aws_iam_role" "task" {', '  name = "task"', '}',
+  ].join('\n'));
+  writeFileSync(join(dir, 'infra', 'modules', 'wire.tf'), 'resource "aws_lambda_function" "notify" {\n  function_name = "notify"\n  filename = "lambda_function.zip"\n  environment {\n    variables = { QUEUE = aws_sqs_queue.refunds.url, DB = "${aws_db_instance.orders.address}" }\n  }\n}\n');
+  const ws = { title: 'Tienda', docsLanguage: 'es', checkouts: { infra: dir } } as unknown as Parameters<typeof deriveDeployment>[0];
+
+  const tf = terraformOf(ws);
+  assert.deepEqual(tf.resources.map((r) => `${r.type}.${r.name}`).sort(), ['aws_db_instance.orders', 'aws_ecs_cluster.shop', 'aws_ecs_service.api', 'aws_iam_role.task', 'aws_lambda_function.notify', 'aws_sqs_queue.refunds', 'aws_subnet.private', 'aws_vpc.main'], 'what is commented out or in node_modules is not declared');
+  assert.equal(tf.regions.aws, 'eu-west-1');
+
+  const g = { nodes: new Map([['svc:billing-api', {}], ['ds:postgres', {}]]) } as unknown as Parameters<typeof deriveDeployment>[1];
+  const m = deriveDeployment(ws, g, tf);
+  const by = (name: string) => m.nodes.find((n) => n.name === name)!;
+  assert.equal(m.kind, 'deployment');
+  assert.equal(by('AWS · eu-west-1').shape, 'group');
+  assert.equal(by('VPC · main').parent, by('AWS · eu-west-1').id, 'a network sits in its cloud');
+  assert.equal(by('ECS · shop').parent, by('AWS · eu-west-1').id, 'a cluster that names no network stays in its cloud');
+  assert.equal(by('billing-api').parent, by('ECS · shop').id, 'a service runs in the cluster it names');
+  assert.deepEqual([by('postgres').shape, by('postgres').technology, by('postgres').parent], ['cylinder', 'RDS, postgres', by('VPC · main').id], 'a store is in the network of the subnet it names');
+  assert.deepEqual([by('billing-api').ref, by('postgres').ref], ['svc:billing-api', 'ds:postgres'], 'a piece named as a service or a store of the map points at it');
+  assert.ok(!m.nodes.some((n) => n.name === 'task'), 'a role does not draw');
+  const edges = m.edges.map((e) => `${m.nodes.find((n) => n.id === e.from)!.name}>${m.nodes.find((n) => n.id === e.to)!.name}`);
+  assert.deepEqual(edges.sort(), ['notify>postgres', 'notify>refunds'], 'an arrow is a resource naming another; a file name is not a reference');
+  assert.ok(drawModel(m, 'tf').svg.includes('billing-api'), 'the engine draws it');
+  assert.deepEqual(derivedList(ws, null, { pieces: [] } as unknown as Parameters<typeof derivedList>[2], []).map((d) => d.id), ['deployment']);
 });

@@ -8,6 +8,8 @@ import { owedLine, sheetNote } from './sheet.ts';
 import type { Row } from './piece.ts';
 import { anchorCovers, anchorResolver, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './store.ts';
 import { isContainer, STANDARD } from './standard.ts';
+import { terraformOf, TF_KINDS } from '../terraform.ts';
+import { deliveryOf } from '../pipelines.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -47,6 +49,14 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   // Conventions rule code: they go with what code is written under (a container), not with a guide, a decision or a flow.
   const inherited = !isContainer(p.type) ? [] : [...chain].reverse().flatMap((a) => childrenOf(k, a.id).filter((c) => c.type === 'convention').map((c) => `- ${c.id} (from ${a.id}) ${c.title}: ${clip(String(c.fields.rule ?? ''), 200)}`));
   const progress = p.type === 'specification' ? (({ state, reasons }) => reasons.map((r) => `- ${state} — ${r.text}`))(specProgress(ws, k, p)) : [];
+  // what the code deploys, beside what the piece says: the cloud resources the checkouts' Terraform declares
+  const deployed = p.type === 'infrastructure' ? terraformOf(ws).resources.filter((r) => TF_KINDS[r.type]).map((r) => `- ${r.type}.${r.name} (${TF_KINDS[r.type][1]}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}) in ${r.repo}:${r.file}`) : [];
+  // how a change reaches each environment, as the repos' pipelines say it, and where that disagrees with the piece
+  const delivery = p.type === 'infrastructure' ? (({ pipelines, undocumented, undeployed }) => [
+    ...pipelines.map((x) => `- ${x.repo}:${x.file} (${x.tool}, on ${x.triggers.join(', ') || 'what its tool decides'}): ${x.jobs.map((j) => `${j.name}${j.does.length ? ` [${j.does.join(', ')}]` : ''}${j.environment ? ` → ${j.environment}` : ''}`).join('; ')}`),
+    ...undocumented.map((e) => `- A pipeline deploys to ${e}, and this piece does not name it among its environments.`),
+    ...undeployed.map((e) => `- ${e} is among its environments and no pipeline of the repos deploys it (by hand, or from somewhere else: say so in «Entrega»).`),
+  ])(deliveryOf(ws, k)) : [];
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
   const code = (p.anchors ?? []).map((a) => `- ${a} → ${(resolve(a) ?? []).length} files`);
@@ -70,6 +80,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     sections: [
       { title: 'Where it stands (from its flows and the pieces it changes)', lines: progress },
       { title: 'What it owes', lines: owed },
+      { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
+      { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Declared', lines: fields },
       { title: 'Coverage by stage', lines: cov },
       { title: 'Endpoints in the code and in no contract', lines: undeclared },

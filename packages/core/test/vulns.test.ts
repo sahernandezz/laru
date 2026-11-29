@@ -1,0 +1,99 @@
+/**
+ * The libraries each service runs with, against OSV's database, matched on this machine: npm's as its lockfile resolved
+ * them (a dependency's dependency too), Maven's as its pom says; what has no version written is said, not guessed.
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
+import { affects, auditWorkspace, lastAudit, lockPackages, mavenCmp, semverCmp, zipEntries, type Graph, type Workspace } from '../src/index.ts';
+
+/** A zip as OSV publishes it: deflated entries, and with ZIP64 end records when asked (its npm zip has them). */
+function zip(files: Record<string, string>, zip64 = false): Buffer {
+  const locals: Buffer[] = [], central: Buffer[] = [];
+  let off = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = deflateRawSync(Buffer.from(text)), n = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(data.length, 20); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(off, 42);
+    locals.push(lh, n, data); central.push(ch, n); off += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(central), count = Object.keys(files).length;
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(zip64 ? 0xffff : count, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(zip64 ? 0xffffffff : off, 16);
+  if (!zip64) return Buffer.concat([...locals, cd, end]);
+  const z = Buffer.alloc(56); z.writeUInt32LE(0x06064b50, 0); z.writeBigUInt64LE(BigInt(count), 32); z.writeBigUInt64LE(BigInt(off), 48);
+  const loc = Buffer.alloc(20); loc.writeUInt32LE(0x07064b50, 0); loc.writeBigUInt64LE(BigInt(off + cd.length), 8);
+  return Buffer.concat([...locals, cd, z, loc, end]);
+}
+
+const entry = (id: string, eco: string, name: string, events: object[], extra: object = {}) => JSON.stringify({ id, summary: `${name} is unsafe`, affected: [{ package: { ecosystem: eco, name }, ranges: [{ type: eco === 'npm' ? 'SEMVER' : 'ECOSYSTEM', events }] }], ...extra });
+const NPM = zip({
+  'GHSA-lodash.json': entry('GHSA-lodash', 'npm', 'lodash', [{ introduced: '0' }, { fixed: '4.17.21' }], { database_specific: { severity: 'HIGH' }, aliases: ['CVE-2021-23337'] }),
+  'GHSA-minimist.json': entry('GHSA-minimist', 'npm', 'minimist', [{ introduced: '0' }, { fixed: '1.2.6' }], { database_specific: { severity: 'CRITICAL' } }),
+  'GHSA-express.json': entry('GHSA-express', 'npm', 'express', [{ introduced: '0' }], { withdrawn: '2026-01-01T00:00:00Z' }),
+  'MAL-2026-1.json': entry('MAL-2026-1', 'npm', 'left-pad', [{ introduced: '0' }]),
+  'GHSA-other.json': entry('GHSA-other', 'npm', 'not-used', [{ introduced: '0' }]),
+}, true);
+const MAVEN = zip({
+  'GHSA-jackson.json': entry('GHSA-jackson', 'Maven', 'com.fasterxml.jackson.core:jackson-databind', [{ introduced: '2.13.0' }, { fixed: '2.13.4.2' }], { database_specific: { severity: 'MODERATE' } }),
+  'GHSA-slf4j.json': entry('GHSA-slf4j', 'Maven', 'org.slf4j:slf4j-api', [{ introduced: '1.0' }, { last_affected: '1.7.36' }]),
+});
+
+test('versions compare as each ecosystem orders them', () => {
+  assert.ok(semverCmp('4.17.20', '4.17.21') < 0 && semverCmp('1.10.0', '1.9.9') > 0 && semverCmp('2.0.0-rc.1', '2.0.0') < 0 && semverCmp('1.0.0-alpha.2', '1.0.0-alpha.10') < 0 && semverCmp('1.0.0-alpha', '1.0.0-alpha.1') < 0);
+  assert.ok(mavenCmp('2.13.4', '2.13.4.2') < 0 && mavenCmp('2.13.10', '2.13.4.2') > 0 && mavenCmp('1.0-SNAPSHOT', '1.0') < 0 && mavenCmp('1.0-rc1', '1.0') < 0 && mavenCmp('1.0.Final', '1.0') === 0 && mavenCmp('1.0-alpha', '1.0.1') < 0);
+  const e = { id: 'x', affected: [{ package: { ecosystem: 'npm', name: 'a' }, versions: ['1.0.3'], ranges: [{ type: 'SEMVER', events: [{ fixed: '2.0.0' }, { introduced: '1.5.0' }] }] }] };
+  assert.deepEqual([affects(e, 'npm', 'a', '1.0.3'), affects(e, 'npm', 'a', '1.6.0'), affects(e, 'npm', 'a', '1.2.0'), affects(e, 'npm', 'a', '2.0.0')], [{ fixed: '2.0.0' }, { fixed: '2.0.0' }, null, null], 'a listed version, or one inside a range, whatever order its events come in');
+  assert.deepEqual([...zipEntries(MAVEN)].map((z) => z.name), ['GHSA-jackson.json', 'GHSA-slf4j.json']);
+});
+
+test('every service\'s libraries against OSV, matched here: the lockfile\'s versions, the pom\'s, and what has none said', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-vulns-')), shop = join(root, 'shop');
+  mkdirSync(join(shop, 'web'), { recursive: true }); mkdirSync(join(shop, 'tool'), { recursive: true });
+  writeFileSync(join(shop, 'web', 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/lodash': { version: '4.17.20' }, 'node_modules/express': { version: '5.0.0' }, 'node_modules/express/node_modules/minimist': { version: '1.2.5' } } }));
+  const nodes = new Map<string, object>([
+    ['svc:web', { id: 'svc:web', type: 'service', repo: 'shop', attrs: { dir: 'web' } }], ['svc:tool', { id: 'svc:tool', type: 'service', repo: 'shop', attrs: { dir: 'tool' } }],
+    ['svc:api', { id: 'svc:api', type: 'service', repo: 'shop', attrs: { dir: 'api' } }], ['svc:bare', { id: 'svc:bare', type: 'service', repo: 'shop', attrs: { dir: 'bare' } }],
+    ['dep:npm:lodash', { id: 'dep:npm:lodash', name: 'lodash', kind: 'npm', attrs: { version: '^4.17.0' } }], ['dep:npm:express', { id: 'dep:npm:express', name: 'express', kind: 'npm', attrs: { version: '^5.0.0' } }],
+    ['dep:npm:left-pad', { id: 'dep:npm:left-pad', name: 'left-pad', kind: 'npm', attrs: { version: '1.3.0' } }], ['dep:npm:chalk', { id: 'dep:npm:chalk', name: 'chalk', kind: 'npm', attrs: { version: '^5' } }],
+    ['dep:maven:com.fasterxml.jackson.core:jackson-databind', { id: 'dep:maven:com.fasterxml.jackson.core:jackson-databind', name: 'com.fasterxml.jackson.core:jackson-databind', kind: 'maven', attrs: { version: '2.13.4' } }],
+    ['dep:maven:org.slf4j:slf4j-api', { id: 'dep:maven:org.slf4j:slf4j-api', name: 'org.slf4j:slf4j-api', kind: 'maven', attrs: { version: '2.0.9' } }],
+    ['dep:maven:org.acme:internal', { id: 'dep:maven:org.acme:internal', name: 'org.acme:internal', kind: 'maven', attrs: { version: '${acme.version}' } }],
+  ]);
+  const deps: Record<string, string[]> = { 'svc:web': ['dep:npm:lodash', 'dep:npm:express'], 'svc:tool': ['dep:npm:left-pad', 'dep:npm:chalk'], 'svc:api': ['dep:maven:com.fasterxml.jackson.core:jackson-databind', 'dep:maven:org.slf4j:slf4j-api', 'dep:maven:org.acme:internal'], 'svc:bare': [] };
+  const g = { nodes, ofType: () => [...nodes.values()].filter((n) => (n as { type?: string }).type === 'service'), outOf: (id: string) => (deps[id] ?? []).map((o) => ({ s: id, p: 'depends-on', o })) } as unknown as Graph;
+  const ws = { root: join(root, 'ws'), checkouts: { shop } } as unknown as Workspace;
+  const fetched: string[] = [];
+  const get = async (url: string, to: string) => { fetched.push(url.split('/').at(-2)!); writeFileSync(to, url.includes('/npm/') ? NPM : MAVEN); };
+  const opts = { dir: join(root, 'osv'), get };
+
+  const a = await auditWorkspace(ws, g, opts);
+  const vulns = (svc: string) => a.services[svc].packages.map((p) => `${p.name}@${p.version}${p.direct ? '' : ' (transitive)'}: ${p.vulns.map((v) => `${v.id} ${v.severity}${v.fixed ? ` → ${v.fixed}` : ''}`).join(', ')}`);
+  assert.deepEqual(vulns('svc:web'), ['lodash@4.17.20: GHSA-lodash HIGH → 4.17.21', 'minimist@1.2.5 (transitive): GHSA-minimist CRITICAL → 1.2.6'], 'the lockfile\'s versions, a dependency\'s dependency too; a withdrawn entry says nothing');
+  assert.deepEqual(vulns('svc:api'), ['com.fasterxml.jackson.core:jackson-databind@2.13.4: GHSA-jackson MEDIUM → 2.13.4.2'], 'slf4j 2.0.9 is past what its entry affects');
+  assert.deepEqual(vulns('svc:tool'), ['left-pad@1.3.0: MAL-2026-1 MALICIOUS'], 'with no lockfile, an exact version is checked');
+  assert.deepEqual([a.services['svc:tool'].unresolved, a.services['svc:api'].unresolved], [['dep:npm:chalk'], ['dep:maven:org.acme:internal']], 'a range with no lockfile, or a property, is said, not guessed');
+  assert.deepEqual([a.services['svc:web'].checked, a.services['svc:api'].checked], [3, 2]);
+  assert.ok(!a.services['svc:bare'], 'a service with no libraries is not audited');
+  assert.deepEqual(Object.keys(a.db).sort(), ['Maven', 'npm']);
+  assert.deepEqual(lastAudit(ws), a, 'the last audit is kept for the pages and the agent');
+  await auditWorkspace(ws, g, opts);
+  assert.deepEqual(fetched.sort(), ['Maven', 'npm'], 'a database less than a day old is not fetched again');
+  await auditWorkspace(ws, g, { ...opts, now: Date.now() + 2 * 24 * 3600_000 });
+  assert.equal(fetched.length, 4, 'a day later it is');
+});
+
+test('a lockfile of any of the three tools gives the versions it resolved, from the service\'s folder up to its checkout', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-locks-'));
+  for (const [d, f, text] of [
+    ['pnpm', 'pnpm-lock.yaml', "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.21:\n    resolution: {}\n  '@babel/core@7.24.0':\n    resolution: {}\n  react-dom@18.2.0(react@18.2.0):\n    resolution: {}\n"],
+    ['yarn', 'yarn.lock', '# yarn lockfile v1\n\n"@babel/core@^7.0.0", "@babel/core@^7.1.0":\n  version "7.24.0"\n  resolved "x"\n\nlodash@^4.17.15:\n  version "4.17.21"\n'],
+    ['old', 'package-lock.json', JSON.stringify({ lockfileVersion: 1, dependencies: { lodash: { version: '4.17.15' } } })],
+  ]) { mkdirSync(join(root, d, 'app'), { recursive: true }); writeFileSync(join(root, d, f), text); }
+  assert.deepEqual(lockPackages(join(root, 'pnpm', 'app'), root), [{ name: 'lodash', version: '4.17.21' }, { name: '@babel/core', version: '7.24.0' }, { name: 'react-dom', version: '18.2.0' }]);
+  assert.deepEqual(lockPackages(join(root, 'yarn', 'app'), root), [{ name: '@babel/core', version: '7.24.0' }, { name: 'lodash', version: '4.17.21' }]);
+  assert.deepEqual(lockPackages(join(root, 'old', 'app'), root), [{ name: 'lodash', version: '4.17.15' }]);
+  assert.equal(lockPackages(join(root, 'pnpm', 'app'), join(root, 'pnpm', 'app')), null, 'never above the checkout');
+});

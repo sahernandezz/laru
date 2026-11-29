@@ -4,12 +4,12 @@
  */
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
-import { api, useApi, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoStatus } from '../api.ts';
+import { api, useApi, type AppCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoCoverage, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
-import { ago, ENV_STATE, size } from '../lib/es.ts';
+import { ago, ENV_STATE, pct, size } from '../lib/es.ts';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
@@ -182,11 +182,34 @@ function AddProject({ onClose, onDone }: { onClose: () => void; onDone: () => vo
  * that live in it (its conventions, guides, versioning, artifacts, stack). Its documentation is a piece whose id is the
  * project's own, as a service's is: written from here, read by the agents with the rest.
  */
+const TOOL: Record<string, string> = { jacoco: 'JaCoCo', lcov: 'lcov', cobertura: 'Cobertura' };
+
+/** What its own tests run of its code, by the report each of its builds left: lines and branches, and the least covered files. */
+function CoveragePanel({ cov }: { cov?: RepoCoverage }) {
+  return (
+    <section className="panel" aria-labelledby="cov-h">
+      <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build: JaCoCo (Maven, Gradle), lcov (Vitest, Jest) o Cobertura (coverage.py). Laru lo lee; no corre las pruebas para sacarlo.')}</p>
+      {!cov ? <div className="body"><Skeleton lines={3} /></div>
+        : !cov.reports.length ? <div className="empty">{tr('Ningún build de este proyecto ha dejado un informe de cobertura. Corre sus pruebas con cobertura (con el plugin de JaCoCo, o')}{' '}<code>vitest run --coverage</code>{tr(') y aparece aquí.')}</div>
+        : cov.reports.map((r) => (
+          <section key={r.path} className="link-group" aria-label={r.project || '.'}>
+            <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{TOOL[r.tool]} · {ago(new Date(r.at).toISOString())}</span></h4>
+            <div className="facts"><div><b className="num">{pct(r.lines)} %</b><span>{tr('de {n} líneas', { n: r.lines.total })}</span></div>{r.branches && <div><b className="num">{pct(r.branches)} %</b><span>{tr('de {n} ramas', { n: r.branches.total })}</span></div>}<div><b className="num">{r.files}</b><span>{tr('ficheros')}</span></div></div>
+            {r.worst.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Los ficheros menos cubiertos')}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
+              <tbody>{r.worst.map((f) => <tr key={f.file}><td className="mono">{f.file}</td><td className="num">{f.covered} / {f.total} · {pct(f)} %</td></tr>)}</tbody></table></div>}
+          </section>
+        ))}
+    </section>
+  );
+}
+
 /** A project's sections, each a step of the history (`#/repos/<name>/t/<tab>`), «Documentación» at the project's own address. */
-const REPO_TABS = ['doc', 'features', 'code'];
+const REPO_TABS = ['doc', 'features', 'coverage', 'code'];
 
 function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed; k?: KnowledgeData; repo: RepoStatus; snapshots: DiskReport['snapshots']; refresh: ReactNode; tab?: string }) {
   const tree = useApi<{ dirs: string[]; commit: string }>(`/api/repo-tree?repo=${encodeURIComponent(repo.name)}`);
+  const cov = useApi<AppCoverage>(`/api/coverage?repo=${encodeURIComponent(repo.name)}`).data?.repos[0];
   const tab = REPO_TABS.includes(asked ?? '') ? asked! : 'doc';
   const setTab = (t: string) => { location.hash = t === 'doc' ? href('repos', repo.name) : href('repos', repo.name, 't', t); };
   const node = g.nodes.get(`repo:${repo.name}`);
@@ -199,7 +222,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
   const sum = (p: string) => services.reduce((n, s) => n + g.out(s.id).filter((f) => f.p === p).length, 0);
   const tests = services.reduce((n, s) => n + Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0), 0);
   const roots = new Map(services.map((s) => [String(s.attrs?.dir), s]));
-  const facts: Array<[number, string]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')]];
+  const facts: Array<[number | string, string]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')], [cov?.reports.length ? `${pct(cov.lines)} %` : '—', tr('Cobertura')]];
   const anchor = `repo:${repo.name}@${String(node.attrs?.commit).slice(0, 7)}`;
   const kinds = [...new Set(facets.map((f) => f.type))];
   const write = href('docs', 'new', 'project', app?.id ?? '-', node.id);
@@ -224,7 +247,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
       <div className="facts">{facts.map(([n, l]) => <div key={l}><b className="num">{n}</b><span>{l}</span></div>)}</div>
     </section>
 
-    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Features'), n: features.length }, { key: 'code', label: tr('Código') }]} />
+    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Features'), n: features.length }, { key: 'coverage', label: tr('Cobertura') }, { key: 'code', label: tr('Código') }]} />
     <div role="tabpanel" id="project-panel" aria-labelledby={`project-tab-${tab}`}>
       {tab === 'doc' && (!k ? <section className="panel"><div className="body"><Skeleton lines={4} /></div></section> : piece ? (
         <>
@@ -257,6 +280,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
           ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
+      {tab === 'coverage' && <CoveragePanel cov={cov} />}
       {tab === 'code' && (
         <section className="panel">
           <div className="grid cols-2" style={{ gap: 0 }}>

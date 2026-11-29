@@ -13,6 +13,8 @@ import type { Workspace } from './workspace.ts';
 import type { Param } from '@laru/detect';
 import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './knowledge/store.ts';
 import { coverage } from './knowledge/coverage.ts';
+import { pct, repoCoverage } from './codecoverage.ts';
+import { auditLines, lastAudit } from './vulns.ts';
 import { isContainer } from './knowledge/standard.ts';
 import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
 import { conventionsFor, undocumented } from './knowledge/coverage.ts';
@@ -225,6 +227,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   const features = { title: n.type === 'repository' ? 'Features in this project' : 'Features whose code is here', lines: k && ws && (n.type === 'service' || n.type === 'repository') ? featuresIn(k, g, n.id).map((p) => pieceSummaryLine(k, p, ws)) : [], more: 'context <id>' };
   if (n.type === 'service') {
     const deps = outs.filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:'));
+    const audit = ws ? lastAudit(ws) : null;
     const exposed = outs.filter((f) => f.p === 'exposes');
     // What changing it needs first: its endpoints (one line each, with who calls them), its data and what it calls;
     // then who calls it, the flows that go through it, and what it is built on.
@@ -239,6 +242,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
       { title: 'Environment variables', lines: group(outs, 'out', ['reads-var']), more: 'context var:<NAME>' },
       { title: 'Depends on repositories', lines: group(outs.filter((f) => f.o.startsWith('repo:')), 'out', ['depends-on']) },
       { title: 'Libraries', lines: deps.map((f) => `- ${g.nodes.get(f.o)?.name}${g.nodes.get(f.o)?.attrs?.version ? ` ${g.nodes.get(f.o)!.attrs!.version}` : ''}`) },
+      { title: `Known vulnerabilities of its libraries (OSV${audit ? `, checked ${audit.at.slice(0, 16).replace('T', ' ')}` : ''})`, lines: !deps.length ? [] : !audit?.services[n.id] ? ['- Not checked yet: `laru deps audit` matches its libraries against OSV on this machine.'] : auditLines(audit, n.id).length ? auditLines(audit, n.id) : [`- None of the ${audit.services[n.id].checked} checked has one.`] },
     ], budget);
   }
   if (n.type === 'endpoint') {
@@ -257,9 +261,17 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
       { title: `What ${svc?.name ?? 'its service'} touches as a whole`, lines: svc ? group(own, 'out', ['maps-table', 'publishes', 'consumes', 'uses', 'calls']) : [], more: `context ${svc?.id}` },
     ], budget);
   }
+  // what its own tests run of its code, from the reports its build left: one line per report, its least covered files under it
+  const checkout = n.type === 'repository' && ws ? ws.checkouts?.[n.name] : undefined;
+  const reports = checkout ? repoCoverage(n.name, checkout).reports : [];
+  const covered = checkout && !reports.length ? ['- No coverage report beside its code: run its tests with coverage (JaCoCo, lcov or Cobertura) and it shows here.'] : reports.flatMap((r) => [
+    `- ${r.project || '.'}: ${pct(r.lines)}% of ${r.lines.total} lines${r.branches ? `, ${pct(r.branches)}% of branches` : ''} (${r.tool}, ${r.path}, ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')})`,
+    ...r.worst.slice(0, 5).map((f) => `  - ${f.file}: ${f.covered}/${f.total}`),
+  ]);
   return render(header, [
     ...declared,
     features,
+    ...(checkout ? [{ title: 'Coverage of its code, by the reports its build left', lines: covered }] : []),
     { title: 'Inbound', lines: lines(g, ins, 'in', home) },
     { title: 'Outbound', lines: lines(g, outs, 'out', home) },
     flows,

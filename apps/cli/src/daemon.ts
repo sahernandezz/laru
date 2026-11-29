@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, specProgress, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -249,7 +249,9 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   // The project test runs this service started, newest last: what each runs, how it ended, its output's last lines and its first errors.
   type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
   const testRuns: TestRun[] = [];
-  let testRunIds = 0;
+  /** The vulnerability audit going on in each workspace, and how the last one ended. */
+const audits = new Map<string, { running: boolean; error?: string }>();
+let testRunIds = 0;
   const shownRun = ({ root: _root, project: _project, ...r }: TestRun) => r;
   /** The newest `max` bytes of an env's interceptor journal as whole lines (none when it has none), and whether it holds more. */
   const journalTail = (w: Workspace, env: string, max: number): { lines?: string[]; partial: boolean } => {
@@ -581,6 +583,23 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     // its code's data classes by name: what its messages and bodies carry, field by field
     'GET /api/service-shapes': async (_req, url) => { const g = graph(ws()); return g ? serviceShapes(ws(), g, url.searchParams.get('id') ?? '') : {}; },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
+    // how much of each project's code its own tests run, from the reports its build left (and the application's, all of them)
+    'GET /api/coverage': async (_req, url) => appCoverage(ws(), url.searchParams.get('repo') ?? undefined),
+    // the known vulnerabilities of every service's libraries: the last audit, and a new one (OSV's database, matched here)
+    // in the background: the first time it downloads OSV's databases (npm's is a couple of hundred MB); the page asks how it goes
+    'GET /api/vulnerabilities': async () => { const w = ws(); return { last: lastAudit(w), running: audits.get(w.root)?.running ?? false, error: audits.get(w.root)?.error }; },
+    'POST /api/vulnerabilities': async () => {
+      const w = ws(), g = graph(w);
+      if (!g) throw new WorkspaceError('there is no map yet: read the code first', 'map');
+      if (!audits.get(w.root)?.running) {
+        const job: { running: boolean; error?: string } = { running: true };
+        audits.set(w.root, job);
+        auditWorkspace(w, g).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
+      }
+      return { running: true };
+    },
+    // how a change reaches each environment, by the repos' pipelines, beside what the infrastructure piece names
+    'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {
       const w = ws(), id = url.searchParams.get('id') ?? '';

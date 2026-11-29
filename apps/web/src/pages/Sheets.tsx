@@ -3,15 +3,15 @@
  * projects and environments), a flow's start and its computed lists, and what a scenario holds. Each part says where it
  * comes from (declared, extracted, observed, calculated) and nothing here is a number typed by hand.
  */
-import { ArrowLeftRight, Container, Database, HardDrive, KeyRound, Monitor, Play, Plus, Radio, Server, Smartphone, Trash2, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Container, Database, Gauge, HardDrive, KeyRound, Monitor, Play, Plus, Radio, Server, Smartphone, Trash2, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
-import { api, useApi, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
+import { api, useApi, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
 import { ActionButton, Dot, Origin, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { askFirst } from '../lib/ask.ts';
-import { admissionText, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
+import { admissionText, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { noteLevel, PieceFields } from './Docs.tsx';
@@ -30,6 +30,7 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
   const failing = runnable.filter((f) => flowDot(f) === 'err'), passing = runnable.filter((f) => flowDot(f) === 'ok'), idle = runnable.filter((f) => flowDot(f) === 'idle');
   const attention = [...failing, ...idle, ...(flows ?? []).filter((f) => !f.exists)].slice(0, 6);
   const ready = (envs ?? []).filter((e) => e.state === 'ready');
+  const cov = useApi<AppCoverage>('/api/coverage').data, reported = cov?.repos.filter((r) => r.reports.length) ?? [];
   return (
     <>
       <PieceFields k={k} p={p} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />
@@ -38,6 +39,7 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
         <a className="stat" href={href('docs', p.id, 't', 'flows')}><span className="k"><Workflow />{tr('Flujos que pasan')}</span><span className="v">{passing.length}<span className="faint"> / {flows?.length ?? '…'}</span></span><span className="s">{failing.length ? `${plural(failing.length, tr('falla'), tr('fallan'))}` : idle.length ? `${plural(idle.length, tr('sin ejecutar'), tr('sin ejecutar'))}` : tr('sin fallos')}</span></a>
         <a className="stat" href={href('envs')}><span className="k"><Container />{tr('Entornos listos')}</span><span className="v">{ready.length}<span className="faint"> / {envs?.length ?? '…'}</span></span><span className="s">{ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado')}</span></a>
         <a className="stat" href={href('map')}><span className="k"><Server />{tr('Servicios')}</span><span className="v">{g?.map.nodes.filter((n) => n.type === 'service').length ?? '—'}</span><span className="s">{g ? tr('{length} proyectos leídos', { length: g.map.repos.length }) : tr('sin leer el código')}</span></a>
+        <a className="stat" href={href('repos')}><span className="k"><Gauge />{tr('Cobertura')}</span><span className="v">{reported.length ? `${pct(cov!.lines)} %` : '—'}</span><span className="s">{cov ? tr('{n} de {m} proyectos con informe de cobertura', { n: reported.length, m: cov.repos.length }) : '…'}</span></a>
       </div>
       {attention.length > 0 && (
         <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('docs', p.id, 't', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>

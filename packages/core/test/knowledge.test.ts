@@ -282,6 +282,23 @@ test('the documentation model over a real workspace', async (t) => {
     assert.ok(!(await owed()).some((i) => i.id === 'repo:billing'), 'written, it is no longer owed');
     assert.doesNotMatch(todoOf(await checkWorkspace(ws, now), now, loadKnowledge(ws)), /repo:billing/);
   });
+
+  await t.test('the infrastructure piece lives beside what the repos say: what their Terraform deploys and where their pipelines deliver', async () => {
+    const repo = ws.checkouts.billing;
+    mkdirSync(join(repo, 'infra'), { recursive: true });
+    writeFileSync(join(repo, 'infra', 'main.tf'), 'resource "aws_db_instance" "billing" {\n  engine = "postgres"\n}\n');
+    mkdirSync(join(repo, '.github', 'workflows'), { recursive: true });
+    writeFileSync(join(repo, '.github', 'workflows', 'deploy.yml'), 'on: push\njobs:\n  ship:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: helm upgrade billing ./chart\n');
+    const r = w({ type: 'infrastructure', in: 'app:comercio', title: 'Producción', summary: 'Dónde corre el cobro en producción.', fields: { envs: [{ env: 'prod', purpose: 'Clientes' }], observability: 'Logs en CloudWatch.' } });
+    assert.ok(r.ok, JSON.stringify(r.issues));
+    const said = context(g, ws, 'infra:produccion');
+    assert.match(said, /## Deployed, as the Terraform of the repos declares it \(diagram: deployment\) \(1\)\n- aws_db_instance\.billing \(RDS, postgres\) in billing:infra\/main\.tf/);
+    assert.match(said, /- billing:\.github\/workflows\/deploy\.yml \(github, on push\): ship \[deploy\] → staging/);
+    assert.match(said, /- A pipeline deploys to staging, and this piece does not name it/);
+    assert.match(said, /- prod is among its environments and no pipeline of the repos deploys it/);
+    const warned = (await checkWorkspace(ws, loadGraph(ws))).issues.filter((i) => i.key === 'pipeline-env-undocumented');
+    assert.deepEqual(warned.map((i) => [i.id, i.params?.env, i.block]), [['infra:produccion', 'staging', 'contrast']]);
+  });
 });
 
 test('an application with flows and no front in its map is told to declare the one people open: its map would start at a backend', () => {

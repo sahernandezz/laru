@@ -1,0 +1,224 @@
+/**
+ * The known vulnerabilities of the libraries each service runs with, from OSV's public database. The database comes to
+ * this machine (one zip per ecosystem, from osv-vulnerabilities.storage.googleapis.com) and is matched here: nothing
+ * of the workspace leaves it, not even a library's name. npm versions are the ones its lockfile resolved, so what a
+ * dependency of a dependency brings counts too; Maven's are the ones its pom.xml says.
+ */
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream } from 'node:stream/web';
+import { inflateRawSync } from 'node:zlib';
+import { parse as parseYaml } from 'yaml';
+import type { Graph } from './graph.ts';
+import { laruHome, stateDir, type Workspace } from './workspace.ts';
+
+export type Ecosystem = 'npm' | 'Maven';
+export interface Vuln { id: string; summary: string; severity: string; aliases?: string[]; fixed?: string }
+export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[] }
+/** One service: its vulnerable packages, how many were checked, and the libraries whose version is not known here. */
+export interface ServiceAudit { packages: PackageVulns[]; checked: number; unresolved: string[] }
+export interface Audit { at: string; db: Partial<Record<Ecosystem, string>>; services: Record<string, ServiceAudit> }
+
+/* ------------------------------------------------------------------ zip */
+
+/** The entries of a zip held in memory, deflated or stored, ZIP64 counts included (OSV's npm zip has ~200k entries). */
+export function* zipEntries(buf: Buffer): Generator<{ name: string; data: () => Buffer }> {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) throw new Error('not a zip');
+  let count = buf.readUInt16LE(eocd + 10), at = buf.readUInt32LE(eocd + 16);
+  const loc = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x06, 0x07]), eocd);
+  if (loc >= 0 && (count === 0xffff || at === 0xffffffff)) {
+    const z = Number(buf.readBigUInt64LE(loc + 8));
+    count = Number(buf.readBigUInt64LE(z + 32)); at = Number(buf.readBigUInt64LE(z + 48));
+  }
+  // ponytail: sizes and offsets in 32 bits, so archives under 4 GB (OSV's largest is a few hundred MB)
+  for (let i = 0; i < count; i++) {
+    const method = buf.readUInt16LE(at + 10), size = buf.readUInt32LE(at + 20), n = buf.readUInt16LE(at + 28), x = buf.readUInt16LE(at + 30), c = buf.readUInt16LE(at + 32), off = buf.readUInt32LE(at + 42);
+    const name = buf.toString('utf8', at + 46, at + 46 + n);
+    at += 46 + n + x + c;
+    const start = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
+    yield { name, data: () => (method === 8 ? inflateRawSync(buf.subarray(start, start + size)) : buf.subarray(start, start + size)) };
+  }
+}
+
+/* ------------------------------------------------------------- versions */
+
+/** npm's order: major.minor.patch, a prerelease before its release, its identifiers numeric or not. */
+export function semverCmp(a: string, b: string): number {
+  const p = (v: string) => { const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([^+]+))?/.exec(v.trim()); return m ? { n: [m[1], m[2] ?? '0', m[3] ?? '0'].map(Number), pre: m[4]?.split('.') ?? [] } : { n: [0, 0, 0], pre: [v] }; };
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if (x.n[i] !== y.n[i]) return x.n[i] - y.n[i];
+  if (!x.pre.length || !y.pre.length) return y.pre.length - x.pre.length;
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const s = x.pre[i], t = y.pre[i];
+    if (s === undefined || t === undefined) return s === undefined ? -1 : 1;
+    if (s !== t) return /^\d+$/.test(s) && /^\d+$/.test(t) ? Number(s) - Number(t) : /^\d+$/.test(s) ? -1 : /^\d+$/.test(t) ? 1 : s < t ? -1 : 1;
+  }
+  return 0;
+}
+
+const QUALIFIER = ['alpha', 'beta', 'milestone', 'rc', 'snapshot', '', 'sp'];
+const qualifier = (q: string) => { const k = ({ a: 'alpha', b: 'beta', m: 'milestone', cr: 'rc', ga: '', final: '', release: '' } as Record<string, string>)[q] ?? q; const i = QUALIFIER.indexOf(k); return i < 0 ? QUALIFIER.length : i; };
+/** Maven's order, as its ComparableVersion reads it in the usual cases: numbers as numbers, then its qualifiers. */
+// ponytail: the usual cases; an exotic qualifier sorts after a release, by its text
+export function mavenCmp(a: string, b: string): number {
+  const parts = (v: string) => v.toLowerCase().split(/[.-]|(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/).filter(Boolean);
+  const x = parts(a), y = parts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const s = x[i] ?? '', t = y[i] ?? '', ns = /^\d+$/.test(s), nt = /^\d+$/.test(t);
+    if (ns && nt) { if (Number(s) !== Number(t)) return Number(s) - Number(t); continue; }
+    if (ns !== nt) return ns ? (t === '' || qualifier(t) < qualifier('') ? 1 : -1) : (s === '' || qualifier(s) < qualifier('') ? -1 : 1);
+    if (qualifier(s) !== qualifier(t)) return qualifier(s) - qualifier(t);
+    if (s !== t && qualifier(s) === QUALIFIER.length) return s < t ? -1 : 1;
+  }
+  return 0;
+}
+
+interface OsvEvent { introduced?: string; fixed?: string; last_affected?: string; limit?: string }
+interface OsvAffected { package?: { ecosystem?: string; name?: string }; ranges?: Array<{ type?: string; events?: OsvEvent[] }>; versions?: string[] }
+interface OsvEntry { id: string; summary?: string; details?: string; aliases?: string[]; withdrawn?: string; affected?: OsvAffected[]; database_specific?: { severity?: string } }
+
+/** Whether one of an entry's affected packages takes this version, and the version that fixes it when one does. */
+export function affects(e: OsvEntry, eco: Ecosystem, name: string, version: string): { fixed?: string } | null {
+  const cmp = eco === 'npm' ? semverCmp : mavenCmp;
+  for (const a of e.affected ?? []) {
+    if (a.package?.ecosystem !== eco || a.package?.name !== name) continue;
+    if (a.versions?.includes(version)) return { fixed: fixedOf(a, cmp, version) };
+    for (const r of a.ranges ?? []) {
+      if (r.type === 'GIT') continue;
+      const at = (ev: OsvEvent) => ev.introduced ?? ev.fixed ?? ev.last_affected ?? ev.limit ?? '0';
+      const evs = [...(r.events ?? [])].sort((x, y) => (at(x) === '0' ? -1 : at(y) === '0' ? 1 : cmp(at(x), at(y))));
+      let hit = false;
+      for (const ev of evs) {
+        if (ev.introduced !== undefined && (ev.introduced === '0' || cmp(version, ev.introduced) >= 0)) hit = true;
+        else if (ev.fixed !== undefined && cmp(version, ev.fixed) >= 0) hit = false;
+        else if (ev.last_affected !== undefined && cmp(version, ev.last_affected) > 0) hit = false;
+        else if (ev.limit !== undefined && cmp(version, ev.limit) >= 0) hit = false;
+      }
+      if (hit) return { fixed: fixedOf(a, cmp, version) };
+    }
+  }
+  return null;
+}
+/** The lowest fixed version above this one, of the ranges of an affected package. */
+const fixedOf = (a: OsvAffected, cmp: (x: string, y: string) => number, version: string) =>
+  (a.ranges ?? []).flatMap((r) => (r.events ?? []).map((e) => e.fixed).filter((f): f is string => !!f && cmp(f, version) > 0)).sort(cmp)[0];
+
+const severityOf = (e: OsvEntry) => (e.id.startsWith('MAL-') ? 'MALICIOUS' : (e.database_specific?.severity ?? 'UNKNOWN').toUpperCase().replace('MODERATE', 'MEDIUM'));
+
+/* ------------------------------------------------------------- lockfiles */
+
+/** Every package a lockfile resolved, with its version: package-lock.json, pnpm-lock.yaml or yarn.lock, the first found. */
+export function lockPackages(dir: string, stop: string): Array<{ name: string; version: string }> | null {
+  for (let d = dir; ; d = dirname(d)) {
+    const at = (f: string) => join(d, f);
+    try {
+      if (existsSync(at('package-lock.json'))) {
+        const l = JSON.parse(readFileSync(at('package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string; name?: string }>; dependencies?: Record<string, { version?: string }> };
+        if (l.packages) return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version! }));
+        return Object.entries(l.dependencies ?? {}).filter(([, v]) => v.version).map(([name, v]) => ({ name, version: v.version! }));
+      }
+      if (existsSync(at('pnpm-lock.yaml'))) {
+        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, unknown> };
+        return Object.keys(l.packages ?? {}).map((k) => /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/.exec(k)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1], version: m[2] }));
+      }
+      if (existsSync(at('yarn.lock'))) {
+        const out: Array<{ name: string; version: string }> = [];
+        for (const m of readFileSync(at('yarn.lock'), 'utf8').matchAll(/^"?((?:@[^@\s"]+\/)?[^@\s",]+)@[^\n]*:\n(?:[ \t]+[^\n]*\n)*?[ \t]+version:?\s+"?([^"\s]+)"?/gm)) out.push({ name: m[1], version: m[2] });
+        return out;
+      }
+    } catch { return null; }
+    if (d === stop || dirname(d) === d || !d.startsWith(stop)) return null;
+  }
+}
+
+/* -------------------------------------------------------------- the audit */
+
+const DB_URL = (eco: Ecosystem) => `https://osv-vulnerabilities.storage.googleapis.com/${eco}/all.zip`;
+const DB_DAY = 24 * 3600_000;
+export type Download = (url: string, to: string) => Promise<void>;
+const download: Download = async (url, to) => {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error(`OSV database: ${res.status} at ${url}`);
+  await pipeline(Readable.fromWeb(res.body as ReadableStream), createWriteStream(to));
+};
+
+/** OSV's zip of an ecosystem in Laru's home, fetched again once it is a day old. */
+export async function osvDatabase(eco: Ecosystem, opts: { dir?: string; get?: Download; now?: number } = {}): Promise<string> {
+  const dir = opts.dir ?? join(laruHome(), 'osv'), file = join(dir, `${eco}.zip`);
+  if (existsSync(file) && (opts.now ?? Date.now()) - statSync(file).mtimeMs < DB_DAY) return file;
+  mkdirSync(dir, { recursive: true });
+  await (opts.get ?? download)(DB_URL(eco), `${file}.part`);
+  renameSync(`${file}.part`, file);
+  return file;
+}
+
+export const SEVERITIES = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
+const worst = (p: PackageVulns) => Math.min(...p.vulns.map((v) => (SEVERITIES.indexOf(v.severity) + 1 || SEVERITIES.length)));
+/** The audit in lines, for the CLI and the agent: each service with its vulnerable packages, the worst first. */
+export function auditLines(a: Audit, only?: string): string[] {
+  return Object.entries(a.services).filter(([s]) => !only || s === only).flatMap(([s, x]) => [
+    ...(only ? [] : [`${s}: ${x.packages.length ? `${x.packages.length} vulnerable of ${x.checked} checked` : `none of ${x.checked} checked is vulnerable`}${x.unresolved.length ? `; ${x.unresolved.length} with no version written here (${x.unresolved.map((d) => d.replace(/^dep:[^:]+:/, '')).join(', ')})` : ''}`]),
+    ...[...x.packages].sort((p, q) => worst(p) - worst(q)).map((p) => `- ${p.name} ${p.version}${p.direct ? '' : ' (transitive)'}: ${p.vulns.map((v) => `${v.id} ${v.severity}${v.fixed ? `, fixed in ${v.fixed}` : ''}`).join('; ')}`),
+  ]);
+}
+
+const auditFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'vulnerabilities.json');
+/** The last audit of this workspace, or null when none was run. */
+export function lastAudit(ws: Pick<Workspace, 'root'>): Audit | null {
+  try { return JSON.parse(readFileSync(auditFile(ws), 'utf8')) as Audit; } catch { return null; }
+}
+
+/**
+ * Every service's libraries against OSV: npm's as its lockfile resolved them (its dependencies' own too), Maven's as
+ * its pom.xml says them. A library whose version is not written (a range with no lockfile, a property or a BOM that
+ * fixes it) is said, not guessed.
+ */
+export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: string; get?: Download; now?: number } = {}): Promise<Audit> {
+  const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean }> = [];
+  const services: Record<string, ServiceAudit> = {};
+  for (const s of g.ofType('service')) {
+    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => g.nodes.get(f.o)!).filter(Boolean);
+    if (!deps.length) continue;
+    const a: ServiceAudit = (services[s.id] = { packages: [], checked: 0, unresolved: [] });
+    const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
+    const npm = deps.filter((d) => d.kind === 'npm'), direct = new Set(npm.map((d) => d.name));
+    const lock = npm.length && checkout ? lockPackages(join(checkout, String(s.attrs?.dir ?? '')), checkout) : null;
+    if (lock) for (const p of lock) wanted.push({ service: s.id, eco: 'npm', name: p.name, version: p.version, direct: direct.has(p.name) });
+    // ponytail: Maven's are its pom's direct dependencies; their own need the dependency tree resolved
+    for (const d of deps) {
+      const v = String(d.attrs?.version ?? '').trim();
+      if (d.kind === 'npm' && lock) continue;
+      if (d.kind === 'npm' ? /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(v) : d.kind === 'maven' && v && !v.startsWith('${')) wanted.push({ service: s.id, eco: d.kind === 'npm' ? 'npm' : 'Maven', name: d.name, version: v, direct: true });
+      else a.unresolved.push(d.id);
+    }
+  }
+  const db: Audit['db'] = {};
+  for (const eco of [...new Set(wanted.map((w) => w.eco))]) {
+    const names = new Set(wanted.filter((w) => w.eco === eco).map((w) => w.name));
+    const zip = await osvDatabase(eco, opts);
+    db[eco] = new Date(statSync(zip).mtimeMs).toISOString();
+    const entries: OsvEntry[] = [];
+    // ponytail: the whole zip in memory (npm's is ~220 MB); read it by parts if that ever weighs
+    for (const z of zipEntries(readFileSync(zip))) {
+      if (!z.name.endsWith('.json')) continue;
+      const text = z.data().toString('utf8');
+      // most entries name none of these packages: reading the names in the text spares parsing them
+      if (![...text.matchAll(/"name":\s*"([^"]+)"/g)].some((m) => names.has(m[1]))) continue;
+      const e = JSON.parse(text) as OsvEntry;
+      if (!e.withdrawn && e.affected?.some((x) => x.package?.ecosystem === eco && names.has(x.package?.name ?? ''))) entries.push(e);
+    }
+    for (const w of wanted.filter((x) => x.eco === eco)) {
+      const a = services[w.service];
+      a.checked++;
+      const vulns = entries.flatMap((e) => { const hit = affects(e, eco, w.name, w.version); return hit ? [{ id: e.id, summary: e.summary ?? e.details?.slice(0, 160) ?? '', severity: severityOf(e), ...(e.aliases?.length ? { aliases: e.aliases } : {}), ...(hit.fixed ? { fixed: hit.fixed } : {}) }] : []; });
+      if (vulns.length && !a.packages.some((p) => p.ecosystem === eco && p.name === w.name && p.version === w.version)) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns });
+    }
+  }
+  const audit: Audit = { at: new Date(opts.now ?? Date.now()).toISOString(), db, services };
+  mkdirSync(stateDir(ws), { recursive: true });
+  writeFileSync(auditFile(ws), JSON.stringify(audit));
+  return audit;
+}

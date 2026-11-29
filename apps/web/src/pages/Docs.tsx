@@ -9,7 +9,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -432,7 +432,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -983,6 +983,41 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 }
 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
+
+const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('build'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint') };
+const CI_TOOL: Record<string, string> = { github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', azure: 'Azure Pipelines', bitbucket: 'Bitbucket Pipelines' };
+
+/** What the code says of the infrastructure, beside what its piece says: the deployment its Terraform declares, and how its pipelines deliver. */
+function InfraLive() {
+  const list = useApi<Array<{ id: string }>>('/api/diagrams');
+  const ci = useApi<{ pipelines: Pipeline[]; undocumented: string[]; undeployed: string[] }>('/api/delivery').data;
+  const has = list.data?.some((d) => d.id === 'deployment');
+  return (
+    <>
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ci-h">
+      <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (
+        <>
+          {ci.undocumented.map((e) => <div key={e} className="notice warn"><CircleAlert /><div>{tr('Un pipeline despliega a {env} y esta pieza no lo nombra entre sus entornos.', { env: e })}</div></div>)}
+          {ci.undeployed.map((e) => <div key={e} className="notice info"><CircleDashed /><div>{tr('{env} está entre sus entornos y ningún pipeline de los repos lo despliega: si es a mano o desde otro sitio, dilo en «Entrega».', { env: e })}</div></div>)}
+          <ul className="feed">{ci.pipelines.map((p) => (
+            <li key={`${p.repo}:${p.file}`} className="feed-2 piece-row">
+              <span className="piece-row-h"><span className="main mono">{p.repo}:{p.file}</span><span className="faint">{CI_TOOL[p.tool]}{p.triggers.length ? ` · ${p.triggers.join(', ')}` : ''}</span></span>
+              <span className="piece-row-d chips-inline">{p.jobs.map((j) => <span key={j.name} className={`chip${j.environment ? ' accent' : ''}`} title={j.needs.length ? tr('Después de {jobs}', { jobs: j.needs.join(', ') }) : undefined}>{j.name}{j.does.length ? ` · ${j.does.map((d) => DOES[d] ?? d).join(', ')}` : ''}{j.environment ? ` → ${j.environment}` : ''}</span>)}</span>
+            </li>
+          ))}</ul>
+        </>
+      )}
+    </section>
+    <section className="panel" style={{ marginBottom: 16 }}>
+      <header><h3>{tr('Despliegue, según Terraform')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      {has ? <DiagramViewer id="deployment" height={460} />
+        : list.data || list.error ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf.')}</div>
+        : <div className="body"><Skeleton lines={3} /></div>}
+    </section>
+    </>
+  );
+}
 
 /** Where a Spec stands, from its flows and the pieces it changes: what is left before it is done. */
 function Progress({ p }: { p: DocPiece }) {

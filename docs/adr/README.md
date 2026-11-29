@@ -14,6 +14,7 @@ en [CONSTRAINTS.md](../../CONSTRAINTS.md).
 | [0006](0006-ide-desde-la-documentacion.md) | Laru es un IDE de alto nivel: se desarrolla desde la documentación viva | aceptada | 2026-11-28 |
 | [0007](0007-especificacion-la-pieza-del-cambio.md) | La especificación es la pieza del cambio | aceptada; su nombre lo cambia la 0008 | 2026-11-29 |
 | [0008](0008-nombres-de-la-industria.md) | Las piezas se llaman como en la industria | aceptada | 2026-11-29 |
+| [0009](0009-vulnerabilidades-en-la-maquina.md) | Las vulnerabilidades se cruzan en tu máquina | aceptada | 2026-11-29 |
 
 ## Cómo se añade una
 

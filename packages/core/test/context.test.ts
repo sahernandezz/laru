@@ -62,4 +62,11 @@ test('the graph as the agent reads it', async (t) => {
     assert.match(out, /Your checkout of billing is 1 commit ahead of what the map read \([0-9a-f]{7}\), with uncommitted changes: what follows is that commit; `impact` says what your changes touch\./);
     assert.match(tree(g, 2, ws), /repo:billing .*— your checkout: 1 ahead, uncommitted changes \(impact\)/);
   });
+
+  await t.test('a project says how much of its code its tests run, from the report its build left, or that it has none', () => {
+    assert.match(context(g, ws, 'repo:billing'), /No coverage report beside its code/);
+    mkdirSync(join(ws.checkouts.billing, 'api', 'target', 'site', 'jacoco'), { recursive: true });
+    writeFileSync(join(ws.checkouts.billing, 'api', 'target', 'site', 'jacoco', 'jacoco.xml'), '<report><package name="acme"><sourcefile name="RefundResource.java"><counter type="LINE" missed="1" covered="3"/></sourcefile></package></report>');
+    assert.match(context(g, ws, 'repo:billing'), /## Coverage of its code, by the reports its build left \(2\)\n- api: 75% of 4 lines \(jacoco, api\/target\/site\/jacoco\/jacoco\.xml, [\d-]+ [\d:]+\)\n {2}- acme\/RefundResource\.java: 3\/4/);
+  });
 });

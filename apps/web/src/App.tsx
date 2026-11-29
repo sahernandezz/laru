@@ -55,7 +55,7 @@ const RunData = page(() => import('./pages/RunData.tsx'), 'RunData');
 /** Path words that name a view rather than a thing: `#/docs/flow:x/map`. */
 const VIEW: Record<string, string> = { map: tr('Mapa'), seq: tr('Secuencia'), op: tr('Operación') };
 /** Sections no menu lists: a project's, and those of a piece without sections of its own. */
-const SECTION: Record<string, string> = { doc: tr('Documentación'), features: tr('Features'), code: tr('Código'), facets: tr('Facetas'), summary: tr('Resumen') };
+const SECTION: Record<string, string> = { doc: tr('Documentación'), features: tr('Features'), coverage: tr('Cobertura'), code: tr('Código'), facets: tr('Facetas'), summary: tr('Resumen') };
 
 export function App() {
   const route = useRoute();

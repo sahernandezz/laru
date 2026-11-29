@@ -18,6 +18,7 @@ import { isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './
 import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
+import { deliveryOf } from '../pipelines.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
 import { DIAGRAM_STANDARDS } from '@laru/diagrams';
@@ -335,6 +336,9 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   }
   // Every project, service, store and external system of the map has its piece, with the map's id.
   if (g) for (const n of undocumented(g, k)) out.push({ level: 'warning', at: 'id', key: 'undocumented', message: `in the map and not documented: write it with knowledge_write, type ${n.type}, id ${n.id}`, params: { type: n.type }, path: n.id, id: n.id, block: 'contrast' });
+  // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
+  const infra = k.pieces.find((p) => p.type === 'infrastructure');
+  if (infra) for (const e of deliveryOf(ws, k).undocumented) out.push({ level: 'warning', at: 'fields.envs', key: 'pipeline-env-undocumented', message: `a pipeline deploys to ${e} and «${infra.title}» does not name it among its environments`, params: { env: e }, path: infra.path, id: infra.id, block: 'contrast' });
   // Policies, only when the workspace turns them on: a note under the minimum breaks the check.
   const memo = new Map();
   for (const p of k.pieces) {

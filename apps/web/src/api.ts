@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
 import { toast } from './components/ui.tsx';
 import { apiUrlFor, queryOf, wsOf } from './lib/route.ts';
-import type { CodeReview, DiffLine, FileDiff, ReviewSide, Impact, TopicContract, LiveData, OwedItem, SheetNote, SpecProgress, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
+import type { Pipeline, Audit, PackageVulns, AppCoverage, RepoCoverage, CodeReview, DiffLine, FileDiff, ReviewSide, Impact, TopicContract, LiveData, OwedItem, SheetNote, SpecProgress, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
 import type { Mounted, Fidelity, Applied, Scenario, ScenarioState, Shown, Address, Admission, Browse, Column, Connection, DestroyReport, DiskReport, EnvEvent, EnvSpec, PruneReport, EnvStatus, FaultRule, Filter, FlowSpec, kafka, Level, MockContract, MockOperation, MockSpec, mongo, rabbit, redis, RowUpdate, ServiceStatus, storage, Store, Table, TapRoute, TapRules, TrafficRecord, VarIssue, VarRow, WorkspacesDisk } from '@laru/runtime';
 import type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace } from '@laru/trace';
 import { tr } from './lib/i18n.ts';
@@ -31,7 +31,7 @@ export interface Comparison { exchanges: Array<{ flow: string; from: string; to:
 export type Shape = NonNullable<ReturnType<typeof knowledgeShape>>;
 /** `homes`: the services and projects its anchored code lives in, as the map says (map ids). */
 export type DocPiece = Omit<Loaded, 'source'> & { freshness: Freshness; coverage?: StageCoverage[]; progress?: SpecProgress; note: DocNote; sheet?: SheetNote; homes?: { services: string[]; projects: string[] } };
-export type { CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, ReviewSide, SheetNote };
+export type { Pipeline, Audit, PackageVulns, AppCoverage, RepoCoverage, CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, ReviewSide, SheetNote };
 export interface DerivedInfo { id: string; kind: string; title: string }
 export interface StandardData { lang: 'en' | 'es'; types: Shape[] }
 export interface KnowledgeData { lang: 'en' | 'es'; issues: FileIssue[]; shapes: Record<PieceType, Shape>; containers: string[]; conventions: Record<string, ConventionResult>; pieces: DocPiece[] }

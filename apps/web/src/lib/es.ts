@@ -74,6 +74,7 @@ export const reasonText = (r: { key: string; params?: P; text: string }) => (LAN
 
 const ISSUE: Record<string, (p: P) => string> = {
   required: () => 'Falta: es obligatoria y baja la nota del documento.',
+  'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',
   'legacy-status': (p) => `Es un estado del estándar anterior; ahora: ${p?.options}. \`laru docs migrate\` lo cambia.`,
@@ -126,6 +127,8 @@ const PHASE_NOTE: Record<string, string> = { 'compose.yml changed': tr('compose.
 export const phaseNote = (n?: string) => (n ? PHASE_NOTE[n] ?? n : '');
 export const LEVEL: Record<string, string> = { app: tr('Aplicativo'), env: tr('Entorno'), service: tr('Servicio'), flows: tr('Flujos'), personal: tr('Personal') };
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Covered out of total, in percent with one decimal; nothing when there is nothing to cover. */
+export const pct = (c?: { covered: number; total: number }) => (c?.total ? Math.round((c.covered / c.total) * 1000) / 10 : undefined);
 
 /** A vault check, by its stable code; the runtime's English `message` is never read. */
 export function varIssueText(i: { code: string; key: string; service?: string; at: string; message: string }, env: string): { title: string; text: string } {

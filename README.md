@@ -234,6 +234,21 @@ Lo que importa llega como aviso: un run que falló, Docker que dejó de responde
 
 <img src="docs/images/estado.png" alt="La pantalla de estado: entornos, flujos, últimos runs, tus cambios y desacuerdos">
 
+### Las piezas, junto a lo que dice el código
+
+Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde no coinciden:
+- **Infraestructura:**
+  - El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
+  - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
+  - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
+- **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov o Cobertura), con sus ficheros menos cubiertos. El resumen del aplicativo da la cobertura de todos los proyectos juntos.
+- **Vulnerabilidades de las librerías:**
+  - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.
+  - En npm entran también las dependencias de las dependencias, según su lockfile.
+  - Laru descarga la base pública de OSV y la cruza en tu máquina (`laru deps audit` también lo hace).
+
+El agente lee todo esto en su `context`.
+
 ### Compartido con tu equipo por git
 
 El workspace es un repositorio git más: súbelo y tu equipo trabaja sobre la misma documentación.
@@ -395,6 +410,7 @@ Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/ar
 - **Secretos:** van cifrados en disco. Lo que sale de tu máquina (la evidencia que comparte git, las grabaciones de los mocks y lo que responde el MCP) va siempre enmascarado.
   En tu propia pantalla ves lo que pasó, tal cual, salvo que actives `mask: true` en `~/.laru/config.yaml`. Los vídeos y las capturas no se pueden enmascarar.
 - **Correos y SMS:** los que envía tu aplicativo en un entorno se quedan en ese entorno.
+- **Vulnerabilidades:** Laru descarga la base pública de OSV y la cruza con tus librerías en tu máquina. Ningún nombre de tus librerías sale de ella.
 
 ## Desarrollar Laru
 
