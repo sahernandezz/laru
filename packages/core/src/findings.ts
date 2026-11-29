@@ -11,9 +11,10 @@ import { evaluateConventions } from './knowledge/coverage.ts';
 import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
+import { unstableTests } from './codetests.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = 'secret-in-code' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
 
 export interface Finding {
   key: string;
@@ -179,6 +180,9 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
     const subject = `${h.repo}:${h.file}`;
     out.push({ key: `secret-in-code:${subject}:${h.rule}:${h.fingerprint}`, type: 'secret-in-code', subject, severity: h.test ? 'warning' : 'error', message: `${subject}:${h.line} holds a secret (${h.rule}): move it to the vault or the environment, and rotate it if it ever left this machine`, ...(ws.repos.length > 1 ? { project: h.repo } : {}) });
   }
+
+  // A test of the code that flips with its file unchanged: accepting it is its quarantine, as a flow's.
+  for (const t of unstableTests(ws)) add({ type: 'test-unstable', subject: t.file, detail: t.name, severity: 'warning', message: `${t.file}: ${t.name} changed result ${t.flips} times in its last ${t.statuses.length} runs of the same code (${t.statuses.join(' ')})` });
 
   // A flow that flips: at least 2 changes of result in its last 6 (infrastructure errors do not count).
   const byFlow = new Map<string, string[]>();

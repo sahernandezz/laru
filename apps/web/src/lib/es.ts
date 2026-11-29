@@ -301,7 +301,7 @@ export function checkNote(note: string): string {
 export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
-  'secret-in-code': tr('Secreto en el código'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
+  'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
 };
 export const SEVERITY: Record<string, { cls: 'high' | 'mid' | 'low'; label: string }> = { error: { cls: 'high', label: tr('Alta') }, warning: { cls: 'mid', label: tr('Media') }, info: { cls: 'low', label: tr('Baja') } };
 
@@ -316,6 +316,7 @@ export function findingText(f: { key: string; type: string; subject: string; mes
   const bare = (id: string) => id.replace(/^(svc|var|flow):/, '');
   let x: RegExpMatchArray | null;
   switch (f.type) {
+    case 'test-unstable': return (x = m.match(/^(.+?): (.+) changed result (\d+) times in its last (\d+) runs of the same code \((.*)\)$/)) ? `${x[1]}: «${x[2]}» cambió de resultado ${x[3]} veces en sus últimas ${x[4]} ejecuciones sin que cambiara su código (${x[5]}).` : m;
     case 'secret-in-code': return (x = m.match(/^(.+?):(\d+) holds a secret \(([\w-]+)\)/)) ? `${x[1]}:${x[2]} tiene un secreto escrito (${x[3]}): llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.` : m;
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;

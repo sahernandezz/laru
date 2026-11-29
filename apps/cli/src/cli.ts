@@ -64,7 +64,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
-  laru tests run <repo:path>…          a project's own tests (JUnit, Vitest, Jest) as Laru runs them: its tool, the JDK it asks for; how each case went
+  laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
   laru findings [--json] | findings accept <key> --reason "…" [--until YYYY-MM-DD]
   laru hook pre-edit|post-edit|pre-bash|stop   Claude Code hooks (JSON on stdin)

@@ -590,6 +590,7 @@ export const EN: Record<string, string> = {
   'mínimo {m} %': 'minimum {m} %',
   'Por debajo del mínimo': 'Under the minimum',
   'Secreto en el código': 'Secret in the code',
+  'Prueba inestable': 'Unstable test',
   'Secretos escritos en el código': 'Secrets written in the code',
   'Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs y contraseñas escritas en la configuración. Nunca muestra el valor.': "Laru looks in every file of the repos, in any language, for providers' keys (AWS, GitHub, GitLab, Slack, Stripe, Google…), private keys, credentials in URLs and passwords written in configuration. It never shows the value.",
   'Ningún secreto escrito en el código.': 'No secret written in the code.',

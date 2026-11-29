@@ -31,7 +31,7 @@ const RULES: Array<[RegExp, Detector]> = [
   [/(^|\/)requirements[\w.-]*\.txt$/, detectRequirements],
   [/(^|\/)(test_[^/]*|[^/]*_test)\.py$/, detectPyTests],
   [/_test\.go$/, detectGoTests],
-  [/(Tests?|Specs?)\.cs$|\.Tests?\/.+\.cs$/, detectCsTests],
+  [/(Tests?|Specs?)\.cs$|(^|\/)[^/]*tests?[^/]*\/(.+\/)?[^/]+\.cs$/i, detectCsTests],
   [/_(spec|test)\.rb$/, detectRbTests],
   [/Test\.php$/, detectPhpTests],
   [/\.rs$/, detectRsTests],

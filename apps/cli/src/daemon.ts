@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -249,8 +249,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   // The project test runs this service started, newest last: what each runs, how it ended, its output's last lines and its first errors.
   type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; coverage?: string; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
   /** A plan run detached, kept with its last lines and its first errors for the page that asks how it goes. */
-  const startTestRun = (root: string, p: TestPlan, coverage?: string) => {
-    const r: TestRun = { id: ++testRunIds, root, project: p.project, name: p.name, tool: p.tool, files: p.files, ...(coverage ? { coverage } : {}), startedAt: new Date().toISOString(), tail: [], errors: [] };
+  const startTestRun = (w: Workspace, p: TestPlan, coverage?: string) => {
+    const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, ...(coverage ? { coverage } : {}), startedAt: new Date().toISOString(), tail: [], errors: [] };
     testRuns.push(r);
     const old = testRuns.length > 50 ? testRuns.findIndex((x) => x.code !== undefined) : -1;
     if (old >= 0) testRuns.splice(old, 1);
@@ -258,7 +258,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     r.errors = errors.lines;
     runPlan(p, (line) => { r.tail.push(line.slice(0, 400)); if (r.tail.length > 80) r.tail.shift(); errors.push(line); })
       .catch((e: Error) => { r.tail.push(e.message); return 1; })
-      .then((code) => { r.code = code; r.endedAt = new Date().toISOString(); });
+      .then((code) => { r.code = code; r.endedAt = new Date().toISOString(); try { if (p.files.length) recordRun(w, testFiles(w, p.files).known); } catch { /* no history this time */ } });
     return shownRun(r);
   };
   const testRuns: TestRun[] = [];
@@ -579,7 +579,7 @@ let testRunIds = 0;
       const plans = testPlan(w, files);
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
       if (going) throw new Error(`the tests of ${going.name} are running already`);
-      return plans.map((p) => startTestRun(w.root, p));
+      return plans.map((p) => startTestRun(w, p));
     },
     // a project's coverage: every test of each of its builds, with coverage on (detached, like a run of its tests)
     'POST /api/coverage/run': async (_req, _url, b: { repo?: unknown }) => {
@@ -589,7 +589,7 @@ let testRunIds = 0;
       if (!plans.length) throw new WorkspaceError(skipped.length ? skipped.map((s) => `${s.name}: ${s.why}`).join('; ') : `no build of ${repo} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)`, 'repo');
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
       if (going) throw new Error(`the tests of ${going.name} are running already`);
-      return { runs: plans.map((p) => startTestRun(w.root, p, repo)), skipped };
+      return { runs: plans.map((p) => startTestRun(w, p, repo)), skipped };
     },
     'GET /api/tests/runs': async () => { const w = ws(); return testRuns.filter((r) => r.root === w.root).map(shownRun); },
     // its code's data classes by name: what its messages and bodies carry, field by field

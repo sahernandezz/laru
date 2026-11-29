@@ -5,7 +5,8 @@
  * run them: the project's own tool, on this machine, in its checkout.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, relative, sep } from 'node:path';
 import { loadExtraction } from './extract.ts';
@@ -55,6 +56,56 @@ export function parseJestJson(text: string): { at?: number; cases: Reported[] } 
   };
 }
 
+/** The cases of a .NET TRX report (`dotnet test --logger trx`): each result by its test's class and method. */
+export function parseTrx(xml: string): { at?: number; cases: Reported[] } {
+  const cls = new Map([...xml.matchAll(/<UnitTest\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?<TestMethod\b[^>]*\bclassName="([^"]+)"[^>]*\bname="([^"]+)"/g)].map((m) => [m[1], { classname: m[2], name: m[3] }]));
+  const cases = [...xml.matchAll(/<UnitTestResult\b([^>]*?)(?:\/>|>([\s\S]*?)<\/UnitTestResult>)/g)].map((m): Reported => {
+    const a = attrs(m[1]), t = cls.get(a.testId ?? ''), out = a.outcome ?? '';
+    const d = /^(\d+):(\d+):([\d.]+)$/.exec(a.duration ?? '');
+    const message = /<Message>([\s\S]*?)<\/Message>/.exec(m[2] ?? '')?.[1];
+    return { classname: t?.classname ?? '', name: t?.name ?? a.testName ?? '', status: out === 'Passed' ? 'passed' : out === 'Failed' ? 'failed' : 'skipped', ...(d ? { ms: Math.round(((Number(d[1]) * 60 + Number(d[2])) * 60 + Number(d[3])) * 1000) } : {}), ...(message ? { message: said(unxml(message)) } : {}) };
+  });
+  const at = Date.parse(/<Times\b[^>]*\bfinish="([^"]+)"/.exec(xml)?.[1] ?? '');
+  return { ...(Number.isFinite(at) ? { at } : {}), cases };
+}
+
+/** The cases of RSpec's JSON formatter (`--format json`): each example by its file, its description and its status. */
+export function parseRspecJson(text: string): { at?: number; cases: Reported[] } {
+  const r = JSON.parse(text) as { examples?: Array<{ file_path?: string; description?: string; full_description?: string; status?: string; run_time?: number; exception?: { message?: string } }> };
+  return { cases: (r.examples ?? []).map((e) => ({ file: (e.file_path ?? '').replace(/^\.\//, ''), classname: (e.file_path ?? '').replace(/^\.\//, ''), name: e.description ?? e.full_description ?? '', status: e.status === 'passed' ? 'passed' : e.status === 'failed' ? 'failed' : 'skipped', ...(e.run_time !== undefined ? { ms: Math.round(e.run_time * 1000) } : {}), ...(e.exception?.message ? { message: said(e.exception.message) } : {}) })) };
+}
+
+/** `go test -json`'s events, as cases: each test's last action, with what it printed when it failed. */
+export function goJsonCases(lines: string[]): Reported[] {
+  const out = new Map<string, Reported>(), printed = new Map<string, string[]>();
+  for (const l of lines) {
+    let e: { Action?: string; Package?: string; Test?: string; Elapsed?: number; Output?: string };
+    try { e = JSON.parse(l); } catch { continue; }
+    if (!e.Test) continue;
+    const key = `${e.Package}/${e.Test}`;
+    if (e.Action === 'output' && e.Output) (printed.get(key) ?? printed.set(key, []).get(key)!).push(e.Output);
+    if (e.Action === 'pass' || e.Action === 'fail' || e.Action === 'skip') out.set(key, { classname: e.Package ?? '', name: e.Test, status: e.Action === 'pass' ? 'passed' : e.Action === 'fail' ? 'failed' : 'skipped', ...(e.Elapsed !== undefined ? { ms: Math.round(e.Elapsed * 1000) } : {}), ...(e.Action === 'fail' ? { message: said((printed.get(key) ?? []).filter((o) => !/^\s*(=== (RUN|PAUSE|CONT|NAME)|--- (FAIL|PASS|SKIP))\b/.test(o)).join('')) } : {}) });
+  }
+  return [...out.values()];
+}
+
+/** `cargo test`'s lines, as cases: each `test path::name ... ok`, its file the binary it ran in (`Running tests/api.rs`). */
+export function cargoCases(lines: string[]): Reported[] {
+  const out: Reported[] = [];
+  let bin = '';
+  for (const l of lines) {
+    const r = /^\s*Running (?:unittests )?(\S+)/.exec(l);
+    if (r) { bin = r[1]; continue; }
+    const t = /^test (\S+) \.\.\. (ok|FAILED|ignored)\b/.exec(l);
+    if (t) out.push({ classname: bin, name: t[1], status: t[2] === 'ok' ? 'passed' : t[2] === 'FAILED' ? 'failed' : 'skipped' });
+  }
+  return out;
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' } as Record<string, string>)[c]};`);
+/** Cases written as a JUnit report, where Laru reads every run's: what a tool without one of its own said in its output. */
+export const junitXml = (cases: Reported[], at = Date.now()) => `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="laru" timestamp="${new Date(at).toISOString()}" tests="${cases.length}">\n${cases.map((c) => `  <testcase classname="${esc(c.classname)}" name="${esc(c.name)}"${c.ms !== undefined ? ` time="${c.ms / 1000}"` : ''}>${c.status === 'failed' ? `<failure message="${esc(c.message ?? '')}"/>` : c.status === 'skipped' ? '<skipped/>' : ''}</testcase>`).join('\n')}\n</testsuite>\n`;
+
 /** A case's name as reports write it, plain: no parameters (`login(String)`), no repetition (`[2]`), any case. */
 const norm = (s: string) => s.replace(/\s*\[\d+\]$/, '').replace(/\(.*\)$/, '').trim().toLowerCase();
 
@@ -67,7 +118,7 @@ export function statesOf(cases: LiveTest['cases'], reported: Reported[]): Record
   for (const c of cases) {
     const keys = [c.name, c.title].filter((k): k is string => Boolean(k)).map(norm);
     // a JavaScript case comes after its suites (`UserService > debería…`), and its own words may hold ` > ` too
-    const hits = reported.filter((r) => { const n = norm(r.name); return keys.some((k) => n === k || n.endsWith(` > ${k}`)); });
+    const hits = reported.filter((r) => { const n = norm(r.name); return keys.some((k) => n === k || n.endsWith(` > ${k}`) || n.endsWith(`::${k}`)); });
     if (!hits.length) continue;
     const failed = hits.find((h) => h.status === 'failed'), ms = hits.reduce((n, h) => n + (h.ms ?? 0), 0);
     out[c.name] = { status: failed ? 'failed' : hits.every((h) => h.status === 'skipped') ? 'skipped' : 'passed', ...(hits.some((h) => h.ms !== undefined) ? { ms } : {}), ...(failed?.message ? { message: failed.message } : {}) };
@@ -76,6 +127,24 @@ export function statesOf(cases: LiveTest['cases'], reported: Reported[]): Record
 }
 
 const JAVA_BUILD = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
+type TestLang = 'jvm' | 'js' | 'python' | 'go' | 'dotnet' | 'ruby' | 'php' | 'rust';
+/** A test file's language, and the files that make a folder its project. */
+const LANGS: Array<[RegExp, TestLang, (names: string[]) => boolean]> = [
+  [/\.py$/, 'python', (n) => n.some((x) => /^(pyproject\.toml|setup\.py|setup\.cfg|pytest\.ini|tox\.ini|requirements[\w.-]*\.txt)$/.test(x))],
+  [/_test\.go$/, 'go', (n) => n.includes('go.mod')],
+  [/\.(cs|fs|vb)$/, 'dotnet', (n) => n.some((x) => /\.(cs|fs|vb)proj$/.test(x))],
+  [/\.rb$/, 'ruby', (n) => n.includes('Gemfile')],
+  [/\.php$/, 'php', (n) => n.includes('composer.json')],
+  [/\.rs$/, 'rust', (n) => n.includes('Cargo.toml')],
+];
+/** The nearest folder, from a file up to its checkout, that the test says is its project. */
+function projectWhere(checkout: string, file: string, is: (names: string[]) => boolean): string | undefined {
+  for (let d = dirname(file); d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
+    try { if (is(readdirSync(d))) return d; } catch { /* gone */ }
+    if (d === checkout) break;
+  }
+  return undefined;
+}
 /** A JVM test's source set and class, from where it lives (`src/test/java/com/x/FooTest.java` is `test`, `com.x.FooTest`). */
 const JVM_TEST = /(?:^|\/)src\/([\w-]+)\/(?:java|kotlin)\/(.+)\.(?:java|kt)$/;
 /** The folder of the nearest of `builds` above a file, up to its checkout: the project its tests belong to. */
@@ -101,6 +170,22 @@ export const reportsDir = (ws: Pick<Workspace, 'root'>, repo: string, dir: strin
 /** Reports kept per project: a run's report holds only the files it ran, so a file's newest may be a few runs back. */
 const KEEP = 20;
 
+/** Whether a reported case is of one test file, as each language's report names it. */
+function caseOf(lang: TestLang, project: string, rel: string, abs: string): (r: Reported) => boolean {
+  const stem = rel.split('/').pop()!.replace(/\.\w+$/, '');
+  if (lang === 'python') { const mod = rel.replace(/\.py$/, '').split('/').join('.'); return (r) => r.file?.endsWith(rel) || r.classname === mod || r.classname.startsWith(`${mod}.`); }
+  if (lang === 'go') {
+    const mod = (() => { try { return /^module\s+(\S+)/m.exec(readFileSync(join(project, 'go.mod'), 'utf8'))?.[1] ?? ''; } catch { return ''; } })(), pkg = posix(dirname(rel));
+    const want = pkg === '.' ? mod : `${mod}/${pkg}`;
+    return (r) => r.classname === want;
+  }
+  if (lang === 'dotnet') return (r) => r.classname.split('.').pop() === stem;
+  if (lang === 'ruby') return (r) => r.file === rel;
+  if (lang === 'php') return (r) => r.file === abs || (r.file ?? '').endsWith(`/${rel}`) || r.classname.split('\\').pop() === stem;
+  // Rust: an integration test file is its own binary; a unit test runs in the crate's, named by its module's path
+  return (r) => r.classname === rel || (/(^|\/)src\/(lib|main)\.rs$/.test(r.classname) && rel.startsWith('src/') && (stem === 'lib' || stem === 'main' ? !r.name.includes('::') || r.name.startsWith('tests::') : r.name.split('::')[0] === stem));
+}
+
 /** A test file's newest report and its cases, or nothing when no report of it exists. */
 function reportOf(ws: Workspace, repo: string, checkout: string, path: string): { report: string; at: number; cases: Reported[] } | undefined {
   const abs = join(checkout, path), jvm = JVM_TEST.exec(path);
@@ -115,6 +200,19 @@ function reportOf(ws: Workspace, repo: string, checkout: string, path: string): 
     if (!report) return undefined;
     const r = parseJunit(readFileSync(report, 'utf8'));
     return { report, at: r.at ?? statSync(report).mtimeMs, cases: r.cases };
+  }
+  const other = LANGS.find(([re]) => re.test(path));
+  if (other) {
+    const project = projectWhere(checkout, abs, other[2]);
+    if (!project) return undefined;
+    const rel = posix(relative(project, abs)), own = reportsDir(ws, repo, posix(relative(checkout, project))), mine = caseOf(other[1], project, rel, abs);
+    for (const report of newestFirst(existsSync(own) ? readdirSync(own).map((f) => join(own, f)) : [])) {
+      let r: { at?: number; cases: Reported[] };
+      try { const t = readFileSync(report, 'utf8'); r = report.endsWith('.trx') ? parseTrx(t) : report.endsWith('.json') ? parseRspecJson(t) : parseJunit(t); } catch { continue; }
+      const cases = r.cases.filter(mine);
+      if (cases.length) return { report, at: r.at ?? statSync(report).mtimeMs, cases };
+    }
+    return undefined;
   }
   const project = projectOf(checkout, abs, ['package.json']);
   if (!project) return undefined;
@@ -146,7 +244,9 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  * How to run some test files of one project: its folder, the commands in order, and a config file to write first
  * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
  */
-export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo'; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
+export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo';
+  /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`) */
+  parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
 
 /** The JDK a JVM project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters). */
 function javaEnv(project: string): Pick<TestPlan, 'env' | 'note'> {
@@ -206,18 +306,21 @@ function ngTestOf(project: string, rel: string): { builder: string; name?: strin
  * the project's lock file says. Throws, in words, when Laru cannot tell how.
  */
 export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
-  const groups = new Map<string, { repo: string; checkout: string; jvm: boolean; files: Array<{ file: string; path: string; abs: string }> }>();
+  const groups = new Map<string, { repo: string; checkout: string; jvm: boolean; lang: TestLang; files: Array<{ file: string; path: string; abs: string }> }>();
   for (const file of files) {
     const i = file.indexOf(':'), repo = file.slice(0, i), path = file.slice(i + 1), checkout = i > 0 ? ws.checkouts[repo] : undefined;
     if (!checkout || !existsSync(checkout)) throw new Error(`${repo || file} is not cloned on this machine`);
-    const abs = join(checkout, path), jvm = JVM_TEST.test(path);
-    const project = projectOf(checkout, abs, jvm ? JAVA_BUILD : ['package.json']);
-    if (!project) throw new Error(jvm ? `${path} is in no Maven or Gradle project` : `${path} is in no project with a package.json`);
-    const g = groups.get(project) ?? groups.set(project, { repo, checkout, jvm, files: [] }).get(project)!;
+    const abs = join(checkout, path), jvm = JVM_TEST.test(path), other = jvm ? undefined : LANGS.find(([re]) => re.test(path));
+    const project = other ? projectWhere(checkout, abs, other[2]) : projectOf(checkout, abs, jvm ? JAVA_BUILD : ['package.json']);
+    if (!project) throw new Error(jvm ? `${path} is in no Maven or Gradle project` : other ? `${path} is in no ${other[1]} project` : `${path} is in no project with a package.json`);
+    const lang: TestLang = jvm ? 'jvm' : other ? other[1] : 'js';
+    const g = groups.get(`${lang}:${project}`) ?? groups.set(`${lang}:${project}`, { repo, checkout, jvm, lang, files: [] }).get(`${lang}:${project}`)!;
     g.files.push({ file, path, abs });
   }
-  return [...groups].map(([project, g]): TestPlan => {
+  return [...groups].map(([key, g]): TestPlan => {
+    const project = key.slice(key.indexOf(':') + 1);
     const dir = posix(relative(g.checkout, project)), base = { project, name: `${g.repo}:${dir || '.'}`, files: g.files.map((f) => f.file) };
+    if (g.lang !== 'jvm' && g.lang !== 'js') return otherPlan(ws, g.repo, g.lang, project, dir, base, g.files);
     if (g.jvm) {
       const tests = g.files.map((f) => { const m = JVM_TEST.exec(f.path)!; return { set: m[1], cls: m[2].replace(/\//g, '.') }; });
       const java = javaEnv(project);
@@ -361,6 +464,37 @@ export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; 
   return { plans, skipped };
 }
 
+/**
+ * How to run some test files of a project in any other language, each with its own tool and a report Laru reads: pytest
+ * with a JUnit report, `go test -json` and `cargo test` with what they print, `dotnet test` with a TRX, RSpec with its
+ * JSON, PHPUnit with a JUnit report. Minitest leaves none: it runs, and says only whether it passed.
+ */
+function otherPlan(ws: Workspace, repo: string, lang: TestLang, project: string, dir: string, base: Pick<TestPlan, 'project' | 'name' | 'files'>, files: Array<{ path: string; abs: string }>): TestPlan {
+  const reports = reportsDir(ws, repo, dir), report = join(reports, String(Date.now())), rels = files.map((f) => posix(relative(project, f.abs)));
+  const read = (f: string) => { try { return readFileSync(join(project, f), 'utf8'); } catch { return ''; } };
+  if (lang === 'python') {
+    const py = ['.venv/bin/python', 'venv/bin/python', '.venv/Scripts/python.exe'].map((p) => join(project, p)).find((p) => existsSync(p)) ?? 'python3';
+    return { ...base, tool: 'pytest', reports, steps: [{ cmd: py, args: ['-m', 'pytest', '-q', ...rels, `--junitxml=${report}.xml`] }] };
+  }
+  if (lang === 'go') {
+    // each package with only these files' tests, by their names
+    const byPkg = new Map<string, string[]>();
+    for (const f of files) { const pkg = posix(relative(project, dirname(f.abs))) || '.'; const names = [...read(posix(relative(project, f.abs))).matchAll(/^func\s+(Test\w+)\s*\(/gm)].map((m) => m[1]); byPkg.set(pkg, [...(byPkg.get(pkg) ?? []), ...names]); }
+    return { ...base, tool: 'go', reports, parse: { kind: 'go-json', to: `${report}.xml` }, steps: [...byPkg].map(([pkg, names]) => ({ cmd: 'go', args: ['test', '-json', ...(names.length ? ['-run', `^(${names.join('|')})$`] : []), `./${pkg === '.' ? '' : pkg}`.replace(/\/$/, '') || '.'] })) };
+  }
+  if (lang === 'dotnet') {
+    const classes = files.map((f) => f.path.split('/').pop()!.replace(/\.\w+$/, ''));
+    return { ...base, tool: 'dotnet', reports, steps: [{ cmd: 'dotnet', args: ['test', '--filter', classes.map((c) => `FullyQualifiedName~${c}`).join('|'), '--results-directory', reports, '--logger', `trx;LogFileName=${String(Date.now())}.trx`] }] };
+  }
+  if (lang === 'ruby') {
+    const rspec = /\bgem\s+['"]rspec/.test(read('Gemfile'));
+    return rspec ? { ...base, tool: 'rspec', reports, steps: [{ cmd: 'bundle', args: ['exec', 'rspec', ...rels, '--format', 'progress', '--format', 'json', '--out', `${report}.json`] }] }
+      : { ...base, tool: 'minitest', note: 'Minitest no deja informe: Laru dice si pasó, no caso a caso', steps: rels.map((r) => ({ cmd: 'bundle', args: ['exec', 'ruby', '-Itest', r] })) };
+  }
+  if (lang === 'php') return { ...base, tool: 'phpunit', reports, steps: rels.map((r, i) => ({ cmd: 'php', args: ['vendor/bin/phpunit', '--log-junit', `${report}-${i}.xml`, r] })) };
+  return { ...base, tool: 'cargo', reports, parse: { kind: 'cargo', to: `${report}.xml` }, steps: [{ cmd: 'cargo', args: ['test', '--color', 'never'] }] };
+}
+
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
 /**
@@ -392,6 +526,7 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
   if (plan.write) writeFileSync(plan.write.path, plan.write.text);
   if (plan.note) line(plan.note);
   const here = [...new Set([plan.project, realpathSync(plan.project)])].sort((a, b) => b.length - a.length); // the longest first: one may end the other
+  const printed: string[] = [];
   try {
     for (const s of plan.steps) {
       line(`$ ${s.cmd} ${s.args.join(' ')}`);
@@ -401,7 +536,7 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
         const slow = setTimeout(() => { line(`${s.cmd} sigue tras ${timeoutMs / 60_000} min: Laru lo detiene`); p.kill('SIGTERM'); }, timeoutMs);
         let rest = '';
         // without colors, and its paths from the project (as given or as the tool sees it, links resolved): `src/main/…` says as much
-        const say = (l: string) => line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, '')));
+        const say = (l: string) => { if (plan.parse) printed.push(l.replace(ANSI, '')); line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, ''))); };
         const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); };
         p.stdout.on('data', feed);
         p.stderr.on('data', feed);
@@ -412,6 +547,8 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
     }
     return 0;
   } finally {
+    // what a tool with no report of its own printed, as one: also when its tests failed
+    if (plan.parse) { try { writeFileSync(plan.parse.to, junitXml(plan.parse.kind === 'go-json' ? goJsonCases(printed) : cargoCases(printed))); } catch { /* no report: its cases keep no state */ } }
     if (plan.write) rmSync(plan.write.path, { force: true });
     if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true, recursive: true });
   }
@@ -425,6 +562,45 @@ export function testFiles(ws: Workspace, files: string[]): { known: LiveTest[]; 
     if (f) known.push({ file, level: f.level, count: f.count, cases: f.cases ?? [] }); else unknown.push(file);
   }
   return { known, unknown };
+}
+
+/** Each run's result of each case, kept to tell a test that changes its mind from one that changed. */
+const historyFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'test-history.jsonl');
+interface HistoryRow { file: string; report: string; at: number; hash: string; cases: Record<string, CaseStatus> }
+const readHistory = (ws: Pick<Workspace, 'root'>): HistoryRow[] => { try { return readFileSync(historyFile(ws), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as HistoryRow); } catch { return []; } };
+
+/** What a run of these test files said of each case, once per report, with the file's content as it ran. */
+export function recordRun(ws: Workspace, files: LiveTest[]): void {
+  const seen = new Set(readHistory(ws).map((r) => `${r.file}|${r.report}|${r.at}`)), rows: string[] = [];
+  for (const f of withStates(ws, files)) {
+    if (!f.state || f.state.stale || seen.has(`${f.file}|${f.state.report}|${f.state.at}`)) continue;
+    const i = f.file.indexOf(':'), abs = join(ws.checkouts[f.file.slice(0, i)] ?? '', f.file.slice(i + 1));
+    let hash = '';
+    try { hash = createHash('sha1').update(readFileSync(abs)).digest('hex').slice(0, 12); } catch { continue; }
+    rows.push(JSON.stringify({ file: f.file, report: f.state.report, at: f.state.at, hash, cases: Object.fromEntries(Object.entries(f.state.cases).map(([n, c]) => [n, c.status])) }));
+  }
+  if (!rows.length) return;
+  mkdirSync(stateDir(ws), { recursive: true });
+  appendFileSync(historyFile(ws), rows.join('\n') + '\n');
+  // ponytail: kept to the newest 5000 rows, rewritten when it doubles
+  const all = readHistory(ws);
+  if (all.length > 10_000) writeFileSync(historyFile(ws), all.slice(-5000).map((r) => JSON.stringify(r)).join('\n') + '\n');
+}
+
+/** The cases that change their mind: 2 changes of result or more in their last 6 runs of the same code (skips do not count). */
+export function unstableTests(ws: Pick<Workspace, 'root'>): Array<{ file: string; name: string; flips: number; statuses: CaseStatus[] }> {
+  const byFile = new Map<string, HistoryRow[]>();
+  for (const r of readHistory(ws)) (byFile.get(r.file) ?? byFile.set(r.file, []).get(r.file)!).push(r);
+  const out: Array<{ file: string; name: string; flips: number; statuses: CaseStatus[] }> = [];
+  for (const [file, rows] of byFile) {
+    const now = rows.at(-1)!.hash, same = rows.filter((r) => r.hash === now).sort((a, b) => a.at - b.at);
+    for (const name of new Set(same.flatMap((r) => Object.keys(r.cases)))) {
+      const statuses = same.map((r) => r.cases[name]).filter((x): x is CaseStatus => x === 'passed' || x === 'failed').slice(-6);
+      const flips = statuses.slice(1).filter((x, i) => x !== statuses[i]).length;
+      if (flips >= 2) out.push({ file, name, flips, statuses });
+    }
+  }
+  return out;
 }
 
 const ago = (ms: number) => { const m = Math.round(ms / 60_000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
@@ -459,6 +635,7 @@ export async function runTests(ws: Workspace, files: string[], line: (text: stri
   for (const plan of testPlan(ws, files)) {
     const errors = firstErrors();
     const code = await runPlan(plan, (l) => { errors.push(l); line(l); });
+    recordRun(ws, known.filter((t) => plan.files.includes(t.file)));
     if (code !== 0) ok = false;
     out.push(`${plan.name} with ${plan.tool}${plan.note ? ` (${plan.note})` : ''}: ${code === 0 ? 'it passed' : `it ended with ${code}`}`);
     out.push(...testLines(withStates(ws, known.filter((t) => plan.files.includes(t.file)))));

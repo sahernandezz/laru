@@ -90,7 +90,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('tests_run', {
-    description: "Runs some of a project's own tests (JUnit with Maven or Gradle, Vitest, Jest) as the person's «Ejecutar» does: with the project's tool, the JDK its build asks for (another one may not build it) and its dependencies installed without touching its lock. Files are the test files `context` lists (repo:path). Answers how each case went, the failing ones with why, or the run's first errors.",
+    description: "Runs some of a project's own tests in any language (JUnit with Maven or Gradle, Vitest, Jest, pytest, go test, dotnet test, RSpec, Minitest, PHPUnit, cargo test) as the person's «Ejecutar» does: with the project's tool, the JDK its build asks for (another one may not build it) and its dependencies installed without touching its lock. Files are the test files `context` lists (repo:path). Answers how each case went, the failing ones with why, or the run's first errors.",
     inputSchema: { files: z.array(z.string()).min(1).describe('repo:path of each test file') },
   }, async ({ files }) => {
     try { return text((await runTests(ws(), files)).text); } catch (e) { return text((e as Error).message); }
