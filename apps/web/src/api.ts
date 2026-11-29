@@ -6,6 +6,7 @@ import type { ReleaseNotes, DiffCoverage, PlanRowContrast, Counted, Pipeline, Au
 import type { Mounted, Fidelity, Applied, Scenario, ScenarioState, Shown, Address, Admission, Browse, Column, Connection, DestroyReport, DiskReport, EnvEvent, EnvSpec, PruneReport, EnvStatus, FaultRule, Filter, FlowSpec, kafka, Level, MockContract, MockOperation, MockSpec, mongo, rabbit, redis, RowUpdate, ServiceStatus, storage, Store, Table, TapRoute, TapRules, TrafficRecord, VarIssue, VarRow, WorkspacesDisk } from '@laru/runtime';
 import type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace } from '@laru/trace';
 import { tr } from './lib/i18n.ts';
+export type { ImageAudit, ImageScan } from '@laru/core';
 import { fromService } from './lib/service-es.ts';
 import { pendingOn } from './lib/pending.ts';
 type S3Entry = storage.S3Entry;

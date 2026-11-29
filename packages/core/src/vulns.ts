@@ -204,7 +204,7 @@ export function auditLines(a: Audit, only?: string): string[] {
 }
 
 /** A version written whole, not a range: what can be matched without a lockfile. */
-const exact = (eco: Ecosystem, v: string) => (eco === 'Maven' ? !!v && !v.includes('${') && !/[[\](),]/.test(v) : eco === 'Go' ? /^v\d+\.\d+\.\d+/.test(v) : /^v?\d+(\.\d+)+([-.+]?[\w.]+)?$/.test(v) && !/[<>=^~*|, ]/.test(v));
+export const exact = (eco: Ecosystem, v: string) => (eco === 'Maven' ? !!v && !v.includes('${') && !/[[\](),]/.test(v) : eco === 'Go' ? /^v\d+\.\d+\.\d+/.test(v) : /^v?\d+(\.\d+)+([-.+]?[\w.]+)?$/.test(v) && !/[<>=^~*|, ]/.test(v));
 
 const auditFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'vulnerabilities.json');
 /** The last audit of this workspace, or null when none was run. */
@@ -263,4 +263,38 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
   mkdirSync(stateDir(ws), { recursive: true });
   writeFileSync(auditFile(ws), JSON.stringify(audit));
   return audit;
+}
+
+/* --------------------------------------------------------------- images */
+
+/** A vulnerability Trivy found in an image: its id (a CVE, a GHSA), the package that has it and the version that fixes it. */
+export interface ImageVuln { id: string; pkg: string; version: string; severity: string; fixed?: string; title?: string }
+/** An image Laru built for an env, as Trivy read it: its tag and digest, its OS, its counts by severity and each vulnerability, the worst first. */
+export interface ImageScan { image: string; at: string; digest?: string; os?: string; counts: Record<string, number>; vulns: ImageVuln[]; error?: string }
+/** Each env's images by the service built into them (`svc:<name>`), as their last scan found them. */
+export interface ImageAudit { envs: Record<string, Record<string, ImageScan>> }
+
+export const imageAuditFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'images.json');
+/** The last image scans of this workspace, or null when none was run. */
+export function lastImageAudit(ws: Pick<Workspace, 'root'>): ImageAudit | null {
+  try { return JSON.parse(readFileSync(imageAuditFile(ws), 'utf8')) as ImageAudit; } catch { return null; }
+}
+
+const CRITICAL_SHOWN = 10;
+/** A service's images in lines, for the CLI and the agent: each one (the envs that build it) with its counts, then its critical vulnerabilities. */
+export function imageAuditLines(a: ImageAudit, svc: string): string[] {
+  const images = new Map<string, { envs: string[]; scan: ImageScan }>();
+  for (const [env, s] of Object.entries(a.envs)) {
+    const x = s[svc];
+    if (x) { const k = `${x.image} ${x.digest ?? ''}`; images.set(k, { envs: [...(images.get(k)?.envs ?? []), env], scan: x }); }
+  }
+  return [...images.values()].flatMap(({ envs, scan: x }) => {
+    const head = `- ${envs.join(', ')}: ${x.image}${x.digest || x.os ? ` (${[x.digest?.slice(0, 19), x.os].filter(Boolean).join(', ')})` : ''}, scanned ${x.at.slice(0, 16).replace('T', ' ')}`;
+    if (x.error) return [`${head}: could not be scanned: ${x.error}`];
+    const counts = SEVERITIES.filter((s) => x.counts[s]).map((s) => `${x.counts[s]} ${s.toLowerCase()}`);
+    const critical = x.vulns.filter((v) => v.severity === 'CRITICAL');
+    return [`${head}: ${counts.join(', ') || 'no known vulnerability'}`,
+      ...critical.slice(0, CRITICAL_SHOWN).map((v) => `  - ${v.id} CRITICAL in ${v.pkg} ${v.version}${v.fixed ? `, fixed in ${v.fixed}` : ', no fix yet'}`),
+      ...(critical.length > CRITICAL_SHOWN ? [`  - … ${critical.length - CRITICAL_SHOWN} more critical`] : [])];
+  });
 }

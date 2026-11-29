@@ -51,6 +51,8 @@ export { newPiece, movePiece, renamePiece, deletePiece } from './knowledge/ops.t
 export { deriveDeployment, deriveDiagram, derivedList, protocolOf, relationsOf, type DerivedInfo, type EnvMembers } from './knowledge/derive.ts';
 export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource } from './terraform.ts';
 export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
+export { imageAuditFile, imageAuditLines, lastImageAudit, type ImageAudit, type ImageScan, type ImageVuln } from './vulns.ts';
+export { imagePurl, purl, sbom, type Sbom, type SbomComponent } from './sbom.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';

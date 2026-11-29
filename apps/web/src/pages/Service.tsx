@@ -2,9 +2,9 @@
  * What sits under the system map: every component in one table, or one component's sheet. A sheet puts together what
  * the code says (extracted), what someone wrote (declared) and what the flows saw on their last run (observed).
  */
-import { Braces, Database, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Braces, Database, Download, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type Audit, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
+import { api, useApi, type ImageAudit, type ImageScan, type Audit, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
@@ -18,6 +18,8 @@ import { failedOn, flowDot, Spark, walkers } from './Flows.tsx';
 import { LEVEL_WORD } from './Sheets.tsx';
 import { tr } from '../lib/i18n.ts';
 import { TechIcon } from '../components/TechIcon.tsx';
+import { download } from '../components/Viewer.tsx';
+import { fromService } from '../lib/service-es.ts';
 import { libInfo, managedName, registryOf } from '../lib/libs.ts';
 import { Ring, RunBox, TestLevels, TestsSummary, useTestRuns, type LiveTest } from '../components/TestList.tsx';
 import { knownPurpose, readValue } from '../lib/vars.ts';
@@ -412,7 +414,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
     <section className="panel" aria-labelledby="libs-h">
       <header><h3 id="libs-h">{tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}
         {libs.length > 0 && <> · <span className="faint">{running ? tr('Revisando sus vulnerabilidades con OSV…') : last ? tr('Vulnerabilidades revisadas {ago} con OSV', { ago: ago(last.at) }) : tr('Vulnerabilidades sin revisar')}</span>{' '}
-          <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton></>}</div></header>
+          <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton></>}
+        {' '}<ActionButton sm icon={Download} title={tr('CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base')} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${id.replace(/^svc:/, '')}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton></div></header>
       {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{error}</div>}
       {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
       <Lead>{tr('Las librerías que declara su build (pom.xml, Gradle, package.json, requirements o pyproject, go.mod, .csproj, Gemfile, composer.json, Cargo.toml), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
@@ -448,7 +451,55 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
             <tbody>{transitive.map((p) => <tr key={`${p.name}@${p.version}`}><td className="two mono">{p.name}</td><td className="two mono">{p.version}</td><td className="two"><VulnCell p={p} /></td></tr>)}</tbody></table></div>
         </section>
       )}
+      <ServiceImages id={id} />
     </section>
+  );
+}
+
+/**
+ * The images Laru built for it, as Trivy read them: the system of its base image and what is installed in it, each env's
+ * with its digest, its counts by severity and its critical and high ones. A scan is asked for here: Trivy downloads its
+ * public database the first time, and the image never leaves this machine.
+ */
+function ServiceImages({ id }: { id: string }) {
+  const a = useApi<{ last: ImageAudit | null; running: boolean; error?: string }>('/api/images');
+  const { running, last, error } = a.data ?? { running: false, last: null };
+  useEffect(() => { if (!running) return; const t = setTimeout(a.reload, 2000); return () => clearTimeout(t); }, [running, a.data, a.reload]);
+  const scans = Object.entries(last?.envs ?? {}).flatMap(([env, s]) => (s[id] ? [{ env, x: s[id] }] : []));
+  return (
+    <section className="link-group" aria-label={tr('Su imagen')}>
+      <h4>{tr('Su imagen')}{' '}<span className="faint">{running ? tr('Revisándola con Trivy…') : scans.length ? plural(scans.length, tr('entorno'), tr('entornos')) : tr('sin revisar')}</span></h4>
+      <p className="group-why">{tr('Lo que trae la imagen que Laru construye para sus entornos: el sistema de su imagen base y lo instalado en ella, revisado con Trivy. Trivy descarga su base pública; la imagen no sale de esta máquina.')}</p>
+      <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/images', { method: 'POST', body: { service: id } }).then(a.reload)}>{scans.length ? tr('Revisar de nuevo la imagen') : tr('Revisar la imagen')}</ActionButton>
+      {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{fromService(error)}</div>}
+      {scans.length > 0 && <div className="scroll-x"><table className="t lib-t">
+        <thead><tr><th>{tr('Entorno')}</th><th>{tr('Imagen')}</th><th>{tr('Vulnerabilidades')}</th></tr></thead>
+        <tbody>{scans.map(({ env, x }) => (
+          <tr key={env}>
+            <td className="two">{env}<span className="sub">{tr('revisada {ago}', { ago: ago(x.at) })}</span></td>
+            <td className="two"><span className="mono">{x.image}</span><span className="sub mono" title={x.digest}>{[x.digest?.slice(0, 19), x.os].filter(Boolean).join(' · ')}</span></td>
+            <td className="two">{x.error ? <span className="faint">{tr('No se pudo revisar:')}{' '}{fromService(x.error)}</span> : <ImageVulnCell x={x} />}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>}
+    </section>
+  );
+}
+
+const SEVERITY_COUNT: Array<[string, string, string]> = [['CRITICAL', tr('crítica'), tr('críticas')], ['HIGH', tr('alta'), tr('altas')], ['MEDIUM', tr('media'), tr('medias')], ['LOW', tr('baja@@gravedad'), tr('bajas@@gravedad')], ['UNKNOWN', tr('sin gravedad'), tr('sin gravedad')]];
+/** An image's vulnerabilities by severity, and its critical and high ones by id (to OSV's page) with the package that has each. */
+function ImageVulnCell({ x }: { x: ImageScan }) {
+  if (!x.vulns.length) return <span className="faint">{tr('Ninguna conocida')}</span>;
+  const grave = x.vulns.filter((v) => v.severity === 'CRITICAL' || v.severity === 'HIGH');
+  return (
+    <>
+      <span>{SEVERITY_COUNT.filter(([s]) => x.counts[s]).map(([s, one, many]) => plural(x.counts[s], one, many)).join(' · ')}</span>
+      {grave.length > 0 && (
+        <details><summary className="sub">{tr('Las críticas y altas ({n})', { n: grave.length })}</summary>
+          <span className="chips-inline">{grave.map((v) => <a key={`${v.id} ${v.pkg} ${v.version}`} className="chip err" href={`https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`} target="_blank" rel="noreferrer" title={`${v.title ?? v.id}\n${v.pkg} ${v.version}${v.fixed ? ` → ${v.fixed}` : ''}`}>{v.id} · {v.pkg}</a>)}</span>
+        </details>
+      )}
+    </>
   );
 }
 

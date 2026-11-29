@@ -10,6 +10,8 @@ import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvid
   sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
   rebuildText, setVar, status, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
+import { imageAuditLines } from '@laru/core';
+import { auditImages } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
 type Opts = Record<string, string | boolean | undefined>;
@@ -954,6 +956,14 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       if (args[0] === 'key' && args[1] === 'import') { const k = await importKey(w, await readValue()); io.log(`key stored in ${k.store}`); return 0; }
       if (args[0] === 'key') { const k = await vaultKey(w); io.log(k ? `key in ${k.store}${k.warning ? ' (a plain file: prefer the keychain)' : ''}` : 'no key yet: the first secret creates one'); return 0; }
       io.err('usage: laru vault key [export | import]  (import reads the key from stdin)'); return 2;
+    }
+    case 'images': {
+      if (args[0] !== 'audit') { io.err('usage: laru images audit [env] [--service svc:x]   the known vulnerabilities of the images Laru built for the envs'); return 2; }
+      const service = typeof o.service === 'string' ? `svc:${o.service.replace(/^svc:/, '')}` : undefined;
+      const w = ws(), a = await auditImages(w, { env: args[1], service });
+      const scanned = Object.entries(a.envs).filter(([e]) => !args[1] || e === args[1]).flatMap(([, s]) => Object.entries(s)).filter(([svc]) => !service || svc === service);
+      for (const svc of [...new Set(scanned.map(([svc]) => svc))].sort()) { io.log(svc); for (const l of imageAuditLines(a, svc)) io.log(l); }
+      return scanned.some(([, x]) => x.error || x.counts.CRITICAL) ? 1 : 0;
     }
     case 'where': {
       const w = ws();

@@ -37,6 +37,12 @@ test('the graph as the agent reads it', async (t) => {
     assert.match(table, /## Flows that go through it \(their last run\) \(1\)\n- flow:devolver/);
   });
 
+  await t.test('a service says what Trivy last found in the image Laru built for it, its critical ones by name', () => {
+    const scan = { image: 'ks-comercio/billing-api:k1', at: '2026-11-29T10:00:00.000Z', digest: 'sha256:4f1b2c3d', os: 'alpine 3.20', counts: { CRITICAL: 1, LOW: 3 }, vulns: [{ id: 'CVE-2026-1002', pkg: 'zlib', version: '1.3.1-r0', severity: 'CRITICAL', fixed: '1.3.1-r1' }] };
+    writeFileSync(join(st, 'images.json'), JSON.stringify({ envs: { local: { 'svc:billing-api': scan } } }));
+    assert.match(context(g, ws, 'svc:billing-api', 8000), /## Known vulnerabilities of its image \(Trivy, by env\) \(2\)\n- local: ks-comercio\/billing-api:k1 \(sha256:4f1b2c3d, alpine 3\.20\), scanned 2026-11-29 10:00: 1 critical, 3 low\n  - CVE-2026-1002 CRITICAL in zlib 1\.3\.1-r0, fixed in 1\.3\.1-r1/);
+  });
+
   await t.test('a question in Spanish, with the kind and the verb it names, finds the table and its writers first', () => {
     const out = ask(g, '¿Quién escribe la tabla de refunds?');
     const first = out.split('\n## ')[1];

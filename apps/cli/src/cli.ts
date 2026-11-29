@@ -9,6 +9,9 @@ import {
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
 import { runtimeCommand } from './env-cli.ts';
+import { sbom } from '@laru/core';
+import { writeFileSync } from 'node:fs';
+import { VERSION } from './version.ts';
 
 const HELP = `laru — a workspace around your application's repositories
 
@@ -63,6 +66,8 @@ const HELP = `laru — a workspace around your application's repositories
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
+  laru images audit [env] [--service svc:x]   the known vulnerabilities of the images Laru built for the envs (every env without one), by Trivy in a container of Laru's: its public database comes in, nothing of the image goes out; exits 1 when one has a critical one or could not be scanned
+  laru sbom <svc:x|repo:x> [--out file]   the SBOM of a service or a project in CycloneDX 1.5 JSON: its libraries at the version their lockfile resolved, in every language, and its base image
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
@@ -113,6 +118,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
       kind: { type: 'string' }, q: { type: 'string' }, part: { type: 'string' }, to: { type: 'string' }, as: { type: 'string' }, code: { type: 'string' }, within: { type: 'string' }, join: { type: 'string' }, share: { type: 'string' }, ignore: { type: 'string' },
       for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
+      out: { type: 'string' },
     },
   });
   const rootOf = () => resolveRoot({ dir: o.workspace ? String(o.workspace) : undefined, ws: o.ws as string | undefined, env: envOf('WORKSPACE'), cwd });
@@ -192,6 +198,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         io.log(`OSV, as of ${Object.entries(a.db).map(([e, d]) => `${e} ${d.slice(0, 10)}`).join(', ') || 'nothing to check'}`);
         for (const l of auditLines(a)) io.log(l);
         return Object.values(a.services).some((x) => x.packages.length) ? 1 : 0;
+      }
+      case 'sbom': {
+        if (!args[0]) { io.err('usage: laru sbom <svc:x|repo:x> [--out file]   the CycloneDX 1.5 SBOM of a service or a project'); return 2; }
+        const w = ws(), bom = sbom(w, loadGraph(w), args[0], { tool: VERSION }), text = JSON.stringify(bom, null, 2);
+        if (typeof o.out !== 'string') { io.log(text); return 0; }
+        writeFileSync(resolve(cwd, o.out), `${text}\n`);
+        io.log(`${o.out}: CycloneDX 1.5 of ${args[0]}, ${bom.components.length} components`);
+        return 0;
       }
       case 'tests': {
         if (args[0] === 'diff-coverage') {
