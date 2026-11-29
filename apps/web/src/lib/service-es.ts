@@ -302,6 +302,10 @@ export const SERVICE_ES: Record<string, string> = {
   '{0}: expected {"key", "values"}': '{0}: se esperaba {"key", "values"}',
   '{0}: its setup failed\n{1}': '{0}: falló su preparación\n{1}',
   '{0}:{1} and {2}:{3} both publish host port {4}; they could not run side by side either': '{0}:{1} y {2}:{3} publican los dos el puerto {4} del host: tampoco podrían correr a la vez',
+  '--rows is a whole number from 1 to 10000, not {0}': '--rows es un número entero de 1 a 10000, no {0}',
+  '{0} is neither in the map nor in the documentation': '{0} no está ni en el mapa ni en la documentación',
+  '{0} holds no table Laru knows: the map finds none in it and no data model under it names one': '{0} no guarda ninguna tabla que Laru conozca: el mapa no encuentra ninguna en él y ningún modelo de datos suyo nombra una',
+  'no CREATE TABLE in the repos for {0}: Laru makes data from the DDL it reads (migrations and .sql files)': 'No hay ningún CREATE TABLE en los repos para {0}: Laru hace los datos desde el DDL que lee (migraciones y ficheros .sql)',
 };
 
 const BLANK = /\{(\d+)\}/g;

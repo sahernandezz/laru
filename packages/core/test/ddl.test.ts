@@ -31,3 +31,34 @@ CREATE TABLE IF NOT EXISTS shop.customers (
   assert.deepEqual(ddl.get('shop.orders')!.refs, [{ column: 'customer_id', table: 'shop.customers' }]);
   assert.deepEqual(ddl.get('shop.customers')!.columns, ['id UUID PK', 'name VARCHAR(80)']);
 });
+
+test('the keys a migration adds after its CREATE TABLE, quoted names, table options and the values a CHECK allows', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'ks-ddl-'));
+  mkdirSync(join(repo, 'prisma', 'migrations', '20240105120000_init'), { recursive: true });
+  writeFileSync(join(repo, 'prisma', 'migrations', '20240105120000_init', 'migration.sql'), `
+CREATE TABLE "Customer" (
+    "id" SERIAL NOT NULL,
+    "email" TEXT NOT NULL,
+
+    CONSTRAINT "Customer_pkey" PRIMARY KEY ("id")
+);
+CREATE TABLE "Refund" (
+    "id" SERIAL NOT NULL,
+    "customerId" INTEGER NOT NULL,
+    "status" TEXT NOT NULL CHECK ("status" IN ('pending', 'paid')),
+    CONSTRAINT "Refund_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "Customer_email_key" ON "Customer"("email");
+ALTER TABLE "Refund" ADD CONSTRAINT "Refund_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT;`);
+  writeFileSync(join(repo, 'V2__lines.sql'), `CREATE TABLE Shop.Lines (
+  refund_id INT NOT NULL,
+  sku VARCHAR(20) NOT NULL,
+  PRIMARY KEY (refund_id, sku)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+ALTER TABLE Shop.Lines ADD COLUMN qty INT NOT NULL DEFAULT 1, ADD CONSTRAINT fk_refund FOREIGN KEY (refund_id) REFERENCES "Refund" (id);`);
+  const ddl = readDdl({ checkouts: { shop: repo } } as never);
+  assert.deepEqual([...ddl.keys()].sort(), ['customer', 'refund', 'shop.lines'], 'keyed as the map names them: unquoted, lowercased');
+  assert.deepEqual(ddl.get('customer'), { columns: ['id SERIAL PK', 'email TEXT'], refs: [], unique: [['id'], ['email']], quoted: 'Customer' });
+  assert.deepEqual(ddl.get('refund'), { columns: ['id SERIAL PK', 'customerId INTEGER FK', 'status TEXT'], refs: [{ column: 'customerId', table: 'customer' }], unique: [['id']], values: { status: ['pending', 'paid'] }, quoted: 'Refund' });
+  assert.deepEqual(ddl.get('shop.lines'), { columns: ['refund_id INT PK', 'sku VARCHAR(20) PK', 'qty INT'], refs: [{ column: 'refund_id', table: 'refund' }], unique: [['refund_id', 'sku']] });
+});
