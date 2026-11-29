@@ -140,7 +140,7 @@ flujo y verifica que la documentación sigue diciendo lo que el código hace:
 
 Antes de tocar el código, tú y tu agente ven qué hay. Laru lee cada proyecto en su lenguaje (Java con Spring o Quarkus, Node, Python con FastAPI, Flask o Django, Go, .NET, Ruby on Rails, PHP con Laravel o Symfony, Rust, Angular, React y más)
 y construye el mapa:
-- servicios y endpoints;
+- servicios y endpoints, con los prefijos de sus routers y grupos aunque se monten en otro fichero;
 - llamadas HTTP y eventos;
 - almacenes y externos.
 
@@ -248,6 +248,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
 - **Vulnerabilidades de las librerías:**
   - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.
   - Se revisan en npm, Maven, PyPI, Go, NuGet, RubyGems, Packagist y crates.io; con lockfile entran también las dependencias de las dependencias.
+  - Maven y Gradle no tienen lockfile: «Resolver su árbol y revisar» (o `laru deps audit --resolve`) le pide a su propia herramienta el árbol entero, que se guarda en el estado de Laru y vale hasta que cambia su build.
   - Laru descarga la base pública de OSV y la cruza en tu máquina (`laru deps audit` también lo hace).
 
 El agente lee todo esto en su `context`.

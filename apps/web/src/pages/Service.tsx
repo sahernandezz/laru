@@ -404,6 +404,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
   const vulnsOf = (name: string) => mine?.packages.find((p) => p.direct && p.name === name);
   const transitive = mine?.packages.filter((p) => !p.direct) ?? [];
   const dev = (f: Fact) => /^(test|dev|provided)$/i.test(String(g.nodes.get(f.o)?.attrs?.scope ?? ''));
+  // a Maven or Gradle build has no lockfile: its own tool resolves its whole tree, on demand
+  const jvm = libs.some((f) => g.nodes.get(f.o)?.kind === 'maven'), failed = mine?.treeFailed;
   const parts: Array<[string, string, Fact[]]> = [
     [tr('Con las que corre'), tr('Van dentro de la aplicación: sin ellas no arranca o no hace su trabajo.'), libs.filter((f) => !dev(f))],
     [tr('Solo para pruebas y build'), tr('Las usan sus pruebas o su compilación; no viajan con la aplicación.'), libs.filter(dev)],
@@ -412,8 +414,11 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
     <section className="panel" aria-labelledby="libs-h">
       <header><h3 id="libs-h">{tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}
         {libs.length > 0 && <> · <span className="faint">{running ? tr('Revisando sus vulnerabilidades con OSV…') : last ? tr('Vulnerabilidades revisadas {ago} con OSV', { ago: ago(last.at) }) : tr('Vulnerabilidades sin revisar')}</span>{' '}
-          <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton></>}</div></header>
+          <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton>
+          {jvm && <>{' '}<ActionButton sm icon={GitBranch} disabled={running} title={tr('Su propio Maven o Gradle resuelve aquí el árbol entero de sus dependencias, y se revisan también las que traen sus librerías.')} run={() => api('/api/vulnerabilities', { method: 'POST', body: { resolve: [id] } }).then(audit.reload)}>{tr('Resolver su árbol y revisar')}</ActionButton></>}</>}</div></header>
       {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{error}</div>}
+      {failed && <div className="notice warn">{tr('{tool} no pudo resolver su árbol de dependencias (terminó con {code}):', { tool: failed.tool === 'gradle' ? 'Gradle' : 'Maven', code: String(failed.code) })}{' '}<span className="mono">{failed.said ?? ''}</span></div>}
+      {mine?.tree && <p className="api-note">{tr('Sus versiones salen del árbol que resolvió su build {ago}; si su build cambia, deja de valer hasta que lo resuelvas otra vez.', { ago: ago(mine.tree) })}</p>}
       {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
       <Lead>{tr('Las librerías que declara su build (pom.xml, Gradle, package.json, requirements o pyproject, go.mod, .csproj, Gemfile, composer.json, Cargo.toml), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
       {!libs.length ? <div className="empty"><Missing how={tr('Laru las lee de los manifiestos de Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust; un build de otro tipo no las muestra aquí.')}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , fs]) => fs.length).map(([label, why, fs]) => (
@@ -443,7 +448,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
       {transitive.length > 0 && (
         <section className="link-group" aria-label={tr('Vulnerables entre las dependencias de sus dependencias')}>
           <h4>{tr('Vulnerables entre las dependencias de sus dependencias')} <span className="faint">{transitive.length}</span></h4>
-          <p className="group-why">{tr('No las declara su build: las trae otra librería, según su lockfile. Se arreglan subiendo la que las trae.')}</p>
+          <p className="group-why">{tr('No las declara su build: las trae otra librería, según su lockfile o el árbol que resolvió su build. Se arreglan subiendo la que las trae.')}</p>
           <div className="scroll-x"><table className="t lib-t"><thead><tr><th>{tr('Librería')}</th><th>{tr('Versión')}</th><th>{tr('Vulnerabilidades')}</th></tr></thead>
             <tbody>{transitive.map((p) => <tr key={`${p.name}@${p.version}`}><td className="two mono">{p.name}</td><td className="two mono">{p.version}</td><td className="two"><VulnCell p={p} /></td></tr>)}</tbody></table></div>
         </section>

@@ -63,6 +63,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
+  laru deps audit --resolve            first has each Maven and Gradle service's own tool resolve its whole tree (into Laru's state), so what its libraries bring is checked too
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
@@ -187,8 +188,8 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         return 0;
       }
       case 'deps': {
-        if (args[0] !== 'audit') { io.err('usage: laru deps audit   the known vulnerabilities of every service\'s libraries'); return 2; }
-        const w = ws(), a = await auditWorkspace(w, loadGraph(w));
+        if (args[0] !== 'audit') { io.err('usage: laru deps audit [--resolve]   the known vulnerabilities of every service\'s libraries'); return 2; }
+        const w = ws(), a = await auditWorkspace(w, loadGraph(w), o.resolve ? { resolve: true } : {});
         io.log(`OSV, as of ${Object.entries(a.db).map(([e, d]) => `${e} ${d.slice(0, 10)}`).join(', ') || 'nothing to check'}`);
         for (const l of auditLines(a)) io.log(l);
         return Object.values(a.services).some((x) => x.packages.length) ? 1 : 0;

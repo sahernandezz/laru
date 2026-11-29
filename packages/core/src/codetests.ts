@@ -245,8 +245,8 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
  */
 export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo';
-  /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`) */
-  parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
+  /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`), or kept as it is (`text`) */
+  parse?: { kind: 'go-json' | 'cargo' | 'text'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
 
 /** The JDK a JVM project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters). */
 function javaEnv(project: string): Pick<TestPlan, 'env' | 'note'> {
@@ -363,6 +363,21 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
     if (deps.jest) return { ...base, tool: 'jest', steps: [...install, { cmd: 'npx', args: ['jest', '--ci', '--json', `--outputFile=${report}.json`, ...rels] }], reports };
     throw new Error(`${base.name} uses neither Vitest nor Jest: Laru cannot run its tests yet`);
   });
+}
+
+/**
+ * How to resolve a JVM build's whole dependency tree with its own tool, into `to` (Laru's state, out of the code): Maven's
+ * dependency:list, Gradle's dependencies of its runtime classpath (what it prints). Null when the folder is neither.
+ */
+export function treePlan(repo: string, checkout: string, project: string, to: string): TestPlan | null {
+  const base = { project, name: `${repo}:${posix(relative(checkout, project)) || '.'}`, files: [] as string[], ...javaEnv(project) };
+  if (existsSync(join(project, 'pom.xml'))) {
+    const wrapper = upward(project, checkout, 'mvnw'), args = ['-B', '-q', 'dependency:list', `-DoutputFile=${to}`];
+    return { ...base, tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] };
+  }
+  if (!['build.gradle', 'build.gradle.kts'].some((f) => existsSync(join(project, f)))) return null;
+  const wrapper = upward(project, checkout, 'gradlew'), args = ['-q', 'dependencies', '--configuration', 'runtimeClasspath'];
+  return { ...base, tool: 'gradle', parse: { kind: 'text', to }, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] };
 }
 
 /** Where Laru keeps the coverage report of a build whose tests it ran with coverage, when its tool does not leave it in the build's own folder: beside its test reports, out of its code. */
@@ -548,7 +563,7 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
     return 0;
   } finally {
     // what a tool with no report of its own printed, as one: also when its tests failed
-    if (plan.parse) { try { writeFileSync(plan.parse.to, junitXml(plan.parse.kind === 'go-json' ? goJsonCases(printed) : cargoCases(printed))); } catch { /* no report: its cases keep no state */ } }
+    if (plan.parse) { try { writeFileSync(plan.parse.to, plan.parse.kind === 'text' ? `${printed.join('\n')}\n` : junitXml(plan.parse.kind === 'go-json' ? goJsonCases(printed) : cargoCases(printed))); } catch { /* no report: its cases keep no state */ } }
     if (plan.write) rmSync(plan.write.path, { force: true });
     if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true, recursive: true });
   }
