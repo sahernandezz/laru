@@ -7,6 +7,9 @@ export interface Param { in: 'path' | 'query' | 'header' | 'cookie' | 'form' | '
 /** The package ecosystem a library comes from: Maven (and Gradle), npm, PyPI, Go modules, NuGet, RubyGems, Packagist, crates.io. */
 export type Ecosystem = 'maven' | 'npm' | 'pypi' | 'go' | 'nuget' | 'rubygems' | 'packagist' | 'cargo';
 
+/** The tool a migration is written for, which says how it is named and in what order it plays. */
+export type MigrationTool = 'flyway' | 'liquibase' | 'alembic' | 'django' | 'rails' | 'ef-core' | 'prisma' | 'golang-migrate' | 'goose' | 'dbmate' | 'laravel' | 'doctrine' | 'diesel' | 'sqlx' | 'knex' | 'sequelize' | 'typeorm';
+
 export type Finding =
   /** `stack`: what a front is made with (react, angular, expo, flutter, android…); `platform`: where a mobile front runs */
   | { kind: 'service-root'; tech: Tech; name?: string; line?: number; stack?: string; platform?: 'ios' | 'android' | 'cross'; /** a Dockerfile's: the image it builds from */ base?: string }
@@ -29,6 +32,11 @@ export type Finding =
   | { kind: 'tests'; count: number; level: 'unit' | 'integration' | 'e2e'; cases?: Array<{ name: string; line: number; title?: string }>; title?: string }
   | { kind: 'compose-service'; name: string; image?: string; build?: string; ports: Array<{ host?: number; container: number }>; env: string[]; values?: Record<string, string>; dependsOn: string[]; line: number }
   | { kind: 'proxy'; prefix: string; target: string; line: number }
-  | { kind: 'constant'; name: string; value: string; line: number };
+  | { kind: 'constant'; name: string; value: string; line: number }
+  /**
+   * A database migration: its tool, its version (none for a repeatable one, played after the versioned) and its name;
+   * `after`: the revision it follows, for a tool that chains them (Alembic); the tables it creates or alters, where read
+   */
+  | { kind: 'migration'; tool: MigrationTool; version: string; name: string; line: number; after?: string; creates?: string[]; alters?: string[] };
 
 export type FindingOf<K extends Finding['kind']> = Extract<Finding, { kind: K }>;

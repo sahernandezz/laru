@@ -9,9 +9,10 @@ import { detectProperties, detectYamlConfig } from './config.ts';
 import { detectCSharp, detectGo, detectPhp, detectPython, detectRuby, detectRust } from './langs.ts';
 import { detectCsTests, detectGoTests, detectKtTests, detectPhpTests, detectPyTests, detectRbTests, detectRsTests } from './tests.ts';
 import { detectCargo, detectComposer, detectCsproj, detectGemfile, detectGoMod, detectPyproject, detectRequirements, gradleDeps } from './manifests.ts';
+import { detectMigration, MIGRATION_PATH } from './migrations.ts';
 import { detectCompose, detectDockerfile, detectEnvFile, detectGradle, detectNginx, detectOpenApi, detectPackageJson, detectPom, detectPrisma, detectProxyConf, detectPubspec, detectSql, detectXcode } from './files.ts';
 
-export type { Ecosystem, Finding, FindingOf, Param, Tech } from './types.ts';
+export type { Ecosystem, Finding, FindingOf, MigrationTool, Param, Tech } from './types.ts';
 export { envName, normalizePath } from './text.ts';
 
 /** Bump when a detector changes what it emits: cached findings from an older version are re-read. */
@@ -58,6 +59,7 @@ const RULES: Array<[RegExp, Detector]> = [
   [/(^|\/)(\.env\.(example|sample|template|dist)|example\.env|[\w-]+\.env\.example)$/, (_p, s) => detectEnvFile(s)],
   [/(^|\/)(openapi|swagger)[\w.-]*\.(ya?ml|json)$/i, detectOpenApi],
   [/\.prisma$/, (_p, s) => detectPrisma(s)],
+  [MIGRATION_PATH, detectMigration],
 ];
 
 export function isRelevant(path: string): boolean {

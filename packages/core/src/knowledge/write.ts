@@ -18,6 +18,7 @@ import { isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './
 import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
+import { unmigrated } from '../migrations.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
@@ -338,6 +339,8 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   }
   // Every project, service, store and external system of the map has its piece, with the map's id.
   if (g) for (const n of undocumented(g, k)) out.push({ level: 'warning', at: 'id', key: 'undocumented', message: `in the map and not documented: write it with knowledge_write, type ${n.type}, id ${n.id}`, params: { type: n.type }, path: n.id, id: n.id, block: 'contrast' });
+  // A data model against the migrations that make the schema: an entity whose table none of them creates.
+  if (g) for (const u of unmigrated(g, k)) out.push({ level: 'warning', at: 'fields.entities', key: 'entity-no-migration', message: `${u.entity}: no migration creates its table ${u.table}`, params: { entity: u.entity, table: u.table }, path: u.piece.path, id: u.piece.id, block: 'contrast' });
   // A test plan against what proves it: a level it asks for that nothing proves, a coverage under its minimum.
   for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of testPlanContrast(ws, k, g, tp)) {
     for (const l of r.unknown ? [] : r.missing) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-level-missing', message: `${r.target}: the plan asks for ${l} tests and ${l === 'e2e' ? 'no flow proves it' : 'its code has none'}`, params: { target: r.target, level: l }, path: tp.path, id: tp.id, block: 'contrast' });
