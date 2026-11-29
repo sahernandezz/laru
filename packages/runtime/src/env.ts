@@ -10,7 +10,7 @@ import { stateDir, WorkspaceError, type Graph, type Workspace } from '@laru/core
 import { maskerOf, PROVIDER_HOSTS, readLearned, readMaskFile, type Masker } from '@laru/trace';
 import type { EnvSpec } from './types.ts';
 
-export const ENV_KEYS = new Set(['from', 'join', 'url', 'share', 'extends', 'refs', 'persistent', 'services', 'hybrid', 'cache', 'resources', 'health', 'seed', 'mocks', 'faults', 'intercept', 'overlay', 'hosts', 'egress']);
+export const ENV_KEYS = new Set(['from', 'join', 'url', 'share', 'extends', 'refs', 'persistent', 'services', 'hybrid', 'cache', 'resources', 'health', 'seed', 'mocks', 'faults', 'intercept', 'overlay', 'hosts', 'egress', 'otel']);
 /** Env names, everywhere one is written: `envs/<env>.yaml`, the vault's `env.<env>` level. */
 export const ENV_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -107,6 +107,11 @@ export function specFrom(ws: Workspace, env: string, raw: Record<string, any>, s
     resources: raw.resources ?? {}, health: raw.health ?? {}, seed: raw.seed ?? {}, mocks: raw.mocks ?? {}, faults: raw.faults ?? {},
     intercept: { exclude: raw.intercept?.exclude ?? [], ports: raw.intercept?.ports ?? {} }, overlay: raw.overlay ?? {}, hosts: list('hosts'),
   };
+  // OpenTelemetry: Laru adds a collector and points every service at it; instrumenting the code is the project's choice
+  if (raw.otel !== undefined) {
+    if (typeof raw.otel !== 'boolean') throw new WorkspaceError('`true` or `false`', at('otel'));
+    if (raw.otel) spec.otel = true;
+  }
   if (raw.egress !== undefined) {
     if (raw.egress !== 'open' && raw.egress !== 'closed') throw new WorkspaceError('`open` or `closed`', at('egress'));
     if (raw.egress === 'closed') {
@@ -188,6 +193,8 @@ export function jointSpec(joint: EnvSpec, keys: string[], members: Array<{ repo:
     mocks: Object.assign({}, ...all('mocks')), faults: Object.assign({}, ...all('faults')),
     intercept: { exclude: members.flatMap((m) => m.spec.intercept.exclude), ports: Object.assign({}, ...members.map((m) => m.spec.intercept.ports)) },
     overlay: { services: Object.assign({}, ...members.map((m) => m.spec.overlay.services ?? {})), volumes: Object.assign({}, ...members.map((m) => Object.fromEntries(Object.entries(m.spec.overlay.volumes ?? {}).map(([v, d]) => [`${m.repo}-${v}`, d])))) },
+    // one collector for the whole env when any of its projects asks for it
+    ...(joint.otel || members.some((m) => m.spec.otel) ? { otel: true } : {}),
   };
   for (const k of keys) if (!['join', 'share', 'extends', 'refs', 'persistent', 'from'].includes(k)) out = { ...out, [k]: merge(out[k as keyof EnvSpec], joint[k as keyof EnvSpec]) };
   // A member's mock of a service another member runs: in the joint env it talks to the real one.
@@ -302,6 +309,7 @@ export function forgetValues(ws: Workspace, env: string, run?: string, o: { runs
   if (run) return void rmSync(join(runs, run, 'tap'), { recursive: true, force: true });
   for (const f of ['mask.json', 'mask.txt', 'learned.json']) rmSync(join(envDir(ws, env), 'tap', f), { force: true }); // mask.txt: left by older versions
   rmSync(join(envDir(ws, env), 'tap', 'mail'), { recursive: true, force: true }); // a mailbox is the env's, not a run's: it goes with it
+  rmSync(join(envDir(ws, env), 'tap', 'otel'), { recursive: true, force: true }); // the collector's spans, unmasked: what a run needed of them is in its evidence
   // the instances of the env keep their own masks while they run: only a sweep of leftovers asks for them to go
   if (o.runs && existsSync(runs)) for (const r of readdirSync(runs)) rmSync(join(runs, r, 'tap'), { recursive: true, force: true });
 }

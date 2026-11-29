@@ -1,0 +1,198 @@
+{
+ "v": 1,
+ "run": "0",
+ "flow": "devolver-pedido",
+ "test": "devolver un pedido",
+ "env": "local",
+ "t0": 1800000000000,
+ "durationMs": 1500,
+ "status": "passed",
+ "story": true,
+ "stepsTotal": 2,
+ "participants": [
+  {
+   "id": "browser",
+   "name": "Navegador",
+   "type": "browser",
+   "kind": "chromium"
+  },
+  {
+   "id": "shop-api",
+   "name": "shop-api",
+   "type": "service",
+   "node": "svc:shop-api",
+   "kind": "spring"
+  },
+  {
+   "id": "payments",
+   "name": "payments",
+   "type": "service",
+   "node": "svc:payments"
+  },
+  {
+   "id": "postgres",
+   "name": "postgres",
+   "type": "datastore",
+   "node": "ds:postgres"
+  },
+  {
+   "id": "stripe",
+   "name": "stripe",
+   "type": "external",
+   "node": "ext:stripe"
+  }
+ ],
+ "steps": [
+  {
+   "n": 1,
+   "title": "Pedir la devolución",
+   "t0": 90,
+   "t1": 290,
+   "status": "passed"
+  },
+  {
+   "n": 2,
+   "title": "Ver la devolución",
+   "t0": 290,
+   "t1": 1400,
+   "status": "passed"
+  }
+ ],
+ "exchanges": [
+  {
+   "id": "a1",
+   "kind": "http",
+   "from": "browser",
+   "to": "shop-api",
+   "t0": 50,
+   "label": "GET /main.js",
+   "ok": true,
+   "origin": "observed",
+   "method": "GET",
+   "path": "/main.js",
+   "t1": 60,
+   "status": 200,
+   "asset": 12
+  },
+  {
+   "id": "r1",
+   "kind": "http",
+   "from": "browser",
+   "to": "shop-api",
+   "t0": 100,
+   "label": "POST /refunds",
+   "ok": true,
+   "origin": "observed",
+   "method": "POST",
+   "path": "/refunds",
+   "t1": 220,
+   "status": 201,
+   "tap": 2,
+   "step": 1
+  },
+  {
+   "id": "p1",
+   "kind": "http",
+   "from": "shop-api",
+   "to": "payments",
+   "t0": 120,
+   "label": "POST /charges/ch_1/refund",
+   "ok": false,
+   "origin": "observed",
+   "method": "POST",
+   "path": "/charges/ch_1/refund",
+   "t1": 200,
+   "status": 503,
+   "step": 1
+  },
+  {
+   "id": "p2",
+   "kind": "http",
+   "from": "shop-api",
+   "to": "payments",
+   "t0": 205,
+   "label": "POST /charges/ch_2/refund",
+   "ok": false,
+   "origin": "observed",
+   "method": "POST",
+   "path": "/charges/ch_2/refund",
+   "error": "socket hang up",
+   "step": 1
+  },
+  {
+   "id": "p3",
+   "kind": "http",
+   "from": "shop-api",
+   "to": "payments",
+   "t0": 206,
+   "label": "POST /charges/ch_3/refund",
+   "ok": true,
+   "origin": "observed",
+   "method": "POST",
+   "path": "/charges/ch_3/refund",
+   "t1": 716,
+   "status": 200,
+   "fault": "latencia 500 ms",
+   "step": 1
+  },
+  {
+   "id": "s1",
+   "kind": "http",
+   "from": "payments",
+   "to": "stripe",
+   "t0": 130,
+   "label": "POST /v1/refunds",
+   "ok": true,
+   "origin": "observed",
+   "method": "POST",
+   "path": "/v1/refunds",
+   "t1": 150,
+   "status": 200,
+   "mock": "contract",
+   "step": 1
+  },
+  {
+   "id": "g1",
+   "kind": "http",
+   "from": "browser",
+   "to": "shop-api",
+   "t0": 300,
+   "label": "GET /refunds/7f",
+   "ok": true,
+   "origin": "observed",
+   "method": "GET",
+   "path": "/refunds/7f",
+   "t1": 340,
+   "status": 200,
+   "step": 2
+  },
+  {
+   "id": "g2",
+   "kind": "http",
+   "from": "browser",
+   "to": "shop-api",
+   "t0": 400,
+   "label": "GET /refunds/8a",
+   "ok": true,
+   "origin": "observed",
+   "method": "GET",
+   "path": "/refunds/8a",
+   "t1": 1300,
+   "status": 200,
+   "step": 2
+  },
+  {
+   "id": "sql:postgres:1",
+   "kind": "sql",
+   "from": "shop-api",
+   "to": "postgres",
+   "t0": 130,
+   "t1": 131,
+   "label": "INSERT refunds",
+   "ok": false,
+   "origin": "observed",
+   "table": "refunds"
+  }
+ ],
+ "logs": []
+}

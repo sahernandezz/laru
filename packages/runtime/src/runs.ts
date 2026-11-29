@@ -14,7 +14,7 @@ import { loadGraph, loadKnowledge, parseLimit, parseScreen, shareEvidence, state
 import { parse } from 'yaml';
 import { interpolations } from './compose.ts';
 import { ksVar, type TrafficRecord } from './types.ts';
-import { assemble, isGreen, MASK_KEYS, parseKafkaDump, parsePgLog, type Exchange, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type SqlLine, type Trace } from '@laru/trace';
+import { assemble, isGreen, MASK_KEYS, otlpEnd, otlpSpans, parseKafkaDump, parsePgLog, type Exchange, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type Span, type SqlLine, type Trace } from '@laru/trace';
 import { readConfig } from './config.ts';
 import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
@@ -741,6 +741,8 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
 
       // evidence: the window's traffic, SQL, Kafka and logs, masked, assembled per flow.
       phase('evidence');
+      // ponytail: a fixed wait for the last export of the services' SDKs (Laru sets them to every 500 ms) and the collector's flush; poll the file if a run ever misses its last spans
+      if (loadEnvSpec(ws, o.env).otel) await new Promise((r) => setTimeout(r, 1500));
       const captured = await capture(ws, o.env, runLabel, t0 - 1000, t1 + 2000, masker, dir);
       const ev = readEvents(ws, id);
       if (exit !== 0 && !ev.some((e) => e.e === 'test-end')) throw new Error(`the runner exited with ${exit} before any test ran; see .laru/runs/${id}/out/runner.log`);
@@ -782,7 +784,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         const fileEv = ev.filter((e) => !('test' in e) || mine.has(e.test));
         const expected = Object.fromEntries(f.steps.map((s, i) => [i + 1, String(s.expected ?? '')]));
         // Every test of the run bounds the windows; only this flow's become its traces.
-        const { traces, observed: obs } = assemble({ run: id, flow: f.slug, env: o.env, only: (t) => mine.has(t), stepsTotal: f.steps.length, concurrent: units.filter((u) => !u.phone && (!u.scn || u.seed)).length > 1, phone: Boolean(f.device), events: ev, traffic: captured.traffic, sql: captured.sql, kafka: captured.kafka, logs: captured.logs, peers: captured.peers, runnerIp: runnerIps[0], runnerIps, runnerIpOf: (t) => runnerIps[unitOf.get(t) ?? 0], gatewayIp: captured.gateways[0], gatewayIps: captured.gateways, hybrid: loadEnvSpec(ws, o.env).hybrid, map: map ?? undefined, videoOffsetMs: run.videoOffsetMs, offsets, screenOffsets, expected });
+        const { traces, observed: obs } = assemble({ run: id, flow: f.slug, env: o.env, only: (t) => mine.has(t), stepsTotal: f.steps.length, concurrent: units.filter((u) => !u.phone && (!u.scn || u.seed)).length > 1, phone: Boolean(f.device), events: ev, traffic: captured.traffic, sql: captured.sql, kafka: captured.kafka, logs: captured.logs, spans: captured.spans, peers: captured.peers, runnerIp: runnerIps[0], runnerIps, runnerIpOf: (t) => runnerIps[unitOf.get(t) ?? 0], gatewayIp: captured.gateways[0], gatewayIps: captured.gateways, hybrid: loadEnvSpec(ws, o.env).hybrid, map: map ?? undefined, videoOffsetMs: run.videoOffsetMs, offsets, screenOffsets, expected });
         observed.push(...obs);
         // variants played by several runners come back in the order they ran: they go in the order flow.md declares them
         const declared = (t: Trace) => { const i = f.variants?.findIndex((v) => v.name === t.variant) ?? -1; return i < 0 ? Infinity : i; };
@@ -935,7 +937,7 @@ export async function capture(ws: Workspace, env: string, run: string | undefine
   const logs: ServiceLog[] = envUrl(ws, env) ? trafficSince<BrowserLogLine>(['console.jsonl.1', 'console.jsonl'].map((f) => join(tapDir, f)), from).filter((l) => l.t0 <= to).map((l) => ({ service: l.service, t: l.t0, line: l.line, ...(l.level ? { level: l.level } : {}) })) : [];
   if (dir) mkdirSync(join(dir, 'raw', 'logs'), { recursive: true });
   // Each container (a live session reads this every second), four at a time: its log, and a broker's segments beside it.
-  await pool(cs.filter((x) => x.state === 'running' && x.service !== 'ks-tap'), 4, async (c) => {
+  await pool(cs.filter((x) => x.state === 'running' && x.service !== 'ks-tap' && x.service !== 'ks-otel'), 4, async (c) => {
     const [lines, msgs] = await Promise.all([logsOf(c.id), /kafka/.test(c.image) && o.kafka !== false ? kafkaMessages(c.id, c.service, m, memo) : []]);
     kafka.push(...msgs.filter((k) => k.t >= from && k.t <= to));
     if (/postgres/.test(c.image)) {
@@ -956,8 +958,14 @@ export async function capture(ws: Workspace, env: string, run: string | undefine
   sql.sort((a, b) => a.t1 - b.t1);
   logs.sort((a, b) => a.t - b.t);
   kafka.sort((a, b) => a.t - b.t || a.offset - b.offset);
+  // what the services' own instrumentation sent the env's collector (`otel: true`), masked as text is: read for evidence (a dir), not for a live view every second
+  const otel = join(tapDir, 'otel');
+  const spans: Span[] = !dir || !existsSync(otel) ? [] : trafficSince<unknown>(readdirSync(otel).filter((f) => /^spans.*\.jsonl$/.test(f)).sort().map((f) => join(otel, f)), from, otlpEnd)
+    .flatMap(otlpSpans).filter((x) => x.t0 >= from && x.t0 <= to).sort((a, b) => a.t0 - b.t0)
+    .map((x) => ({ ...x, name: m.text(x.name), ...(x.error ? { error: m.text(x.error) } : {}), ...(x.attrs ? { attrs: Object.fromEntries(Object.entries(x.attrs).map(([k, v]) => [k, m.text(v)])) } : {}) }));
   if (dir) {
     writeFileSync(join(dir, 'raw', 'traffic.jsonl'), traffic.map((r) => JSON.stringify(r)).join('\n'));
+    if (spans.length) writeFileSync(join(dir, 'raw', 'spans.jsonl'), spans.map((x) => JSON.stringify(x)).join('\n'));
     writeFileSync(join(dir, 'raw', 'sql.jsonl'), sql.map((r) => JSON.stringify(r)).join('\n'));
     writeFileSync(join(dir, 'raw', 'kafka.jsonl'), kafka.map((r) => JSON.stringify(r)).join('\n'));
     // the mailbox's messages of the window, masked whole (the mailbox itself shows codes; evidence never does)
@@ -967,16 +975,17 @@ export async function capture(ws: Workspace, env: string, run: string | undefine
       if (lines.length) writeFileSync(join(dir, 'raw', 'messages.jsonl'), lines.map((l) => m.text(l)).join('\n'));
     }
   }
-  return { traffic, sql, kafka, logs, peers, gateways };
+  return { traffic, sql, kafka, logs, spans, peers, gateways };
 }
 
 /**
  * The tap's journal lines whose request began at `from` or later. A line is written when its exchange ends, so the file is only
  * roughly in order of `t0`: reading goes backwards, a block at a time, until a block starts well before `from` (SLACK). A journal
- * of 100 MB is therefore not read whole every second of a live session, only its recent end. `files` are oldest first.
+ * of 100 MB is therefore not read whole every second of a live session, only its recent end. `files` are oldest first; `at` is
+ * a line's time when it is not its `t0` (the collector's export of several spans: its newest end).
  */
 const SLACK_MS = 120_000, BLOCK = 1 << 20;
-export function trafficSince<T extends { t0: number } = TrafficRecord>(files: string[], from: number): T[] {
+export function trafficSince<T = TrafficRecord>(files: string[], from: number, at: (line: T) => number = (l) => (l as { t0: number }).t0): T[] {
   const picked: string[] = [];
   for (const file of [...files].reverse()) {
     if (!existsSync(file)) continue;
@@ -994,14 +1003,14 @@ export function trafficSince<T extends { t0: number } = TrafficRecord>(files: st
         const nl = reachedStart ? -1 : text.indexOf('\n');
         const first = reachedStart ? text : text.slice(nl + 1);
         const head = first.slice(0, first.indexOf('\n') < 0 ? undefined : first.indexOf('\n'));
-        if (head) { try { if ((JSON.parse(head) as { t0: number }).t0 < from - SLACK_MS) enough = true; } catch { /* a cut line */ } }
+        if (head) { try { if (at(JSON.parse(head) as T) < from - SLACK_MS) enough = true; } catch { /* a cut line */ } }
         if (enough && !reachedStart) text = text.slice(nl + 1);
       }
       picked.unshift(text);
       if (enough) break;
     } finally { closeSync(fd); }
   }
-  return picked.join('\n').split('\n').filter(Boolean).map((l) => JSON.parse(l) as T).filter((r) => r.t0 >= from);
+  return picked.join('\n').split('\n').filter(Boolean).map((l) => JSON.parse(l) as T).filter((r) => at(r) >= from);
 }
 
 /** Messages of every non-internal topic, read from the broker's own log segments with one kafka-dump-log. */

@@ -10,6 +10,8 @@ export interface EnvSpec {
   ignored?: string[];
   /** `closed`: what Laru builds sees only the env's own network; the tap alone goes out (measured on Docker Desktop: an internal network keeps a service off the internet and off this Mac, and the tap, on a second network too, still publishes its ports) */
   egress?: 'open' | 'closed';
+  /** `true`: an OpenTelemetry Collector runs in the env and every service is pointed at it (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME); its spans go into each run's evidence. Instrumenting the code is the project's */
+  otel?: boolean;
   /** the repo compose this environment transforms: `<repo>:<path>` */
   from?: { repo: string; path: string };
   /** a joint env: the project envs it runs together, as one compose project with a network per project */

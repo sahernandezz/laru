@@ -120,6 +120,31 @@ const TAP = 'ks-tap';
 // pinned by digest: the tap sees every request and secret of the env, so a re-pushed tag never becomes it unnoticed
 const TAP_IMAGE = 'node:24-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53';
 const INTERP = /(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)((?::?[-?+])[^}]*)?\}/g;
+/** The env's OpenTelemetry Collector (`otel: true`): its core distribution has the OTLP receiver and the file exporter; pinned like the tap. */
+export const OTEL = 'ks-otel';
+const OTEL_IMAGE = 'otel/opentelemetry-collector:0.165.0@sha256:34b24b740c3c88d3467740e8642a397c13898ef76d7295c5425164c482ed1b73';
+/**
+ * Its config, at `<tap dir>/otel/config.yaml`: OTLP over gRPC and HTTP in, traces to `spans.jsonl` beside it (OTLP JSON,
+ * a line per export, rotated at 50 MB), which each run reads. Metrics and logs are taken and dropped, so an SDK that sends
+ * them gets no error.
+ */
+export const OTEL_CONFIG = `receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+exporters:
+  file:
+    path: /ks/otel/spans.jsonl
+    flush_interval: 200ms
+    rotation: { max_megabytes: 50, max_backups: 1 }
+  nop: {}
+service:
+  pipelines:
+    traces: { receivers: [otlp], exporters: [file] }
+    metrics: { receivers: [otlp], exporters: [nop] }
+    logs: { receivers: [otlp], exporters: [nop] }
+`;
 
 /** `${X:-d}` → `${KS_SVC__X:-d}` in every string of a service: values reach compose only through its own environment. */
 function namespace(value: unknown, svc: string): unknown {
@@ -239,6 +264,19 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     for (const [k, v] of Object.entries(ctx.extraEnv?.[name] ?? {})) {
       if (!s.environment || Array.isArray(s.environment)) s.environment = Object.fromEntries((s.environment ?? []).map((e: string) => { const i = e.indexOf('='); return i < 0 ? [e, null] : [e.slice(0, i), e.slice(i + 1)]; }));
       s.environment[k] = v;
+    }
+
+    // OpenTelemetry: every service but the stores sends to the env's collector over OTLP/HTTP, under its own name (the
+    // spans then say which service they are), and exports every half second so a run finds them as it ends. A gRPC-only
+    // exporter goes to ks-otel:4317. Whether the code is instrumented (an agent, an SDK) is the project's.
+    if (spec.otel && !ctx.stores[name]) {
+      if (!s.environment || Array.isArray(s.environment)) s.environment = Object.fromEntries((s.environment ?? []).map((e: string) => { const i = e.indexOf('='); return i < 0 ? [e, null] : [e.slice(0, i), e.slice(i + 1)]; }));
+      const env = s.environment as Record<string, unknown>;
+      Object.assign(env, { OTEL_EXPORTER_OTLP_ENDPOINT: `http://${OTEL}:4318`, OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_SERVICE_NAME: name });
+      // a project's own traces endpoint would win over the generic one: it points at the env's collector too
+      if (env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT != null) env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `http://${OTEL}:4318/v1/traces`;
+      if (env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL != null) env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL = 'http/protobuf';
+      env.OTEL_BSP_SCHEDULE_DELAY ??= '500';
     }
 
     // depends_on: renamed targets, and every service waits for the tap to be healthy.
@@ -393,6 +431,18 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
       ...(tapPorts.length ? { ports: tapPorts } : {}),
     };
   }
+
+  // The collector, on every network of the env under its name; nothing waits for it (an SDK retries) and nothing is published.
+  if (spec.otel) services[OTEL] = {
+    image: OTEL_IMAGE,
+    command: ['--config=/ks/otel/config.yaml'],
+    user: ctx.user,
+    volumes: [`${ctx.tapDir}/otel:/ks/otel`],
+    labels: labels(OTEL),
+    networks: nets ? Object.fromEntries(nets.map((n) => [n.key, { aliases: [OTEL] }])) : { [NET]: { aliases: [OTEL] } },
+    restart: ctx.run ? 'no' : 'on-failure',
+    logging: { driver: 'json-file', options: { 'max-size': '5m', 'max-file': '1' } },
+  };
 
   // Named volumes: per env, labelled; caches are shared external volumes that survive a destroy.
   const volumes: Record<string, any> = {};

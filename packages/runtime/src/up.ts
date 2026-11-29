@@ -11,7 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { parse } from 'yaml';
 import { IMAGE_KINDS, loadExtraction, loadGraph, WorkspaceError, type Graph, type Workspace } from '@laru/core';
 import { writeMaskFile } from '@laru/trace';
-import { closure, composeFiles, importCompose, interpolations, leftOut, renderCompose, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
+import { closure, composeFiles, importCompose, interpolations, leftOut, OTEL_CONFIG, renderCompose, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
 import { readConfig } from './config.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
 import { BUILDER, BUILDER_REACH, destroyByLabel, docker, laruBuilder, dockerAnswers, DockerError, dockerStream, envLock, hold, inspectEnv, keepEngineOn, LABEL, machineLock, recentStats, stats, withLock, workspaceKey, type ContainerState, type DestroyReport } from './docker.ts';
@@ -546,6 +546,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       const rules: TapRules = { seed: 1, faults: spec.faults, mocks: spec.mocks, peers: {} };
       writeFileSync(join(tapDir, 'rules.json'), JSON.stringify(rules, null, 2));
       writeMaskFile(join(tapDir, 'mask.json'), inj.secrets, readConfig().mask);
+      if (spec.otel) { mkdirSync(join(tapDir, 'otel'), { recursive: true }); writeFileSync(join(tapDir, 'otel', 'config.yaml'), OTEL_CONFIG); }
       emit.masker = envMasker(ws, opts.env, opts.run, { allowMissing: true }); // a first up, an up after down or after a new secret: its own values from here on
       await guardForeign(ws, project, {
         networks: Object.values(rendered.doc.networks ?? {}).map((n: any) => n.name),

@@ -181,6 +181,8 @@ un spec de Playwright los juega de extremo a extremo. Cada run guarda:
 - los pasos;
 - la traza de todo el sistema: cada petición HTTP con su cuerpo, cada consulta SQL con las filas que devolvió,
   cada mensaje de Kafka, los eventos del servidor y los logs de cada servicio;
+- con `otel: true` en el `envs/<env>.yaml`, los spans de OpenTelemetry que mandan los servicios a un Collector que
+  Laru añade al entorno: por servicio, con su duración y sus errores. Instrumentar el código es cosa del proyecto;
 - los datos que dejó al terminar: las tablas, las colecciones, las claves, las colas, los ficheros, los correos
   y las variables. Se ven en las mismas pantallas que en vivo, aunque el entorno esté apagado.
 
@@ -241,6 +243,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
   - El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
   - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
   - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
+  - Su sección «SLO» (latencia p95 y p99, tasa de errores y disponibilidad de un servicio o de una operación de un contrato) se mide con lo que vio el tap en los últimos runs y con la última prueba de carga de sus operaciones; la pieza enseña cada objetivo frente a lo medido y `laru check` avisa del que no se cumple.
 - **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov, Cobertura, `go test`, Clover o SimpleCov), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura en Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust, con la herramienta de cada uno y sin tocar su build. El resumen del aplicativo da la cobertura de todos los proyectos juntos. «Lo que cambiaste» (o `laru tests diff-coverage <repo>`) dice qué parte de tus líneas cambiadas ejecutan las pruebas, frente al mínimo del workspace.
 - **Plan de pruebas:** cada fila de su alcance se contrasta con las pruebas reales del código de su objetivo, en cualquier lenguaje, con sus flujos y con la cobertura frente a su mínimo; `laru check` avisa de lo que pide y nada prueba.
 - **Versionamiento:** la pieza dice qué trae la siguiente versión de cada proyecto desde su última etiqueta (Specs hechas, ADR aceptados, commits por tipo) y qué número le toca; `laru docs release-notes` lo da en Markdown.

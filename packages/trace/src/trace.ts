@@ -108,6 +108,29 @@ export interface Action {
 
 export interface LogLine { id: string; t: number; service: string; level: 'error' | 'warn' | 'info' | 'debug'; line: string }
 
+/**
+ * One span the app's own OpenTelemetry instrumentation sent to the env's collector (an env with `otel: true`): Laru
+ * points the services at it, instrumenting the code is the project's. Times as the trace's (epoch ms when captured).
+ */
+export interface Span {
+  id: string;
+  trace: string;
+  parent?: string;
+  /** its resource's service.name: the env's service, as Laru names it in OTEL_SERVICE_NAME */
+  service: string;
+  name: string;
+  kind?: 'internal' | 'server' | 'client' | 'producer' | 'consumer';
+  t0: number;
+  t1: number;
+  /** its duration, to a tenth of a ms (t0 and t1 are whole ms) */
+  ms: number;
+  step?: number;
+  /** its status said error: its message, or the exception it recorded */
+  error?: string;
+  /** what says what it did (route, status, db system and statement, destination), masked */
+  attrs?: Record<string, string>;
+}
+
 export interface Failure {
   step: number; message: string; exchange?: string;
   /** every failure of the test, soft ones included */
@@ -138,6 +161,8 @@ export interface Trace {
   steps: Step[];
   exchanges: Exchange[];
   logs: LogLine[];
+  /** the spans the services' own instrumentation sent inside the test's window (an env with `otel: true`) */
+  spans?: Span[];
   failure?: Failure;
   /** host traffic inside the window of a persistent env: someone else used it during the run */
   foreign?: number;

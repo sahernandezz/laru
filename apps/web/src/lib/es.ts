@@ -77,6 +77,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   'test-plan-level-missing': (p) => `${p?.target}: el plan pide pruebas de ${({ unit: 'unidad', integration: 'integración', contract: 'contrato', e2e: 'punta a punta (e2e)' } as Record<string, string>)[String(p?.level)] ?? p?.level} y ${p?.level === 'e2e' ? 'ningún flujo lo prueba' : 'su código no tiene'}.`,
   'test-plan-below-minimum': (p) => `${p?.target}: sus pruebas ejecutan el ${p?.got} % de su código, por debajo del mínimo del plan (${p?.want} %).`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
+  'slo-breached': (p) => `${p?.target}: ${({ p95: 'su latencia p95', p99: 'su latencia p99', errors: 'su tasa de errores', availability: 'su disponibilidad' } as Record<string, string>)[String(p?.aspect)] ?? p?.aspect} es ${p?.got}${p?.aspect === 'p95' || p?.aspect === 'p99' ? ' ms' : ' %'} ${p?.load ? `en la prueba de carga de ${p.load}` : 'en los últimos runs'}, y su SLO pide ${p?.aspect === 'availability' ? 'al menos' : 'como mucho'} ${p?.want}${p?.aspect === 'p95' || p?.aspect === 'p99' ? ' ms' : ' %'}.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',
   'legacy-status': (p) => `Es un estado del estándar anterior; ahora: ${p?.options}. \`laru docs migrate\` lo cambia.`,

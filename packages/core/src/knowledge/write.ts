@@ -20,6 +20,7 @@ import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { testPlanContrast } from './testplan.ts';
+import { sloContrast } from './slo.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -346,6 +347,15 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');
   if (infra) for (const e of deliveryOf(ws, k).undocumented) out.push({ level: 'warning', at: 'fields.envs', key: 'pipeline-env-undocumented', message: `a pipeline deploys to ${e} and «${infra.title}» does not name it among its environments`, params: { env: e }, path: infra.path, id: infra.id, block: 'contrast' });
+  // Each SLO against what the last runs measured, and its load tests: one warning for each aspect it breaks.
+  for (const p of k.pieces.filter((x) => x.type === 'infrastructure')) for (const r of sloContrast(ws, k, g, p)) {
+    const unit = (a: string) => (a === 'p95' || a === 'p99' ? ' ms' : '%'), most = (a: string) => (a === 'availability' ? 'at least' : 'at most');
+    for (const a of r.breached) out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${r.got![a]}${unit(a)} in the last runs, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got: r.got![a] ?? 0, want: r.want[a] ?? 0 }, path: p.path, id: p.id, block: 'contrast' });
+    for (const l of r.load ?? []) for (const a of l.breached) {
+      const got = (a === 'p95' ? l.p95 : l.errorRate) ?? 0;
+      out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${got}${unit(a)} under the load test of ${l.target}, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got, want: r.want[a] ?? 0, load: l.target }, path: p.path, id: p.id, block: 'contrast' });
+    }
+  }
   // Policies, only when the workspace turns them on: a note under the minimum breaks the check.
   const memo = new Map();
   for (const p of k.pieces) {
