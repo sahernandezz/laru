@@ -12,6 +12,7 @@ import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
+import { traceability, traceSummary } from './traceability.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -61,6 +62,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   ])(deliveryOf(ws, k)) : [];
   // a test plan against what proves it; a module's or a process's code, how much of it its tests run
   const proven = p.type === 'test-plan' ? testPlanContrast(ws, k, g, p).map((r) => `- ${r.target}${r.unknown ? ' (not a piece)' : ''}: asks ${r.levels.join(', ') || 'no level'}; has ${r.found.unit} unit, ${r.found.integration} integration, ${r.found.contract} contract cases and ${r.found.e2e} e2e (flows and tests)${r.missing.length ? `; MISSING ${r.missing.join(', ')}` : ''}${r.coverage ? `; coverage ${pct(r.coverage)}% of ${r.coverage.total} lines${r.minimum ? ` (minimum ${r.minimum}%${r.below ? ', UNDER IT' : ''})` : ''}` : r.minimum ? `; no coverage report for its code (minimum ${r.minimum}%)` : ''}`) : [];
+  // the application's traceability matrix, budgeted: how many of each, then what is not proven yet
+  const trace = p.type === 'application' ? traceSummary(traceability(ws, k)) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
@@ -85,6 +88,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     sections: [
       { title: 'Where it stands (from its flows and the pieces it changes)', lines: progress },
       { title: 'What it owes', lines: owed },
+      { title: 'Traceability: each acceptance criterion and use case, and what proves it', lines: trace, more: 'laru docs trace' },
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },

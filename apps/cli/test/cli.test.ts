@@ -216,6 +216,24 @@ test('docs write names each warning with where it is, not just how many', async 
   assert.ok(w.out.some((l) => /^ {2}fields\.purpose: .*probablemente/i.test(l)), w.out.join('\n'));
 });
 
+test('laru docs trace lists each criterion and use case with what proves it, and --json gives the rows', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws');
+  assert.equal(await run(['init', root, '--app', 'comercio'], capture().io), 0);
+  const ws = loadWorkspace(root);
+  const none = capture();
+  assert.equal(await run(['docs', 'trace'], none.io, root), 0);
+  assert.match(none.out.join('\n'), /No acceptance criterion nor use case/);
+  assert.ok(knowledgeWrite(ws, { type: 'application', title: 'Comercio', kind: 'product', status: 'active', summary: 'Una tienda que vende y devuelve pedidos pagados.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] } }).ok);
+  assert.ok(knowledgeWrite(ws, { type: 'module', in: 'app:comercio', title: 'Devoluciones', kind: 'feature', status: 'active', summary: 'Devolver un pedido pagado.', fields: { purpose: 'El cliente devuelve un pedido.', usecases: [{ case: 'Pide una devolución', actor: 'Cliente' }] } }).ok);
+  const text = capture();
+  assert.equal(await run(['docs', 'trace'], text.io, root), 0);
+  assert.deepEqual(text.out, ['- no-flow mod:devoluciones «Pide una devolución»: "Pide una devolución" names no flow that proves it', '\n1 criterion or use case: 1 with no flow.']);
+  const json = capture();
+  assert.equal(await run(['docs', 'trace', '--json'], json.io, root), 0);
+  assert.deepEqual(JSON.parse(json.out[0]).map((r: { piece: string; status: string }) => [r.piece, r.status]), [['mod:devoluciones', 'no-flow']]);
+});
+
 test('laru rules prints the person\'s instructions: all, those about a moment, those about a task', async () => {
   const fx = makeFixture();
   const root = join(fx.tmp, 'ws');

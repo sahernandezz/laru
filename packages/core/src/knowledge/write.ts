@@ -20,6 +20,7 @@ import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { testPlanContrast } from './testplan.ts';
+import { traceability } from './traceability.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -342,6 +343,15 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of testPlanContrast(ws, k, g, tp)) {
     for (const l of r.unknown ? [] : r.missing) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-level-missing', message: `${r.target}: the plan asks for ${l} tests and ${l === 'e2e' ? 'no flow proves it' : 'its code has none'}`, params: { target: r.target, level: l }, path: tp.path, id: tp.id, block: 'contrast' });
     if (r.below) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-below-minimum', message: `${r.target}: its tests run ${pct(r.coverage)}% of its code, under the plan's minimum of ${r.minimum}%`, params: { target: r.target, got: pct(r.coverage) ?? 0, want: r.minimum ?? 0 }, path: tp.path, id: tp.id, block: 'contrast' });
+  }
+  // An active Spec's criteria against what proves them: its flow failed or has not passed since, or a test naming it fails.
+  // No flow, or a flow with no spec, is said already (a required cell, an unknown id, flow-spec-missing): not again here.
+  for (const r of traceability(ws, k, (p) => p.type === 'specification' && p.status === 'active')) {
+    const why = r.reason && ['flow-failed', 'flow-not-run', 'flow-passed-before'].includes(r.reason.key) ? r.reason : undefined;
+    const tests = (r.tests ?? []).filter((t) => t.status === 'failed').map((t) => `${t.file}:${t.line}`).join(', ');
+    if (!why && !tests) continue;
+    const sp = k.byId.get(r.piece)!;
+    out.push({ level: 'warning', at: 'fields.acceptance', key: 'criterion-unproven', message: `"${r.criterion}" is not proven: ${[why?.text, tests && `${tests} fail`].filter(Boolean).join('; ')}`, params: { criterion: r.criterion, flow: r.flow ?? '', why: why?.key ?? '', run: r.run ?? '', tests }, path: sp.path, id: sp.id, block: 'contrast' });
   }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');

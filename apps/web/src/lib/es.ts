@@ -76,6 +76,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   required: () => 'Falta: es obligatoria y baja la nota del documento.',
   'test-plan-level-missing': (p) => `${p?.target}: el plan pide pruebas de ${({ unit: 'unidad', integration: 'integración', contract: 'contrato', e2e: 'punta a punta (e2e)' } as Record<string, string>)[String(p?.level)] ?? p?.level} y ${p?.level === 'e2e' ? 'ningún flujo lo prueba' : 'su código no tiene'}.`,
   'test-plan-below-minimum': (p) => `${p?.target}: sus pruebas ejecutan el ${p?.got} % de su código, por debajo del mínimo del plan (${p?.want} %).`,
+  'criterion-unproven': (p) => `«${p?.criterion}» no está probado: ${[({ 'flow-failed': `${p?.flow} falló en el run ${p?.run}`, 'flow-not-run': `${p?.flow} no se ha ejecutado`, 'flow-passed-before': `${p?.flow} pasó antes de su último cambio o del de la Spec: vuelve a ejecutarlo` } as Record<string, string>)[String(p?.why)], p?.tests ? `fallan ${p.tests}` : ''].filter(Boolean).join('; ')}.`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',

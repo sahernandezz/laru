@@ -6,12 +6,12 @@
 import { ArrowLeftRight, Container, Database, Gauge, HardDrive, KeyRound, Monitor, Play, Plus, Radio, Server, Smartphone, Trash2, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
-import { api, useApi, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
-import { ActionButton, Dot, Origin, Skeleton, Status, type DotState } from '../components/ui.tsx';
+import { api, useApi, type TraceRow, type TraceStatus, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
+import { ActionButton, Dot, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { askFirst } from '../lib/ask.ts';
-import { admissionText, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
+import { admissionText, ago, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { noteLevel, PieceFields } from './Docs.tsx';
@@ -122,6 +122,47 @@ export function PieceKinds({ k, p, types, title, origin }: { k: KnowledgeData; p
           </div>
         );
       })}</div></section>
+  );
+}
+
+const TRACE: Record<TraceStatus, { label: string; dot: DotState }> = {
+  proven: { label: tr('Probado'), dot: 'ok' }, failing: { label: tr('Falla'), dot: 'err' }, 'not-run': { label: tr('Sin ejecutar'), dot: 'idle' },
+  'no-spec': { label: tr('Sin archivo spec'), dot: 'queue' }, 'no-flow': { label: tr('Sin flujo'), dot: 'queue' },
+};
+const TRACE_ORDER: TraceStatus[] = ['failing', 'not-run', 'no-spec', 'no-flow', 'proven'];
+
+/**
+ * The application's traceability matrix: every acceptance criterion (of its Specs and modules) and use case, the flow
+ * that proves it, the code tests that name it and how they last went, filtered by where each stands.
+ */
+export function Traceability({ k }: { k: KnowledgeData }) {
+  const rows = useApi<TraceRow[]>('/api/traceability');
+  const [show, setShow] = useState<TraceStatus | 'all'>('all');
+  const title = (id: string) => k.pieces.find((x) => x.id === id)?.title ?? id;
+  const all = rows.data ?? [];
+  const n = (s: TraceStatus) => all.filter((r) => r.status === s).length;
+  return (
+    <section className="panel" aria-labelledby="trace-h">
+      <header><h3 id="trace-h">{tr('Matriz de trazabilidad')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <p className="api-note">{tr('Cada criterio de aceptación (de las Specs y de los módulos) y cada caso de uso, con el flujo que lo prueba, las pruebas del código que lo nombran (en cualquier lenguaje) y su último resultado.')}</p>
+      {rows.error ? <div className="empty">{rows.error}</div> : !rows.data ? <div className="body"><Skeleton lines={4} /></div> : !all.length ? <div className="empty">{tr('Ningún criterio de aceptación ni caso de uso escrito todavía: los escriben las Specs y los módulos, cada uno con el flujo que lo prueba.')}</div> : (
+        <>
+          <div className="body"><Segmented label={tr('Filtrar por estado')} value={show} onChange={setShow} options={[{ key: 'all' as const, label: tr('Todos ({n})', { n: all.length }) }, ...TRACE_ORDER.filter(n).map((s) => ({ key: s, label: `${TRACE[s].label} (${n(s)})` }))]} /></div>
+          <div className="scroll-x"><table className="t">
+            <thead><tr><th>{tr('Criterio')}</th><th>{tr('Pieza')}</th><th>{tr('Flujo')}</th><th>{tr('Estado')}</th><th>{tr('Pruebas del código')}</th></tr></thead>
+            <tbody>{all.filter((r) => show === 'all' || r.status === show).map((r, i) => (
+              <tr key={i}>
+                <td className="wrap">{r.criterion}<span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
+                <td><a className="rowlink" href={pageOf(r.piece)}>{title(r.piece)}</a></td>
+                <td>{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
+                <td className="wrap"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
+                <td className="wrap">{r.tests?.length ? r.tests.map((t) => <span key={`${t.file}:${t.line}`} className="sub mono" title={t.name}><Dot state={t.status === 'passed' ? 'ok' : t.status === 'failed' ? 'err' : 'idle'} /> {t.file}:{t.line}</span>) : <span className="faint">—</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </>
+      )}
+    </section>
   );
 }
 
