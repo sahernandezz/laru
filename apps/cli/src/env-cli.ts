@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
+import { acceptFinding, synthesize, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
@@ -656,11 +656,19 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'scenario': {
       const w = ws();
       const [sub = 'list', name] = args;
+      if (sub === 'synth' && name) {
+        let g = null;
+        try { g = loadGraph(w); } catch { /* no map yet: the data models still name their tables */ }
+        const r = synthesize(w, g, loadKnowledge(w), name, { rows: o.rows === undefined ? undefined : Number(o.rows), seed: o.seed === undefined ? undefined : String(o.seed) });
+        io.log(r.sql);
+        if (r.missing.length) io.err(`no CREATE TABLE read for ${r.missing.join(', ')}: left out`);
+        return 0;
+      }
       const env = pickEnv(w, o.env as string | undefined);
       if (sub === 'list') {
         for (const s of listScenarios(w)) {
           const st = scenarioState(w, env, s.slug);
-          io.log(`${s.id.padEnd(30)} ${s.title}${s.extends ? `  (extends ${s.extends})` : ''}${s.setup ? '' : s.extends ? '' : '  (no setup yet)'}`);
+          io.log(`${s.id.padEnd(30)} ${s.title}${s.extends ? `  (extends ${s.extends})` : ''}${s.setup || s.data.length || s.extends ? '' : '  (no setup yet)'}${s.data.length ? `  (data: ${s.data.map((d) => d.store).join(', ')})` : ''}`);
           io.log(`  ${!st ? 'never provisioned' : st.broken ? `broken: ${st.broken.split('\n')[0]}` : `${st.mode === 'snapshot' ? 'from snapshots' : `setup played again each time (keeps ${st.keeps.join(', ')})`}, provisioned ${st.provisionedAt.slice(0, 16).replace('T', ' ')} in ${secs(st.ms)}`}`);
         }
         return 0;
@@ -674,7 +682,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         for (const i of r.identities) io.log(`  ${i.name}: ${i.username ?? i.email ?? ''}${i.password ? " (password: the one its setup made, not shown here)" : ''}`);
         return 0;
       }
-      io.err('usage: laru scenario [list] | apply <scn:x> [--env e] | provision <scn:x> [--env e]'); return 2;
+      io.err('usage: laru scenario [list] | apply <scn:x> [--env e] | provision <scn:x> [--env e] | synth <ds:x|schema.table> [--rows n] [--seed s]'); return 2;
     }
     case 'session': {
       const w = ws();

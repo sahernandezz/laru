@@ -3816,4 +3816,5 @@ export const EN: Record<string, string> = {
   'repetible': 'repeatable',
   'Ver solo las {n} últimas': 'Show only the last {n}',
   'Ver las {n}': 'Show all {n}',
+  'Sus datos, antes de su preparación': 'Its data, before its setup',
 };

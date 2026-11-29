@@ -9,7 +9,7 @@ import { inOrder, lastOf, migrationLines, migrationsOf, storeMigrations, unmigra
 import type { Workspace } from '../src/workspace.ts';
 
 const ws = { app: 'tienda', title: 'Tienda', repos: [{ name: 'app', source: 'git', url: 'https://x.test/app.git', branch: 'main', role: 'service' }, { name: 'schema', source: 'git', url: 'https://x.test/schema.git', branch: 'main', role: 'service' }], services: [], checkouts: {}, lock: {}, docsLanguage: 'es' } as unknown as Workspace;
-const ex = (repo: string, files: Record<string, string | Finding[]>): RepoExtraction => ({ repo, commit: 'c0ffee', ref: 'main', detectors: 0, tree: {}, files: Object.fromEntries(Object.entries(files).map(([p, src]) => [p, { blob: p, findings: typeof src === 'string' ? detectFile(p, src) : src }])) as RepoExtraction['files'] });
+const ex = (repo: string, files: Record<string, string | Finding[]>): RepoExtraction => ({ repo, commit: 'c0ffee', ref: 'main', detectors: 0, tree: {}, files: Object.fromEntries(Object.entries(files).map(([p, src]) => [p, { blob: p, findings: typeof src === 'string' ? detectFile(p, src) : src }])) });
 const mig = (tool: DbMigration['tool'], version: string, name = version, more: Partial<DbMigration> = {}): DbMigration => ({ tool, version, name, line: 1, file: `${name}.sql`, group: tool, ...more });
 const said = (ms: DbMigration[]) => ms.map((m) => `${m.group} ${m.version || '-'} ${m.name}`);
 

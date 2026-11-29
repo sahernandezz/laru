@@ -73,6 +73,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru behavior show|diff|approve <flow> [--run id | --runs a,b | --last n]   a flow's approved behavior (behavior.yaml), a run's drift from it, or approve a run's
   laru fidelity [env]                   how much the env looks like production: each participant against what the repos say production runs
   laru scenario [list] | apply <scn:x> [--env e] [--yes] | provision <scn:x> [--env e] [--yes]   named states of the system: applied in seconds from snapshots, or by playing their setup again (a persistent env says what it would delete and needs --yes)
+  laru scenario synth <ds:x|schema.table> [--rows n] [--seed s]   made-up rows for a store's tables (or one table and those it references) from the DDL the repos have, as INSERTs: by column type and name, the same for the same seed, parents first, no key repeated; saved as <slug>.<store>.sql beside a scenario.md, provisioning plays it before its setup
   laru session start [--env e] [--title t] [--scenario scn:x [--yes]] [--browser | --phone ios|android|<name>] | mark <id> "<what you do>" | show <id> [--since ms] | stop <id>   use the app yourself while the whole system's trace is read live; stop keeps it as a run
   laru session to-flow <id> --in <mod:x|proc:y> [--title t]   the session as the draft of a flow there: flow.md and its spec, checked
   laru session to-scenario <id> --in <mod:x|app:y> [--title t]  the session as the draft of a scenario there: scenario.md and its setup
@@ -112,6 +113,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       flow: { type: 'string' }, last: { type: 'string' }, step: { type: 'string' }, exchange: { type: 'string' }, affected: { type: 'boolean' }, failed: { type: 'boolean' }, workers: { type: 'string' }, runs: { type: 'string' }, key: { type: 'string' }, recursive: { type: 'boolean' }, latency: { type: 'string' }, abort: { type: 'boolean' }, timeout: { type: 'boolean' }, bandwidth: { type: 'string' }, 'slow-after': { type: 'string' }, p: { type: 'string' }, path: { type: 'string' }, method: { type: 'string' }, 'no-cache': { type: 'boolean' }, reason: { type: 'string' }, until: { type: 'string' }, reorder: { type: 'boolean' },
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
       kind: { type: 'string' }, q: { type: 'string' }, part: { type: 'string' }, to: { type: 'string' }, as: { type: 'string' }, code: { type: 'string' }, within: { type: 'string' }, join: { type: 'string' }, share: { type: 'string' }, ignore: { type: 'string' },
+      rows: { type: 'string' }, seed: { type: 'string' },
       for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
     },
   });

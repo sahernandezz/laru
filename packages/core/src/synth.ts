@@ -10,10 +10,9 @@ import type { Graph } from './graph.ts';
 import type { Row } from './knowledge/piece.ts';
 import { readDdl, type DdlTable } from './knowledge/derive.ts';
 import type { Knowledge } from './knowledge/store.ts';
-import type { Workspace } from './workspace.ts';
+import { WorkspaceError, type Workspace } from './workspace.ts';
 
 export type Dialect = 'postgres' | 'mysql' | 'mssql' | 'oracle';
-export class SynthError extends Error {}
 
 const FIRST = ['Ana', 'Luis', 'Marta', 'Pablo', 'Sofía', 'Diego', 'Lucía', 'Javier', 'Elena', 'Hugo', 'Carmen', 'Mateo'];
 const LAST = ['García', 'López', 'Martín', 'Sánchez', 'Pérez', 'Gómez', 'Ruiz', 'Díaz', 'Moreno', 'Navarro', 'Romero', 'Torres'];
@@ -86,8 +85,8 @@ function valueOf(table: string, t: DdlTable, c: Col, i: number, r: (k: string) =
       if (/^(status|state|estado)$/.test(n)) return fit('active');
       return fit(`${c.name} ${i + 1}`);
     }
+    case undefined: return null;
   }
-  return null;
 }
 
 /** The order to fill the tables in: each after the tables it references (a cycle is cut where it closes: that key stays empty). */
@@ -180,19 +179,19 @@ export const dialectOf = (image: unknown): Dialect => { const i = String(image ?
  */
 export function synthesize(ws: Workspace, g: Graph | null, k: Pick<Knowledge, 'pieces' | 'byId'>, target: string, o: { rows?: number; seed?: string } = {}): { sql: string; store?: string; tables: string[]; missing: string[] } {
   const rows = o.rows ?? 10, seed = o.seed ?? '1';
-  if (!Number.isInteger(rows) || rows < 1 || rows > 10_000) throw new SynthError(`--rows is a whole number from 1 to 10000, not ${o.rows}`);
+  if (!Number.isInteger(rows) || rows < 1 || rows > 10_000) throw new WorkspaceError(`--rows is a whole number from 1 to 10000, not ${o.rows}`);
   const ddl = readDdl(ws);
   // a name as the DDL keys it: exactly, else by its table name when one of the two has no schema
   const find = (t: string) => { const l = t.toLowerCase(); return ddl.has(l) ? l : [...ddl.keys()].find((x) => (!x.includes('.') || !l.includes('.')) && bare(x) === bare(l)); };
   let wanted: string[], store: string | undefined, image: unknown;
   if (target.startsWith('ds:')) {
     const node = g?.nodes.get(target);
-    if (!node && !k.byId.has(target)) throw new SynthError(`${target} is neither in the map nor in the documentation`);
+    if (!node && !k.byId.has(target)) throw new WorkspaceError(`${target} is neither in the map nor in the documentation`);
     const models = k.pieces.filter((p) => p.type === 'data-model' && p.parent === target).flatMap((p) => ((p.fields.entities ?? []) as Row[]).flatMap((e) => (e.table ? [e.table] : [])));
     wanted = [...new Set([...(g?.outOf(target) ?? []).filter((f) => f.p === 'contains' && g!.nodes.get(f.o)?.type === 'table').map((f) => g!.nodes.get(f.o)!.name), ...models])];
     store = node?.name ?? target.slice(3);
     image = node?.attrs?.image;
-    if (!wanted.length) throw new SynthError(`${target} holds no table Laru knows: the map finds none in it and no data model under it names one`);
+    if (!wanted.length) throw new WorkspaceError(`${target} holds no table Laru knows: the map finds none in it and no data model under it names one`);
   } else {
     wanted = [target.replace(/^tbl:/, '')];
     const ds = [wanted[0], wanted[0].toLowerCase()].flatMap((t) => g?.inOf(`tbl:${t}`) ?? []).map((f) => g!.nodes.get(f.s)).find((n) => n?.type === 'datastore');
@@ -202,7 +201,7 @@ export function synthesize(ws: Workspace, g: Graph | null, k: Pick<Knowledge, 'p
   const found = wanted.map((t) => [t, find(t)] as const);
   const missing = found.filter(([, f]) => !f).map(([t]) => t);
   const names = new Set(found.flatMap(([, f]) => (f ? [f] : [])));
-  if (!names.size) throw new SynthError(`no CREATE TABLE in the repos for ${missing.join(', ')}: Laru makes data from the DDL it reads (migrations and .sql files)`);
+  if (!names.size) throw new WorkspaceError(`no CREATE TABLE in the repos for ${missing.join(', ')}: Laru makes data from the DDL it reads (migrations and .sql files)`);
   // the tables they reference come too: a row cannot point at a parent that is not there
   for (const n of names) for (const r of ddl.get(n)!.refs) { const p = find(r.table); if (p) names.add(p); }
   const head = [`-- Synthetic data for ${target}${store ? `, store ${store}` : ''}. Save it as <slug>.${store ?? '<store>'}.sql beside a scenario.md: provisioning the scenario plays it.`, ...(missing.length ? [`-- No CREATE TABLE read for: ${missing.join(', ')}.`] : [])];

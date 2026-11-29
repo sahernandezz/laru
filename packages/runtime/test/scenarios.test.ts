@@ -35,6 +35,9 @@ test('a scenario is read with its setup, how it is prepared, mocks, faults and r
 
   // scenario-broken: one with nothing to play, and one whose setup failed on an env
   knowledgeWrite(ws, { type: 'scenario', in: app, title: 'Sin preparar', status: 'draft', summary: 'Aún sin setup.', fields: { given: [{ kind: 'data', what: 'Nada todavía' }] } });
+  // its data alone is something to play
+  knowledgeWrite(ws, { type: 'scenario', in: app, title: 'Solo datos', status: 'draft', summary: 'Sus filas, sin setup.', fields: { given: [{ kind: 'data', what: 'Diez reembolsos' }] } });
+  writeFileSync(join(ws.root, 'docs/scenarios/solo-datos/solo-datos.postgres.sql'), 'INSERT INTO refunds (id) VALUES (1001);');
   mkdirSync(join(stateDir(ws), 'envs', 'local', 'scenarios'), { recursive: true });
   writeFileSync(join(stateDir(ws), 'envs', 'local', 'scenarios', 'pedido-pagado.json'), JSON.stringify({ slug: 'pedido-pagado', broken: 'expect(received).toBe(201)\nmore', provisionedAt: '2026-10-23T10:00:00Z' }));
   const broken = (await computeFindings(ws, null, loadKnowledge(ws))).filter((f) => f.type === 'scenario-broken').map((f) => [f.subject, f.severity, f.message]);

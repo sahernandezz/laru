@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
+import { agentGuide, synthesize, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
@@ -390,7 +390,15 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { env: z.string().optional() }, annotations: { readOnlyHint: true },
   }, async ({ env }) => {
     const w = ws(), e = pickEnv(w, env);
-    return text(listScenarios(w).map((s) => { const st = scenarioState(w, e, s.slug); return `${s.id} «${s.title}»${s.extends ? ` extends ${s.extends}` : ''}: ${s.given.map((g) => g.what).join('; ')}${s.steps.length ? `\n  prepared by: ${s.steps.map((x, i) => `${i + 1}. ${x.step}${x.service ? ` (${x.service})` : ''}`).join(' ')}` : ''}\n  on ${e}: ${!st ? 'never provisioned' : st.broken ? `broken (${st.broken.split('\n')[0]})` : st.mode === 'snapshot' ? 'from snapshots' : `setup again each time; ${st.keeps.join(', ')} keep what they had`}`; }).join('\n') || 'no scenarios yet: write one with knowledge_write type scenario, and its <slug>.setup.ts beside scenario.md');
+    return text(listScenarios(w).map((s) => { const st = scenarioState(w, e, s.slug); return `${s.id} «${s.title}»${s.extends ? ` extends ${s.extends}` : ''}${s.data.length ? ` (data for ${s.data.map((d) => d.store).join(', ')})` : ''}: ${s.given.map((g) => g.what).join('; ')}${s.steps.length ? `\n  prepared by: ${s.steps.map((x, i) => `${i + 1}. ${x.step}${x.service ? ` (${x.service})` : ''}`).join(' ')}` : ''}\n  on ${e}: ${!st ? 'never provisioned' : st.broken ? `broken (${st.broken.split('\n')[0]})` : st.mode === 'snapshot' ? 'from snapshots' : `setup again each time; ${st.keeps.join(', ')} keep what they had`}`; }).join('\n') || 'no scenarios yet: write one with knowledge_write type scenario, and its <slug>.setup.ts beside scenario.md');
+  });
+
+  server.registerTool('scenario_synth', {
+    description: "Made-up rows, as INSERTs, for a store's tables (ds:<store>) or one table (schema.table) and the tables it references, from the DDL in the repos (migrations, .sql): by column type and name, the same for the same seed, parents first, no key repeated, never real data. Save it as <slug>.<store>.sql beside a scenario.md: provisioning plays it on that store before the setup.",
+    inputSchema: { target: z.string().describe('ds:<store> or schema.table'), rows: z.number().int().min(1).max(10_000).optional().describe('rows a table, 10 by default'), seed: z.string().optional().describe('the same seed gives the same rows') }, annotations: { readOnlyHint: true },
+  }, async ({ target, rows, seed }) => {
+    const w = ws(), r = synthesize(w, graphOrNull(w), loadKnowledge(w), target, { rows, seed });
+    return text(`${r.sql}${r.missing.length ? `\n-- no CREATE TABLE read for ${r.missing.join(', ')}: left out` : ''}`);
   });
 
   server.registerTool('scenario_apply', {

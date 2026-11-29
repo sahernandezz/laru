@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Graph } from '../src/graph.ts';
 import { readDdl } from '../src/knowledge/derive.ts';
-import { synthesize, synthSql, SynthError } from '../src/synth.ts';
+import { synthesize, synthSql } from '../src/synth.ts';
+import { WorkspaceError } from '../src/workspace.ts';
 import type { Workspace } from '../src/workspace.ts';
 
 const SHOP = `
@@ -94,7 +95,7 @@ test('for a store: the tables the map puts in it and those its data models name,
   assert.match(r.sql, /No CREATE TABLE read for: shop\.ghosts\./);
   assert.deepEqual(synthesize(ws, g, k, 'refunds', { rows: 1 }).tables, ['shop.customers', 'shop.refunds'], 'a table by its name alone, and the one it references');
   assert.equal(synthesize(ws, g, k, 'shop.refund_tags', { rows: 1 }).store, 'shop-db');
-  assert.throws(() => synthesize(ws, g, k, 'ds:nope'), SynthError);
+  assert.throws(() => synthesize(ws, g, k, 'ds:nope'), WorkspaceError);
   assert.throws(() => synthesize(ws, g, k, 'shop.ghosts'), /no CREATE TABLE in the repos for shop\.ghosts/);
   assert.throws(() => synthesize(ws, g, k, 'ds:shop-db', { rows: 0 }), /--rows is a whole number from 1 to 10000/);
 });

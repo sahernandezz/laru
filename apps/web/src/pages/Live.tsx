@@ -53,7 +53,7 @@ export function Start({ preset }: { preset?: Preset }) {
   const pick = env && ready.some((e) => e.env === env) ? env : ready.find((e) => e.env === preset?.env)?.env ?? ready[0]?.env;
   const sessions = (runs.data ?? []).filter((r) => r.kind === 'session' && (!preset || r.flow === preset.flow));
   const scns = useApi<ScenariosData>(pick ? `/api/scenarios?env=${encodeURIComponent(pick)}` : null);
-  const usable = (scns.data?.scenarios ?? []).filter((s) => (s.setup || s.extends) && !s.state?.broken);
+  const usable = (scns.data?.scenarios ?? []).filter((s) => (s.setup || s.data.length || s.extends) && !s.state?.broken);
   const [scenario, setScenario] = useState(preset?.scenario?.replace(/^scn:/, '') ?? '');
   // An env with several fronts (a web and a mobile one, or those of joined projects): the person says which one the session opens on.
   const kindOf = (svc: string) => g?.nodes.get(`svc:${svc}`)?.kind;
