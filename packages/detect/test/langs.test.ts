@@ -90,3 +90,40 @@ test('a manifest whose libraries serve the web is a service of its language, nam
   assert.deepEqual(said('shop/composer.json', '{"name":"acme/shop","require":{"laravel/framework":"^11"}}'), ['service php shop']);
   assert.deepEqual(said('cli/Cargo.toml', '[package]\nname = "orders"\n\n[dependencies]\naxum = "0.7"\n'), ['service rust orders']);
 });
+
+test('a route takes the prefix of what it is nested in: Chi Route, Laravel groups, a router Axum nests; FastAPI mounts are said for the core', () => {
+  assert.deepEqual(said('svc/main.go', [
+    'package main', 'func main() {', '\tr := chi.NewRouter()', '\tr.Get("/health", health)', '\tr.Route("/refunds", func(r chi.Router) {', '\t\tr.Get("/", listRefunds)',
+    '\t\tr.Route("/{id}", func(r chi.Router) {', '\t\t\tr.Get("/", getRefund) // "}" in a comment', '\t\t\tr.Delete("/", deleteRefund)', '\t\t})', '\t\tr.Post("/", createRefund)', '\t})',
+    '\tr.Get("/after", after)', '\tr.With(auth).Route("/admin", func(r chi.Router) { r.Get("/users", users) })', '}',
+  ].join('\n')), ['GET /health@4 health', 'GET /refunds@6 listRefunds', 'GET /refunds/{id}@8 getRefund', 'DELETE /refunds/{id}@9 deleteRefund', 'POST /refunds@11 createRefund', 'GET /after@13 after', 'GET /admin/users@14 users']);
+  assert.deepEqual(said('routes/api.php', [
+    '<?php', "Route::get('/health', [HealthController::class, 'show']);", "Route::prefix('v1')->middleware(['auth:sanctum'])->group(function () {",
+    "    // it's the API", "    Route::get('/refunds/{id}', [RefundController::class, 'show']);", "    Route::group(['prefix' => 'admin', 'middleware' => 'admin'], function () use ($x) {",
+    "        Route::resource('users', UserController::class);", '    });', '});', "Route::group(['middleware' => ['auth', 'admin'], 'prefix' => 'ops'], function () { Route::get('/jobs', [JobController::class, 'index']); });", "Route::middleware('auth')->prefix('shop')->group(function () {", "    Route::post('/orders', [OrderController::class, 'store']);", '});',
+  ].join('\n')).filter((e) => !/users\/(create|\{user\}\/edit)|PATCH|PUT/.test(e)), [
+    'GET /api/health@2 HealthController@show', 'GET /api/v1/refunds/{id}@5 RefundController@show', 'GET /api/ops/jobs@10 JobController@index', 'POST /api/shop/orders@12 OrderController@store',
+    'GET /api/v1/admin/users@7 UserController@index', 'POST /api/v1/admin/users@7 UserController@store', 'GET /api/v1/admin/users/{user}@7 UserController@show', 'DELETE /api/v1/admin/users/{user}@7 UserController@destroy',
+  ]);
+  assert.deepEqual(said('src/routes.rs', [
+    'fn refund_routes() -> Router<AppState> {', '    Router::new()', '        .route("/", get(list_refunds))', '        .route("/:id", get(get_refund))', '}', '',
+    'pub fn app() -> Router {', '    let admin = Router::new().route("/users", get(users));', '    Router::new()', '        .route("/health", get(health))',
+    '        .nest("/api/refunds", refund_routes())', '        .nest("/admin", admin)', '        .nest("/v2", Router::new().route("/ping", get(ping)))', '}',
+  ].join('\n')), ['GET /api/refunds@3 list_refunds', 'GET /api/refunds/:id@4 get_refund', 'GET /admin/users@8 users', 'GET /health@10 health', 'GET /v2/ping@13 ping']);
+
+  const mounts = (path: string, src: string) => detectFile(path, src).flatMap((f) => (f.kind === 'mount' ? [`${f.on} ⟵ ${f.module ?? '.'}#${f.router} at ${f.prefix}`] : f.kind === 'endpoint' ? [`${f.method} ${f.path}${f.router ? ` on ${f.router}` : ''}`] : []));
+  assert.deepEqual(mounts('app/main.py', [
+    'from fastapi import FastAPI, APIRouter', 'from app.routers import refunds', 'from .routers.orders import router as orders_router', 'import app.admin.users as users', '',
+    'app = FastAPI()', 'api = APIRouter(prefix="/api")', '', '@api.get("/ping")', 'def ping():', '    pass', '',
+    'api.include_router(refunds.router, dependencies=[Depends(auth)], prefix="/v1")', 'app.include_router(api)', 'app.include_router(router=orders_router, prefix="/shop")', 'app.include_router(\n    users.router,\n    tags=["admin"],\n    prefix="/admin",\n)',
+  ].join('\n')), ['GET /api/ping on api', 'api ⟵ app/routers/refunds#router at /api/v1', 'app ⟵ .#api at /', 'app ⟵ app/routers/orders#router at /shop', 'app ⟵ app/admin/users#router at /admin']);
+  assert.deepEqual(mounts('app/routers/refunds.py', 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/refunds")\n\n@router.get("/{refund_id}")\ndef get_refund(refund_id: int):\n    pass\n'), ['GET /refunds/{refund_id} on router']);
+});
+
+test('a Go main that serves with net/http alone is a service; one that does not serve, or is no main, is not', () => {
+  assert.deepEqual(said('api/cmd/server/main.go', 'package main\n\nfunc main() {\n\thttp.HandleFunc("/refunds", refunds)\n\tsrv := &http.Server{Addr: ":8080"}\n\tlog.Fatal(srv.ListenAndServe())\n}\n'), ['service go', 'ANY /refunds@4 refunds']);
+  assert.deepEqual(said('api/main.go', 'package main\n\nfunc main() { http.ListenAndServeTLS(":443", "c", "k", nil) }\n'), ['service go']);
+  assert.deepEqual(said('api/examples/hello/main.go', 'package main\n\nfunc main() { http.ListenAndServe(":8080", nil) }\n'), [], 'an example of a library is not its service');
+  assert.deepEqual(said('api/cmd/tool/main.go', 'package main\n\nfunc main() { fmt.Println("hi") }\n'), []);
+  assert.deepEqual(said('api/server/server.go', 'package server\n\nfunc Run() { http.ListenAndServe(":8080", nil) }\n'), [], 'a library package that serves is part of its main, not a service by itself');
+});

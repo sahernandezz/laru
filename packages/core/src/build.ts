@@ -87,13 +87,22 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
 
     const roots = new Map<string, { tech: Tech; name?: string; stack?: string; platform?: string; base?: string }>();
     const parents = new Set(all.filter((f) => f.kind === 'parent-module').map((f) => dirname(f.file).replace(/^\.$/, '')));
+    const mains: Located[] = [];
     for (const f of all) {
       if (f.kind !== 'service-root') continue;
+      if (f.file.endsWith('.go')) { mains.push(f); continue; }
       const dir = dirname(f.file).replace(/(^|\/)[^/]+\.xcodeproj$/, '').replace(/^\.$/, '');
       if (parents.has(dir)) continue;
       const cur = roots.get(dir);
       if (!cur || (cur.tech === 'docker' && STRONG.includes(f.tech))) roots.set(dir, { tech: f.tech, name: f.name ?? cur?.name, stack: f.stack, platform: f.platform, base: f.base ?? cur?.base });
       else if (f.base) cur.base ??= f.base; // its Dockerfile says what it runs on, whatever said what it is
+    }
+    // a Go main that serves with net/http alone makes its module (the folder of the nearest go.mod) a service, as a framework in go.mod does
+    const modules = Object.keys(ex.tree).filter((p) => /(^|\/)go\.mod$/.test(p)).map((p) => dirname(p).replace(/^\.$/, ''));
+    for (const f of mains) {
+      const dir = modules.filter((d) => d === '' || f.file.startsWith(d + '/')).sort((a, b) => b.length - a.length)[0] ?? dirname(f.file).replace(/^\.$/, '');
+      const cur = roots.get(dir);
+      if (!cur || cur.tech === 'docker') roots.set(dir, { tech: 'go', base: cur?.base });
     }
     for (const [dir, r] of [...roots]) {
       if (r.tech === 'docker' && [...roots].some(([d, o]) => d !== dir && STRONG.includes(o.tech) && (dir === '' || d.startsWith(dir + '/')))) roots.delete(dir);
@@ -251,15 +260,24 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     const cfgDefault = (key: string) => s.config.get(key)?.find((c) => !c.profile)?.value;
     const root = cfgDefault('server.servlet.context-path') ?? cfgDefault('quarkus.http.root-path') ?? '';
     const eps: Array<{ id: string; method: string; path: string }> = [];
+    // a router another file mounts (FastAPI's include_router) is under that mount's prefix, after the ones where its own is mounted
+    const mounts = s.findings.filter((f): f is Located<FindingOf<'mount'>> => f.kind === 'mount');
+    const stem = (file: string) => `/${file.replace(/(\/__init__)?\.py$/, '')}`;
+    const mountedAt = (file: string, router: string, depth = 0): string[] => {
+      const ms = depth > 5 ? [] : mounts.filter((m) => m.router === router && (m.module !== undefined ? stem(file).endsWith(`/${m.module}`) : m.file === file));
+      return ms.length ? ms.flatMap((m) => mountedAt(m.file, m.on, depth + 1).map((p) => `${p}/${m.prefix}`)) : [''];
+    };
     for (const f of s.findings) {
       if (f.kind !== 'endpoint') continue;
-      const path = ('/' + root + '/' + f.path).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
-      const id = `ep:${s.name}:${f.method} ${path}`;
-      // what its code says it takes, returns and answers: the start of its contract when nobody has written one
-      const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}) };
-      b.node({ id, type: 'endpoint', name: `${f.method} ${path}`, service: s.id, repo: s.repo, attrs: { method: f.method, path, ...(f.source === 'openapi' ? { contract: true } : { handler: f.symbol }), ...shape }, anchor: anchorOf(f) });
-      b.fact(s.id, 'exposes', id, 'extracted', anchorOf(f), f.source === 'openapi' ? 'declared in an OpenAPI file' : undefined);
-      eps.push({ id, method: f.method, path });
+      for (const mount of f.router ? mountedAt(f.file, f.router) : ['']) {
+        const path = ('/' + root + '/' + mount + '/' + f.path).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
+        const id = `ep:${s.name}:${f.method} ${path}`;
+        // what its code says it takes, returns and answers: the start of its contract when nobody has written one
+        const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}) };
+        b.node({ id, type: 'endpoint', name: `${f.method} ${path}`, service: s.id, repo: s.repo, attrs: { method: f.method, path, ...(f.source === 'openapi' ? { contract: true } : { handler: f.symbol }), ...shape }, anchor: anchorOf(f) });
+        b.fact(s.id, 'exposes', id, 'extracted', anchorOf(f), f.source === 'openapi' ? 'declared in an OpenAPI file' : undefined);
+        eps.push({ id, method: f.method, path });
+      }
     }
     for (const e of s.declared?.endpoints ?? []) {
       const m = e.match(/^([A-Za-z]+)\s+(\S+)$/);

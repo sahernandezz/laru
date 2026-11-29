@@ -27,15 +27,53 @@ const env = (o: Out, src: string, re: RegExp) => { for (const m of src.matchAll(
 const classes = (src: string, head: RegExp) => { const all = [...src.matchAll(head)]; return all.map((m, i) => ({ name: m[1], bases: m[2] ?? '', body: src.slice(m.index, all[i + 1]?.index ?? src.length), index: m.index })); };
 const topics = (o: Out, src: string, re: RegExp, op: 'publishes' | 'consumes') => { for (const m of src.matchAll(re)) o.out.push({ kind: 'topic', name: m[1], op, line: o.at(m.index) }); };
 
+/** Where a span that starts at `from` ends: at the bracket that closes one opened before it, or at `stop` outside any; strings (and `//`, `/* *\/` comments) skipped. */
+function spanEnd(src: string, from: number, quotes: string, stop?: string, comments = true): number {
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (quotes.includes(c)) { for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++; }
+    else if (comments && c === '/' && (src[i + 1] === '/' || src[i + 1] === '*')) i = src[i + 1] === '/' ? (src.indexOf('\n', i) + 1 || src.length) - 1 : (src.indexOf('*/', i + 2) + 1 || src.length);
+    else if (c === stop && !depth) return i;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c) && --depth < 0) return i;
+  }
+  return src.length;
+}
+/** A part of a file whose routes are served under a prefix (a Chi `Route`, a Laravel group, a router Axum nests), and where that is said. */
+interface Span { from: number; to: number; prefix: string; at: number }
+/** The prefixes a place of a file is served under: its innermost span's, after the ones of where that span is said. */
+function prefixesAt(spans: Span[], i: number, depth = 0): string[] {
+  const inside = spans.filter((s) => s.from <= i && i < s.to);
+  if (!inside.length || depth > 8) return [''];
+  const inner = Math.max(...inside.map((s) => s.from));
+  return inside.filter((s) => s.from === inner).flatMap((s) => prefixesAt(spans, s.at, depth + 1).map((p) => join(p, s.prefix)));
+}
+
 export function detectPython(path: string, src: string): Finding[] {
   if (TEST.test(path)) return [];
   const o = start(src);
   // a Blueprint's or an APIRouter's prefix, by the name it was given here
   const prefix = new Map([...src.matchAll(/^(\w+)\s*=\s*(?:Blueprint|APIRouter)\(([^)]*)\)/gm)].map((m) => [m[1], /(?:url_prefix|prefix)\s*=\s*["']([^"']*)["']/.exec(m[2])?.[1] ?? '']));
+  const routers = new Set([...src.matchAll(/^(\w+)\s*=\s*APIRouter\(/gm)].map((m) => m[1]));
   for (const m of src.matchAll(/^[ \t]*@(\w+)\.(route|api_route|get|post|put|patch|delete)\(\s*["']([^"']*)["']([^)]*)\)[^\n]*\n(?:[ \t]*@[^\n]*\n)*[ \t]*(?:async\s+)?def\s+(\w+)/gm)) {
     const [, obj, verb, p, rest, fn] = m;
     const listed = [.../methods\s*=\s*\[([^\]]*)\]/.exec(rest)?.[1].matchAll(/["'](\w+)["']/g) ?? []].map((x) => x[1].toUpperCase());
-    for (const method of verb === 'route' || verb === 'api_route' ? (listed.length ? listed : ['GET']) : [verb.toUpperCase()]) o.out.push({ kind: 'endpoint', method, path: params(join(prefix.get(obj), p)), line: o.at(m.index), symbol: fn, source: 'code' });
+    for (const method of verb === 'route' || verb === 'api_route' ? (listed.length ? listed : ['GET']) : [verb.toUpperCase()]) o.out.push({ kind: 'endpoint', method, path: params(join(prefix.get(obj), p)), line: o.at(m.index), symbol: fn, source: 'code', ...(routers.has(obj) ? { router: obj } : {}) });
+  }
+  // FastAPI's include_router: the router it mounts, by its variable and the file its import names, under the prefix it gives
+  // (and the one of the router it is mounted on); the core adds it to that file's routes
+  const dir = path.split('/').slice(0, -1);
+  const mod = (ref: string) => { const dots = /^\.*/.exec(ref)![0].length, rest = ref.slice(dots).split('.').filter(Boolean); return (dots ? [...dir.slice(0, dir.length - dots + 1), ...rest] : rest).join('/'); };
+  const bound = new Map<string, string>(); // a name imported here → the file it is (`a/b`), or the file it is a name of (`a/b#x`)
+  for (const m of src.matchAll(/^from\s+(\.*[\w.]*)\s+import\s+\(?([^)\n]+)/gm)) for (const part of m[2].split(',')) { const [name, alias] = part.trim().split(/\s+as\s+/); if (/^\w+$/.test(name)) bound.set(alias ?? name, `${mod(m[1])}#${name}`); }
+  for (const m of src.matchAll(/^import\s+([\w.]+)(?:\s+as\s+(\w+))?/gm)) bound.set(m[2] ?? m[1].split('.')[0], m[2] ? mod(m[1]) : m[1].split('.')[0]);
+  for (const m of src.matchAll(/\b(\w+)\.include_router\(\s*(?:router\s*=\s*)?([\w.]+)/g)) {
+    const parts = m[2].split('.'), last = parts.pop()!, b = bound.get(parts[0] ?? last);
+    // `refunds.router`: a name of the file its first part is; `orders_router` alone: the name it was imported as, or one of this file
+    const [module, router]: [string | undefined, string] = parts.length ? [[b?.replace('#', '/') ?? parts[0], ...parts.slice(1)].join('/').replace(/^\/+/, ''), last] : b?.includes('#') ? (b.split('#') as [string, string]) : [undefined, last];
+    const args = src.slice(m.index + m[0].length, spanEnd(src, m.index + m[0].length, `"'`, undefined, false));
+    o.out.push({ kind: 'mount', prefix: join(prefix.get(m[1]), /\bprefix\s*=\s*["']([^"']*)["']/.exec(args)?.[1]), router, ...(module !== undefined ? { module } : {}), on: m[1], line: o.at(m.index) });
   }
   // Django's urls.py: each path to a view (an include is another urls.py)
   if (/(^|\/)urls\.py$/.test(path)) for (const m of src.matchAll(/\b(?:re_)?path\(\s*r?["']([^"']*)["']\s*,\s*([\w.]+)/g)) {
@@ -59,15 +97,20 @@ export function detectGo(path: string, src: string): Finding[] {
   if (/_test\.go$/.test(path)) return [];
   const o = start(src);
   // a group's prefix, after the one it was made from: `v1 := api.Group("/v1")`
+  // a main that serves with net/http alone is a service too: the core makes its module (its go.mod's folder) the root
+  const serves = /^package\s+main\b/m.test(src) && !/(^|\/)(_?examples?|testdata)\//.test(path) ? /\.ListenAndServe(?:TLS)?\(/.exec(src) : null;
+  if (serves) o.out.push({ kind: 'service-root', tech: 'go', line: o.at(serves.index) });
   const prefix = new Map<string, string>();
   for (const m of src.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"/g)) prefix.set(m[1], join(prefix.get(m[2]), m[3]));
+  // Chi's r.Route("/x", func(r chi.Router) { … }): what its function routes is under /x, and under the Route it is in
+  const spans = [...src.matchAll(/\.Route\(\s*"([^"]*)"\s*,\s*func\s*\([^)]*\)\s*\{/g)].map((m) => ({ from: m.index + m[0].length, to: spanEnd(src, m.index + m[0].length, '"`'), prefix: m[1], at: m.index }));
   for (const m of src.matchAll(/\b(\w+)\.(GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"([^"]*)"\s*,\s*([\w.]+)?/g)) {
     const [, obj, verb, raw, handler] = m;
     // Go 1.22's mux takes the method in its pattern: "GET /refunds/{id}"; an address (`http.Get("https://…")`) is a call, not a route
     const own = /^([A-Z]+)\s+(\/.*)$/.exec(raw);
     if (!own && !raw.startsWith('/')) continue;
     const method = /^Handle/.test(verb) ? own?.[1] ?? 'ANY' : verb === 'Any' ? 'ANY' : verb.toUpperCase();
-    o.out.push({ kind: 'endpoint', method, path: params(join(prefix.get(obj), own ? own[2] : raw)), line: o.at(m.index), ...(handler ? { symbol: handler.split('.').pop() } : {}), source: 'code' });
+    for (const under of prefixesAt(spans, m.index)) o.out.push({ kind: 'endpoint', method, path: params(join(under, prefix.get(obj), own ? own[2] : raw)), line: o.at(m.index), ...(handler ? { symbol: handler.split('.').pop() } : {}), source: 'code' });
   }
   for (const m of src.matchAll(/func\s*\(\s*(?:\w+\s+)?\*?(\w+)\s*\)\s*TableName\(\)\s*string\s*\{\s*return\s+"([^"]+)"/g)) o.out.push({ kind: 'table', name: m[2], op: 'maps', line: o.at(m.index), symbol: m[1] });
   env(o, src, /os\.(?:Getenv|LookupEnv)\(\s*"([^"]+)"/g);
@@ -167,11 +210,14 @@ export function detectPhp(path: string, src: string): Finding[] {
   if (/(^|\/)routes\/[^/]+\.php$/.test(path)) {
     // routes/api.php is served under /api
     const base = /(^|\/)routes\/api\.php$/.test(path) ? '/api' : '';
+    // a group's prefix: Route::prefix('x')->…->group(function () { … }) and Route::group(['prefix' => 'x'], function () { … })
+    const spans = [...src.matchAll(/Route::(?:\w+\((?:[^()]|\([^()]*\))*\)->)*?prefix\(\s*['"]([^'"]*)['"]\s*\)(?:->\w+\((?:[^()]|\([^()]*\))*\))*?->group\(\s*function\s*\([^)]*\)\s*(?:use\s*\([^)]*\)\s*)?\{|Route::group\(\s*\[(?:[^[\]]|\[[^\]]*\])*?['"]prefix['"]\s*=>\s*['"]([^'"]*)['"](?:[^[\]]|\[[^\]]*\])*\]\s*,\s*function\s*\([^)]*\)\s*(?:use\s*\([^)]*\)\s*)?\{/g)]
+      .map((m) => ({ from: m.index + m[0].length, to: spanEnd(src, m.index + m[0].length, `'"`), prefix: m[1] ?? m[2], at: m.index }));
     for (const m of src.matchAll(/Route::(get|post|put|patch|delete|any)\(\s*['"]([^'"]*)['"](?:\s*,\s*\[\s*([\w\\]+)::class\s*,\s*['"](\w+)['"]\s*\])?/g)) {
-      o.out.push({ kind: 'endpoint', method: m[1] === 'any' ? 'ANY' : m[1].toUpperCase(), path: join(base, m[2]), line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${m[4]}` } : {}), source: 'code' });
+      for (const under of prefixesAt(spans, m.index)) o.out.push({ kind: 'endpoint', method: m[1] === 'any' ? 'ANY' : m[1].toUpperCase(), path: join(base, under, m[2]), line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${m[4]}` } : {}), source: 'code' });
     }
     for (const m of src.matchAll(/Route::(api)?[Rr]esource\(\s*['"]([^'"]+)['"](?:\s*,\s*([\w\\]+)::class)?/g)) {
-      for (const [method, p, action] of laravelResources(m[2], !!m[1], base)) o.out.push({ kind: 'endpoint', method, path: p, line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${action}` } : {}), source: 'code' });
+      for (const under of prefixesAt(spans, m.index)) for (const [method, p, action] of laravelResources(m[2], !!m[1], join(base, under))) o.out.push({ kind: 'endpoint', method, path: p, line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${action}` } : {}), source: 'code' });
     }
   }
   // Symfony: the class's #[Route] prefixes its methods'
@@ -195,9 +241,17 @@ export function detectRust(path: string, src: string): Finding[] {
   const o = start(src);
   // Actix's and Rocket's attributes: #[get("/x")] on the handler
   for (const m of src.matchAll(/#\[(get|post|put|patch|delete)\(\s*"([^"]*)"[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/g)) o.out.push({ kind: 'endpoint', method: m[1].toUpperCase(), path: params(m[2]), line: o.at(m.index), symbol: m[3], source: 'code' });
+  // Axum's .nest("/x", router): the routes of a router built in this file (right there, by a fn or in a let) are under /x
+  const spans: Span[] = [], after = (x: RegExpExecArray | null) => (x ? x.index + x[0].length : -1);
+  for (const m of src.matchAll(/\.nest\(\s*"([^"]*)"\s*,\s*/g)) {
+    const arg = m.index + m[0].length, rest = src.slice(arg), fn = /^(?:[\w:]+::)?(\w+)\s*\(/.exec(rest)?.[1], name = /^(\w+)\s*[),]/.exec(rest)?.[1];
+    // where that router is built: right there (up to the nest's `)`), in its fn's body, or after its let's `=` (up to its `;`)
+    const from = /^Router::/.test(rest) ? arg : fn ? after(new RegExp(`\\bfn\\s+${fn}\\b[^{;]*\\{`).exec(src)) : name ? after(new RegExp(`\\blet\\s+(?:mut\\s+)?${name}\\b[^=;]*=`).exec(src)) : -1;
+    if (from >= 0) spans.push({ from, to: spanEnd(src, from, '"', !fn && name ? ';' : undefined), prefix: m[1], at: m.index });
+  }
   // Axum: .route("/x", get(h).post(h2)); Actix: .route("/x", web::get().to(h))
   for (const m of src.matchAll(/\.route\(\s*"([^"]*)"\s*,\s*((?:(?:axum::routing::)?(?:get|post|put|patch|delete|any)\([\w:]*\)\s*\.?\s*)+)\)/g)) {
-    for (const h of m[2].matchAll(/(get|post|put|patch|delete|any)\(([\w:]*)\)/g)) o.out.push({ kind: 'endpoint', method: h[1] === 'any' ? 'ANY' : h[1].toUpperCase(), path: params(m[1]), line: o.at(m.index), ...(h[2] ? { symbol: h[2].split('::').pop() } : {}), source: 'code' });
+    for (const under of prefixesAt(spans, m.index)) for (const h of m[2].matchAll(/(get|post|put|patch|delete|any)\(([\w:]*)\)/g)) o.out.push({ kind: 'endpoint', method: h[1] === 'any' ? 'ANY' : h[1].toUpperCase(), path: params(under ? join(under, m[1]) : m[1]), line: o.at(m.index), ...(h[2] ? { symbol: h[2].split('::').pop() } : {}), source: 'code' });
   }
   for (const m of src.matchAll(/(?:\.route|web::resource)\(\s*"([^"]*)"\s*(?:,|\)\s*\.route\()\s*web::(get|post|put|patch|delete)\(\)\.to\(([\w:]+)\)/g)) o.out.push({ kind: 'endpoint', method: m[2].toUpperCase(), path: params(m[1]), line: o.at(m.index), symbol: m[3].split('::').pop(), source: 'code' });
   for (const m of src.matchAll(/table!\s*\{\s*(?:(\w+)\.)?(\w+)\s*\(/g)) o.out.push({ kind: 'table', name: m[2], ...(m[1] ? { schema: m[1] } : {}), op: 'maps', line: o.at(m.index) });
