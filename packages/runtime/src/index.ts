@@ -36,3 +36,4 @@ export * from './sweep.ts';
 export * from './config.ts';
 export * from './disk.ts';
 export * from './mount.ts';
+export * from './load.ts';

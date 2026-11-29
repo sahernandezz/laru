@@ -20,6 +20,7 @@ import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { testPlanContrast } from './testplan.ts';
+import { loadContrast } from './loadplan.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -342,6 +343,11 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of testPlanContrast(ws, k, g, tp)) {
     for (const l of r.unknown ? [] : r.missing) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-level-missing', message: `${r.target}: the plan asks for ${l} tests and ${l === 'e2e' ? 'no flow proves it' : 'its code has none'}`, params: { target: r.target, level: l }, path: tp.path, id: tp.id, block: 'contrast' });
     if (r.below) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-below-minimum', message: `${r.target}: its tests run ${pct(r.coverage)}% of its code, under the plan's minimum of ${r.minimum}%`, params: { target: r.target, got: pct(r.coverage) ?? 0, want: r.minimum ?? 0 }, path: tp.path, id: tp.id, block: 'contrast' });
+  }
+  // A test plan's load rows against their budgets: the last result of a row over its p95 or its error rate.
+  for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of loadContrast(ws, tp)) for (const m of r.over) {
+    const got = m === 'p95' ? r.result?.p95 ?? 0 : r.result?.errorRate ?? 0, want = (m === 'p95' ? r.p95 : r.errors) ?? 0;
+    out.push({ level: 'warning', at: 'fields.load', key: 'load-over-budget', message: `${r.target}: under load its ${m === 'p95' ? `p95 is ${got} ms, over the budget of ${want} ms` : `error rate is ${got}%, over the budget of ${want}%`} (laru test load ${r.result?.env})`, params: { target: r.target, metric: m, got, want }, path: tp.path, id: tp.id, block: 'contrast' });
   }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');

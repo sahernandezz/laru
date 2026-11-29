@@ -200,6 +200,7 @@ export const EXAMPLE_ES: Record<string, Example> = {
       environments: 'Las pruebas de contrato corren en el entorno local; el flujo corre en el completo con la tarjeta simulada.',
       criteria: 'Cada estado de una devolución tiene un flujo que pasa; un flujo que falla bloquea el lanzamiento.',
       scope: [{ target: 'mod:returns', levels: 'contrato, e2e', minimum: 'un flujo por estado' }],
+      load: [{ target: 'POST /refunds', service: 'svc:shop-api', load: '20 VU', duration: '1m', p95: '300 ms', errors: '1 %' }],
     },
   },
   flow: {

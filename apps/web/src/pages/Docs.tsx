@@ -9,7 +9,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -433,7 +433,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'versioning' && <ReleaseLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -1032,6 +1032,41 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
     </section>
   );
 }
+
+/** A test plan's «Carga»: each row with what k6 measured last against its budgets, or why it has not run. Absent without one. */
+function TestPlanLoad({ id }: { id: string }) {
+  const rows = useApi<LoadRowContrast[]>(`/api/testplan-load?id=${encodeURIComponent(id)}`).data;
+  if (!rows?.length) return null;
+  const budget = (b: number | undefined, unit: string) => (b === undefined ? null : <span className="sub">{tr('presupuesto {b}', { b: `${b} ${unit}` })}</span>);
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tpl-h">
+      <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <p className="api-note">{tr('Cada fila de su carga con lo que midió k6 la última vez, frente a sus presupuestos. Se corren con')} <code>laru test load &lt;env&gt; --plan {id}</code></p>
+      <div className="scroll-x"><table className="t">
+        <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Carga')}</th><th>p95</th><th>{tr('Errores')}</th><th>{tr('Peticiones/s')}</th><th>{tr('Cuándo')}</th></tr></thead>
+        <tbody>{rows.map((r) => {
+          const x = r.result, bad = (m: 'p95' | 'errors') => (r.over.includes(m) ? 'chip err' : 'chip ok');
+          return (
+            <tr key={r.key}>
+              <td className="two"><span className="mono">{r.target}</span>{r.service && <span className="sub mono">{r.service}</span>}</td>
+              <td className="two">{r.vus ? tr('{n} usuarios', { n: r.vus }) : tr('{n} por segundo', { n: r.rps ?? 0 })}<span className="sub">{secs(r.durationMs)}</span></td>
+              {r.invalid ? <td className="two faint" colSpan={4}>{LOAD_INVALID[r.invalid]}</td>
+                : !x ? <><td className="two">—{budget(r.p95, 'ms')}</td><td className="two">—{budget(r.errors, '%')}</td><td className="two">—</td><td className="two faint">{tr('Sin correr todavía')}</td></>
+                : x.error ? <><td className="two faint" colSpan={3}>{fromService(x.error)}</td><td className="two faint">{ago(x.at)} · {x.env}</td></>
+                : <><td className="two"><span className={bad('p95')}>{x.p95} ms</span>{budget(r.p95, 'ms')}</td><td className="two"><span className={bad('errors')}>{x.errorRate} %</span>{budget(r.errors, '%')}</td><td className="two">{x.rps}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+    </section>
+  );
+}
+const LOAD_INVALID: Record<NonNullable<LoadRowContrast['invalid']>, string> = {
+  target: tr('No corre: su objetivo no es una operación (POST /refunds) ni un flujo (flow:…).'),
+  service: tr('No corre: una operación necesita el servicio al que se llama (svc:…).'),
+  load: tr('No corre: su carga no son usuarios virtuales (20 VU) ni peticiones por segundo (50 rps), hasta 1000.'),
+  duration: tr('No corre: su duración no es como 30s, 2m o 1h (de 1 segundo a 2 horas).'),
+};
 
 /** Secrets written in the code of the repos, beside where the piece says they live: each by its rule and place, never its value. */
 function SecretsLive() {

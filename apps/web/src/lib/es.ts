@@ -76,6 +76,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   required: () => 'Falta: es obligatoria y baja la nota del documento.',
   'test-plan-level-missing': (p) => `${p?.target}: el plan pide pruebas de ${({ unit: 'unidad', integration: 'integración', contract: 'contrato', e2e: 'punta a punta (e2e)' } as Record<string, string>)[String(p?.level)] ?? p?.level} y ${p?.level === 'e2e' ? 'ningún flujo lo prueba' : 'su código no tiene'}.`,
   'test-plan-below-minimum': (p) => `${p?.target}: sus pruebas ejecutan el ${p?.got} % de su código, por debajo del mínimo del plan (${p?.want} %).`,
+  'load-over-budget': (p) => (p?.metric === 'p95' ? `${p?.target}: bajo carga su p95 es de ${p?.got} ms, por encima del presupuesto de ${p?.want} ms.` : `${p?.target}: bajo carga falla el ${p?.got} % de las peticiones, por encima del máximo de ${p?.want} %.`),
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',

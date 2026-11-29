@@ -60,6 +60,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru flow list | flow scaffold <flow:id>   the flows and their specs (docs/**/flows/<slug>/<slug>.spec.ts)
   laru flow env <flow> [--from fast|local] [--yes] | flow env <flow> --down | flow env <flow> status   a flow's own environment: a whole copy of fast or local with its scenario in and addresses of its own; work on that flow there (--yes: stop the env that does not fit beside it)
   laru test [flow…] [--env e] [--ephemeral] [--retries n] [--pw-trace] [--workers n] [--yes]   play flows and keep their evidence (no --env: one flow's own env f-<flow> when it is up, else the smallest env with every project they need; a flow that starts from a scenario on a persistent env says what applying it deletes and needs --yes)
+  laru test load [env] [--plan tp:x] [--json]   the «Carga» rows of the test plans with k6 against an env that is up (an operation on its service, or a flow's last recorded journey replayed): p95, error rate and rps beside each row's budgets; exits 1 when one is over or failed
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
@@ -113,6 +114,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
       kind: { type: 'string' }, q: { type: 'string' }, part: { type: 'string' }, to: { type: 'string' }, as: { type: 'string' }, code: { type: 'string' }, within: { type: 'string' }, join: { type: 'string' }, share: { type: 'string' }, ignore: { type: 'string' },
       for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
+      plan: { type: 'string' },
     },
   });
   const rootOf = () => resolveRoot({ dir: o.workspace ? String(o.workspace) : undefined, ws: o.ws as string | undefined, env: envOf('WORKSPACE'), cwd });
