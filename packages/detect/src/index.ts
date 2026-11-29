@@ -10,14 +10,14 @@ import { detectCSharp, detectGo, detectPhp, detectPython, detectRuby, detectRust
 import { detectCsTests, detectGoTests, detectKtTests, detectPhpTests, detectPyTests, detectRbTests, detectRsTests } from './tests.ts';
 import { detectCargo, detectComposer, detectCsproj, detectGemfile, detectGoMod, detectPyproject, detectRequirements, gradleDeps } from './manifests.ts';
 import { detectCompose, detectDockerfile, detectEnvFile, detectGradle, detectNginx, detectOpenApi, detectPackageJson, detectPom, detectPrisma, detectProxyConf, detectPubspec, detectSql, detectXcode } from './files.ts';
+import { SKIP_DIR } from './text.ts';
 
 export type { Ecosystem, Finding, FindingOf, Param, Tech } from './types.ts';
 export { envName, normalizePath } from './text.ts';
+export { codeLang, codeLines, duplicatedBlocks, importsIn, metricsIn, MANIFEST, TEST_CODE, type CodeFunction, type CodeImports, type CodeLang, type CodeMetrics, type DupBlock } from './quality.ts';
 
 /** Bump when a detector changes what it emits: cached findings from an older version are re-read. */
 export const DETECTORS_VERSION = 16; // 16: the endpoints, tables, topics, calls and variables of Python, Go, .NET, Ruby, PHP and Rust, and the services their web frameworks make. 15: the tests of Python, Go, .NET, Ruby, PHP, Rust and Kotlin. 14: the libraries of Python, Go, .NET, Ruby, PHP, Rust and Gradle manifests. 13: a Next.js app is a web front (stack next), no longer a node server. 12: a topic says the type of the message its code sends or takes, its key and a consumer's group, and a data class its fields (`shape`); 11: a test case says its title (@DisplayName, the string of an `it`), and its file what it tests (its class's @DisplayName or Javadoc, its first `describe`); a Maven dependency's version is resolved from the pom's properties, or says the parent or BOM that fixes it; 10: a Dockerfile says the image it builds from (its last FROM); 9: an endpoint says its parameters, the body it returns and the statuses its handler answers (an OpenAPI one also its summary); 8: mobile fronts (React Native, Expo, Flutter, Android, iOS) and the stack of a web one; 7: Angular `new HttpRequest(verb, url)` is an outbound call; 6: a topic a service creates says its partitions; 5: a tests finding lists its cases by name and line; 4: an env-var finding says `hasDefault`, no longer the default's value
-
-const SKIP_DIR = /(^|\/)(node_modules|dist|build|target|\.git|vendor|coverage|\.next|\.angular|\.nuxt|out|bin|obj|\.idea|\.vscode|\.gradle|\.mvn)\//;
 
 type Detector = (path: string, src: string) => Finding[];
 const RULES: Array<[RegExp, Detector]> = [

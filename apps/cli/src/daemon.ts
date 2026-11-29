@@ -23,6 +23,7 @@ import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint,
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
 import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -617,6 +618,9 @@ let testRunIds = 0;
     // what each project's next version brings, since its last tag
     'GET /api/release-notes': async () => { const w = ws(), k = loadKnowledge(w); return Promise.all(w.repos.filter((r) => r.source === 'git').map(async (r) => { try { const n = await releaseNotes(w, k, r.name); return { ...n, md: releaseNotesMd(n, w.docsLanguage === 'es' ? 'es' : 'en') }; } catch (e) { return { repo: r.name, error: (e as Error).message }; } })); },
     'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
+    // the Architecture piece's dependency rules against the imports of the code; a module's debt, or (no id) the application's worst
+    'GET /api/architecture': async () => { const w = ws(); return architectureOf(w, loadKnowledge(w), graph(w)); },
+    'GET /api/debt': async (_req, url) => { const w = ws(), k = loadKnowledge(w), id = url.searchParams.get('id'); if (!id) return appDebt(w, k); if (!k.byId.has(id)) throw new WorkspaceError('no such piece', 'id'); return debtOf(w, k).get(id) ?? null; },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {

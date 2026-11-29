@@ -236,6 +236,7 @@ export const EXAMPLE_ES: Record<string, Example> = {
       components: [{ component: 'shop-api', role: 'Pedidos y pagos', tech: 'Spring Boot' }, { component: 'postgres', role: 'Almacén de pedidos', tech: 'PostgreSQL' }],
       views: '```mermaid\nC4Container\n  title Tienda, contenedores\n  Person(customer, "Cliente")\n  System_Boundary(shop, "Tienda") {\n    Container(api, "shop-api", "Spring Boot", "Pedidos y pagos")\n    ContainerDb(db, "postgres", "PostgreSQL", "Pedidos")\n  }\n  System_Ext(stripe, "Stripe", "Pagos con tarjeta")\n  Rel(customer, api, "Pide y paga", "HTTPS")\n  Rel(api, db, "Lee y escribe", "JDBC")\n  Rel(api, stripe, "Cobra", "REST")\n```',
       decisions: ['dec:refunds-are-asynchronous'],
+      rules: [{ from: 'mod:returns', to: 'shop-api:src/main/java/acme/payments/**', rule: 'forbidden', reason: 'Las devoluciones piden a pagos por su API, nunca por su código' }],
       risks: [{ risk: 'Una sola base de datos para todos los servicios', mitigation: 'Un esquema por servicio' }],
     },
   },

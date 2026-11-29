@@ -20,6 +20,7 @@ import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { testPlanContrast } from './testplan.ts';
+import { architectureOf } from '../quality.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -342,6 +343,12 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of testPlanContrast(ws, k, g, tp)) {
     for (const l of r.unknown ? [] : r.missing) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-level-missing', message: `${r.target}: the plan asks for ${l} tests and ${l === 'e2e' ? 'no flow proves it' : 'its code has none'}`, params: { target: r.target, level: l }, path: tp.path, id: tp.id, block: 'contrast' });
     if (r.below) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-below-minimum', message: `${r.target}: its tests run ${pct(r.coverage)}% of its code, under the plan's minimum of ${r.minimum}%`, params: { target: r.target, got: pct(r.coverage) ?? 0, want: r.minimum ?? 0 }, path: tp.path, id: tp.id, block: 'contrast' });
+  }
+  // The Architecture piece's dependency rules against the imports of the code: each import that breaks one, and a side that names no file.
+  for (const a of architectureOf(ws, k, g)) {
+    const p = k.byId.get(a.piece)!;
+    for (const r of a.rules) for (const side of ['from', 'to'] as const) if (r[side] && !r.files[side === 'from' ? 0 : 1]) out.push({ level: 'warning', at: `fields.rules[${r.index}].${side}`, key: 'architecture-rule-unresolved', message: `«${r[side]}» names no file of the code: a module, a project, \`repo:path/**\` or a path glob`, params: { value: r[side] }, path: p.path, id: p.id, block: 'contrast' });
+    for (const v of a.violations) out.push({ level: 'warning', at: `fields.rules[${v.index}]`, key: 'architecture-rule', message: `${v.file}:${v.line} imports ${v.target}: ${v.kind === 'forbidden' ? `${v.from} must not depend on ${v.to}` : `${v.from} may only depend on ${v.to}`}${v.reason ? ` (${v.reason})` : ''}`, params: { file: `${v.file}:${v.line}`, target: v.target, kind: v.kind, from: v.from, to: v.to, reason: v.reason ?? '' }, path: p.path, id: p.id, block: 'contrast' });
   }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');

@@ -32,6 +32,7 @@ export type Shape = NonNullable<ReturnType<typeof knowledgeShape>>;
 /** `homes`: the services and projects its anchored code lives in, as the map says (map ids). */
 export type DocPiece = Omit<Loaded, 'source'> & { freshness: Freshness; coverage?: StageCoverage[]; progress?: SpecProgress; note: DocNote; sheet?: SheetNote; homes?: { services: string[]; projects: string[] } };
 export type { ReleaseNotes, DiffCoverage, PlanRowContrast, Counted, Pipeline, Audit, PackageVulns, AppCoverage, RepoCoverage, CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, ReviewSide, SheetNote };
+export type { AppDebt, ArchitectureCheck, Debt, DebtFunction } from '@laru/core';
 export interface DerivedInfo { id: string; kind: string; title: string }
 export interface StandardData { lang: 'en' | 'es'; types: Shape[] }
 export interface KnowledgeData { lang: 'en' | 'es'; issues: FileIssue[]; shapes: Record<PieceType, Shape>; containers: string[]; conventions: Record<string, ConventionResult>; pieces: DocPiece[] }

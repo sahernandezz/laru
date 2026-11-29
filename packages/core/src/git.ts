@@ -1,5 +1,5 @@
 /** Git, read-only except for clone and fetch. Laru never checks out, commits or writes in a repo's tree. */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -35,23 +35,33 @@ export function readBlobs(cwd: string, blobs: string[], env?: Record<string, str
     proc.on('close', (code) => {
       // git's own words say why (e.g. macOS refusing to run git until the Xcode licence is accepted); the exit code alone does not.
       if (code !== 0) return reject(new Error(`git cat-file exited with ${code}${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
-      const buf = Buffer.concat(chunks);
-      const out = new Map<string, string>();
-      let at = 0;
-      while (at < buf.length) {
-        const nl = buf.indexOf(10, at);
-        const [sha, type, size] = buf.subarray(at, nl).toString().split(' ');
-        if (type === 'missing') { at = nl + 1; continue; }
-        const n = Number(size);
-        out.set(sha, buf.subarray(nl + 1, nl + 1 + n).toString('utf8'));
-        at = nl + 1 + n + 1;
-      }
-      resolve(out);
+      resolve(parseBatch(Buffer.concat(chunks)));
     });
     // git may exit before it reads what it was given: its exit code and its words say why, not the broken pipe
     proc.stdin.on('error', () => { /* reported by close */ });
     proc.stdin.end(blobs.join('\n') + '\n');
   });
+}
+
+/** `git cat-file --batch` output: each blob by its hash; a missing one is left out. */
+function parseBatch(buf: Buffer): Map<string, string> {
+  const out = new Map<string, string>();
+  let at = 0;
+  while (at < buf.length) {
+    const nl = buf.indexOf(10, at);
+    const [sha, type, size] = buf.subarray(at, nl).toString().split(' ');
+    if (type === 'missing') { at = nl + 1; continue; }
+    const n = Number(size);
+    out.set(sha, buf.subarray(nl + 1, nl + 1 + n).toString('utf8'));
+    at = nl + 1 + n + 1;
+  }
+  return out;
+}
+
+/** readBlobs for a synchronous caller (`context` answers at once): one `git cat-file --batch`, run to its end. */
+export function readBlobsSync(cwd: string, blobs: string[], env?: Record<string, string>): Map<string, string> {
+  if (!blobs.length) return new Map();
+  return parseBatch(execFileSync('git', ['cat-file', '--batch'], { cwd, input: blobs.join('\n') + '\n', maxBuffer: 1 << 30, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env }, stdio: ['pipe', 'pipe', 'pipe'] }));
 }
 
 /** `git@github.com:org/x.git`, `https://github.com/org/x` and `ssh://…/org/x.git` compare equal. */

@@ -51,7 +51,7 @@ export function pieceCoverage(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   return c.total ? c : undefined;
 }
 /** A service's files: those under its folder, as the map read them. */
-function serviceFiles(ws: Workspace, g: Graph, id: string): Array<{ repo: string; file: string }> {
+export function serviceFiles(ws: Workspace, g: Graph, id: string): Array<{ repo: string; file: string }> {
   const n = g.nodes.get(id), dir = String(n?.attrs?.dir ?? '').replace(/^\.$/, '');
   if (!n?.repo) return [];
   return Object.keys(loadExtraction(ws, n.repo)?.tree ?? {}).filter((f) => !dir || f.startsWith(`${dir}/`)).map((file) => ({ repo: n.repo!, file }));
