@@ -53,6 +53,7 @@ export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource 
 export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
+export { changeText, contractChanges, openApiChanges, pieceChanges, type ChangeKind, type ContractChange, type ContractDiff } from './breaking.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
 export { deliveryOf, jenkins, pipelinesOf, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
 export { flagsOf, type Flag, type FlagRow, type Flags } from './flags.ts';

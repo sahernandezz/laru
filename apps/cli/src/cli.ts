@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, changeText, contractChanges, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -32,6 +32,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs tree [--budget 2000]       containers with their coverage by stage
   laru docs todo                       what documenting the application still owes, by section
   laru docs release-notes [repo] [--since <tag>]   what each project's next version brings since its last tag: Specs done, ADRs accepted, commits by kind, the next semver
+  laru docs contract-changes [--since <ref>]   what changed in the contracts since their last tag (contract pieces, OpenAPI files), breaking or not; exits 1 on a breaking one
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
   laru docs verify <id>                the anchored code was reviewed: record it as current
@@ -278,6 +279,12 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           const k = loadKnowledge(w), repos = args[1] ? [args[1]] : w.repos.filter((r) => r.source === 'git').map((r) => r.name);
           for (const r of repos) io.log(releaseNotesMd(await releaseNotes(w, k, r, typeof o.since === 'string' ? o.since : undefined), w.docsLanguage === 'es' ? 'es' : 'en'));
           return 0;
+        }
+        if (args[0] === 'contract-changes') {
+          const ds = contractChanges(w, loadKnowledge(w), typeof o.since === 'string' ? o.since : undefined);
+          for (const d of ds) io.log([`${d.id} (since ${d.since})`, ...d.changes.map((c) => `  ${c.breaking ? 'BREAKING' : 'compatible'}: ${changeText(c)}`)].join('\n'));
+          if (!ds.length) io.log('No contract changed since its last version.');
+          return ds.some((d) => d.changes.some((c) => c.breaking)) ? 1 : 0;
         }
         if (args[0] === 'shape') {
           const shape = PIECE_TYPES.includes(args[1] as PieceType) ? knowledgeShape(w, args[1] as PieceType) : null;

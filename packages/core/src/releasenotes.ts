@@ -1,11 +1,14 @@
 /**
  * What a project's next version brings, from what the documentation and git already say: since its last tag, the Specs
- * that became done, the ADRs accepted and its commits by kind (Conventional Commits: feat, fix, perf…), with the next
- * version they ask for (semver: a breaking change a major, a feature a minor, the rest a patch). In any language.
+ * that became done, the ADRs accepted, its commits by kind (Conventional Commits: feat, fix, perf…) and what changed in
+ * its contracts (its OpenAPI files, and the contract pieces of its services), with the next version they ask for
+ * (semver: a breaking change a major, a feature a minor, the rest a patch). In any language.
  */
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { changeText, openApiChanges, pieceChanges, type ContractChange } from './breaking.ts';
 import { loadExtraction } from './extract.ts';
+import { loadGraph } from './graph.ts';
 import { gitOf } from './folder.ts';
 import { tryGit } from './git.ts';
 import { specProgress } from './knowledge/coverage.ts';
@@ -23,6 +26,8 @@ export interface ReleaseNotes {
   specs: Array<{ id: string; title: string; summary: string }>;
   adrs: Array<{ id: string; number?: string; title: string }>;
   commits: Array<{ sha: string; subject: string; kind: CommitKind }>;
+  /** what changed in its contracts since then: a breaking one asks for a major (a minor before 1.0) */
+  contracts: ContractChange[];
 }
 
 /** A commit's kind by its Conventional Commits prefix: `feat(x)!:` or a BREAKING CHANGE is breaking. */
@@ -72,8 +77,13 @@ export async function releaseNotes(ws: Workspace, k: Knowledge, repo: string, si
     if (p.type === 'specification' && ofRepo(p) && specProgress(ws, k, p).state === 'done' && (await changedAt(ws, p)) >= from) specs.push({ id: p.id, title: p.title, summary: p.summary });
     if (p.type === 'decision' && p.status === 'accepted' && ofRepo(p) && (await changedAt(ws, p)) >= from) adrs.push({ id: p.id, ...(p.meta?.number ? { number: String(p.meta.number) } : {}), title: p.title });
   }
-  const next = tag ? nextVersion(tag, commits.map((c) => c.kind)) : undefined;
-  return { repo, ...(tag && date ? { since: { tag, date } } : {}), to, ...(next ? { next } : {}), specs, adrs, commits };
+  // its OpenAPI files since the tag, and the contract pieces (since the workspace's last tag) of its services, or of no service the map knows
+  let g: ReturnType<typeof loadGraph> | null = null;
+  try { g = loadGraph(ws); } catch { /* no map: every contract is the project's */ }
+  const ours = (svc?: string) => !svc || !g?.nodes.get(svc)?.repo || g.nodes.get(svc)?.repo === repo;
+  const contracts = [...(tag ? openApiChanges(ws, repo, tag)?.changes ?? [] : []), ...pieceChanges(ws, k, since).flatMap((d) => d.changes.filter((c) => ours(c.service)))];
+  const next = tag ? nextVersion(tag, [...commits.map((c) => c.kind), ...(contracts.some((c) => c.breaking) ? ['breaking' as const] : [])]) : undefined;
+  return { repo, ...(tag && date ? { since: { tag, date } } : {}), to, ...(next ? { next } : {}), specs, adrs, commits, contracts };
 }
 
 const KIND_TITLE: Record<CommitKind, [string, string]> = {
@@ -86,6 +96,9 @@ export function releaseNotesMd(n: ReleaseNotes, lang: 'en' | 'es' = 'en'): strin
   const out = [`## ${n.repo} ${n.next ?? L('next version', 'siguiente versión')}${n.since ? ` (${L('since', 'desde')} ${n.since.tag}, ${n.since.date.slice(0, 10)})` : ''}`];
   if (n.specs.length) out.push('', `### ${L('Specs done', 'Specs hechas')}`, ...n.specs.map((s) => `- **${s.title}** — ${s.summary} (\`${s.id}\`)`));
   if (n.adrs.length) out.push('', `### ${L('ADRs accepted', 'ADR aceptados')}`, ...n.adrs.map((a) => `- ${a.number ? `${a.number} ` : ''}${a.title} (\`${a.id}\`)`));
+  const broken = n.contracts.filter((c) => c.breaking), kept = n.contracts.filter((c) => !c.breaking);
+  if (broken.length) out.push('', `### ${L('Breaking changes in contracts', 'Cambios incompatibles en contratos')}`, ...broken.map((c) => `- ${changeText(c, lang)}`));
+  if (kept.length) out.push('', `### ${L('Compatible changes in contracts', 'Cambios compatibles en contratos')}`, ...kept.map((c) => `- ${changeText(c, lang)}`));
   for (const kind of Object.keys(KIND_TITLE) as CommitKind[]) {
     const cs = n.commits.filter((c) => c.kind === kind);
     if (cs.length) out.push('', `### ${KIND_TITLE[kind][es ? 1 : 0]}`, ...cs.map((c) => `- ${c.subject} (${c.sha})`));

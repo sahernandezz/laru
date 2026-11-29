@@ -11,6 +11,8 @@ import { isContainer, STANDARD } from './standard.ts';
 import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { flagsOf } from '../flags.ts';
+import { changeText, openApiChanges, pieceChanges, type ContractChange } from '../breaking.ts';
+import { normalizePath } from '@laru/detect';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
 
@@ -60,6 +62,14 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     ...undocumented.map((e) => `- A pipeline deploys to ${e}, and this piece does not name it among its environments.`),
     ...undeployed.map((e) => `- ${e} is among its environments and no pipeline of the repos deploys it (by hand, or from somewhere else: say so in «Entrega»).`),
   ])(deliveryOf(ws, k)) : [];
+  // a contract against its last version: its own file at the workspace's last tag, and the OpenAPI files of its services' projects (its operations only)
+  const changed = p.type === 'contract' ? (() => {
+    const rows = (p.fields.operations ?? []) as Row[], ops = new Set(rows.map((r) => `${r.method?.toUpperCase()} ${normalizePath(r.path ?? '')}`));
+    const mine = (c: ContractChange) => [c.op, c.from].some((x) => x && ops.has(x.replace(/ (\S+)$/, (_, path: string) => ` ${normalizePath(path)}`)));
+    const repos = [...new Set(rows.map((r) => g?.nodes.get(r.service ?? '')?.repo).filter((x): x is string => !!x))];
+    const said = [...pieceChanges(ws, { pieces: [p] }).map((d) => ({ from: `this piece since ${d.since}`, changes: d.changes })), ...repos.flatMap((r) => { const d = openApiChanges(ws, r); return d ? [{ from: `${r}'s OpenAPI since ${d.since}`, changes: d.changes.filter(mine) }] : []; })];
+    return said.flatMap((d) => d.changes.map((c) => ({ c, from: d.from }))).sort((a, b) => Number(b.c.breaking) - Number(a.c.breaking)).map(({ c, from }) => `- ${c.breaking ? 'BREAKING' : 'compatible'} (${from}): ${changeText(c)}`);
+  })() : [];
   // the feature flags the code reads, against the piece's «Feature flags»
   const flagged = p.type === 'versioning' ? (({ flags, gone }) => [
     ...flags.map((f) => `- ${f.name}: read by ${f.reads.map((r) => `${r.service}${r.at ? ` (${r.at.repo}:${r.at.path}${r.at.line ? `:${r.at.line}` : ''})` : ''}`).join(', ')}; ${f.documented ? `documented in ${f.documented.piece}${f.documented.removeBy ? `, remove by ${f.documented.removeBy}` : ''}${f.overdue ? ' — OVERDUE, still in the code' : ''}` : 'UNDOCUMENTED: add it to «Feature flags»'}`),
@@ -93,6 +103,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'What it owes', lines: owed },
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
+      { title: 'Changes since its last version (a breaking one asks for a major)', lines: changed },
       { title: 'Feature flags in the code, against «Feature flags»', lines: flagged },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },

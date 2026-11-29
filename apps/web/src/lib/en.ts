@@ -578,6 +578,7 @@ export const EN: Record<string, string> = {
   'Sin documentar: escríbelo en «Feature flags» de la pieza Versionamiento.': 'Not documented: write it in «Feature flags» of the Versioning piece.',
   'Lo que trae la siguiente versión': 'What the next version brings',
   'De cada proyecto, desde su última etiqueta: las Specs hechas, los ADR aceptados y sus commits por tipo (Conventional Commits), con la versión que piden.': 'Of each project, since its last tag: the Specs done, the ADRs accepted and its commits by kind (Conventional Commits), with the version they ask for.',
+  '{n} cambios incompatibles en contratos': '{n} breaking changes in contracts',
   'Ningún proyecto con git.': 'No project with git.',
   'desde {tag}': 'since {tag}',
   'sin etiquetas todavía': 'no tags yet',

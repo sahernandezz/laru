@@ -243,3 +243,24 @@ test('laru start gives an agent with no hooks the view a session starts with', a
   assert.equal(await run(['start'], c.io, root), 0);
   assert.match(c.out.join('\n'), /Laru workspace «[^»]*» \(comercio\)[\s\S]*How things are done here, with Laru/);
 });
+
+test('`laru docs contract-changes` lists what changed in the contracts since their last tag, and exits 1 on a breaking one', async () => {
+  const fx = makeFixture();
+  const seed = join(fx.tmp, 'seed', 'billing');
+  const api = (paths: string) => `openapi: 3.0.0\ninfo: { title: Billing, version: '1' }\npaths:\n${paths}`;
+  const commit = (paths: string) => { fx.write(seed, { 'openapi.yaml': api(paths) }); fx.sh(seed, 'add', '-A'); fx.sh(seed, 'commit', '--quiet', '-m', 'docs: api'); };
+  commit("  /refunds:\n    get: { responses: { '200': { description: ok } } }\n    delete: { responses: { '204': { description: gone } } }\n");
+  fx.sh(seed, 'tag', 'v1.0.0');
+  commit("  /refunds:\n    get: { responses: { '200': { description: ok } } }\n");
+  fx.sh(seed, 'push', '--quiet', '--tags', fx.billingUrl.replace('file://', ''), 'main');
+  const root = join(fx.tmp, 'ws'), c = capture();
+  await run(['init', root, '--app', 'comercio'], c.io);
+  await run(['repo', 'add', fx.billingUrl], c.io, root);
+  await run(['map'], c.io, root);
+  const said = capture();
+  assert.equal(await run(['docs', 'contract-changes'], said.io, root), 1);
+  assert.deepEqual(said.out, ['repo:billing (since v1.0.0)\n  BREAKING: DELETE /refunds was removed']);
+  const none = capture();
+  assert.equal(await run(['docs', 'contract-changes', '--since', 'HEAD'], none.io, root), 0);
+  assert.deepEqual(none.out, ['No contract changed since its last version.']);
+});
