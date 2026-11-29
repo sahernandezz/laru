@@ -1,0 +1,20 @@
+{
+    "exit_code_by_key": {
+        "shop.price.x_total__mutmut_1": 1,
+        "shop.price.x_total__mutmut_2": 0,
+        "shop.price.xǁCartǁadd__mutmut_1": 33,
+        "shop.price.xǁCartǁadd__mutmut_2": null,
+        "shop.price.x_total__mutmut_3": 36
+    },
+    "hash_by_function_name": {"shop.price.x_total": "3f2a", "shop.price.xǁCartǁadd": "9b1c"},
+    "type_check_error_by_key": {},
+    "durations_by_key": {"shop.price.x_total__mutmut_1": 0.21, "shop.price.x_total__mutmut_2": 0.2},
+    "estimated_durations_by_key": {"shop.price.x_total__mutmut_1": 0.2},
+    "source_span_by_key": {
+        "shop.price.x_total__mutmut_1": [3, 11, 3, 16],
+        "shop.price.x_total__mutmut_2": [4, 4, 4, 20],
+        "shop.price.xǁCartǁadd__mutmut_1": [9, 8, 9, 30],
+        "shop.price.x_total__mutmut_3": [5, 4, 5, 12]
+    },
+    "removed_span_by_key": {}
+}

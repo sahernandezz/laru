@@ -14,6 +14,7 @@ import type { Param } from '@laru/detect';
 import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './knowledge/store.ts';
 import { coverage } from './knowledge/coverage.ts';
 import { coverageLines, repoCoverage } from './codecoverage.ts';
+import { mutationLines, repoMutation } from './mutation.ts';
 import { coverageDir } from './codetests.ts';
 import { auditLines, lastAudit } from './vulns.ts';
 import { isContainer } from './knowledge/standard.ts';
@@ -266,10 +267,13 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   const checkout = n.type === 'repository' && ws ? ws.checkouts?.[n.name] : undefined;
   const measured = checkout && ws ? repoCoverage(n.name, checkout, (p) => coverageDir(ws, n.name, p)) : undefined;
   const covered = !measured ? [] : !measured.reports.length ? [`- No coverage report beside its code: \`laru tests coverage ${n.name}\` runs its tests with coverage, or its own build's report (JaCoCo, lcov, Cobertura) shows here.`] : coverageLines(measured);
+  // how many mutants of what changed its tests kill, by its builds' last mutation run
+  const mutated = checkout && ws ? repoMutation(ws, n.name) : undefined;
   return render(header, [
     ...declared,
     features,
     ...(checkout ? [{ title: 'Coverage of its code, by the reports its build left', lines: covered }] : []),
+    ...(mutated?.reports.length ? [{ title: 'Mutation testing of what changed: the mutants its tests let live are tests to write', lines: mutationLines(mutated, 5) }] : []),
     { title: 'Inbound', lines: lines(g, ins, 'in', home) },
     { title: 'Outbound', lines: lines(g, outs, 'out', home) },
     flows,

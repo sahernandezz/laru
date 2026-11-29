@@ -243,3 +243,19 @@ test('laru start gives an agent with no hooks the view a session starts with', a
   assert.equal(await run(['start'], c.io, root), 0);
   assert.match(c.out.join('\n'), /Laru workspace «[^»]*» \(comercio\)[\s\S]*How things are done here, with Laru/);
 });
+
+test('`laru tests mutation` mutates what changed since the map read it, and says what a build lacks to be mutated', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws');
+  const c = capture();
+  await run(['init', root, '--app', 'comercio'], c.io);
+  await run(['repo', 'add', fx.portalUrl, '--role', 'frontend'], c.io, root);
+  await run(['map'], c.io, root);
+  const t = capture();
+  assert.equal(await run(['tests', 'mutation'], t.io, root), 2);
+  assert.equal(await run(['tests', 'mutation', 'portal'], t.io, root), 0);
+  assert.match(t.out.at(-1)!, /^No code of portal changed since [0-9a-f]{7}: nothing to mutate$/);
+  writeFileSync(join(loadWorkspace(root).checkouts.portal, 'src/server.ts'), 'export {};\n');
+  assert.equal(await run(['tests', 'mutation', 'portal'], t.io, root), 1, 'a build Laru cannot mutate fails the command');
+  assert.match(t.err.at(-1)!, /^portal:\.: Stryker mutates JavaScript and TypeScript, and the project does not have @stryker-mutator\/core/);
+});

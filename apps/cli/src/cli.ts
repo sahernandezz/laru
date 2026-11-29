@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, appCoverage, diffCoverage, pct, planMutation, recordMutation, repoMutation, mutationLines, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -64,6 +64,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
+  laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed since the reference, with each ecosystem's own tool (Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, mutant): the score and each mutant your tests let live; exits 1 under the minimum (policies.mutacion)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
@@ -201,6 +202,22 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           for (const f of d.files.filter((x) => x.uncovered.length)) io.log(`- ${f.file}: lines ${f.uncovered.join(', ')} did not run`);
           for (const f of d.unmeasured) io.log(`- ${f}: no coverage report counts it`);
           return d.below ? 1 : 0;
+        }
+        if (args[0] === 'mutation') {
+          if (!args[1]) { io.err('usage: laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed'); return 2; }
+          const w = ws(), m = await planMutation(w, args[1], typeof o.base === 'string' ? o.base : undefined);
+          for (const s of m.skipped) io.err(`${s.name}: ${s.why}`);
+          if (!m.plans.length) { if (!m.skipped.length) io.log(`No code of ${args[1]} changed since ${m.base.slice(0, 7)}: nothing to mutate`); return m.skipped.length ? 1 : 0; }
+          let ok = true;
+          for (const p of m.plans) {
+            const errors = firstErrors();
+            const code = await runPlan(p, (l) => { errors.push(l); if (o.verbose) io.log(l); });
+            // a tool that ends with 1 because mutants lived has done its work: it is its report that says
+            if (!recordMutation(w, p)) { ok = false; io.err(`${p.name} with ${p.tool}: it ended with ${code} and left no report`); for (const l of errors.lines) io.err(`  ${l}`); }
+          }
+          const r = repoMutation(w, args[1]);
+          for (const l of mutationLines(r)) io.log(l);
+          return ok && !r.below ? 0 : 1;
         }
         if (args[0] === 'coverage') {
           if (!args[1]) { io.err('usage: laru tests coverage <repo>   every test of a project, with coverage'); return 2; }
