@@ -1,6 +1,6 @@
 # 0007. La especificación es la pieza del cambio
 
-- **Estado:** aceptada
+- **Estado:** aceptada; su nombre lo cambia la [0008](0008-nombres-de-la-industria.md)
 - **Fecha:** 2026-11-29 (sobre `9bc3015`)
 
 ## Contexto

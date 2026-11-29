@@ -13,17 +13,17 @@ type P = Record<string, string | number> | undefined;
 
 const PIECE: Record<string, string> = {
   application: tr('Aplicativo'), module: tr('Módulo'), process: tr('Proceso'), project: tr('Proyecto'), repository: tr('Proyecto'), service: tr('Servicio'), datastore: tr('Almacén'), external: tr('Sistema externo'),
-  agreement: tr('Forma de trabajo'), plan: tr('Plan'), specification: tr('Especificación'), decision: tr('Decisión'), contract: tr('Contrato'), 'data-model': tr('Modelo de datos'), convention: tr('Convención'), guide: tr('Guía'), 'test-plan': tr('Plan de pruebas'),
+  agreement: tr('Working agreement'), plan: tr('Plan'), specification: tr('Spec'), decision: tr('ADR'), contract: tr('Contrato'), 'data-model': tr('Modelo de datos'), convention: tr('Convención'), guide: tr('Guía'), 'test-plan': tr('Plan de pruebas'),
   flow: tr('Flujo'), scenario: tr('Escenario'), artifact: tr('Artefacto'), architecture: tr('Arquitectura'), versioning: tr('Versionamiento'), stack: tr('Stack'), infrastructure: tr('Infraestructura'), secrets: tr('Secretos'), glossary: tr('Glosario'),
 };
 const PIECES: Record<string, string> = {
-  agreement: tr('Formas de trabajo'), plan: tr('Planes'), specification: tr('Especificaciones'), decision: tr('Decisiones'), contract: tr('Contratos'), 'data-model': tr('Modelos de datos'), convention: tr('Convenciones'), guide: tr('Guías'), 'test-plan': tr('Planes de pruebas'),
+  agreement: tr('Working agreements'), plan: tr('Planes'), specification: tr('Specs'), decision: tr('ADRs'), contract: tr('Contratos'), 'data-model': tr('Modelos de datos'), convention: tr('Convenciones'), guide: tr('Guías'), 'test-plan': tr('Planes de pruebas'),
   flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), glossary: tr('Glosarios'),
 };
 export const pieceLabel = (t: string) => PIECE[t] ?? t;
 export const piecesLabel = (t: string) => PIECES[t] ?? t;
 export const KIND: Record<string, string> = {
-  product: tr('producto'), platform: tr('plataforma'), automation: tr('automatización'), legacy: tr('heredado'), area: tr('área'), feature: tr('funcionalidad'), story: tr('historia'),
+  product: tr('producto'), platform: tr('plataforma'), automation: tr('automatización'), legacy: tr('heredado'), area: tr('área'), feature: tr('feature'), story: tr('user story'),
   process: tr('proceso'), subprocess: tr('subproceso'), relational: tr('relacional'), document: tr('documental'), cache: tr('caché'), queue: tr('cola'), file: tr('ficheros'), search: tr('búsqueda'),
   directory: tr('directorio'), saas: tr('SaaS'), partner: tr('socio'), corporate: tr('corporativo'), infra: tr('infraestructura'),
 };
@@ -31,9 +31,9 @@ export const KIND: Record<string, string> = {
 export const STACK: Record<string, string> = { next: 'Next.js', react: 'React', angular: 'Angular', vue: 'Vue', svelte: 'Svelte', solid: 'Solid', vite: 'Vite', expo: 'Expo', 'react-native': 'React Native', nativescript: 'NativeScript', flutter: 'Flutter', android: 'Android nativo', ios: 'iOS nativo' };
 export const PLATFORM: Record<string, string> = { ios: 'iOS', android: 'Android', cross: tr('iOS y Android') };
 export const STATUS: Record<string, string> = {
-  draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptada'), superseded: tr('Sustituida'), rejected: tr('Rechazada'), implemented: tr('Implementado'),
+  draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptado'), superseded: tr('Sustituido'), rejected: tr('Rechazado'), implemented: tr('Implementado'),
 };
-/** Where a specification stands, from its flows and the pieces it changes. */
+/** Where a Spec stands, from its flows and the pieces it changes. */
 export const PROGRESS: Record<string, string> = { pending: tr('Sin empezar'), building: tr('En construcción'), done: tr('Hecha') };
 export const STAGE: Record<string, string> = { plan: tr('Planificar'), design: tr('Diseñar'), build: tr('Construir'), test: tr('Probar'), deploy: tr('Desplegar'), operate: tr('Operar') };
 
@@ -51,13 +51,13 @@ const REASON: Record<string, (p: P) => string> = {
   'convention-fails': (p) => `«${p?.title}»: ${p?.count} incumplimientos.`,
   'build-ok': (p) => `${p?.files ? `${p.files} ficheros anclados` : 'Código en su sitio'}${p?.conventions ? `, ${p.conventions} convenciones aplican` : ''}.`,
   'no-runs': () => 'Los flujos aún no se han ejecutado.',
-  'flow-no-spec': (p) => `${p?.flow} no tiene spec.`,
+  'flow-no-spec': (p) => `${p?.flow} no tiene su archivo spec.`,
   'flow-not-run': (p) => `${p?.flow} no se ha ejecutado.`,
   'flow-failed': (p) => `${p?.flow} falló en el run ${p?.run}.`,
   'no-criteria': () => 'Sin criterios de aceptación.',
   'criterion-no-flow': (p) => `«${p?.criterion}» no nombra el flujo que lo prueba.`,
   'flow-missing': (p) => `${p?.flow} no está escrito.`,
-  'flow-passed-before': (p) => `${p?.flow} pasó antes de su último cambio o del de la especificación: vuelve a ejecutarlo.`,
+  'flow-passed-before': (p) => `${p?.flow} pasó antes de su último cambio o del de la Spec: vuelve a ejecutarlo.`,
   'piece-missing': (p) => `${p?.piece} no está escrita.`,
   'piece-stale': (p) => `${p?.piece} está desactualizada: su código cambió; revísala y verifícala.`,
   'spec-done': (p) => (p?.count === 1 ? 'Su criterio lo prueba un flujo que pasó.' : `Sus ${p?.count} criterios los prueban flujos que pasaron.`),
@@ -67,8 +67,8 @@ const REASON: Record<string, (p: P) => string> = {
   'not-in-env': (p) => `${p?.name} no está en ningún entorno.`,
   'env-not-ready': (p) => `${p?.envs} no ha llegado a estar listo.`,
   'env-ready': (p) => `Listo en ${p?.env} el ${p?.at} UTC.`,
-  'operate-guide-missing': (p) => `Sin guía de operación: ${p?.list}.`,
-  'operate-guides-ok': (p) => (p?.count === 1 ? 'Tiene su guía de operación.' : `${p?.count} guías de operación.`),
+  'operate-guide-missing': (p) => `Sin runbook: ${p?.list}.`,
+  'operate-guides-ok': (p) => (p?.count === 1 ? 'Tiene su runbook.' : `${p?.count} runbooks.`),
 };
 export const reasonText = (r: { key: string; params?: P; text: string }) => (LANG === 'en' ? r.text : REASON[r.key]?.(r.params) ?? r.text);
 
@@ -77,7 +77,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',
   'legacy-status': (p) => `Es un estado del estándar anterior; ahora: ${p?.options}. \`laru docs migrate\` lo cambia.`,
-  'duplicate-number': (p) => `${p?.number} ya es de otra decisión.`,
+  'duplicate-number': (p) => `${p?.number} ya es de otro ADR.`,
   'bad-number': () => 'DEC- y al menos cuatro cifras: DEC-0001.',
   'too-long': (p) => `Como mucho ${p?.max} caracteres${p?.length ? ` (lleva ${p.length})` : ''}.`,
   vague: (p) => `Dilo en concreto, o compruébalo y quita la duda: ${String(p?.words ?? '').split(', ').map((w) => `«${w}»`).join(', ')}.`,
@@ -94,7 +94,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   'anchor-empty': () => 'No encuentra ningún fichero en la rama de referencia.',
   'unknown-repo': (p) => `No hay ningún repo «${p?.repo}» en este workspace.`,
   'id-prefix': (p) => `El id empieza por \`${p?.prefix}:\`.`,
-  immutable: (p) => `Una decisión aceptada conserva lo que decidió: para cambiarlo, escribe otra con «supersedes» ${p?.id ?? ''} y, cuando la aceptes, esta pasa a sustituida. Sí cambian su estado de cumplimiento, sus anclas, sus relaciones y su dueño, y una sección que quedó vacía se puede llenar.`,
+  immutable: (p) => `Un ADR aceptado conserva lo que decidió: para cambiarlo, escribe otro con «supersedes» ${p?.id ?? ''} y, cuando lo aceptes, este pasa a sustituido. Sí cambian su estado de cumplimiento, sus anclas, sus relaciones y su dueño, y una sección que quedó vacía se puede llenar.`,
   'extractable-inventory': () => 'Esto enumera endpoints: se extraen del código, una copia escrita se queda vieja.',
   'broken-link': (p) => `[[${p?.id}]] no existe.`,
 };

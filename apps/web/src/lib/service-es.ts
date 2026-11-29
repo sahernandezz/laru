@@ -96,7 +96,7 @@ export const SERVICE_ES: Record<string, string> = {
   'mocks.{0}: {1} listens on no port the tap could answer; set intercept.ports.{2}': 'mocks.{0}: {1} no escucha en ningún puerto que el interceptor pueda atender; pon intercept.ports.{2}',
   'must be a map': 'tiene que ser un mapa',
   'must be kebab-case, e.g. `my-app`': 'tiene que ir en kebab-case, por ejemplo `my-app`',
-  'no agreement {0}': 'no hay ninguna forma de trabajo {0}',
+  'no agreement {0}': 'no hay ningún working agreement {0}',
   'no container of {0} in {1}': 'no hay ningún contenedor de {0} en {1}',
   'no device «{0}» on this machine; simulators: {1}; Android emulators: {2}': 'no hay ningún dispositivo «{0}» en esta máquina; simuladores: {1}; emuladores Android: {2}',
   'no env "{0}"': 'no hay ningún entorno «{0}»',

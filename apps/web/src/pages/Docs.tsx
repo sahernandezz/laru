@@ -311,7 +311,7 @@ function DeleteButton({ k, p, reload }: { k: KnowledgeData; p: DocPiece; reload:
       const text = [
         tr('Se elimina esta pieza: {path}.', { path: plan.path }),
         held.length === 1 ? tr('Y la pieza que contiene: {list}.', { list: quoted(held) }) : held.length ? tr('Y las {n} piezas que contiene: {list}.', { n: held.length, list: quoted(held) }) : '',
-        p.type === 'flow' ? tr('Y su especificación y su evidencia compartida.') : '',
+        p.type === 'flow' ? tr('Y su archivo spec y su evidencia compartida.') : '',
         plan.named?.length === 1 ? tr('Todavía la nombra {list}: quedará con una referencia rota hasta que la actualices.', { list: quoted(plan.named) })
           : plan.named?.length ? tr('Todavía la nombran {list}: quedarán con una referencia rota hasta que las actualices.', { list: quoted(plan.named) }) : '',
         tr('Laru no puede deshacerlo.'),
@@ -652,7 +652,7 @@ export function owedItemText(k: KnowledgeData, p: DocPiece, o: OwedItem): string
   if (o.key === 'plan') return tr('Está en diseño: le falta un plan.');
   if (o.key === 'modules') return tr('El aplicativo no tiene ningún módulo.');
   if (o.key.startsWith('has-')) return tr('Falta {toLowerCase}.', { toLowerCase: pieceLabel(o.key.slice(4)).toLowerCase() });
-  if (o.key === 'retired-decision') return tr('Está retirado: falta la decisión que lo retiró.');
+  if (o.key === 'retired-decision') return tr('Está retirado: falta el ADR que lo retiró.');
   if (o.key.startsWith('stage-') && o.stage) {
     const rest = o.key.slice(`stage-${o.stage}-`.length);
     return `${STAGE[o.stage]}: ${reasonText({ key: rest, params: prm, text: rest })}`;
@@ -984,7 +984,7 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
 
-/** Where a specification stands, from its flows and the pieces it changes: what is left before it is done. */
+/** Where a Spec stands, from its flows and the pieces it changes: what is left before it is done. */
 function Progress({ p }: { p: DocPiece }) {
   if (!p.progress) return null;
   const { state, reasons } = p.progress;
@@ -1021,7 +1021,7 @@ export function Anchors({ p }: { p: DocPiece }) {
 }
 
 function CodePanel({ p, g }: { p: DocPiece; g: Indexed | null }) {
-  if (!p.anchors?.length) return <section className="panel"><div className="empty">{tr('Sin anclas al código. Una funcionalidad se ancla con')}{' '}<code>{tr('repo:ruta/**')}</code>{tr(': así se sabe a qué módulo pertenece cada fichero y cuándo la pieza deja de ser cierta.')}</div></section>;
+  if (!p.anchors?.length) return <section className="panel"><div className="empty">{tr('Sin anclas al código. Una feature se ancla con')}{' '}<code>{tr('repo:ruta/**')}</code>{tr(': así se sabe a qué módulo pertenece cada fichero y cuándo la pieza deja de ser cierta.')}</div></section>;
   return (
     <>
     <Review p={p} />

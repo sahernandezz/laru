@@ -199,7 +199,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
   const sum = (p: string) => services.reduce((n, s) => n + g.out(s.id).filter((f) => f.p === p).length, 0);
   const tests = services.reduce((n, s) => n + Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0), 0);
   const roots = new Map(services.map((s) => [String(s.attrs?.dir), s]));
-  const facts: Array<[number, string]> = [[services.length, tr('Servicios')], [features.length, tr('Funcionalidades')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')]];
+  const facts: Array<[number, string]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')]];
   const anchor = `repo:${repo.name}@${String(node.attrs?.commit).slice(0, 7)}`;
   const kinds = [...new Set(facets.map((f) => f.type))];
   const write = href('docs', 'new', 'project', app?.id ?? '-', node.id);
@@ -224,7 +224,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
       <div className="facts">{facts.map(([n, l]) => <div key={l}><b className="num">{n}</b><span>{l}</span></div>)}</div>
     </section>
 
-    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Funcionalidades'), n: features.length }, { key: 'code', label: tr('Código') }]} />
+    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Features'), n: features.length }, { key: 'code', label: tr('Código') }]} />
     <div role="tabpanel" id="project-panel" aria-labelledby={`project-tab-${tab}`}>
       {tab === 'doc' && (!k ? <section className="panel"><div className="body"><Skeleton lines={4} /></div></section> : piece ? (
         <>
@@ -244,7 +244,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
       ))}
       {tab === 'features' && (
         <section className="panel" aria-labelledby="feat-h">
-          <header><h3 id="feat-h">{tr('Funcionalidades en su código')}</h3><div className="meta"><Origin of="declared" /></div></header>
+          <header><h3 id="feat-h">{tr('Features en su código')}</h3><div className="meta"><Origin of="declared" /></div></header>
           <p className="api-note">{tr('Los módulos y procesos documentados cuyo código vive en este proyecto, por sus anclas, y el servicio que guarda cada uno: lo que Laru une del mapa y de la documentación.')}</p>
           {!k ? <div className="body"><Skeleton lines={3} /></div> : features.length ? (
             <ul className="feed">{features.map((p) => (
@@ -254,7 +254,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
                 {(p.homes?.services ?? []).some((id) => services.some((s) => s.id === id)) && <span className="chips-inline">{(p.homes?.services ?? []).flatMap((id) => services.find((s) => s.id === id) ?? []).map((s) => <a key={s.id} className="chip" href={href('map', s.id)}><Server size={12} />{s.name}</a>)}</span>}
               </li>
             ))}</ul>
-          ) : <div className="empty">{tr('Ninguna funcionalidad documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
+          ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
       {tab === 'code' && (

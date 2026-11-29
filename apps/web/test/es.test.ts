@@ -169,3 +169,12 @@ test('workspaces, the machine and admission read in Spanish', () => {
   assert.equal(checkName('held vaultflow/local'), 'En uso: vaultflow/local');
   assert.equal(checkNote('workspace 612e1a449b: subnets 172.30.1.0/24, ports 4180, 15432'), 'Workspace 612e1a449b: subred 172.30.1.0/24, puertos 4180, 15432');
 });
+
+test('pieces keep the names the industry gives them, in Spanish too: never translated', async () => {
+  const { KIND, pieceLabel, piecesLabel } = await import('../src/lib/es.ts');
+  assert.deepEqual(['decision', 'specification', 'agreement'].map(pieceLabel), ['ADR', 'Spec', 'Working agreement']);
+  assert.deepEqual(['decision', 'specification'].map(piecesLabel), ['ADRs', 'Specs']);
+  assert.deepEqual([KIND.feature, KIND.story], ['feature', 'user story']);
+  // what Spanish says as well as the industry stays Spanish
+  assert.deepEqual(['contract', 'data-model', 'test-plan'].map(pieceLabel), ['Contrato', 'Modelo de datos', 'Plan de pruebas']);
+});

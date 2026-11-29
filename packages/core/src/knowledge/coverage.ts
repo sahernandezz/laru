@@ -159,7 +159,7 @@ export function specProgress(ws: Workspace, k: Knowledge, p: Loaded): SpecProgre
     const r = last.get(fl.id.replace(/^flow:/, ''));
     if (!r) reasons.push(R('flow-not-run', `${fl.id} has not run`, { flow: fl.id }));
     else if (r.status !== 'passed') reasons.push(R('flow-failed', `${fl.id} ${r.status} in run ${r.run}`, { flow: fl.id, run: r.run, status: r.status }));
-    else if (!r.at || Date.parse(r.at) < changed(p.path, fl.path, spec)) reasons.push(R('flow-passed-before', `${fl.id} last passed before it or this specification changed: play it again`, { flow: fl.id, run: r.run }));
+    else if (!r.at || Date.parse(r.at) < changed(p.path, fl.path, spec)) reasons.push(R('flow-passed-before', `${fl.id} last passed before it or this spec changed: play it again`, { flow: fl.id, run: r.run }));
   }
   for (const c of (p.fields.changes ?? []) as Row[]) {
     const x = c.piece ? k.byId.get(c.piece) : undefined;
@@ -266,12 +266,12 @@ export function coverage(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded
       case 'operate': {
         const targets = p.type === 'application' && g ? [...g.ofType('service'), ...g.ofType('datastore')].map((n) => n.id) : ['service', 'datastore', 'external'].includes(p.type) ? [p.id] : [];
         if (!targets.length) return done('miss', []);
-        // Operating it is written as a guide that names it (`[[ds:kafka]]`): there is no piece type of its own for that.
+        // Operating it is written as a runbook, a guide that names it (`[[ds:kafka]]`): there is no piece type of its own for that.
         const named = (t: string) => k.pieces.some((x) => x.type === 'guide' && JSON.stringify(x.fields).includes(`[[${t}]]`));
         const covered = targets.filter(named);
         const missing = targets.filter((t) => !covered.includes(t));
-        if (!covered.length) return done('miss', [R('operate-guide-missing', `No operating guide for ${missing.join(', ')}`, { list: missing.join(', ') })]);
-        return missing.length ? done('part', [R('operate-guide-missing', `No operating guide for ${missing.join(', ')}`, { list: missing.join(', ') })]) : done('full', [R('operate-guides-ok', `${covered.length} operating guides`, { count: covered.length })]);
+        if (!covered.length) return done('miss', [R('operate-guide-missing', `No runbook for ${missing.join(', ')}`, { list: missing.join(', ') })]);
+        return missing.length ? done('part', [R('operate-guide-missing', `No runbook for ${missing.join(', ')}`, { list: missing.join(', ') })]) : done('full', [R('operate-guides-ok', `${covered.length} runbooks`, { count: covered.length })]);
       }
     }
   };

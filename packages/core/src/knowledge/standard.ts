@@ -219,7 +219,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
     example: { title: 'Partial returns', status: 'active', summary: 'Returns of part of an order, by December.', fields: { goal: 'A customer can return some lines of an order.', team: [{ role: 'Back end', team: 'Commerce' }], done: 'Customers return part of an order from the portal and the flow passes.', milestones: [{ milestone: 'Contract agreed', date: '2026-11-15', done: 'no' }], risks: [{ risk: 'Stripe partial refunds limits', mitigation: 'Spike in week one' }] } },
   },
   specification: {
-    type: 'specification', prefix: 'sp', label: L('Specification', 'Especificación'), question: L('What is going to change, and how is it known to be done?', '¿Qué va a cambiar y cómo se sabe que está hecho?'),
+    type: 'specification', prefix: 'sp', label: L('Spec', 'Spec'), question: L('What is going to change, and how is it known to be done?', '¿Qué va a cambiar y cómo se sabe que está hecho?'),
     folder: 'specifications', statuses: LIFECYCLE, livesIn: ['application', 'module'], stage: 'design', anchors: 'no',
     fields: [
       md('goal', 'Goal', 'Objetivo', 'The problem it solves and what is true for whoever uses the application once it is done.', 'El problema que resuelve y qué es cierto para quien usa el aplicativo cuando está hecha.', { required: true }),
@@ -235,7 +235,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
     } },
   },
   decision: {
-    type: 'decision', prefix: 'dec', label: L('Decision', 'Decisión'), question: L('Why is it like this?', '¿Por qué es así?'),
+    type: 'decision', prefix: 'dec', label: L('ADR', 'ADR'), question: L('Why is it like this?', '¿Por qué es así?'),
     folder: 'decisions', statuses: ['proposed', 'accepted', 'superseded', 'rejected'], livesIn: ANY, stage: 'design', anchors: 'optional',
     meta: [{ name: 'supersedes', ref: ['dec:'], hint: 'The decision this one replaces: when this one is accepted, Laru marks that one superseded.' }, { name: 'number', hint: 'DEC-0001: given when it is created, in order, and never reused.' }],
     fields: [
@@ -425,7 +425,7 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
     example: { title: 'Shop secrets', status: 'active', summary: 'The secrets the shop needs, where each one lives and who rotates it, never its value.', fields: { needs: [{ secret: 'STRIPE_API_KEY', purpose: 'Charge cards', lives: 'The vault, level service', rotates: 'Platform team', every: '90 days' }] } },
   },
   agreement: {
-    type: 'agreement', prefix: 'agr', label: L('Working agreement', 'Forma de trabajo'), question: L('How do you work in this workspace? Yours: it stays on this machine, out of git.', '¿Cómo trabajas tú en este workspace? Es tuya: se queda en esta máquina, fuera de git.'),
+    type: 'agreement', prefix: 'agr', label: L('Working agreement', 'Working agreement'), question: L('How do you work in this workspace? Yours: it stays on this machine, out of git.', '¿Cómo trabajas tú en este workspace? Es tuya: se queda en esta máquina, fuera de git.'),
     folder: 'agreements', statuses: LIFECYCLE, livesIn: ['application'], stage: 'plan', anchors: 'no',
     fields: [
       md('purpose', 'Purpose', 'Propósito', 'What this workspace is for (proofs of concept, tickets of a sprint, a migration…) and what that allows or forbids.', 'Para qué es este workspace (pruebas de concepto, tickets de un sprint, una migración…) y qué permite o prohíbe eso.', { required: true }),

@@ -33,12 +33,12 @@
 ## Qué es
 
 Un IDE de siempre trabaja con ficheros. Laru trabaja un nivel por encima, con el aplicativo entero: sus repositorios,
-servicios, bases de datos, colas y fronts, vistos como módulos, contratos, flujos y decisiones.
+servicios, bases de datos, colas y fronts, vistos como módulos, contratos, flujos y ADR.
 
 Su fuente de verdad es la **documentación**: dice qué debe ser el aplicativo. A partir de ella se trabaja en un ciclo:
 
 1. **Documentas** el aplicativo con piezas que siguen un estándar: módulos, contratos, modelos de datos, flujos,
-   decisiones y guías. Laru mide que cada una sea asertiva y te dice qué sección falta por documentar.
+   ADR y guías. Laru mide que cada una sea asertiva y te dice qué sección falta por documentar.
 2. **Desarrollas desde esa documentación.** Tu agente de IA (Claude Code, Codex u otro) lee la pieza, recibe el
    contexto exacto del código que toca y el procedimiento de cada tarea, y construye el código para que la cumpla.
 3. **Lo pruebas** con flujos de punta a punta grabados, en un entorno entero con datos: el vídeo de cada prueba y la
@@ -53,16 +53,16 @@ Todo corre en tu máquina. Nada sale de ella: ni el código, ni los datos, ni lo
 
 ## Cómo se desarrolla con Laru
 
-Una funcionalidad nueva, por ejemplo devolver un pedido, de principio a fin:
+Una feature nueva, por ejemplo devolver un pedido, de principio a fin:
 
-1. **La describes.** Primero su especificación: qué va a cambiar, en qué piezas y qué flujo prueba cada criterio de
+1. **La describes.** Primero su Spec: qué va a cambiar, en qué piezas y qué flujo prueba cada criterio de
    aceptación. Después, en su módulo, qué hace y sus reglas, la operación que añade a su contrato y los pasos de su
    flujo. Puedes escribirlo tú en la interfaz, o pedírselo a tu agente: «especifica las devoluciones». Laru comprueba
    que cada pieza sea asertiva y que lo que nombra exista.
 2. **Tu agente la construye.** Le pides «desarrolla las devoluciones». Lee la pieza, recibe el contexto exacto del
    código que toca y tus instrucciones, y escribe el código en el repositorio para que la cumpla.
 3. **Laru la prueba.** Levanta el entorno con sus datos y juega el flujo: queda el vídeo y la traza de cada servicio.
-   Si falla, el estudio dice dónde. La especificación dice en qué punto está: sin empezar, en construcción o hecha.
+   Si falla, el estudio dice dónde. La Spec dice en qué punto está: sin empezar, en construcción o hecha.
    Está hecha cuando el flujo de cada criterio pasó después de su último cambio y ninguna de las piezas que cambia
    está desactualizada.
 4. **Queda viva.** La pieza se verifica contra el código. Si mañana alguien cambia ese código, Laru la marca como
@@ -73,7 +73,7 @@ Una funcionalidad nueva, por ejemplo devolver un pedido, de principio a fin:
 ### Documentación viva, con un estándar
 
 La documentación es el origen de todo lo demás: dice qué debe ser el aplicativo, y desde ella se desarrolla.
-El aplicativo, sus módulos, flujos, escenarios, decisiones, modelos de datos, guías y arquitectura son
+El aplicativo, sus módulos, flujos, escenarios, ADR, modelos de datos, guías y arquitectura son
 **piezas** con un estándar que dice qué va en cada una, sin poner techo a cuánto. Cada pieza:
 - tiene una nota que mide que sea **asertiva**, no corta: avisa de un endpoint que el código no tiene,
   de las frases vagas («probablemente», «etc.», «TODO») y de una sección que repite el resumen;
@@ -94,7 +94,7 @@ Una pieza que sobra se elimina desde su cabecera o con `laru docs delete`; antes
 
 Cada sección de Laru tiene su documentación: el aplicativo, sus proyectos, sus servicios, almacenes y sistemas
 externos, sus clientes (los fronts), sus módulos con sus contratos, modelos de datos, glosarios, planes de pruebas,
-escenarios y flujos, y las piezas del aplicativo (arquitectura, decisiones, convenciones, guías, stack,
+escenarios y flujos, y las piezas del aplicativo (arquitectura, ADR, convenciones, guías, stack,
 versionamiento, infraestructura y secretos).
 
 `laru docs todo` (para el agente, `knowledge_todo`) lista lo que aún falta en cada una, en el orden de escribirlo. Lo
@@ -106,25 +106,25 @@ sabes tú, como el plan, te lo pregunta.
 
 ### Desarrollar desde la documentación, con tu agente de IA
 
-Abre `claude` (o Codex) en el workspace y ya sabe dónde está todo. Cuando le pides una funcionalidad, empieza por su
-documentación (su especificación, el módulo, el contrato, los pasos del flujo), construye el código para que la cumpla, la prueba con su
+Abre `claude` (o Codex) en el workspace y ya sabe dónde está todo. Cuando le pides una feature, empieza por su
+documentación (su Spec, el módulo, el contrato, los pasos del flujo), construye el código para que la cumpla, la prueba con su
 flujo y verifica que la documentación sigue diciendo lo que el código hace:
 - **Servidor MCP:** `.mcp.json` lo declara, con herramientas para el mapa, la documentación, los entornos, los runs y las sesiones en vivo.
 - **Guías del workspace:** `CLAUDE.md` y `AGENTS.md` explican cómo se documenta y cómo se prueba. Se reescriben
   con cada versión de Laru, así una actualización le llega al agente en la siguiente sesión.
 - **Empieza sabiendo dónde está:** cada sesión arranca con la aplicación y sus módulos, el estado de cada entorno,
-  los flujos con su último resultado, tu forma de trabajo y cómo se hace cada cosa con Laru (un agente sin hooks
+  los flujos con su último resultado, tu working agreement y cómo se hace cada cosa con Laru (un agente sin hooks
   lo pide con `laru start`). También se puede abrir en la carpeta de Laru: trabaja sobre el último workspace que abriste.
 - **Contexto:** `laru context <pieza>` da al agente lo justo antes de tocar algo. El de un servicio dice cada
   endpoint en un renglón, con quién lo llama y qué flujos lo recorren; el de un endpoint, qué hizo en los runs.
   Avisa cuando tu copia del repo no coincide con lo que leyó el mapa. `laru ask "¿quién escribe la tabla files?"`
   responde sobre el mapa y la documentación.
-- **Tu forma de trabajo:** para qué usas el workspace, tus ramas, las ramas donde no se edita código, lo que nunca
+- **Tu working agreement:** para qué usas el workspace, tus ramas, las ramas donde no se edita código, lo que nunca
   se hace y lo que pide confirmación. Es de cada persona y no entra en git; el agente la lee siempre.
 - **Hooks para Claude Code que hacen cumplir, sin frenarlo:** preguntan al servicio de Laru, que tiene la documentación
   en memoria, y responden en unos 45 ms aunque el workspace sea grande. Antes de editar, el agente recibe las convenciones del archivo;
   después, se bloquea si las rompe. No puede escribir `docs/` a mano, ni editar en una rama protegida, ni lanzar
-  un comando que tu forma de trabajo prohíbe; uno que pide confirmación se detiene a preguntarte. Al terminar,
+  un comando que tu working agreement prohíbe; uno que pide confirmación se detiene a preguntarte. Al terminar,
   se le pide revisar la documentación del código que tocó.
 - **Docker, siempre por Laru:** el agente no usa `docker` desde su terminal (el hook lo impide); Laru lo hace por él: `laru up`, `laru logs`, `laru exec <servicio> -- <orden>`, `laru db query`.
 - **Tus instrucciones, en el momento que tocan:** lo que escribes en «Cómo se trabaja» (cómo quieres que haga un PR, un commit, las pruebas…) le llega al agente con cada petición que habla de ello y antes de cada entrega; cualquier agente las lee con `laru rules`.

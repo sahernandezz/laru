@@ -55,7 +55,7 @@ const RunData = page(() => import('./pages/RunData.tsx'), 'RunData');
 /** Path words that name a view rather than a thing: `#/docs/flow:x/map`. */
 const VIEW: Record<string, string> = { map: tr('Mapa'), seq: tr('Secuencia'), op: tr('Operación') };
 /** Sections no menu lists: a project's, and those of a piece without sections of its own. */
-const SECTION: Record<string, string> = { doc: tr('Documentación'), features: tr('Funcionalidades'), code: tr('Código'), facets: tr('Facetas'), summary: tr('Resumen') };
+const SECTION: Record<string, string> = { doc: tr('Documentación'), features: tr('Features'), code: tr('Código'), facets: tr('Facetas'), summary: tr('Resumen') };
 
 export function App() {
   const route = useRoute();
@@ -70,7 +70,7 @@ export function App() {
   const nav = useMenu(route, g, pieces.data, fronts);
   // The browser tab, from the specific to the general: «invoices · public · postgres · local · Bases · Comercio — Laru».
   const screenName = NAV.flatMap(([, items]) => items).find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run') } as Record<string, string>)[screen] ?? screen;
-  // Parts that are words rather than names read in Spanish: «Variable sin uso», «Decisión · Nueva pieza», «Editar».
+  // Parts that are words rather than names read in Spanish: «Variable sin uso», «Plan de pruebas · Nueva pieza», «Editar».
   // «Paso a paso»'s stop moves, and goes, without a hashchange: the tab names the screen, not the stop it opened on
   const parts = splitStop(route.slice(1))[0];
   // a piece's section as its sheet reads the address: an old one folded into another names the one it opens

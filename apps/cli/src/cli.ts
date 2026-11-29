@@ -40,7 +40,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs rename <id> <new slug>     the id changes, and every reference to it with it
   laru docs delete <id> [--contents]   the piece goes (a container only with what it holds); says what still names it
   laru docs migrate [--dry-run]        bring a workspace to this standard: old headings and statuses, production rows; loses nothing
-  laru docs scaffold [--dry-run]       create the pieces the application lacks (architecture, stack, versioning, infrastructure, secrets, operating guides), started from the code
+  laru docs scaffold [--dry-run]       create the pieces the application lacks (architecture, stack, versioning, infrastructure, secrets, runbooks), started from the code
   laru docs note [id] [--json]         how complete each piece is (0–100) and what it still owes
   laru env init <name> --from <repo>:<compose file>[,<file>…] | --join <env>,<env> [--share <svc>=<svc>]   a joint env runs several projects together
   laru env init <name> --url <address>   an env by URL: the app already running there (localhost, a QA, a public site); Laru opens it, records what the browser asks, the page's console and errors, and never runs or changes it

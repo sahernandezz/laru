@@ -48,7 +48,7 @@ export function scaffoldPieces(ws: Workspace, k: Knowledge, g: Graph | null, env
   if (g) for (const n of [...g.ofType('service'), ...g.ofType('datastore')]) {
     const piece = k.byId.get(n.id);
     if (piece && !k.pieces.some((p) => p.type === 'guide' && JSON.stringify(p.fields).includes(`[[${n.id}]]`))) {
-      out.push({ ...base, type: 'guide', title: es ? `Operar ${n.name}` : `Operating ${n.name}`, summary: es ? `Qué hacer cuando ${n.name} falla: cómo diagnosticarlo, arreglarlo y comprobarlo.` : `What to do when ${n.name} fails: how to diagnose, fix and check it.`, fields: { goal: es ? `Dejar [[${n.id}]] funcionando otra vez.` : `Get [[${n.id}]] working again.` } });
+      out.push({ ...base, type: 'guide', title: es ? `Runbook de ${n.name}` : `${n.name} runbook`, summary: es ? `Qué hacer cuando ${n.name} falla: cómo diagnosticarlo, arreglarlo y comprobarlo.` : `What to do when ${n.name} fails: how to diagnose, fix and check it.`, fields: { goal: es ? `Dejar [[${n.id}]] funcionando otra vez.` : `Get [[${n.id}]] working again.` } });
     }
   }
   return out;

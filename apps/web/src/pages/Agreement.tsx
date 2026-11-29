@@ -43,8 +43,8 @@ export function AgreementView({ p }: { p: DocPiece }) {
           <span className="agr-bot" aria-hidden="true"><Bot /></span>
           <div>
             <h2 id="agr-intro-h">{tr('Lo que el agente recibe')}</h2>
-            <p>{tr('Al empezar cada sesión en este workspace, el agente lee esta forma de trabajo y la pone por encima de la guía general. Lo que puede comprobarse, Laru además lo hace cumplir: en las ramas protegidas no edita código, y las órdenes')}{' '}<code>cmd:</code>{' '}{tr('se bloquean o te las pregunta.')}</p>
-            {a.data && !a.data.inForce && <p className="agr-warn">{tr('No es la que está en vigor: el agente sigue otra forma de trabajo de este workspace, o esta está retirada.')}</p>}
+            <p>{tr('Al empezar cada sesión en este workspace, el agente lee este working agreement y lo pone por encima de la guía general. Lo que puede comprobarse, Laru además lo hace cumplir: en las ramas protegidas no edita código, y las órdenes')}{' '}<code>cmd:</code>{' '}{tr('se bloquean o te las pregunta.')}</p>
+            {a.data && !a.data.inForce && <p className="agr-warn">{tr('No es el que está en vigor: el agente sigue otro working agreement de este workspace, o este está retirado.')}</p>}
           </div>
         </div>
         <ul className="agr-via">

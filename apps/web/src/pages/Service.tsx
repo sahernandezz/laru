@@ -107,7 +107,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
           {piece && <Origin of="declared" />} <Origin of="extracted" />
           <h1 ref={headRef} tabIndex={-1} style={{ marginTop: 10 }}>{node.name}</h1>
           <p>{piece?.summary ?? (k && tr('Existe en el código —{plural}— pero nadie ha escrito lo que el código no dice: para qué está, qué no debe hacer, qué hacer cuando falla.', { plural: plural(out.length + inn.length, tr('hecho extraído'), tr('hechos extraídos')) }))}</p>
-          {features.length > 0 && <p className="node-features"><span className="faint">{tr('Funcionalidades que viven aquí:')}</span>{' '}{features.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a className="rowlink" href={href('docs', p.id)}>{p.title}</a></span>)}</p>}
+          {features.length > 0 && <p className="node-features"><span className="faint">{tr('Features que viven aquí:')}</span>{' '}{features.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a className="rowlink" href={href('docs', p.id)}>{p.title}</a></span>)}</p>}
           <div className="idline">
             <code>{node.id}</code><CopyButton value={node.id} label={tr('Copiar el id')} />
             {node.repo && <a className="rowlink" href={href('repos', node.repo)} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><GitBranch size={13} />{node.repo}</a>}
