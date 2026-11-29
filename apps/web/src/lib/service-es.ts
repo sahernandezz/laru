@@ -100,6 +100,7 @@ export const SERVICE_ES: Record<string, string> = {
   'OSV database: {0} at {1}': 'base de datos de OSV: {0} en {1}',
   'not a zip': 'no es un zip',
   'no such project': 'no hay ningún proyecto así',
+  'no such test plan': 'no hay ningún plan de pruebas así',
   'no build of {0} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)': 'ningún build de {0} tiene pruebas que Laru pueda correr con cobertura (Maven, Gradle, Vitest o Jest)',
   'there is no map yet: read the code first': 'todavía no hay mapa: lee primero el código',
   'no container of {0} in {1}': 'no hay ningún contenedor de {0} en {1}',

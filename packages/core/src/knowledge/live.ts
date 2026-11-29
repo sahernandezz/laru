@@ -53,8 +53,10 @@ export function homesOf(g: Graph, anchors: string[] = []): Homes {
 }
 
 /**
- * Where the tests of a piece live: for an anchor on a folder or a glob, that folder and its mirror under `src/test`; for an
- * anchor on one file, the tests beside or mirroring it whose name starts with the file's (`FileService` → `FileServiceTest`).
+ * Where the tests of a piece live, as each language keeps them: for an anchor on a folder or a glob, that folder (Go's
+ * and Rust's beside the code) and its mirrors: `src/main` → `src/test` (JVM), `src`, `app` or `lib` → `tests`, `test` or
+ * `spec` (Python, PHP, Ruby, Rust), and a .NET project's own test projects (`Shop` → `Shop.Tests`); for an anchor on one
+ * file, the tests there whose name is the file's (`FileService` → `FileServiceTest`, `cart.py` → `test_cart.py`).
  */
 export function testFolders(p: Pick<Loaded, 'anchors'>): Array<{ repo: string; dir: string; stem?: string; method?: string }> {
   return (p.anchors ?? []).flatMap((a) => {
@@ -65,7 +67,10 @@ export function testFolders(p: Pick<Loaded, 'anchors'>): Array<{ repo: string; d
     const stem = isFile ? head.at(-1)!.replace(/\.\w+$/, '') : undefined;
     // `File.java#FileController.upload*` narrows to the cases named after that method.
     const method = isFile ? a.match(/#[\w$]+\.([\w$]+)\*?$/)?.[1] ?? a.match(/#([\w$]+)\*?$/)?.[1] : undefined;
-    return [{ repo, dir, stem, method }, { repo, dir: dir.replace('src/main', 'src/test'), stem, method }];
+    const segs = dir.split('/'), mirrors = new Set([dir, dir.replace('src/main', 'src/test')]);
+    segs.forEach((s, i) => { if (/^(src|app|lib)$/.test(s)) for (const t of ['tests', 'test', 'spec']) mirrors.add([...segs.slice(0, i), t, ...segs.slice(i + 1)].join('/')); });
+    if (segs.at(-1)) for (const t of ['Tests', 'UnitTests', 'IntegrationTests']) for (const parent of [segs.slice(0, -1), segs.slice(0, -1).map((s) => (s === 'src' ? 'tests' : s))]) mirrors.add([...parent, `${segs.at(-1)}.${t}`].join('/'));
+    return [...mirrors].map((d) => ({ repo, dir: d, stem, method }));
   });
 }
 
@@ -139,7 +144,7 @@ export function liveOf(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded):
     const ex = loadExtraction(ws, repo);
     for (const [path, ff] of Object.entries(ex?.files ?? {})) {
       if (dir && !(path === dir || path.startsWith(`${dir}/`))) continue;
-      if (stem && !(path.split('/').at(-1) ?? '').startsWith(stem)) continue;
+      if (stem && !((name) => name.startsWith(stem) || name.startsWith(`test_${stem}`))(path.split('/').at(-1) ?? '')) continue;
       for (const f of ff.findings) {
         if (f.kind !== 'tests') continue;
         const key = `${repo}:${path}`;

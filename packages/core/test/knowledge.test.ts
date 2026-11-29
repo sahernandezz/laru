@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addRepo, checkDigest, checkWorkspace, context, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, specPath, specProgress, stateDir, todoOf,
+  addRepo, checkDigest, checkWorkspace, context, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, specPath, specProgress, stateDir, testPlanContrast, todoOf,
   E2E_GUIDE, E2E_RULES, PIECE_TYPES, documentNote, refreshMap, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
 } from '../src/index.ts';
 import { EXAMPLE_ES } from '../src/knowledge/standard-es.ts';
@@ -298,6 +298,22 @@ test('the documentation model over a real workspace', async (t) => {
     assert.match(said, /- prod is among its environments and no pipeline of the repos deploys it/);
     const warned = (await checkWorkspace(ws, loadGraph(ws))).issues.filter((i) => i.key === 'pipeline-env-undocumented');
     assert.deepEqual(warned.map((i) => [i.id, i.params?.env, i.block]), [['infra:produccion', 'staging', 'contrast']]);
+  });
+
+  await t.test('a test plan is set against what proves it: the tests of its target, its flows and its coverage against its minimum', async () => {
+    const jacoco = join(ws.checkouts.billing, 'api', 'target', 'site', 'jacoco');
+    mkdirSync(jacoco, { recursive: true });
+    writeFileSync(join(jacoco, 'jacoco.xml'), '<report><package name="acme"><sourcefile name="RefundResource.java"><line nr="3" mi="0" ci="2"/><line nr="4" mi="3" ci="0"/><counter type="LINE" missed="1" covered="1"/></sourcefile></package></report>');
+    const r = w({ type: 'test-plan', in: 'mod:devoluciones', title: 'Pruebas de devoluciones', summary: 'Qué se prueba de las devoluciones y a qué nivel.', fields: { strategy: 'El flujo carga con el peso.', environments: 'Local.', criteria: 'Todo pasa.', scope: [{ target: 'mod:devoluciones', levels: 'unitaria, integración, contrato y e2e', minimum: '80 %' }, { target: 'mod:nada', levels: 'e2e' }] } });
+    assert.ok(r.ok, JSON.stringify(r.issues));
+    const k = loadKnowledge(ws), [row, unknown] = testPlanContrast(ws, k, g, k.byId.get('tp:pruebas-de-devoluciones')!);
+    assert.deepEqual([row.levels, row.found, row.missing], [['unit', 'integration', 'contract', 'e2e'], { unit: 0, integration: 2, contract: 0, e2e: 1 }, ['unit', 'contract']], 'its @QuarkusTest is integration, its flow is e2e');
+    assert.deepEqual([row.coverage, row.minimum, row.below], [{ covered: 1, total: 2 }, 80, true], 'the lines of its anchored code its tests run, from JaCoCo');
+    assert.equal(unknown.unknown, true);
+    const said = (await checkWorkspace(ws, loadGraph(ws))).issues.filter((i) => i.id === 'tp:pruebas-de-devoluciones' && /^test-plan-/.test(i.key)).map((i) => `${i.key} ${i.params?.level ?? `${i.params?.got}<${i.params?.want}`}`);
+    assert.deepEqual(said, ['test-plan-level-missing unit', 'test-plan-level-missing contract', 'test-plan-below-minimum 50<80']);
+    assert.match(context(g, ws, 'tp:pruebas-de-devoluciones'), /- mod:devoluciones: asks unit, integration, contract, e2e; has 0 unit, 2 integration, 0 contract cases and 1 e2e .*MISSING unit, contract; coverage 50% of 2 lines \(minimum 80%, UNDER IT\)/);
+    assert.match(context(g, ws, 'mod:devoluciones'), /## Coverage of its code \(1\)\n- 50% of 2 lines its tests run/);
   });
 });
 

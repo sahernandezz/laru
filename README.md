@@ -242,6 +242,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
   - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
   - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
 - **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov, Cobertura, `go test`, Clover o SimpleCov), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura en Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust, con la herramienta de cada uno y sin tocar su build. El resumen del aplicativo da la cobertura de todos los proyectos juntos.
+- **Plan de pruebas:** cada fila de su alcance se contrasta con las pruebas reales del código de su objetivo, en cualquier lenguaje, con sus flujos y con la cobertura frente a su mínimo; `laru check` avisa de lo que pide y nada prueba.
 - **Secretos:** la pieza Secretos muestra los que están escritos en el código de los repos (claves de proveedores, claves privadas, credenciales en URLs, contraseñas en la configuración), en cualquier lenguaje, sin enseñar nunca el valor.
 - **Vulnerabilidades de las librerías:**
   - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.

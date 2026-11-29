@@ -53,3 +53,14 @@ test('homesOf: the service whose folder holds an anchor, every service under a f
   assert.deepEqual(homesOf(g, ['docs:guides/**']), { services: [], projects: ['repo:docs'] }, 'a project with no service still is one');
   assert.deepEqual(homesOf(g, ['nowhere:x/**']), { services: [], projects: [] }, 'an anchor in no project of the map leads nowhere');
 });
+
+test('a piece\'s tests are looked for where each language keeps them', async () => {
+  const { testFolders } = await import('../src/knowledge/live.ts');
+  const dirs = (a: string) => testFolders({ anchors: [a] }).map((x) => x.dir);
+  assert.deepEqual(dirs('shop:api/src/main/java/acme/**').slice(0, 2), ['api/src/main/java/acme', 'api/src/test/java/acme'], 'the JVM mirror first');
+  assert.ok(dirs('py:py/app/**').includes('py/tests'), 'Python: app → tests');
+  assert.ok(dirs('rb:rb/app/models/**').includes('rb/spec/models'), 'Ruby: app → spec');
+  assert.ok(dirs('php:php/src/Cart/**').includes('php/tests/Cart'), 'PHP: src → tests');
+  assert.ok(dirs('net:net/src/Shop/**').includes('net/tests/Shop.Tests'), '.NET: its test project');
+  assert.deepEqual(testFolders({ anchors: ['py:py/app/cart.py'] })[0].stem, 'cart', 'a file\'s tests by its name (test_cart.py too)');
+});

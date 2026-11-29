@@ -9,10 +9,10 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, findingText, lastText, secs, FINDING, KIND, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
@@ -432,7 +432,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -503,8 +503,10 @@ function ModuleTests({ k, g, p, under, flows }: { k: KnowledgeData; g: Indexed |
   const own = new Set(ownFlows(k, p.id)), ids = new Set(eps.map((e) => e.id));
   // its own flows, and those whose last run walked an endpoint of its code
   const mine = (flows ?? []).filter((f) => own.has(f.id) || f.last?.endpoints.some((e) => ids.has(e.id)));
+  const cov = useApi<Counted | null>(p.anchors?.length ? `/api/piece-coverage?id=${encodeURIComponent(p.id)}` : null).data;
   return (
     <>
+      {cov && <p className="api-note"><b>{tr('Cobertura de su código: {pct} % de {n} líneas', { pct: pct(cov) ?? 0, n: cov.total })}</b>{' '}<span className="faint">{tr('según los informes de cobertura más nuevos de sus proyectos.')}</span></p>}
       <TestPlans k={k} p={p} under={under} tests={live.data?.tests} flows={(flows ?? []).filter((f) => own.has(f.id))} />
       <div style={{ height: 16 }} />
       <TestsPanel title={tr('Pruebas de su código')} files={live.data?.tests ?? (live.error ? [] : undefined)} reload={live.reload} eps={eps} flows={flows} mine={mine}
@@ -983,6 +985,32 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 }
 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
+
+const LEVEL_WORD: Record<string, string> = { unit: tr('unitarias'), integration: tr('integración'), contract: tr('contrato'), e2e: tr('e2e') };
+/** A test plan against what proves it: each target with the levels it asks for (met or not), what its code and flows have, and its coverage against its minimum. */
+function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
+  const rows = useApi<PlanRowContrast[]>(`/api/testplan?id=${encodeURIComponent(id)}`).data;
+  const title = (t: string) => k.pieces.find((x) => x.id === t)?.title ?? t;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tp-h">
+      <header><h3 id="tp-h">{tr('Contrastado con lo que lo prueba')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <p className="api-note">{tr('Cada objetivo del alcance con las pruebas de su código (en cualquier lenguaje), los flujos que lo prueban y la cobertura de su código frente a su mínimo.')}</p>
+      {!rows ? <div className="body"><Skeleton lines={2} /></div> : !rows.length ? <div className="empty">{tr('El alcance no nombra ningún objetivo.')}</div> : (
+        <div className="scroll-x"><table className="t">
+          <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Pide')}</th><th>{tr('Tiene')}</th><th>{tr('Cobertura')}</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.target}>
+              <td className="two">{r.unknown ? <span className="mono">{r.target}</span> : <a className="rowlink" href={pageOf(r.target)}>{title(r.target)}</a>}</td>
+              <td className="two"><span className="chips-inline">{r.levels.map((l) => <span key={l} className={`chip ${r.missing.includes(l) ? 'err' : 'ok'}`}>{LEVEL_WORD[l]}</span>)}</span></td>
+              <td className="two faint">{tr('{u} unitarias · {i} de integración · {c} de contrato · {e} e2e', { u: r.found.unit, i: r.found.integration, c: r.found.contract, e: r.found.e2e })}</td>
+              <td className="two">{r.coverage ? `${pct(r.coverage)} %` : '—'}{r.minimum ? <span className="sub">{tr('mínimo {m} %', { m: r.minimum })}</span> : null}{r.below && <span className="chip err">{tr('Por debajo del mínimo')}</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
 
 /** Secrets written in the code of the repos, beside where the piece says they live: each by its rule and place, never its value. */
 function SecretsLive() {

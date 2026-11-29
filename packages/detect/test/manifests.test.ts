@@ -28,3 +28,23 @@ test('Go, .NET, Ruby, PHP, Rust and Gradle', () => {
   assert.ok(['a/requirements.txt', 'a/go.mod', 'b/X.csproj', 'Gemfile', 'composer.json', 'Cargo.toml', 'pyproject.toml'].every(isRelevant));
   assert.ok(!isRelevant('vendor/acme/lib/composer.json'), 'what is vendored is a dependency, not the project');
 });
+
+const tests = (path: string, src: string) => detectFile(path, src).filter((f): f is Extract<Finding, { kind: 'tests' }> => f.kind === 'tests').map((t) => `${t.level} ${t.count}: ${t.cases?.map((c) => `${c.name}@${c.line}`).join(', ')}${t.title ? ` «${t.title}»` : ''}`);
+
+test('the tests of every language: each case by its name and line, and its level by where it lives and what it uses', () => {
+  assert.deepEqual(tests('py/tests/test_cart.py', 'import pytest\n\nclass TestCart:\n    def test_total(self):\n        pass\n\n    async def test_empty(self):\n        pass\n\ndef helper():\n    pass\n'), ['unit 2: test_total@4, test_empty@7 «TestCart»']);
+  assert.deepEqual(tests('py/tests/integration/test_api.py', 'def test_orders(client):\n    pass\n'), ['integration 1: test_orders@1']);
+  assert.deepEqual(tests('svc/price/price_test.go', 'package price\n\nfunc TestTotal(t *testing.T) {}\nfunc helper() {}\nfunc TestDiscount(t *testing.T) {}\n'), ['unit 2: TestTotal@3, TestDiscount@5']);
+  assert.deepEqual(tests('svc/store/store_test.go', '//go:build integration\n\npackage store\n\nfunc TestSave(t *testing.T) {}\n'), ['integration 1: TestSave@5']);
+  assert.deepEqual(tests('net/tests/Shop.Tests/PriceTests.cs', 'public class PriceTests\n{\n    [Fact]\n    public void Adds() {}\n    [Theory]\n    [InlineData(1)]\n    public async Task Discounts(int a) {}\n    public void NotATest() {}\n}\n'), ['unit 2: Adds@3, Discounts@5 «PriceTests»']);
+  assert.deepEqual(tests('net/tests/Shop.IntegrationTests/ApiTests.cs', 'public class ApiTests : IClassFixture<WebApplicationFactory<Program>>\n{\n    [Fact] public async Task GetsOrders() {}\n}\n'), ['integration 1: GetsOrders@3 «ApiTests»']);
+  assert.deepEqual(tests('rb/spec/models/cart_spec.rb', "RSpec.describe Cart do\n  it 'totals its lines' do\n  end\n  it \"is empty at first\" do\n  end\nend\n"), ['unit 2: totals its lines@2, is empty at first@4 «Cart»']);
+  assert.deepEqual(tests('rb/test/cart_test.rb', 'class CartTest < Minitest::Test\n  def test_total\n  end\nend\n'), ['unit 1: test_total@2']);
+  assert.deepEqual(tests('rb/spec/system/checkout_spec.rb', "describe 'checkout' do\n  it 'pays' do\n  end\nend\n"), ['e2e 1: pays@2 «checkout»']);
+  assert.deepEqual(tests('php/tests/Unit/CartTest.php', '<?php\nclass CartTest extends TestCase\n{\n    public function testTotal(): void {}\n    #[Test]\n    public function emptyCart(): void {}\n    public function setUp(): void {}\n}\n'), ['unit 2: testTotal@4, emptyCart@5 «CartTest»']);
+  assert.deepEqual(tests('php/tests/Feature/OrdersTest.php', '<?php\nclass OrdersTest extends TestCase\n{\n    use RefreshDatabase;\n    public function test_lists_orders(): void {}\n}\n'), ['integration 1: test_lists_orders@5 «OrdersTest»']);
+  assert.deepEqual(tests('rs/src/price.rs', 'pub fn total() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {}\n    #[tokio::test]\n    async fn waits() {}\n}\n'), ['unit 2: adds@5, waits@7']);
+  assert.deepEqual(tests('rs/tests/api.rs', '#[test]\nfn serves() {}\n'), ['integration 1: serves@1']);
+  assert.deepEqual(tests('app/src/test/kotlin/acme/PriceTest.kt', 'class PriceTest {\n    @Test\n    fun `adds two`() {}\n    @Test @DisplayName("x")\n    fun discounts() {}\n}\n'), ['unit 2: `adds two`@2, discounts@4 «PriceTest»']);
+  assert.deepEqual(tests('rs/src/lib.rs', 'pub fn x() {}\n'), [], 'a file without tests says nothing');
+});

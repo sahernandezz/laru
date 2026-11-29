@@ -133,6 +133,16 @@ export function parseSimplecov(text: string): FileCoverage[] {
 }
 
 const PARSE: Record<CoverageTool, (text: string) => FileCoverage[]> = { jacoco: parseJacoco, lcov: parseLcov, cobertura: parseCobertura, goprofile: parseGoProfile, clover: parseClover, simplecov: parseSimplecov };
+/** A report read once while it does not change: a check reads it for every piece of a project. */
+const parsed = new Map<string, { at: number; files: FileCoverage[] & { sources?: string[] } }>();
+function readReport(abs: string, tool: CoverageTool): FileCoverage[] & { sources?: string[] } {
+  const at = statSync(abs).mtimeMs, hit = parsed.get(abs);
+  if (hit?.at === at) return hit.files;
+  const files = PARSE[tool](readFileSync(abs, 'utf8'));
+  if (parsed.size > 200) parsed.clear();
+  parsed.set(abs, { at, files });
+  return files;
+}
 
 /** The folders of a checkout that hold a build of their own. */
 function buildsOf(root: string): string[] {
@@ -178,7 +188,7 @@ export function filesCovered(root: string, laru?: (project: string) => string): 
     const rel = relative(root, dir).split('\\').join('/'), found = newestReport(dir, laru?.(rel));
     if (!found) continue;
     let files: FileCoverage[] & { sources?: string[] };
-    try { files = PARSE[found.tool](readFileSync(found.abs, 'utf8')); } catch { continue; }
+    try { files = readReport(found.abs, found.tool); } catch { continue; }
     for (const f of files) { const p = repoPath(f.file, dir, root, files.sources); if (p) out.set(p, f.hit); }
   }
   return out;
@@ -192,7 +202,7 @@ export function repoCoverage(repo: string, root: string, laru?: (project: string
     const found = newestReport(dir, laru?.(rel(dir)));
     if (!found) continue;
     let files: FileCoverage[];
-    try { files = PARSE[found.tool](readFileSync(found.abs, 'utf8')); } catch { continue; }
+    try { files = readReport(found.abs, found.tool); } catch { continue; }
     if (!files.length) continue;
     reports.push({
       project: rel(dir), tool: found.tool, path: found.byLaru ? found.abs : rel(found.abs), ...(found.byLaru ? { byLaru: true } : {}), at: statSync(found.abs).mtimeMs,

@@ -19,6 +19,8 @@ import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { deliveryOf } from '../pipelines.ts';
+import { testPlanContrast } from './testplan.ts';
+import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
 import { DIAGRAM_STANDARDS } from '@laru/diagrams';
@@ -336,6 +338,11 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   }
   // Every project, service, store and external system of the map has its piece, with the map's id.
   if (g) for (const n of undocumented(g, k)) out.push({ level: 'warning', at: 'id', key: 'undocumented', message: `in the map and not documented: write it with knowledge_write, type ${n.type}, id ${n.id}`, params: { type: n.type }, path: n.id, id: n.id, block: 'contrast' });
+  // A test plan against what proves it: a level it asks for that nothing proves, a coverage under its minimum.
+  for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of testPlanContrast(ws, k, g, tp)) {
+    for (const l of r.unknown ? [] : r.missing) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-level-missing', message: `${r.target}: the plan asks for ${l} tests and ${l === 'e2e' ? 'no flow proves it' : 'its code has none'}`, params: { target: r.target, level: l }, path: tp.path, id: tp.id, block: 'contrast' });
+    if (r.below) out.push({ level: 'warning', at: 'fields.scope', key: 'test-plan-below-minimum', message: `${r.target}: its tests run ${pct(r.coverage)}% of its code, under the plan's minimum of ${r.minimum}%`, params: { target: r.target, got: pct(r.coverage) ?? 0, want: r.minimum ?? 0 }, path: tp.path, id: tp.id, block: 'contrast' });
+  }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');
   if (infra) for (const e of deliveryOf(ws, k).undocumented) out.push({ level: 'warning', at: 'fields.envs', key: 'pipeline-env-undocumented', message: `a pipeline deploys to ${e} and «${infra.title}» does not name it among its environments`, params: { env: e }, path: infra.path, id: infra.id, block: 'contrast' });
