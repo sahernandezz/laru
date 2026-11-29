@@ -18,7 +18,7 @@ export interface Pipeline { repo: string; file: string; tool: PipelineTool; name
 
 /** What a step does, by its command or the action it uses. */
 const DOES: Array<[string, RegExp]> = [
-  ['laru', /\blaru\s+(check|test|docs|up)\b/],
+  ['laru', /\blaru\s+(?:-C\s+\S+\s+)?(check|test|docs|up|ci|gate)\b/],
   ['test', /\b(test|tests|vitest|jest|pytest|go\s+test|mvnw?\b[^\n]*\b(verify|test)\b|gradlew?\b[^\n]*\btest\b|playwright)\b/i],
   ['build', /\b(build|compile|package|assemble|tsc|webpack)\b/i],
   ['image', /\b(docker\s+(build|push)|buildx|build-push-action|kaniko|jib|podman\s+build)\b/i],

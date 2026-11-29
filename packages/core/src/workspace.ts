@@ -54,11 +54,19 @@ export interface Workspace {
   /** which lifecycle stages each container class must cover; merged over the default */
   profile?: Record<string, Array<'plan' | 'design' | 'build' | 'test' | 'deploy' | 'operate'>>;
   /** minimum notes that make `laru check` fail; both off unless the workspace turns them on */
-  /** what a check holds the workspace to: a document's note, a sheet's, and how much of the changed lines its tests run (`cobertura`) */
-  policies?: { documento?: number; hoja?: number; cobertura?: number };
+  /**
+   * what a check holds the workspace to: a document's note, a sheet's, and how much of the changed lines its tests run
+   * (`cobertura`); and what its gates hold it to besides (`laru gate`): the highest severity of a library's known
+   * vulnerability allowed, and no open secret in the code (`secretos`) nor unstable test or flow (`inestables`)
+   */
+  policies?: { documento?: number; hoja?: number; cobertura?: number; vulnerabilidades?: VulnLevel; secretos?: boolean; inestables?: boolean };
   /** hosts the code names that are not part of the system (a search engine, a vendor's API): left off the map; `*` stands for any part */
   ignoreExternals?: string[];
 }
+
+/** The highest severity of a known vulnerability a gate lets through. */
+export const VULN_LEVELS = ['none', 'low', 'medium', 'high'] as const;
+export type VulnLevel = (typeof VULN_LEVELS)[number];
 
 export class WorkspaceError extends Error {
   readonly at?: string;
@@ -177,6 +185,8 @@ export function loadWorkspace(root: string): Workspace {
   }
   const policies = (raw.policies ?? undefined) as Workspace['policies'];
   for (const [name, v] of Object.entries(policies ?? {})) {
+    if (name === 'vulnerabilidades' && !VULN_LEVELS.includes(v as VulnLevel)) throw new WorkspaceError('the highest severity allowed: none, low, medium or high', `policies.${name}`);
+    if ((name === 'secretos' || name === 'inestables') && typeof v !== 'boolean') throw new WorkspaceError('true or false', `policies.${name}`);
     if (!['documento', 'hoja', 'cobertura'].includes(name)) continue; // a policy Laru does not measure blocks nothing
     if (typeof v !== 'number' || v < 0 || v > 100) throw new WorkspaceError('a note between 0 and 100', `policies.${name}`);
   }
