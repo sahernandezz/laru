@@ -138,7 +138,7 @@ flujo y verifica que la documentación sigue diciendo lo que el código hace:
 
 ### El mapa del sistema, leído del código
 
-Antes de tocar el código, tú y tu agente ven qué hay. Laru lee cada proyecto (Spring, Node, Angular, React y más)
+Antes de tocar el código, tú y tu agente ven qué hay. Laru lee cada proyecto en su lenguaje (Java con Spring o Quarkus, Node, Python con FastAPI, Flask o Django, Go, .NET, Ruby on Rails, PHP con Laravel o Symfony, Rust, Angular, React y más)
 y construye el mapa:
 - servicios y endpoints;
 - llamadas HTTP y eventos;
@@ -150,7 +150,7 @@ Cada servicio, almacén y externo lleva el logo de su tecnología, como en Docke
 La ficha de un servicio da el contrato de cada endpoint: para qué sirve, qué recibe y qué responde.
 Y el de cada evento que publica o consume: para qué es, qué lleva y por qué clave va, con lo que dice su código.
 También explica el resto: qué comprueba cada prueba, para qué es cada librería y cada variable, y con quién habla.
-Las pruebas del propio proyecto (JUnit con Maven o Gradle, Vitest, Jest) dicen si pasan, caso por caso, y se ejecutan desde allí con su herramienta.
+Las pruebas del propio proyecto, en cualquier lenguaje (JUnit con Maven o Gradle, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test), dicen si pasan, caso por caso, y se ejecutan desde allí con su herramienta.
 Aparte, en «Datos reales», está lo que vieron los runs y en qué se aparta del contrato.
 
 <img src="docs/images/mapa.png" alt="El mapa del sistema: frontend, gateway, servicios, almacenes y las llamadas entre ellos">

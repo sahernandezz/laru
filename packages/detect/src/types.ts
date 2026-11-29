@@ -1,5 +1,5 @@
 /** What a detector saw in one file. Pure data: the core turns findings into facts. */
-export type Tech = 'quarkus' | 'spring' | 'node' | 'web' | 'mobile' | 'docker';
+export type Tech = 'quarkus' | 'spring' | 'node' | 'web' | 'mobile' | 'docker' | 'python' | 'go' | 'dotnet' | 'ruby' | 'php' | 'rust';
 
 /** What an endpoint takes, as its handler (or its OpenAPI file) declares it: where it goes, its name and its type. */
 export interface Param { in: 'path' | 'query' | 'header' | 'cookie' | 'form' | 'body'; name: string; type?: string; required?: boolean }

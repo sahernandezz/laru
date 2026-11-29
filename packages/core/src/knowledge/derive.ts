@@ -19,7 +19,7 @@ export interface DerivedInfo { id: string; kind: DiagramKind; title: string }
 export type EnvMembers = Array<{ env: string; services: string[] }>;
 
 const safe = (s: string) => 'n_' + s.replace(/[^a-zA-Z0-9]+/g, '_');
-const TECH: Record<string, string> = { spring: 'Java, Spring Boot', quarkus: 'Java, Quarkus', node: 'Node.js', web: 'Web, navegador', mobile: 'App móvil', docker: 'Docker' };
+const TECH: Record<string, string> = { spring: 'Java, Spring Boot', quarkus: 'Java, Quarkus', node: 'Node.js', web: 'Web, navegador', mobile: 'App móvil', docker: 'Docker', python: 'Python', go: 'Go', dotnet: '.NET', ruby: 'Ruby', php: 'PHP', rust: 'Rust' };
 const T = (ws: Workspace, es: string, en: string) => (ws.docsLanguage === 'es' ? es : en);
 
 /** What a store speaks, from its image: the protocol on the arrow that reaches it. */

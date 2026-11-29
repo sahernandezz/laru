@@ -14,7 +14,7 @@ import type { ServiceOverride, StoreDecl, Workspace } from './workspace.ts';
 
 /** A finding with the file it came from. `file`, not `path`: endpoints and calls have a `path` of their own. */
 type Located<F extends Finding = Finding> = F & { file: string; repo: string; commit: string };
-const STRONG: Tech[] = ['quarkus', 'spring', 'node', 'web', 'mobile'];
+const STRONG: Tech[] = ['quarkus', 'spring', 'node', 'web', 'mobile', 'python', 'go', 'dotnet', 'ruby', 'php', 'rust'];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', 'host.docker.internal']);
 /** The kinds of service a person opens: never called by another service, whatever its config names. */
 const FRONT_KINDS = new Set(['web', 'mobile']);

@@ -10,7 +10,7 @@ import type { Row } from './piece.ts';
 import type { Knowledge } from './store.ts';
 import type { WriteInput } from './write.ts';
 
-const TECH: Record<string, string> = { spring: 'Spring Boot', quarkus: 'Quarkus', node: 'Node.js', web: 'Web' };
+const TECH: Record<string, string> = { spring: 'Spring Boot', quarkus: 'Quarkus', node: 'Node.js', web: 'Web', python: 'Python', go: 'Go', dotnet: '.NET', ruby: 'Ruby', php: 'PHP', rust: 'Rust' };
 
 export function scaffoldPieces(ws: Workspace, k: Knowledge, g: Graph | null, envs: string[]): WriteInput[] {
   const app = k.pieces.find((p) => p.type === 'application');
