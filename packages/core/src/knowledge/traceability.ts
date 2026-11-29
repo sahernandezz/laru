@@ -29,8 +29,12 @@ export interface TraceRow {
   tests?: TraceTest[];
 }
 
-/** Words as a name or a sentence says them: `returnsOnlyThatLine`, `test_returns_only_that_line` and «Returns only that line» alike. */
-const words = (s: string) => ` ${s.normalize('NFD').replace(/\p{M}/gu, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+/** Words as a name or a sentence says them: `returnsOnlyThatLine`, `test_returns_only_that_line` and «Returns only that line»
+ * alike, and `returns404ForHTTPError` as «Returns 404 for HTTP error». */
+const words = (s: string) => ` ${s.normalize('NFD').replace(/\p{M}/gu, '').replace(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/g, ' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+/** Whether a test's name says a criterion: it starts with its words, after a leading `test` or `should` (Go's `TestX`,
+ * pytest's `test_x`); one that only has them inside (`rejectsWhenNotPaid` for «Paid») is about something else. */
+const names = (name: string, said: string) => { const n = words(name); return n.startsWith(said) || n.replace(/^ (test|should) /, ' ').startsWith(said); };
 
 /** Every row of the matrix, of the pieces `only` keeps (all of them when it says nothing). */
 export function traceability(ws: Workspace, k: Knowledge, only: (p: Loaded) => boolean = () => true): TraceRow[] {
@@ -49,7 +53,7 @@ export function traceability(ws: Workspace, k: Knowledge, only: (p: Loaded) => b
     for (const r of rows) {
       const proof = flowProof(ws, k, last, r.criterion, r.flow || undefined, p.type === 'specification' ? p.path : undefined);
       const said = words(r.criterion);
-      const named = scope.map((f) => ({ ...f, cases: f.cases.filter((c) => [c.name, c.title].some((x) => x && words(x).includes(said))) })).filter((f) => f.cases.length);
+      const named = scope.map((f) => ({ ...f, cases: f.cases.filter((c) => [c.name, c.title].some((x) => x && names(x, said))) })).filter((f) => f.cases.length);
       const tests = withStates(ws, named).flatMap((f) => f.cases.map((c): TraceTest => {
         const s = f.state?.cases[c.name]?.status;
         return { file: f.file, name: c.title ?? c.name, line: c.line, status: s === 'failed' ? 'failed' : s === 'passed' && !f.state?.stale ? 'passed' : 'not-run' };
