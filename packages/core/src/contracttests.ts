@@ -46,9 +46,10 @@ function wordType(t: string): { type?: Shape; nullable: boolean } {
   return { nullable, ...(k ? { type: { kind: k } } : {}) };
 }
 
-/** The body shape a response or a request writes: its first `{…}` or `[…]` in backticks, else its first `{…}`. */
+/** The body shape a response or a request writes: its first `{…}` or `[…]` in backticks, else its first one in the text (not a path's `/{id}`). */
 export function shapeOf(text = ''): Shape | undefined {
-  const s = [...text.matchAll(/`([^`]*)`/g)].map((m) => m[1].trim()).find((x) => /^[{[]/.test(x)) ?? text.slice(Math.max(0, text.indexOf('{'))).trim();
+  const at = /(?<![\w/$])[{[]/.exec(text)?.index;
+  const s = [...text.matchAll(/`([^`]*)`/g)].map((m) => m[1].trim()).find((x) => /^[{[]/.test(x)) ?? (at === undefined ? '' : text.slice(at).trim());
   if (!/^[{[]/.test(s)) return undefined;
   let i = 0;
   const space = () => { while (/\s/.test(s[i] ?? '')) i++; };
@@ -93,7 +94,8 @@ const kindOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array'
 /** Where a body strays from its shape: a field missing, of another type, an enum's value none of its own. */
 export function shapeProblems(v: unknown, s: Shape, at = '', problems: string[] = []): string[] {
   const got = kindOf(v);
-  if (s.kind === 'enum' ? typeof v !== 'string' || !s.values.includes(v) : s.kind === 'integer' ? !Number.isInteger(v) : got !== s.kind) {
+  // a union of words held against strings only: one of types (`CardPayment | BankTransfer`), or an enum sent as its number, is not checked
+  if (s.kind === 'enum' ? typeof v === 'string' && !s.values.includes(v) : s.kind === 'integer' ? !Number.isInteger(v) : got !== s.kind) {
     if (s.kind === 'enum') problems.push(`${at ? `\`${at}\`` : 'its body'} is none of ${s.values.join(' | ')}`);
     else problems.push(`${at ? `\`${at}\`` : 'its body'} is ${got} where it declares ${s.kind}`);
   } else if (s.kind === 'object') {
@@ -124,7 +126,8 @@ const errorsOf = (c: Loaded, key: string) => ((c.fields.errors ?? []) as Row[]).
 
 const RUNNING = new Set(['healthy', 'running', 'host']);
 const isJson = (s: string) => { try { JSON.parse(s); return true; } catch { return false; } };
-const BODY = /\b(body|cuerpo)\b/i, NO_BODY = /\b(no|sin) (body|cuerpo)\b|^\s*(none|ninguno|-)\s*$/i;
+/** What a request says when it takes no body: `none`, `no body`, `Body: none`, `sin cuerpo`, `ninguno`. */
+const NO_BODY = /\b(no|sin) (body|cuerpo)\b|\b(body|cuerpo)\s*:?\s*(none|ninguno|vac[ií]o|empty)\b|^\W*(none|ninguno|nada|-)\W*$/i;
 
 /** One request to a service, as Laru's own HTTP: a `*.localhost` name (the env's entrance routes by it) is this machine. */
 function send(url: string, method: string, body?: string): Promise<{ status: number; type: string; text: string; ms: number }> {
@@ -172,13 +175,15 @@ async function testOperation(c: Loaded, op: Row, env: string, view: EnvView, app
   const example = String(op.example ?? '').replace(/`/g, '').trim().replace(new RegExp(`^${method}\\s+`, 'i'), '');
   const [, target = path, rest = ''] = /^(\S+)\s*([\s\S]*)$/.exec(example) ?? [];
   const body = rest.trim() || undefined, holes = [...path.matchAll(/\{([^}]+)\}|:([A-Za-z_]\w*)/g)].map((m) => m[1] ?? m[2]);
+  // a POST, PUT or PATCH takes a body unless its request says it takes none, whatever it writes of it
+  const needsBody = ['POST', 'PUT', 'PATCH'].includes(method) && !NO_BODY.test(String(op.request ?? ''));
   if (need && applied !== need.replace(/^scn:/, '')) problems.push(`needs ${need} applied on ${env}: laru scenario apply ${need} --env ${env}`);
   else if (!svc) problems.push(`${name} does not run in ${env}`);
   else if (!RUNNING.has(svc.health)) problems.push(`${name} is not running in ${env}: it is ${svc.health}`);
   else if (!url) problems.push(`${name} has no HTTP address in ${env}`);
   else if (!example && holes.length) problems.push(`no example for ${holes.join(', ')}: write the path it is sent to in its example`);
-  else if (!example && ['POST', 'PUT', 'PATCH'].includes(method) && BODY.test(op.request ?? '') && !NO_BODY.test(op.request ?? '')) problems.push('no example of its body: write it as JSON after the path in its example');
   else if (!pathRe(path).test(target.split('?')[0])) problems.push(`its example ${target} is not a path of ${path}`);
+  else if (body === undefined && needsBody) problems.push('no example of its body: write it as JSON after the path in its example, or `none` as its request');
   else if (body !== undefined && !isJson(body)) problems.push('its example body is not JSON');
   else {
     try {
@@ -204,10 +209,11 @@ export async function testContracts(ws: Workspace, k: Knowledge, env: string, vi
   for (const c of contracts) {
     const mine: ContractCase[] = [];
     for (const op of ((c.fields.operations ?? []) as Row[]).filter((r) => r.method && r.path)) mine.push(await testOperation(c, op, env, view, o.applied));
-    if (!mine.length) continue;
+    cases.push(...mine);
+    // a run that sent nothing says nothing of the contract: the last one that sent keeps its word
+    if (mine.every((x) => x.status === 'skipped')) continue;
     mkdirSync(join(reportsDir(ws), env), { recursive: true });
     writeFileSync(join(reportsDir(ws), env, `${c.id.replace(/[^\w.-]+/g, '~')}.xml`), junitXml(mine.map((x) => ({ classname: x.contract, name: `${x.method} ${x.path}`, status: x.status, ms: x.ms, message: x.problems.join('\n') || undefined })), at));
-    cases.push(...mine);
   }
   return { env, at, cases };
 }
@@ -215,7 +221,7 @@ export async function testContracts(ws: Workspace, k: Knowledge, env: string, vi
 /** Each contract's newest result on any env, read back from its JUnit report. */
 export function contractReports(ws: Pick<Workspace, 'root'>): ContractRun[] {
   const dir = reportsDir(ws), newest = new Map<string, ContractRun>();
-  for (const env of existsSync(dir) ? readdirSync(dir) : []) {
+  for (const env of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : []) {
     for (const f of readdirSync(join(dir, env)).filter((n) => n.endsWith('.xml'))) {
       const r = parseJunit(readFileSync(join(dir, env, f), 'utf8')), id = r.cases[0]?.classname;
       if (!id || (newest.get(id)?.at ?? -1) >= (r.at ?? 0)) continue;

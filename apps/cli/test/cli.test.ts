@@ -213,6 +213,12 @@ test('laru test contracts goes to an env that runs: one that is not up is said, 
   const c = capture();
   assert.equal(await run(['test', 'contracts'], c.io, root), 1);
   assert.deepEqual(c.err, ['local is absent; bring it up first: laru up local']);
+  // --contract takes its value: the env stays the env, and the contract is the one asked for
+  for (const argv of [['test', 'contracts', 'local', '--contract', 'ctr:x'], ['test', 'contracts', '--contract', 'ctr:x']]) {
+    const d = capture();
+    assert.equal(await run(argv, d.io, root), 1);
+    assert.deepEqual(d.err, ['contract: no such contract'], argv.join(' '));
+  }
 });
 
 test('docs write names each warning with where it is, not just how many', async () => {

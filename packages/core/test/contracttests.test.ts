@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,8 @@ test('a body as a contract writes it: fields with their types, optional, nested,
   ] } });
   assert.equal(shapeOf('204, no body'), undefined);
   assert.equal(shapeOf('200 with the `Return` it names'), undefined, 'a named type: its fields are not here');
+  assert.equal(shapeOf('201 with the header Location `/returns/{id}`'), undefined, 'a path\'s placeholder is no body');
+  assert.deepEqual(shapeOf('200 with the list [{ id }] of its returns'), { kind: 'array', of: { kind: 'object', fields: [{ name: 'id', optional: false, nullable: false }] } }, 'out of backticks too, whichever opens first');
 
   const s = shapeOf('`{ id: UUID, state: requested | approved, refund: number, lines: [{ sku, qty: int }], note?: string }`')!;
   assert.deepEqual(shapeProblems({ id: 'r-1', state: 'approved', refund: 12.5, lines: [{ sku: 'a', qty: 1 }] }, s), []);
@@ -29,6 +31,8 @@ test('a body as a contract writes it: fields with their types, optional, nested,
     '`id` is number where it declares string', '`state` is none of requested | approved', '`refund` is null: write `refund?` if it may be', '`lines[].sku` is missing', '`lines[].qty` is number where it declares integer',
   ], 'the first element that strays says it for the list');
   assert.deepEqual(shapeProblems([], s), ['its body is array where it declares object']);
+  const union = shapeOf('`{ payment: CardPayment | BankTransfer, state: requested | approved }`')!;
+  assert.deepEqual(shapeProblems({ payment: { kind: 'card' }, state: 1 }, union), [], 'a union of types, or an enum sent as its number, is not held against strings');
 });
 
 /** A service on this machine standing in for shop-api behind the env's entrance, which routes by the name in Host. */
@@ -40,6 +44,7 @@ async function shopApi() {
     if (req.method === 'GET' && req.url === '/returns/r-1') return json(res, 200, { id: 'r-1', state: 'lost' });
     if (req.method === 'GET' && req.url === '/returns') return json(res, 500, { error: 'boom' });
     if (req.method === 'DELETE') return json(res, 409, { error: 'already refunded' });
+    if (req.url === '/returns/r-1/approve') return res.writeHead(201, { location: '/returns/r-1' }).end();
     if (req.url === '/returns/r-1/label') return res.writeHead(200, { 'content-type': 'text/html' }).end('<p>label</p>');
     return json(res, 404, {});
   };
@@ -75,6 +80,9 @@ test('the contracts against an env: each operation sent to its service with its 
       op('GET', '/returns/{id}/history', '200 with its states `[{ state }]`'),
       op('PUT', '/returns/{id}', '200', { request: 'Body `{ reason }`', example: '/orders/o-1' }),
       op('PATCH', '/returns/reasons', '200', { request: 'Body `{ reason }`' }),
+      op('POST', '/returns/{id}/reject', '200', { request: 'Path `id`; body `{ reason }`', example: '/returns/r-1/reject' }),
+      op('POST', '/carts', '201', { request: 'Un `CartRequest` con sus líneas' }),
+      op('POST', '/returns/{id}/approve', '201 with the header Location `/returns/{id}`', { request: 'Path `id`; Body: none', example: '/returns/r-1/approve' }),
       { ...op('GET', '/outbox', '200'), service: 'svc:mailer' },
     ],
     errors: [{ status: '409', when: 'Ya devuelta', operation: 'DELETE /returns/{id}' }, { status: '404', when: 'No existe', operation: 'GET /returns/{id}' }],
@@ -94,14 +102,18 @@ test('the contracts against an env: each operation sent to its service with its 
   assert.deepEqual(why('GET /returns/{id}/label'), ['failed', 200, ['its content type is text/html where it declares application/pdf']]);
   assert.deepEqual(why('GET /returns/{id}/history'), ['skipped', undefined, ['no example for id: write the path it is sent to in its example']]);
   assert.deepEqual(why('PUT /returns/{id}'), ['skipped', undefined, ['its example /orders/o-1 is not a path of /returns/{id}']]);
-  assert.deepEqual(why('PATCH /returns/reasons'), ['skipped', undefined, ['no example of its body: write it as JSON after the path in its example']]);
+  const noBody = ['no example of its body: write it as JSON after the path in its example, or `none` as its request'];
+  assert.deepEqual(why('PATCH /returns/reasons'), ['skipped', undefined, noBody]);
+  assert.deepEqual([why('POST /returns/{id}/reject'), why('POST /carts')], [['skipped', undefined, noBody], ['skipped', undefined, noBody]], 'a body its example lacks, written by its fields or by its type\'s name');
+  assert.deepEqual(why('POST /returns/{id}/approve'), ['passed', 201, []], 'one that takes none is sent without, and a Location is no body');
   assert.deepEqual(why('GET /outbox'), ['skipped', undefined, ['mailer does not run in local']]);
   assert.deepEqual(by('ctr:api-de-etiquetas', 'GET /returns/{id}').problems, ['needs scn:devolucion-pedida applied on local: laru scenario apply scn:devolucion-pedida --env local']);
   assert.deepEqual(api.seen.map((x) => [x.host, x.method, x.url, x.body]), [
     [`shop-api.comercio.localhost:${api.port}`, 'POST', '/returns', '{"orderId": "o-1"}'], [`shop-api.comercio.localhost:${api.port}`, 'GET', '/returns/r-1', ''],
     [`shop-api.comercio.localhost:${api.port}`, 'GET', '/returns', ''], [`shop-api.comercio.localhost:${api.port}`, 'DELETE', '/returns/r-2', ''], [`shop-api.comercio.localhost:${api.port}`, 'GET', '/returns/r-1/label', ''],
+    [`shop-api.comercio.localhost:${api.port}`, 'POST', '/returns/r-1/approve', ''],
   ], 'in order, through the entrance by the service\'s name; nothing sent that lacked its data');
-  assert.match(contractLines(r).join('\n'), /✕ ctr:api-de-devoluciones GET \/returns → 500 \(\d+ ms\)\n {4}answered 500[^\n]*\n[\s\S]*· ctr:api-de-devoluciones GET \/outbox\n {4}mailer does not run in local[\s\S]*\n2 passed, 3 failed, 5 skipped on local$/);
+  assert.match(contractLines(r).join('\n'), /✕ ctr:api-de-devoluciones GET \/returns → 500 \(\d+ ms\)\n {4}answered 500[^\n]*\n[\s\S]*· ctr:api-de-devoluciones GET \/outbox\n {4}mailer does not run in local[\s\S]*\n3 passed, 3 failed, 7 skipped on local$/);
 
   // kept as JUnit in Laru's state, read back with why each failed or was skipped
   const xml = join(stateDir(ws), 'contract-tests', 'local', 'ctr~api-de-devoluciones.xml');
@@ -115,7 +127,18 @@ test('the contracts against an env: each operation sent to its service with its 
   assert.deepEqual(broken.map((f) => f.key), ['contract-broken:ctr:api-de-devoluciones:GET /returns/{id}', 'contract-broken:ctr:api-de-devoluciones:GET /returns', 'contract-broken:ctr:api-de-devoluciones:GET /returns/{id}/label']);
   assert.equal(broken[0].message, 'GET /returns/{id} on local breaks ctr:api-de-devoluciones: `state` is none of requested | approved; `refund` is missing');
   const rows = testPlanContrast(ws, k, null, k.byId.get('tp:pruebas-de-devoluciones')!);
-  assert.deepEqual(rows.map((x) => [x.target, x.found.contract, x.missing]), [['mod:devoluciones', 5, []], ['svc:shop-api', 5, []], ['svc:mailer', 0, ['contract']]], 'its contracts below it, and those whose operations its service answers');
+  const plan = () => testPlanContrast(ws, k, null, k.byId.get('tp:pruebas-de-devoluciones')!).map((x) => [x.target, x.found.contract, x.missing]);
+  assert.deepEqual(rows.map((x) => [x.target, x.found.contract, x.missing]), [['mod:devoluciones', 6, []], ['svc:shop-api', 6, []], ['svc:mailer', 0, ['contract']]], 'its contracts below it, and those whose operations its service answers');
+
+  // a run that sent nothing (its service down there) keeps the last one that sent, as a stray file keeps the reports
+  writeFileSync(join(stateDir(ws), 'contract-tests', '.DS_Store'), '');
+  mkdirSync(join(stateDir(ws), 'contract-tests', 'fast'));
+  const none = await testContracts(ws, k, 'fast', { services: [], addresses: [] });
+  assert.ok(none.cases.length && none.cases.every((c) => c.status === 'skipped'), 'what it skipped is still said');
+  assert.equal(existsSync(join(stateDir(ws), 'contract-tests', 'fast', 'ctr~api-de-devoluciones.xml')), false);
+  assert.equal(contractReports(ws).find((x) => x.cases[0].contract === ctr)?.env, 'local');
+  assert.equal((await computeFindings(ws, null, k)).filter((f) => f.type === 'contract-broken').length, 3);
+  assert.deepEqual(plan()[0], ['mod:devoluciones', 6, []]);
 
   // one contract, with its scenario applied; one that is not there
   const one = await testContracts(ws, k, 'local', view, { contract: 'ctr:api-de-etiquetas', applied: 'devolucion-pedida' });

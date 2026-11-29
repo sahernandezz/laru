@@ -110,7 +110,7 @@ export const SERVICE_ES: Record<string, string> = {
   'OSV database: {0} at {1}': 'base de datos de OSV: {0} en {1}',
   'no answer from {0}: {1}': '{0} no respondió: {1}',
   'no example for {0}: write the path it is sent to in its example': 'sin ejemplo para {0}: escribe en su ejemplo la ruta a la que se envía',
-  'no example of its body: write it as JSON after the path in its example': 'sin ejemplo de su cuerpo: escríbelo como JSON tras la ruta en su ejemplo',
+  'no example of its body: write it as JSON after the path in its example, or `none` as its request': 'sin ejemplo de su cuerpo: escríbelo como JSON tras la ruta en su ejemplo, o `ninguno` como su petición',
   'no such contract': 'no hay ningún contrato así',
   'not a zip': 'no es un zip',
   'no such project': 'no hay ningún proyecto así',
