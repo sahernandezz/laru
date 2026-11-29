@@ -4,12 +4,12 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type InfraCost, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -1079,12 +1079,40 @@ function InfraLive() {
       )}
     </section>
     <section className="panel" style={{ marginBottom: 16 }}>
-      <header><h3>{tr('Despliegue, según Terraform')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <header><h3>{tr('Despliegue, según Terraform y Kubernetes')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {has ? <DiagramViewer id="deployment" height={460} />
-        : list.data || list.error ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf.')}</div>
+        : list.data || list.error ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform ni workloads de Kubernetes. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf, sus manifiestos o sus charts de Helm.')}</div>
         : <div className="body"><Skeleton lines={3} /></div>}
     </section>
+    <InfraCostPanel />
     </>
+  );
+}
+
+/** What the repos' Terraform costs a month, by the person's own infracost, priced only when they ask. */
+function InfraCostPanel() {
+  const cost = useApi<{ last: InfraCost | null; running: boolean; error?: string }>('/api/infra-cost');
+  const { last, running, error } = cost.data ?? { last: null, running: false };
+  // while infracost runs, ask how it goes
+  useEffect(() => { if (!running) return; const t = setTimeout(cost.reload, 2000); return () => clearTimeout(t); }, [running, cost.data, cost.reload]);
+  const money = (n: number) => `${n.toFixed(2)} ${last?.currency ?? 'USD'}`;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="cost-h">
+      <header><h3 id="cost-h">{tr('Coste al mes, según infracost')}</h3><div className="meta"><Origin of="extracted" />{last && <> · <span className="faint">{tr('Calculado {ago}', { ago: ago(last.at) })}</span></>}{' '}
+        <ActionButton sm icon={Coins} disabled={running} run={() => api('/api/infra-cost', { method: 'POST' }).then(cost.reload)}>{running ? tr('Calculando…') : last ? tr('Calcular de nuevo') : tr('Calcular el coste')}</ActionButton></div></header>
+      {error && <div className="notice warn"><CircleAlert /><div>{fromService(error)}</div></div>}
+      {!last && !running && <p className="api-note">{tr('Laru corre tu infracost sobre el Terraform de los repos solo cuando lo pides: infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código. Necesita infracost instalado y su clave gratuita (infracost auth login).')}</p>}
+      {last?.failed.map((f) => <div key={f.repo} className="notice warn"><CircleAlert /><div>{tr('infracost no pudo calcular {repo}: {error}', { repo: f.repo, error: f.error })}</div></div>)}
+      {last && (!last.resources.length ? <div className="empty">{tr('infracost no encontró recursos con precio en el Terraform de los repos.')}</div> : (
+        <div className="scroll-x"><table className="t">
+          <thead><tr><th>{tr('Recurso')}</th><th>{tr('Dónde')}</th><th className="r">{tr('Al mes')}</th></tr></thead>
+          <tbody>{[...last.resources].sort((a, b) => (b.monthly ?? -1) - (a.monthly ?? -1)).map((r) => (
+            <tr key={`${r.repo}:${r.dir}:${r.name}`}><td className="mono">{r.name}</td><td className="mono faint">{r.repo}:{r.dir}</td><td className="r num">{r.monthly === null ? <span className="faint">{tr('según su uso')}</span> : money(r.monthly)}</td></tr>
+          ))}</tbody>
+          <tfoot><tr><th colSpan={2}>{tr('Total')}</th><th className="r num">{money(last.total)}</th></tr></tfoot>
+        </table></div>
+      ))}
+    </section>
   );
 }
 

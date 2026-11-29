@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  infraCost, addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -44,6 +44,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs scaffold [--dry-run]       create the pieces the application lacks (architecture, stack, versioning, infrastructure, secrets, runbooks), started from the code
   laru docs note [id] [--json]         how complete each piece is (0–100) and what it still owes
   laru env init <name> --from <repo>:<compose file>[,<file>…] | --join <env>,<env> [--share <svc>=<svc>]   a joint env runs several projects together
+  laru env init <name> --from-k8s <repo>:<folder>   an env of a project's Kubernetes manifests or Helm chart: its Deployments, Services and ConfigMaps run as a compose (images, ports, environment), read at each up; a Secret's values come from the vault
   laru env init <name> --url <address>   an env by URL: the app already running there (localhost, a QA, a public site); Laru opens it, records what the browser asks, the page's console and errors, and never runs or changes it
   laru env list | env status [env] [--json]
   laru up [env] [--hybrid a,b] [--services a,b] [--worktree] [--rebuild a,b|all [--yes]] [--force] [-v]   build what changed, start, wait until ready (--rebuild: those images again without the cache, only when a dependency fetched at build time changed; --force: skip the memory check)
@@ -62,6 +63,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru test [flow…] [--env e] [--ephemeral] [--retries n] [--pw-trace] [--workers n] [--yes]   play flows and keep their evidence (no --env: one flow's own env f-<flow> when it is up, else the smallest env with every project they need; a flow that starts from a scenario on a persistent env says what applying it deletes and needs --yes)
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
+  laru infra cost                      what the repos' Terraform costs a month, per resource, by your own infracost (it sends infracost's pricing API each resource's type, size and region, not your code); the infrastructure piece shows it
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
@@ -107,7 +109,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
     options: {
       app: { type: 'string' }, title: { type: 'string' }, 'docs-language': { type: 'string' }, name: { type: 'string' }, branch: { type: 'string' },
       role: { type: 'string' }, port: { type: 'string' }, workspace: { type: 'string', short: 'C' }, budget: { type: 'string' }, depth: { type: 'string' }, json: { type: 'boolean' }, 'no-fetch': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-      worklist: { type: 'boolean' }, from: { type: 'string' }, status: { type: 'string' }, hybrid: { type: 'string' }, rebuild: { type: 'string' }, services: { type: 'string' }, worktree: { type: 'boolean' }, verbose: { type: 'boolean', short: 'v' },
+      worklist: { type: 'boolean' }, from: { type: 'string' }, 'from-k8s': { type: 'string' }, status: { type: 'string' }, hybrid: { type: 'string' }, rebuild: { type: 'string' }, services: { type: 'string' }, worktree: { type: 'boolean' }, verbose: { type: 'boolean', short: 'v' },
       'dry-run': { type: 'boolean' }, contents: { type: 'boolean' }, fix: { type: 'boolean' }, caches: { type: 'boolean' }, env: { type: 'string' }, service: { type: 'string' }, follow: { type: 'boolean', short: 'f' }, tail: { type: 'string' }, level: { type: 'string' }, secret: { type: 'boolean' }, write: { type: 'boolean' }, limit: { type: 'string' }, ephemeral: { type: 'boolean' }, retries: { type: 'string' }, 'pw-trace': { type: 'boolean' }, run: { type: 'string' },
       flow: { type: 'string' }, last: { type: 'string' }, step: { type: 'string' }, exchange: { type: 'string' }, affected: { type: 'boolean' }, failed: { type: 'boolean' }, workers: { type: 'string' }, runs: { type: 'string' }, key: { type: 'string' }, recursive: { type: 'boolean' }, latency: { type: 'string' }, abort: { type: 'boolean' }, timeout: { type: 'boolean' }, bandwidth: { type: 'string' }, 'slow-after': { type: 'string' }, p: { type: 'string' }, path: { type: 'string' }, method: { type: 'string' }, 'no-cache': { type: 'boolean' }, reason: { type: 'string' }, until: { type: 'string' }, reorder: { type: 'boolean' },
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
@@ -185,6 +187,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         const count = (t: string) => map.nodes.filter((n) => n.type === t).length;
         io.log(`\n${count('service')} services, ${count('endpoint')} endpoints, ${count('table')} tables, ${count('topic')} topics, ${count('env-var')} env vars, ${count('datastore')} data stores, ${count('external')} externals. ${map.facts.length} facts in ${ms} ms.`);
         return 0;
+      }
+      case 'infra': {
+        if (args[0] !== 'cost') { io.err('usage: laru infra cost   what the repos\' Terraform costs a month, by infracost'); return 2; }
+        const c = await infraCost(ws());
+        for (const r of [...c.resources].sort((a, b) => (b.monthly ?? -1) - (a.monthly ?? -1))) io.log(`  ${(r.monthly === null ? 'by usage' : `${r.monthly.toFixed(2)} ${c.currency}`).padStart(14)}  ${r.name}  ${r.repo}:${r.dir}`);
+        for (const f of c.failed) io.err(`${f.repo}: infracost could not price it: ${f.error}`);
+        io.log(`${c.total.toFixed(2)} ${c.currency} a month in all, by infracost; the infrastructure piece shows it`);
+        return c.failed.length ? 1 : 0;
       }
       case 'deps': {
         if (args[0] !== 'audit') { io.err('usage: laru deps audit   the known vulnerabilities of every service\'s libraries'); return 2; }

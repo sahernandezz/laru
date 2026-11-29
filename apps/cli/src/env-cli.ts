@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
+import { cloudNeeds, k8sCompose, k8sIn, terraformOf, acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
@@ -365,9 +365,28 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
           io.log(`envs/${args[1]}.yaml written. Next: laru up ${args[1]}`);
           return 0;
         }
-        if (!o.from || !/^[a-z0-9-]+:.+/.test(String(o.from))) { io.err('usage: laru env init <name> --from <repo>:<compose file>[,<file>…] | --join <env>,<env> [--share <svc>=<svc>] | --url <address>'); return 2; }
+        const k8s = typeof o['from-k8s'] === 'string' ? String(o['from-k8s']) : undefined;
+        const from = k8s ?? (typeof o.from === 'string' ? o.from : '');
+        if (!/^[a-z0-9-]+:.+/.test(from)) { io.err('usage: laru env init <name> --from <repo>:<compose file>[,<file>…] | --from-k8s <repo>:<folder of manifests or chart> | --join <env>,<env> [--share <svc>=<svc>] | --url <address>'); return 2; }
+        const repo = from.slice(0, from.indexOf(':'));
+        let head = '';
+        if (k8s) {
+          // a folder of manifests or a chart: its workloads become the env's compose at each up, read at the env's ref
+          const root = w.checkouts[repo], dir = root ? join(root, k8s.slice(repo.length + 1)) : '';
+          if (!root || !existsSync(dir) || !statSync(dir).isDirectory()) { io.err(`${k8s}: not a folder of a cloned repo of this workspace`); return 1; }
+          const c = k8sCompose(k8sIn(dir, root, repo));
+          if (!Object.keys(c.services).length) { io.err(`${k8s}: no Deployment, StatefulSet or DaemonSet there (a Helm chart is filled from its values.yaml)`); return 1; }
+          io.log(`From Kubernetes: ${Object.entries(c.services).map(([n, x]) => `${n} (${String(x.image)})`).join(', ')}`);
+          for (const x of c.warnings) io.log(`  warning: ${x}`);
+          head = `# The Kubernetes manifests of ${k8s}, run as a compose at each up: images, ports and environment (ConfigMaps; a Secret's values from the vault)\n`;
+        }
+        // a cloud its code or its Terraform uses: the emulators the env can run, said and left commented
+        const needs = cloudNeeds(graphOrNull(w), terraformOf(w), repo);
+        const EMULATOR: Record<string, string> = { aws: 'LocalStack', gcp: 'the Pub/Sub and Firestore emulators', azure: 'Azurite' };
+        for (const n of needs) io.log(`${repo} uses ${n.managed.join(', ')} (${n.cloud}): uncomment emulators in envs/${args[1]}.yaml to run ${EMULATOR[n.cloud]} in the env, with ${n.services.length ? n.services.map((x) => x.replace(/^svc:/, '')).join(', ') : 'its services'} pointed at ${n.cloud === 'aws' ? 'it' : 'them'}`);
+        const hint = needs.length ? `# emulators: [${needs.map((n) => n.cloud).join(', ')}]   # ${needs.map((n) => n.managed.join(', ')).join('; ')}, emulated in the env\n` : '';
         mkdirSync(join(w.root, 'envs'), { recursive: true });
-        writeFileSync(f, `from: ${String(o.from)}\npersistent: true\n`);
+        writeFileSync(f, `${head}from: ${from}\npersistent: true\n${hint}`);
         io.log(`envs/${args[1]}.yaml written. Next: laru up ${args[1]}`);
         return 0;
       }

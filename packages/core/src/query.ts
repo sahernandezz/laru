@@ -293,7 +293,7 @@ function describe(g: Graph, n: MapNode): string {
       return `${a.method} ${a.path} on ${n.service}${a.handler ? `, handled by ${a.handler}` : ''}${a.contract ? ', declared in an OpenAPI file' : ''}${n.anchor ? ` (${anchorText(n.anchor)})` : ''}.${a.summary ? ` ${a.summary}.` : ''}${takes}${gives}`;
     }
     case 'repository': return a.source === 'folder' ? `Folder project, read at ${String(a.commit).slice(0, 7)}, role ${n.kind}.` : `Repository ${a.url}, reference branch ${a.branch} at ${String(a.commit).slice(0, 7)}, role ${n.kind}.`;
-    case 'datastore': case 'external': return `${n.type === 'datastore' ? 'Data store' : 'External system'} (${n.kind})${a.image ? `, image ${a.image}` : ''}${n.repo ? `, of project ${n.repo}` : ''}${a.via ? `, reached through ${a.via}` : ''}.`;
+    case 'datastore': case 'external': return `${n.type === 'datastore' ? 'Data store' : 'External system'} (${n.kind})${a.image ? `, image ${a.image}` : ''}${n.repo ? `, of project ${n.repo}` : ''}${a.via ? `, reached through ${a.via}` : ''}.${a.cloud ? ` Deployed as ${a.cloud}${a.engine ? ` (${a.engine})` : ''}, ${a.terraform}.` : ''}`;
     case 'env-var': return 'Environment variable. Values live in the vault, never in the repos.';
     case 'table': return `Table${a.schema ? ` in schema ${a.schema}` : ''}.`;
     case 'topic': return 'Message topic.';

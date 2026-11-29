@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { infraCost, lastCost, acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -264,6 +264,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   const testRuns: TestRun[] = [];
   /** The vulnerability audit going on in each workspace, and how the last one ended. */
 const audits = new Map<string, { running: boolean; error?: string }>();
+/** The infracost run going on in each workspace, and how the last one ended. */
+const costs = new Map<string, { running: boolean; error?: string }>();
 let testRunIds = 0;
   const shownRun = ({ root: _root, project: _project, ...r }: TestRun) => r;
   /** The newest `max` bytes of an env's interceptor journal as whole lines (none when it has none), and whether it holds more. */
@@ -616,6 +618,18 @@ let testRunIds = 0;
     'GET /api/diff-coverage': async (_req, url) => diffCoverage(ws(), url.searchParams.get('repo') ?? ''),
     // what each project's next version brings, since its last tag
     'GET /api/release-notes': async () => { const w = ws(), k = loadKnowledge(w); return Promise.all(w.repos.filter((r) => r.source === 'git').map(async (r) => { try { const n = await releaseNotes(w, k, r.name); return { ...n, md: releaseNotesMd(n, w.docsLanguage === 'es' ? 'es' : 'en') }; } catch (e) { return { repo: r.name, error: (e as Error).message }; } })); },
+    // what the repos' Terraform costs a month, by the person's own infracost: the last price, and a new one only when they
+    // ask, in the background (it sends infracost's pricing API each resource's type, size and region, never the code)
+    'GET /api/infra-cost': async () => { const w = ws(), job = costs.get(w.root); return { last: lastCost(w), running: job?.running ?? false, error: job?.error }; },
+    'POST /api/infra-cost': async () => {
+      const w = ws();
+      if (!costs.get(w.root)?.running) {
+        const job: { running: boolean; error?: string } = { running: true };
+        costs.set(w.root, job);
+        infraCost(w).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
+      }
+      return { running: true };
+    },
     'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },

@@ -9,8 +9,9 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { connect, createServer } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { parse } from 'yaml';
-import { IMAGE_KINDS, loadExtraction, loadGraph, WorkspaceError, type Graph, type Workspace } from '@laru/core';
+import { IMAGE_KINDS, k8sCompose, k8sIn, loadExtraction, loadGraph, WorkspaceError, type Graph, type Workspace } from '@laru/core';
 import { writeMaskFile } from '@laru/trace';
+import { addEmulators, emulatorsOf } from './emulators.ts';
 import { closure, composeFiles, importCompose, interpolations, leftOut, renderCompose, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
 import { readConfig } from './config.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
@@ -134,7 +135,8 @@ export function targetsOf(doc: ComposeDoc, names: string[]): { targets: Target[]
     if (s.build) { if (ports.length) targets.push({ svc: name, ports, proto: 'http' }); continue; }
     if (dynamo && !ports.length) ports.push(8000);
     if (dynamo && !s.healthcheck) health[name] = { cmd: `(wget -qSO/dev/null http://127.0.0.1:${ports[0]}/ 2>&1 || curl -sSI http://127.0.0.1:${ports[0]}/ 2>&1) | grep -q HTTP/` };
-    if (ports.length) targets.push({ svc: name, ports, proto: kind || dynamo ? 'http' : 'tcp' });
+    // `laru.http`: an image of a Kubernetes workload whose probe or port says it answers HTTP
+    if (ports.length) targets.push({ svc: name, ports, proto: kind || dynamo || s.labels?.['laru.http'] ? 'http' : 'tcp' });
   }
   return { targets, stores, health };
 }
@@ -350,7 +352,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       const memberSpecs = joint ? base.join!.map((m) => ({ env: m, spec: loadEnvSpec(ws, m) })) : [{ env: opts.env, spec: base }];
       const ignoredKeys = memberSpecs.flatMap((m) => (m.spec.ignored ?? []).map((k) => `envs/${m.env}.yaml: ${k} is not a key Laru reads; it is left as it is (keys: ${[...ENV_KEYS].join(', ')})`));
       for (const w of ignoredKeys) emit({ kind: 'log', source: 'laru', line: `warning: ${w}` });
-      const members: Array<{ env: string; repo: string; path: string; spec: EnvSpec; snap: Awaited<ReturnType<typeof snapshotRepo>>; files: string[]; doc: ComposeDoc }> = [];
+      const members: Array<{ env: string; repo: string; path: string; spec: EnvSpec; snap: Awaited<ReturnType<typeof snapshotRepo>>; files: string[]; doc: ComposeDoc; k8s?: boolean }> = [];
       for (const m of memberSpecs) {
         const repo = m.spec.from!.repo;
         const at = await resolveEnvRef(ws, repo, opts.worktree ? 'worktree' : base.refs[repo] ?? m.spec.refs[repo]);
@@ -363,6 +365,14 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       const unread: string[] = [];
       for (const m of members) {
         for (const f of m.files) if (!existsSync(join(m.snap.dir, f))) throw new WorkspaceError(`${f} is not in ${m.repo}@${m.snap.id.slice(0, 7)}`, `envs/${m.env}.yaml: from`);
+        // a folder of Kubernetes manifests (or a Helm chart): its workloads as the compose, read at the env's ref like a compose file
+        if (statSync(join(m.snap.dir, m.path)).isDirectory()) {
+          const k = k8sCompose(k8sIn(join(m.snap.dir, m.path), m.snap.dir, m.repo));
+          if (!Object.keys(k.services).length) throw new WorkspaceError(`${m.path} has no Kubernetes workload Laru can run (a Deployment, StatefulSet or DaemonSet)`, `envs/${m.env}.yaml: from`);
+          Object.assign(m, { doc: { services: k.services }, k8s: true });
+          unread.push(...k.warnings.map((w) => `${m.repo}:${m.path}: ${w}`));
+          continue;
+        }
         m.doc = await importCompose(m.files.map((f) => join(m.snap.dir, f)));
         for (const x of leftOut(loadExtraction(ws, m.repo)?.files ?? {}, m.files, m.doc)) unread.push(`${x.services.join(', ')} ${x.services.length === 1 ? 'is' : 'are'} in ${m.repo}:${x.file}, which this env does not read: to start ${x.services.length === 1 ? 'it' : 'them'}, add that file to from in envs/${m.env}.yaml (from: ${m.repo}:${m.path},${x.file})`);
       }
@@ -391,6 +401,10 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       if (joint && spec.hybrid.length) throw new WorkspaceError(`not in a joint env; use it in ${base.join!.join(' or ')}`, `envs/${opts.env}.yaml: hybrid`);
       for (const h of spec.hybrid) if (!normalized.services[h]) throw new EnvError(`hybrid: "${h}" is not a service of the compose`);
       if (opts.run) spec.persistent = false;
+      const emulated = addEmulators(normalized, spec.emulators ?? [], g);
+      unread.push(...emulated.warnings);
+      for (const w of emulated.warnings) emit({ kind: 'log', source: 'laru', line: `warning: ${w}` });
+      for (const cloud of spec.emulators ?? []) { const users = emulated.users[cloud] ?? [], to = Object.keys(emulatorsOf(cloud).services).filter((n) => emulated.added.includes(n)); if (users.length && to.length) emit({ kind: 'log', source: 'laru', line: `${cloud}: ${users.join(', ')} ${users.length === 1 ? 'talks' : 'talk'} to ${to.join(', ')} in the env` }); }
       const included = closure(normalized, spec.services);
       const memberOf = (svc: string) => members.find((m) => m.repo === (joined.repoOf[svc] ?? members[0].repo))!;
       phase('import');
@@ -403,7 +417,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
           : { ...(s.environment ?? {}) };
         return { name, built: Boolean(s.build), environment, interpolations: interpolations(s), ...(joined.composeOf[name] !== name ? { compose: joined.composeOf[name] } : {}), ...(joint ? { env: joined.envOf[name] } : {}) };
       });
-      const issues = members.flatMap((m) => missingVars(ws, opts.env, infos.filter((i) => memberOf(i.name) === m), g, m.files.map((f) => ({ file: `${m.repo}:${f}`, lines: readFileSync(join(m.snap.dir, f), 'utf8').split('\n') }))));
+      const issues = members.flatMap((m) => missingVars(ws, opts.env, infos.filter((i) => memberOf(i.name) === m), g, (m.k8s ? [] : m.files).map((f) => ({ file: `${m.repo}:${f}`, lines: readFileSync(join(m.snap.dir, f), 'utf8').split('\n') }))));
       const errors = issues.filter((i) => i.level === 'error');
       if (errors.length) throw new EnvError(`${errors.length} value${errors.length > 1 ? 's are' : ' is'} missing:\n  ${errors.map((i) => i.message).join('\n  ')}`, { issues });
       const inj = await injection(ws, opts.env, infos, g);
