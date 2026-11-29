@@ -19,6 +19,7 @@ import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
 import { deliveryOf } from '../pipelines.ts';
+import { flagsOf } from '../flags.ts';
 import { testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
@@ -346,6 +347,18 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');
   if (infra) for (const e of deliveryOf(ws, k).undocumented) out.push({ level: 'warning', at: 'fields.envs', key: 'pipeline-env-undocumented', message: `a pipeline deploys to ${e} and «${infra.title}» does not name it among its environments`, params: { env: e }, path: infra.path, id: infra.id, block: 'contrast' });
+  // The flags the code reads against the «Feature flags» of the Versioning pieces: each warning goes to its project's piece, else the first.
+  const versioning = k.pieces.filter((p) => p.type === 'versioning');
+  if (versioning.length) {
+    const { flags, gone } = flagsOf(g, k), byId = (id: string) => k.byId.get(id) ?? versioning[0];
+    const home = (svc?: string) => versioning.find((p) => svc && p.parent === `repo:${g?.nodes.get(svc)?.repo}`) ?? versioning[0];
+    for (const f of flags) {
+      const services = [...new Set(f.reads.map((r) => r.service))].join(', ');
+      if (!f.documented) { const p = home(f.reads[0]?.service); out.push({ level: 'warning', at: 'fields.flags', key: 'flag-undocumented', message: `${services} reads the feature flag ${f.name} and no Versioning piece documents it: add it to «Feature flags» with its purpose, owner and remove-by date`, params: { flag: f.name, services }, path: p.path, id: p.id, block: 'contrast' }); }
+      else if (f.overdue) { const p = byId(f.documented.piece); out.push({ level: 'warning', at: 'fields.flags', key: 'flag-overdue', message: `the feature flag ${f.name} was to be removed by ${f.documented.removeBy} and ${services} still reads it`, params: { flag: f.name, date: f.documented.removeBy ?? '', services }, path: p.path, id: p.id, block: 'contrast' }); }
+    }
+    for (const r of gone) { const p = byId(r.piece); out.push({ level: 'warning', at: 'fields.flags', key: 'flag-gone', message: `the feature flag ${r.flag} is in «Feature flags» and no code reads it any more: remove its row`, params: { flag: r.flag }, path: p.path, id: p.id, block: 'contrast' }); }
+  }
   // Policies, only when the workspace turns them on: a note under the minimum breaks the check.
   const memo = new Map();
   for (const p of k.pieces) {

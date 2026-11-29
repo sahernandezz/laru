@@ -29,6 +29,8 @@ export type Finding =
   | { kind: 'tests'; count: number; level: 'unit' | 'integration' | 'e2e'; cases?: Array<{ name: string; line: number; title?: string }>; title?: string }
   | { kind: 'compose-service'; name: string; image?: string; build?: string; ports: Array<{ host?: number; container: number }>; env: string[]; values?: Record<string, string>; dependsOn: string[]; line: number }
   | { kind: 'proxy'; prefix: string; target: string; line: number }
-  | { kind: 'constant'; name: string; value: string; line: number };
+  | { kind: 'constant'; name: string; value: string; line: number }
+  /** A feature flag the code reads: by its key in a flag SDK (LaunchDarkly, Unleash, OpenFeature, ConfigCat, Flagsmith, GrowthBook), a Spring property under `feature.`, or a `FEATURE_*`/`FF_*` variable */
+  | { kind: 'flag'; name: string; line: number };
 
 export type FindingOf<K extends Finding['kind']> = Extract<Finding, { kind: K }>;

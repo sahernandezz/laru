@@ -86,7 +86,7 @@ const OPEN_IN: Record<string, [string, string]> = { relational: ['data', tr('Abr
 export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tabArg }: { g: Indexed; node: MapNode; flows?: FlowInfo[]; k?: KnowledgeData; seen: Loaded<Seen>; reload: () => void; headRef: RefObject<HTMLHeadingElement | null>; close: () => void; tabArg?: string }) {
   // the tab is the address's: the sheet keeps no copy of it, so a click moves the menu and the sheet in the same frame
   const parts = nodeParts(g, node, k, flows);
-  const { svc, out, inn, endpoints, links, tables, events, vars, libs, held, tests, mine, tabs } = parts;
+  const { svc, out, inn, endpoints, links, tables, events, vars, flags, libs, held, tests, mine, tabs } = parts;
   const tab = nodeTab(parts, tabArg);
   const Icon = ICON[node.type] ?? Server;
   const piece = k?.pieces.find((p) => p.id === node.id);
@@ -134,6 +134,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
         {tab === 'links' && <Links g={g} node={node} links={links} k={k} />}
         {tab === 'data' && <ServiceData g={g} node={node} k={k} tables={[...tables]} />}
         {tab === 'vars' && <ServiceVars g={g} vars={vars} k={k} />}
+        {tab === 'flags' && <ServiceFlags g={g} flags={flags} k={k} />}
         {tab === 'tests' && <ServiceTests g={g} node={node} flows={flows} mine={mine} />}
         {tab === 'libs' && <Libs g={g} libs={libs} k={k} id={node.id} />}
         {tab === 'flows' && <NodeFlows g={g} node={node} flows={flows} mine={mine} here={here} />}
@@ -370,6 +371,36 @@ export function ServiceVars({ g, vars, k, lead, action }: { g: Indexed; vars: Fa
           })}</tbody>
         </table></div>
       )}
+    </section>
+  );
+}
+
+/** The feature flags its code reads, where, and what the Versioning piece says of each: what for, whose, and when it goes. */
+function ServiceFlags({ g, flags, k }: { g: Indexed; flags: Fact[]; k?: KnowledgeData }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = (k?.pieces ?? []).filter((p) => p.type === 'versioning').flatMap((p) => (p.fields.flags ?? []) as Array<Record<string, string>>);
+  const rowOf = (name: string) => rows.find((r) => r.flag?.replace(/`/g, '').trim().toLowerCase() === name.toLowerCase());
+  return (
+    <section className="panel" aria-labelledby="flags-h">
+      <header><h3 id="flags-h">{tr('Feature flags')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <Lead>{tr('Los feature flags que lee su código, y lo que dice de cada uno la pieza Versionamiento: para qué es, de quién es y cuándo debe quitarse.')}</Lead>
+      <div className="scroll-x"><table className="t var-t">
+        <thead><tr><th>{tr('Flag')}</th><th>{tr('Para qué')}</th><th>{tr('Dónde lo lee')}</th></tr></thead>
+        <tbody>{[...Map.groupBy(flags, (f) => f.o)].map(([id, fs]) => {
+          const name = g.nodes.get(id)?.name ?? id.replace(/^flag:/, ''), r = rowOf(name), by = r?.['remove-by'];
+          return (
+            <tr key={id}>
+              <td className="mono">{name}</td>
+              <td className="two wrap">{r ? <>
+                <span><Origin of="declared" label={false} /> <Inline text={r.purpose ?? ''} /></span>
+                {r.owner && <span className="sub">{tr('De {owner}', { owner: r.owner })}</span>}
+                {by && <span className={by < today ? 'sub pending' : 'sub'}>{by < today ? tr('Debía quitarse antes del {date} y su código aún lo lee', { date: by }) : tr('Quitar antes del {date}', { date: by })}</span>}
+              </> : <span className="faint">{tr('Sin documentar: escríbelo en «Feature flags» de la pieza Versionamiento.')}</span>}</td>
+              <td className="mono" title={fs.map(full).join('\n')}>{fs.map(where).join(' · ')}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
     </section>
   );
 }

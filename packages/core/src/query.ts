@@ -22,7 +22,7 @@ import { conventionsFor, undocumented } from './knowledge/coverage.ts';
 
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
-const TYPE_ORDER: MapNode['type'][] = ['service', 'endpoint', 'table', 'topic', 'datastore', 'external', 'env-var', 'repository', 'dependency', 'application'];
+const TYPE_ORDER: MapNode['type'][] = ['service', 'endpoint', 'table', 'topic', 'datastore', 'external', 'env-var', 'flag', 'repository', 'dependency', 'application'];
 
 const VERB: Record<Fact['p'], [string, string]> = {
   contains: ['contains', 'is contained in'],
@@ -30,6 +30,7 @@ const VERB: Record<Fact['p'], [string, string]> = {
   calls: ['calls', 'is called by'],
   'forwards-to': ['forwards to', 'receives forwards from'],
   'reads-var': ['reads', 'is read by'],
+  'reads-flag': ['reads flag', 'is read by'],
   'declares-var': ['sets', 'is set by'],
   'maps-table': ['maps table', 'is mapped by'],
   'defines-table': ['creates table', 'is created by'],
@@ -241,6 +242,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
       { title: 'Called by', lines: callerLines(g, exposed, ins, home) },
       flows,
       { title: 'Environment variables', lines: group(outs, 'out', ['reads-var']), more: 'context var:<NAME>' },
+      { title: 'Feature flags', lines: group(outs, 'out', ['reads-flag']), more: 'context flag:<name>' },
       { title: 'Depends on repositories', lines: group(outs.filter((f) => f.o.startsWith('repo:')), 'out', ['depends-on']) },
       { title: 'Libraries', lines: deps.map((f) => `- ${g.nodes.get(f.o)?.name}${g.nodes.get(f.o)?.attrs?.version ? ` ${g.nodes.get(f.o)!.attrs!.version}` : ''}`) },
       { title: `Known vulnerabilities of its libraries (OSV${audit ? `, checked ${audit.at.slice(0, 16).replace('T', ' ')}` : ''})`, lines: !deps.length ? [] : !audit?.services[n.id] ? ['- Not checked yet: `laru deps audit` matches its libraries against OSV on this machine.'] : auditLines(audit, n.id).length ? auditLines(audit, n.id) : [`- None of the ${audit.services[n.id].checked} checked has one.`] },
@@ -295,6 +297,7 @@ function describe(g: Graph, n: MapNode): string {
     case 'repository': return a.source === 'folder' ? `Folder project, read at ${String(a.commit).slice(0, 7)}, role ${n.kind}.` : `Repository ${a.url}, reference branch ${a.branch} at ${String(a.commit).slice(0, 7)}, role ${n.kind}.`;
     case 'datastore': case 'external': return `${n.type === 'datastore' ? 'Data store' : 'External system'} (${n.kind})${a.image ? `, image ${a.image}` : ''}${n.repo ? `, of project ${n.repo}` : ''}${a.via ? `, reached through ${a.via}` : ''}.`;
     case 'env-var': return 'Environment variable. Values live in the vault, never in the repos.';
+    case 'flag': return 'Feature flag its code reads. Document it (purpose, owner, remove-by date) in the Versioning piece, «Feature flags».';
     case 'table': return `Table${a.schema ? ` in schema ${a.schema}` : ''}.`;
     case 'topic': return 'Message topic.';
     default: return n.name;
@@ -379,6 +382,7 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, 
 const TYPE_WORD: Record<string, MapNode['type']> = Object.fromEntries(([
   ['table', ['table', 'tables', 'tabla', 'tablas']], ['topic', ['topic', 'topics', 'tema', 'temas', 'cola', 'colas', 'queue', 'queues']],
   ['endpoint', ['endpoint', 'endpoints', 'ruta', 'rutas', 'route', 'routes']], ['env-var', ['variable', 'variables', 'var', 'vars']],
+  ['flag', ['flag', 'flags', 'toggle', 'toggles']],
   ['service', ['service', 'services', 'servicio', 'servicios']], ['datastore', ['store', 'stores', 'bucket', 'buckets', 'almacen', 'almacenes', 'database']],
 ] as Array<[MapNode['type'], string[]]>).flatMap(([t, ws]) => ws.map((w) => [w, t])));
 /** What the question asks someone does: those facts come first in each answer. */

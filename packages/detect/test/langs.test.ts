@@ -90,3 +90,39 @@ test('a manifest whose libraries serve the web is a service of its language, nam
   assert.deepEqual(said('shop/composer.json', '{"name":"acme/shop","require":{"laravel/framework":"^11"}}'), ['service php shop']);
   assert.deepEqual(said('cli/Cargo.toml', '[package]\nname = "orders"\n\n[dependencies]\naxum = "0.7"\n'), ['service rust orders']);
 });
+
+test('the feature flags the code reads, in every language: flag SDKs, Spring properties under feature. and FEATURE_*/FF_* variables', () => {
+  const flags = (path: string, src: string) => detectFile(path, src).flatMap((f) => (f.kind === 'flag' ? [`${f.name}@${f.line}`] : []));
+  assert.deepEqual(flags('api/src/main/java/acme/Checkout.java', [
+    'import com.launchdarkly.sdk.server.LDClient;',
+    '@ConditionalOnProperty(prefix = "feature", name = "new-checkout", havingValue = "true")',
+    '@ConditionalOnProperty(name = "app.cache.enabled")',
+    'public class Checkout {',
+    '  @Value("${feature.express-refunds:false}") boolean express;',
+    '  boolean on(LDContext c) { return ldClient.boolVariation("promo-banner", c, false); }',
+    '  boolean u() { return unleash.isEnabled("partial-refunds"); }',
+    '  boolean cc() { return client.getValue(Boolean.class, "beta-banner", false); }',
+    '  String dark = System.getenv("FEATURE_DARK_MODE");',
+    '}',
+  ].join('\n')).sort(), ['FEATURE_DARK_MODE@9', 'beta-banner@8', 'feature.express-refunds@5', 'feature.new-checkout@2', 'partial-refunds@7', 'promo-banner@6']);
+  assert.deepEqual(flags('api/src/test/java/acme/CheckoutTest.java', 'class CheckoutTest { @Test void x() { ldClient.boolVariation("promo-banner", c, false); } }'), [], 'a test\'s flags are not the code\'s');
+  assert.deepEqual(flags('api/src/main/kotlin/acme/Refunds.kt', 'import dev.openfeature.sdk.OpenFeatureAPI\n@ConditionalOnProperty(prefix = "features", name = ["one-click"])\nclass Refunds { fun on() = client.getBooleanValue("kt-refunds", false) }\n'), ['kt-refunds@3', 'features.one-click@2']);
+  assert.deepEqual(flags('web/src/checkout.ts', [
+    "import { OpenFeature } from '@openfeature/server-sdk';",
+    'const c = OpenFeature.getClient();',
+    "if (await c.getBooleanValue('new-checkout', false)) ldClient.variation('promo-banner', ctx, false);",
+    'const fast = process.env.FF_FAST_SHIPPING;',
+  ].join('\n')).sort(), ['FF_FAST_SHIPPING@4', 'new-checkout@3', 'promo-banner@3']);
+  assert.deepEqual(flags('web/src/Banner.tsx', "const on = useFeatureIsOn('gb-banner');\nconst x = list.isEnabled('not-a-flag');\nconst y = featureFlags.isEnabled('wrapped');\n"), ['wrapped@3', 'gb-banner@1'], 'a generic name counts on a flag-ish receiver, or in a file that names an SDK');
+  assert.deepEqual(flags('svc/app/refunds.py', 'import ldclient\non = ldclient.get().variation("py-refunds", ctx, False)\nu = client.is_enabled("py-unleash")\nof = client.get_boolean_value(flag_key="py-of", default_value=False)\nFAST = os.getenv("FEATURE_PY_FAST")\n').sort(),
+    ['FEATURE_PY_FAST@5', 'py-of@4', 'py-refunds@2', 'py-unleash@3']);
+  assert.deepEqual(flags('svc/main.go', 'import "github.com/open-feature/go-sdk/openfeature"\nv, _ := client.BooleanValue(context.Background(), "go-refunds", false, openfeature.EvaluationContext{})\nb, _ := ld.BoolVariation("go-ld", ctx, false)\nf := os.Getenv("FF_GO")\n').sort(),
+    ['FF_GO@4', 'go-ld@3', 'go-refunds@2']);
+  assert.deepEqual(flags('Shop/RefundService.cs', 'using LaunchDarkly.Sdk.Server;\nvar a = client.BoolVariation("cs-ld", ctx, false);\nvar b = await _client.GetBooleanValueAsync("cs-of", false);\nvar c = await client.GetValueAsync("cs-cc", false);\nvar d = Environment.GetEnvironmentVariable("FEATURE_CS");\n').sort(),
+    ['FEATURE_CS@5', 'cs-cc@4', 'cs-ld@2', 'cs-of@3']);
+  assert.deepEqual(flags('app/services/refunds.rb', 'require "unleash"\nUNLEASH.is_enabled?("rb-unleash")\ngb.on?(:rb_growthbook)\nclient.fetch_boolean_value(flag_key: "rb-of", default_value: false)\nENV["FEATURE_RB"]\n').sort(),
+    ['FEATURE_RB@5', 'rb-of@4', 'rb-unleash@2', 'rb_growthbook@3']);
+  assert.deepEqual(flags('src/Refunds.php', "<?php\nuse Flagsmith\\Flagsmith;\n$a = $flags->isFeatureEnabled('php-flagsmith');\n$b = $growthbook->isOn(\"php-gb\");\n$c = getenv('FF_PHP');\n").sort(),
+    ['FF_PHP@5', 'php-flagsmith@3', 'php-gb@4']);
+  assert.deepEqual(flags('src/refunds.rs', 'use launchdarkly_server_sdk::Client;\nlet on = client.bool_variation(&context, "rs-ld", false);\nlet fast = std::env::var("FEATURE_RS");\n').sort(), ['FEATURE_RS@3', 'rs-ld@2']);
+});

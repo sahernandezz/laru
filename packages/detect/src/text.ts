@@ -1,4 +1,5 @@
 /** Small text helpers shared by the detectors. */
+import type { Finding } from './types.ts';
 
 /** Line number (1-based) of a character offset, precomputed once per file. */
 export function lineIndex(src: string): (offset: number) => number {
@@ -85,3 +86,33 @@ export const normalizePath = (p: string): string =>
 
 /** MicroProfile / Spring relaxed binding: `stripe.webhook-secret` → `STRIPE_WEBHOOK_SECRET`. */
 export const envName = (key: string): string => key.replace(/[^A-Za-z0-9]/g, '_').toUpperCase();
+
+/** The flag SDKs a file may use, by the names of their packages and clients. */
+const FLAG_SDK = /launchdarkly|\bldclient|unleash|openfeature|configcat|flagsmith|growthbook/i;
+/**
+ * A flag read by its key, in each language's casing (`boolVariation`, `BoolVariation`, `bool_variation`): LaunchDarkly's
+ * variations, Unleash's isEnabled, OpenFeature's typed values, ConfigCat's getValue, Flagsmith's and GrowthBook's checks.
+ * What comes before the key (a context, a type) is skipped; a keyword `flag_key` and a Ruby symbol are keys too.
+ */
+const FLAG_CALL = /(?:\b(\w+)|\))\s*(?:\?\.|\.|->|::)\s*(?:(?:(?:bool|string|int|float|double|json|number)_?)?variation(?:_?detail)?|is_?enabled\??|enabled\?|(?:get_?|fetch_?)?(?:boolean|bool|string|integer|int|float|double|number|object)_?value(?:_?details)?|get_?value|is_?feature_?enabled|has_?feature|get_?feature_?value|is_?on|on\?|feature_?on\?)(?:_?async)?\s*\(\s*(?:(?:[^"'`()]|\([^()]*\))*?,\s*)?(?:flag_?key\s*[:=]\s*)?(?:["'`]([\w.:/-]+)["'`]|:(\w+))/gi;
+/** React's hooks of those SDKs: GrowthBook's, Unleash's, OpenFeature's and LaunchDarkly's. */
+const FLAG_HOOK = /\b(?:useFeatureIsOn|useFeatureValue|useFlag|useVariant|use(?:Boolean|String|Number|Object)FlagValue|use(?:Bool|String|Number|Json)Variation)\s*\(\s*["'`]([\w.:/-]+)["'`]/g;
+
+/**
+ * The feature flags a file of code reads, in any language: by its key in a flag SDK (a generic method name only counts
+ * in a file that names an SDK or on a receiver that says flag, feature or toggle), a Spring `@ConditionalOnProperty`
+ * under `feature.`, and the `FEATURE_*` and `FF_*` variables among what the file's detector already found.
+ */
+export function flagReads(src: string, at: (offset: number) => number, found: Finding[]): Finding[] {
+  const sdk = FLAG_SDK.test(src), out = new Map<string, Finding>();
+  const add = (name: string, line: number) => out.set(`${name}:${line}`, { kind: 'flag', name, line });
+  for (const m of src.matchAll(FLAG_CALL)) if (sdk || /flag|feature|toggle/i.test(m[1] ?? '')) add(m[2] ?? m[3], at(m.index));
+  for (const m of src.matchAll(FLAG_HOOK)) add(m[1], at(m.index));
+  for (const m of src.matchAll(/@ConditionalOnProperty\s*\(((?:[^()]|\([^()]*\))*)\)/g)) {
+    const prefix = /\bprefix\s*=\s*"([^"]*)"/.exec(m[1])?.[1];
+    const names = /\b(?:name|value)\s*=\s*(\{[^}]*\}|\[[^\]]*\]|"[^"]*")/.exec(m[1])?.[1] ?? /^\s*(\{[^}]*\}|\[[^\]]*\]|"[^"]*")/.exec(m[1])?.[1] ?? '';
+    for (const n of strings(names)) { const key = prefix ? `${prefix.replace(/\.$/, '')}.${n}` : n; if (/^features?\./.test(key)) add(key, at(m.index)); }
+  }
+  for (const f of found) if (f.kind === 'env-var' && /^(FEATURE|FF)_\w+$/.test(f.name)) add(f.configKey ?? f.name, f.line);
+  return [...out.values()];
+}

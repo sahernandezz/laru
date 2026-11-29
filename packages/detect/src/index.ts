@@ -3,7 +3,7 @@
  * Pure functions with no I/O, so the core can cache their output by blob hash.
  */
 import type { Finding } from './types.ts';
-import { detectJava } from './java.ts';
+import { detectJava, detectKotlin } from './java.ts';
 import { detectJs } from './node.ts';
 import { detectProperties, detectYamlConfig } from './config.ts';
 import { detectCSharp, detectGo, detectPhp, detectPython, detectRuby, detectRust } from './langs.ts';
@@ -37,6 +37,7 @@ const RULES: Array<[RegExp, Detector]> = [
   [/Test\.php$/, detectPhpTests],
   [/\.rs$/, detectRsTests],
   [/Tests?\.kt$/, detectKtTests],
+  [/\.kt$/, detectKotlin],
   [/(^|\/)pyproject\.toml$/, (_p, s) => detectPyproject(s)],
   [/(^|\/)go\.mod$/, (_p, s) => detectGoMod(s)],
   [/\.(cs|fs|vb)proj$/, detectCsproj],

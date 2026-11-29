@@ -10,6 +10,7 @@ import { anchorCovers, anchorResolver, ancestors, childrenOf, freshness, type Kn
 import { isContainer, STANDARD } from './standard.ts';
 import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
+import { flagsOf } from '../flags.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
 
@@ -59,6 +60,11 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     ...undocumented.map((e) => `- A pipeline deploys to ${e}, and this piece does not name it among its environments.`),
     ...undeployed.map((e) => `- ${e} is among its environments and no pipeline of the repos deploys it (by hand, or from somewhere else: say so in «Entrega»).`),
   ])(deliveryOf(ws, k)) : [];
+  // the feature flags the code reads, against the piece's «Feature flags»
+  const flagged = p.type === 'versioning' ? (({ flags, gone }) => [
+    ...flags.map((f) => `- ${f.name}: read by ${f.reads.map((r) => `${r.service}${r.at ? ` (${r.at.repo}:${r.at.path}${r.at.line ? `:${r.at.line}` : ''})` : ''}`).join(', ')}; ${f.documented ? `documented in ${f.documented.piece}${f.documented.removeBy ? `, remove by ${f.documented.removeBy}` : ''}${f.overdue ? ' — OVERDUE, still in the code' : ''}` : 'UNDOCUMENTED: add it to «Feature flags»'}`),
+    ...gone.map((r) => `- ${r.flag}: in «Feature flags» of ${r.piece} and no code reads it any more: remove its row.`),
+  ])(flagsOf(g, k)) : [];
   // a test plan against what proves it; a module's or a process's code, how much of it its tests run
   const proven = p.type === 'test-plan' ? testPlanContrast(ws, k, g, p).map((r) => `- ${r.target}${r.unknown ? ' (not a piece)' : ''}: asks ${r.levels.join(', ') || 'no level'}; has ${r.found.unit} unit, ${r.found.integration} integration, ${r.found.contract} contract cases and ${r.found.e2e} e2e (flows and tests)${r.missing.length ? `; MISSING ${r.missing.join(', ')}` : ''}${r.coverage ? `; coverage ${pct(r.coverage)}% of ${r.coverage.total} lines${r.minimum ? ` (minimum ${r.minimum}%${r.below ? ', UNDER IT' : ''})` : ''}` : r.minimum ? `; no coverage report for its code (minimum ${r.minimum}%)` : ''}`) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
@@ -87,6 +93,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'What it owes', lines: owed },
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
+      { title: 'Feature flags in the code, against «Feature flags»', lines: flagged },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },
       { title: 'Declared', lines: fields },
