@@ -4,12 +4,12 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type IssueState, type PrBody, type Ticket, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -433,7 +433,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'specification' && <SpecWork id={p.id} />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -917,7 +917,7 @@ export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: 
       {shown.map((f) => (
         <section key={f.name} id={`f-${f.name}`} className="field-view"><h3>{f.heading}</h3><FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} /></section>
       ))}
-      {Object.entries(p.meta ?? {}).sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
+      {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
     </div>
     {index.length > 0 && (
       <nav ref={nav} className="piece-index" aria-label={tr('Contenido de la pieza')}>
@@ -1003,6 +1003,30 @@ function ReleaseLive() {
           </li>
         ))}</ul>
       )}
+    </section>
+  );
+}
+
+const TICKET_KIND: Record<Ticket['kind'], string> = { github: tr('issue de GitHub'), jira: 'Jira', linear: 'Linear', key: tr('clave'), link: tr('un enlace') };
+const ISSUE_STATE: Record<string, string> = { OPEN: tr('Abierto'), CLOSED: tr('Cerrado') };
+/** A Spec's ticket and the pull request that builds it: its link, a GitHub issue's state read on demand with the person's gh, its description ready to copy. */
+function SpecWork({ id }: { id: string }) {
+  const q = encodeURIComponent(id), t = useApi<{ ticket: Ticket | null }>(`/api/spec-ticket?id=${q}`).data, ticket = t?.ticket;
+  const [issue, setIssue] = useState<IssueState | null>(null);
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="work-h">
+      <header><h3 id="work-h">{tr('Ticket y pull request')}</h3><div className="meta"><Origin of="declared" /></div></header>
+      <div className="body">
+        {!t ? <Skeleton lines={1} /> : !ticket ? <p className="faint">{tr('No nombra ningún ticket: escríbelo en su meta')} <code>ticket</code>{tr(', como una URL, una clave (PROJ-123) o #123 para un issue de GitHub.')}</p> : (
+          <p>{tr('Ticket')}: {ticket.url ? <a className="rowlink" href={ticket.url} target="_blank" rel="noreferrer">{ticket.ref}</a> : <span className="mono">{ticket.ref}</span>} <span className="faint">{TICKET_KIND[ticket.kind]}</span>
+            {issue && <> · <span className={`chip ${issue.state === 'OPEN' ? 'accent' : 'ok'}`}>{ISSUE_STATE[issue.state] ?? issue.state}</span> {issue.title}</>}</p>
+        )}
+        <div className="act-row">
+          {ticket?.kind === 'github' && <ActionButton sm icon={RefreshCw} title={tr('Lo lee tu gh')} run={async () => setIssue((await api<{ issue: IssueState }>(`/api/spec-ticket?id=${q}&state=1`)).issue)}>{tr('Ver su estado en GitHub')}</ActionButton>}
+          <ActionButton sm icon={Copy} run={async () => copy((await api<PrBody>(`/api/pr-body?id=${q}`)).body, tr('Descripción del PR copiada'))}>{tr('Copiar la descripción del PR')}</ActionButton>
+        </div>
+        <p className="api-note">{tr('La descripción sale de la Spec: su objetivo, sus cambios, sus criterios con sus flujos y sus últimos resultados, el impacto de los cambios actuales, su diff coverage y la evidencia. Abrir el PR o cerrar el issue lo hace tu gh, cuando lo pides:')} <code>laru pr open {id} --yes</code> · <code>laru spec close {id} --yes</code></p>
+      </div>
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, closeIssue, dora, doraLines, issueState, openPr, prBody, specTicket, type Knowledge, type Loaded, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -32,6 +32,11 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs tree [--budget 2000]       containers with their coverage by stage
   laru docs todo                       what documenting the application still owes, by section
   laru docs release-notes [repo] [--since <tag>]   what each project's next version brings since its last tag: Specs done, ADRs accepted, commits by kind, the next semver
+  laru spec ticket <sp:x>              a Spec's ticket (meta ticket: a URL, PROJ-123 or #123): its link, and a GitHub issue's state read with your gh
+  laru spec close <sp:x> [--yes]       close a Spec's GitHub issue with your gh, commenting what proves it: only once the Spec is done, and only with --yes
+  laru pr body <sp:x> [--repo r]       a pull request's description from a Spec: goal, changes, criteria with their flows and last results, the impact of the current changes, their diff coverage and the evidence
+  laru pr open <sp:x> [--repo r] [--yes]   open that pull request with your gh (gh pr create, from the branch its checkout is on): only with --yes
+  laru dora [--days 90] [--json]       the DORA metrics: deployment frequency, lead time for changes, change failure rate and time to restore, from tags, pipelines, fixes and postmortems
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
   laru docs verify <id>                the anchored code was reviewed: record it as current
@@ -112,7 +117,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       flow: { type: 'string' }, last: { type: 'string' }, step: { type: 'string' }, exchange: { type: 'string' }, affected: { type: 'boolean' }, failed: { type: 'boolean' }, workers: { type: 'string' }, runs: { type: 'string' }, key: { type: 'string' }, recursive: { type: 'boolean' }, latency: { type: 'string' }, abort: { type: 'boolean' }, timeout: { type: 'boolean' }, bandwidth: { type: 'string' }, 'slow-after': { type: 'string' }, p: { type: 'string' }, path: { type: 'string' }, method: { type: 'string' }, 'no-cache': { type: 'boolean' }, reason: { type: 'string' }, until: { type: 'string' }, reorder: { type: 'boolean' },
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
       kind: { type: 'string' }, q: { type: 'string' }, part: { type: 'string' }, to: { type: 'string' }, as: { type: 'string' }, code: { type: 'string' }, within: { type: 'string' }, join: { type: 'string' }, share: { type: 'string' }, ignore: { type: 'string' },
-      for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
+      for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' }, repo: { type: 'string' }, days: { type: 'string' },
     },
   });
   const rootOf = () => resolveRoot({ dir: o.workspace ? String(o.workspace) : undefined, ws: o.ws as string | undefined, env: envOf('WORKSPACE'), cwd });
@@ -221,6 +226,17 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         const r = await runTests(ws(), args.slice(1), o.verbose ? (l) => io.log(l) : undefined);
         (r.ok ? io.log : io.err)(r.text);
         return r.ok ? 0 : 1;
+      }
+      case 'spec': case 'pr': {
+        const usage = cmd === 'spec' ? 'usage: laru spec ticket <sp:x> | spec close <sp:x> [--yes]' : 'usage: laru pr body <sp:x> [--repo r] | pr open <sp:x> [--repo r] [--yes]';
+        const w = ws(), k = loadKnowledge(w), p = k.byId.get(args[1] ?? '');
+        if (!(cmd === 'spec' ? ['ticket', 'close'] : ['body', 'open']).includes(args[0]) || p?.type !== 'specification') { io.err(p || !args[1] ? usage : `no Spec ${args[1]}\n${usage}`); return 2; }
+        return await specCommand(io, w, k, p, args[0], { repo: typeof o.repo === 'string' ? o.repo : undefined, yes: Boolean(o.yes) });
+      }
+      case 'dora': {
+        const w = ws(), d = await dora(w, loadKnowledge(w), { days: o.days ? Number(o.days) : undefined });
+        io.log(o.json ? JSON.stringify(d, null, 2) : doraLines(d).join('\n'));
+        return 0;
       }
       case 'verify': {
         const w = ws(); const g = loadGraph(w); const lock = await verify(w, g.map);
@@ -434,6 +450,28 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
     if (e instanceof Error && !envOf('DEBUG') && ['DbError', 'EnvError', 'DockerError', 'ScenarioError', 'Error'].includes(e.constructor.name)) { io.err(e.message); return 1; }
     throw e;
   }
+}
+
+/** A Spec's ticket and pull request: `gh` only for what it reads or changes on GitHub, and a change only with --yes. */
+async function specCommand(io: Out, w: Workspace, k: Knowledge, p: Loaded, sub: string, o: { repo?: string; yes: boolean }): Promise<number> {
+  if (sub === 'ticket') {
+    const t = specTicket(w, k, p);
+    if (!t) { io.log(`${p.id} names no ticket: write it in its meta ticket (a URL, PROJ-123 or #123)`); return 0; }
+    io.log(`${t.ref}${t.url && t.url !== t.ref ? ` → ${t.url}` : ''}`);
+    if (t.kind === 'github') { const s = await issueState(w, k, p); io.log(`${s.state}: ${s.title}`); }
+    else io.log(t.kind === 'key' ? 'A key with no GitHub remote: Laru only shows it' : 'Not a GitHub issue: Laru only links it');
+    return 0;
+  }
+  if (sub === 'close') {
+    const r = await closeIssue(w, k, p, { yes: o.yes });
+    io.log(r.closed ? `closed ${r.ticket.url} with the comment:\n${r.comment}` : `would close ${r.ticket.url} with the comment:\n${r.comment}\nAdd --yes to close it.`);
+    return 0;
+  }
+  let g = null; try { g = loadGraph(w); } catch { /* no map yet: the description goes without the impact */ }
+  if (sub === 'body') { io.log((await prBody(w, k, g, p, { repo: o.repo })).body); return 0; }
+  const r = await openPr(w, k, g, p, { repo: o.repo, yes: o.yes });
+  io.log(r.url ? `opened ${r.url}` : `would open a pull request in ${r.repo}, from the branch its checkout is on, titled «${r.title}», with this description:\n\n${r.body}\nAdd --yes to open it.`);
+  return 0;
 }
 
 /** The desktop app installed on this machine, as it wrote itself down when it last started (`app.json` in Laru's home), while it is still there. */

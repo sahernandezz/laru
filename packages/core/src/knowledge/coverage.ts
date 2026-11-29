@@ -125,7 +125,7 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
 }
 
 /** The last result of each flow (error runs, which say nothing about the code, do not count). */
-function lastResults(ws: Workspace): Map<string, { run: string; status: string; at?: string }> {
+export function lastResults(ws: Workspace): Map<string, { run: string; status: string; at?: string }> {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
   const out = new Map<string, { run: string; status: string; at?: string }>();
   if (!existsSync(f)) return out;
