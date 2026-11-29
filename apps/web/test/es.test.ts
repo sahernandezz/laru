@@ -46,6 +46,7 @@ test('findings read in Spanish from their key and message shapes', () => {
   assert.equal(f('flow-unstable', 'flow:x', '', 'flow:x changed result 3 times in its last 5 runs (passed failed passed failed passed)'), 'x cambió de resultado 3 veces en sus últimos 5 runs (correcto, falló, correcto, falló, correcto).');
   assert.equal(f('scenario-broken', 'scn:x', 'local', 'scn:x failed its setup on local: expect(received).toBe(201)'), 'La preparación de scn:x falló en local: expect(received).toBe(201)');
   assert.equal(f('scenario-broken', 'scn:y', 'setup', 'scn:y has no setup to play: docs/scenarios/y/y.setup.ts'), 'scn:y no tiene preparación que jugar: falta docs/scenarios/y/y.setup.ts.');
+  assert.equal(f('contract-broken', 'ctr:api-de-devoluciones', 'GET /returns/{id}', 'GET /returns/{id} on local breaks ctr:api-de-devoluciones: `state` is none of requested | approved; `refund` is missing'), 'GET /returns/{id} en local no cumple ctr:api-de-devoluciones: `state` no es ninguno de requested | approved; falta `refund`.');
   assert.equal(f('something-new', 's', '', 'english stays'), 'english stays');
 });
 

@@ -1,10 +1,12 @@
 /**
  * A test plan set against what proves it: each row of its «Alcance» says the levels its target needs and a minimum;
- * the target's code has its tests (unit, integration, contract, by the tests Laru reads in every language), its flows
+ * the target's code has its tests (unit, integration, contract, by the tests Laru reads in every language, and its
+ * contracts' operations Laru sent to an env), its flows
  * (e2e) and its coverage (the lines its tests run, from the newest coverage reports). A level declared and not found,
  * or a coverage under its minimum, is what the plan still owes.
  */
 import { filesCovered, laruCoverage, pct, type Counted } from '../codecoverage.ts';
+import { contractReports } from '../contracttests.ts';
 import { loadExtraction } from '../extract.ts';
 import type { Graph } from '../graph.ts';
 import type { Workspace } from '../workspace.ts';
@@ -59,6 +61,7 @@ function serviceFiles(ws: Workspace, g: Graph, id: string): Array<{ repo: string
 
 /** Each row of a test plan's «Alcance» against the tests, flows and coverage of its target. */
 export function testPlanContrast(ws: Workspace, k: Knowledge, g: Graph | null, plan: Loaded): PlanRowContrast[] {
+  const reports = contractReports(ws);
   return ((plan.fields.scope ?? []) as Row[]).filter((r) => r.target).map((r): PlanRowContrast => {
     const levels = levelsOf(r.levels), minimum = Number(/(\d+(?:[.,]\d+)?)\s*%/.exec(r.minimum ?? '')?.[1]?.replace(',', '.')) || undefined;
     const t = k.byId.get(r.target);
@@ -69,6 +72,11 @@ export function testPlanContrast(ws: Workspace, k: Knowledge, g: Graph | null, p
       const n = f.cases.length || f.count;
       if (/contract|pact/i.test(`${f.file} ${f.title ?? ''}`)) found.contract += n;
       else found[f.level === 'e2e' || f.level === 'integration' ? f.level : 'unit'] += n;
+    }
+    // its contracts tested against an env: each operation sent of a contract below it, or that its service answers
+    for (const r of reports) {
+      const c = k.byId.get(r.cases[0]?.contract ?? ''), below = c && (c.parent === t.id || ancestors(k, c.id).some((x) => x.id === t.id));
+      if (c) found.contract += r.cases.filter((x) => x.status !== 'skipped' && (below || ((c.fields.operations ?? []) as Row[]).some((op) => op.service === t.id && String(op.method).toUpperCase() === x.method && op.path === x.path))).length;
     }
     // the flows that prove it: below it, or the ones its use cases name, wherever they live
     const cited = new Set(((t.fields.usecases ?? []) as Row[]).map((u) => u.flow).filter(Boolean));

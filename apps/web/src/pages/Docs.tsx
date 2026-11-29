@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { api, useApi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
-import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
+import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
@@ -430,7 +430,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type === 'module' && tab === 'built' && <PieceFields k={k} p={p} only={['built', 'design', 'submodules']} empty={tr('Todavía no se ha escrito cómo está construido.')} />}
             {p.type === 'module' && tab === 'flows' && <><h2 className="section-h">{tr('Escenarios')}</h2><FacetList k={k} facets={facets.filter((f) => f.type === 'scenario')} inherited={[]} /><h2 className="section-h" style={{ marginTop: 20 }}>{tr('Flujos')}</h2><Estado key={p.id} k={k} g={g} p={p} flows={flows} envs={envs} toCode={toCode} /></>}
             {p.type === 'module' && tab === 'code' && <><CodePanel p={p} g={g} /></>}
-            {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <ContractReference k={k} g={g} p={p} seen={seen} focus={op} />
+            {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <><ContractCheck p={p} envs={envs} /><ContractReference k={k} g={g} p={p} seen={seen} focus={op} /></>
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
               : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <TestPlanLive k={k} id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}

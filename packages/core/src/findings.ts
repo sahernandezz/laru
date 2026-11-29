@@ -12,9 +12,10 @@ import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
 import { unstableTests } from './codetests.ts';
+import { contractReports } from './contracttests.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = 'contract-broken' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
 
 export interface Finding {
   key: string;
@@ -159,6 +160,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
       const declared = ((match.c.fields.errors ?? []) as Row[]).map((r) => String(r.status ?? r.code ?? '').trim());
       if (!listed(String(e.status), declared)) add({ type: 'contract-drift', subject: e.to, detail: `${e.method} ${match.op.path} ${e.status}`, severity: 'warning', message: `${e.method} ${match.op.path} answered ${e.status}, which ${match.c.id} does not list among its errors`, evidence });
     }
+  }
+
+  // An operation that broke its contract the last time its contract was tested against an env (laru test contracts).
+  for (const r of contractReports(ws)) for (const x of r.cases.filter((c) => c.status === 'failed' && k.byId.has(c.contract))) {
+    add({ type: 'contract-broken', subject: x.contract, detail: `${x.method} ${x.path}`, severity: 'warning', evidence: `${r.env}, ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')}`, message: `${x.method} ${x.path} on ${r.env} breaks ${x.contract}: ${x.problems.join('; ')}` });
   }
 
   // Documentation whose anchored code moved, and conventions the code breaks.

@@ -16,6 +16,7 @@ export type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Puls
 export type { MockContract, MockOperation };
 export type { Fidelity, Scenario, ScenarioState };
 export type { FidelityRow, Verdict } from '@laru/runtime';
+export type { ContractCase, ContractRun } from '@laru/core';
 /** What the service answers about scenarios: nobody's password in the identities, ever. */
 export type AppliedShown = Shown<Applied>;
 /** A scenario on an env, as the service lists it. */

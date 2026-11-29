@@ -36,8 +36,10 @@ export function parseJunit(xml: string): { at?: number; cases: Reported[] } {
   for (const m of xml.matchAll(new RegExp(`<testcase\\b${TAG}(\\/>|>([\\s\\S]*?)<\\/testcase>)`, 'g'))) {
     const a = attrs(m[1]), body = m[3] ?? '';
     const bad = new RegExp(`<(failure|error)\\b${TAG}(?:\\/>|>([\\s\\S]*?)<\\/\\1>)`).exec(body);
-    const status: CaseStatus = bad ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed';
-    const message = bad ? said(attrs(bad[2]).message || unxml((bad[3] ?? '').replace(/<!\[CDATA\[|\]\]>/g, ''))) : '';
+    const skip = new RegExp(`<skipped\\b${TAG}\\/?>`).exec(body);
+    const status: CaseStatus = bad ? 'failed' : skip ? 'skipped' : 'passed';
+    // a skip may say why (JUnit 5, Laru's contract tests)
+    const message = bad ? said(attrs(bad[2]).message || unxml((bad[3] ?? '').replace(/<!\[CDATA\[|\]\]>/g, ''))) : skip ? said(attrs(skip[1]).message ?? '') : '';
     cases.push({ classname: a.classname ?? '', name: a.name ?? '', ...(a.time ? { ms: Math.round(Number(a.time) * 1000) } : {}), status, ...(message ? { message } : {}), ...(a.file ? { file: a.file } : {}) });
   }
   return { ...(Number.isFinite(at) ? { at } : {}), cases };
@@ -102,9 +104,10 @@ export function cargoCases(lines: string[]): Reported[] {
   return out;
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' } as Record<string, string>)[c]};`);
+// a line break kept as one, which an attribute would otherwise turn into a space
+const esc = (s: string) => s.replace(/[&<>"\n]/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', '\n': '#10' } as Record<string, string>)[c]};`);
 /** Cases written as a JUnit report, where Laru reads every run's: what a tool without one of its own said in its output. */
-export const junitXml = (cases: Reported[], at = Date.now()) => `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="laru" timestamp="${new Date(at).toISOString()}" tests="${cases.length}">\n${cases.map((c) => `  <testcase classname="${esc(c.classname)}" name="${esc(c.name)}"${c.ms !== undefined ? ` time="${c.ms / 1000}"` : ''}>${c.status === 'failed' ? `<failure message="${esc(c.message ?? '')}"/>` : c.status === 'skipped' ? '<skipped/>' : ''}</testcase>`).join('\n')}\n</testsuite>\n`;
+export const junitXml = (cases: Reported[], at = Date.now()) => `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="laru" timestamp="${new Date(at).toISOString()}" tests="${cases.length}">\n${cases.map((c) => `  <testcase classname="${esc(c.classname)}" name="${esc(c.name)}"${c.ms !== undefined ? ` time="${c.ms / 1000}"` : ''}>${c.status === 'failed' ? `<failure message="${esc(c.message ?? '')}"/>` : c.status === 'skipped' ? `<skipped${c.message ? ` message="${esc(c.message)}"` : ''}/>` : ''}</testcase>`).join('\n')}\n</testsuite>\n`;
 
 /** A case's name as reports write it, plain: no parameters (`login(String)`), no repetition (`[2]`), any case. */
 const norm = (s: string) => s.replace(/\s*\[\d+\]$/, '').replace(/\(.*\)$/, '').trim().toLowerCase();
