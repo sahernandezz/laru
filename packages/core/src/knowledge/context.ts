@@ -1,7 +1,7 @@
 /** What the AI reads about the declared side: a piece with its chain, facets, inherited conventions and code. */
 import type { Graph } from '../graph.ts';
 import type { Workspace } from '../workspace.ts';
-import { coverage, endpointOwner } from './coverage.ts';
+import { coverage, endpointOwner, specProgress } from './coverage.ts';
 import { testLines, withStates } from '../codetests.ts';
 import { homesOf, liveOf } from './live.ts';
 import { owedLine, sheetNote } from './sheet.ts';
@@ -26,7 +26,7 @@ const fieldLine = (p: Loaded, name: string): string | null => {
 
 export function pieceSummaryLine(k: Knowledge, p: Loaded, ws: Workspace): string {
   const f = freshness(ws, p);
-  return `- ${p.id} [${p.type}${p.kind ? `/${p.kind}` : ''}, ${p.status}${f === 'stale' ? ', STALE' : ''}] ${p.title} — ${p.summary}`;
+  return `- ${p.id} [${p.type}${p.kind ? `/${p.kind}` : ''}, ${p.status}${p.type === 'specification' ? `, ${specProgress(ws, k, p).state}` : ''}${f === 'stale' ? ', STALE' : ''}] ${p.title} — ${p.summary}`;
 }
 
 /** Sections for the context renderer, in priority order. */
@@ -46,6 +46,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const kids = childrenOf(k, p.id).filter((c) => isContainer(c.type)).map((c) => pieceSummaryLine(k, c, ws));
   // Conventions rule code: they go with what code is written under (a container), not with a guide, a decision or a flow.
   const inherited = !isContainer(p.type) ? [] : [...chain].reverse().flatMap((a) => childrenOf(k, a.id).filter((c) => c.type === 'convention').map((c) => `- ${c.id} (from ${a.id}) ${c.title}: ${clip(String(c.fields.rule ?? ''), 200)}`));
+  const progress = p.type === 'specification' ? (({ state, reasons }) => reasons.map((r) => `- ${state} — ${r.text}`))(specProgress(ws, k, p)) : [];
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
   const code = (p.anchors ?? []).map((a) => `- ${a} → ${(resolve(a) ?? []).length} files`);
@@ -67,6 +68,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   return {
     header,
     sections: [
+      { title: 'Where it stands (from its flows and the pieces it changes)', lines: progress },
       { title: 'What it owes', lines: owed },
       { title: 'Declared', lines: fields },
       { title: 'Coverage by stage', lines: cov },

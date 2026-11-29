@@ -25,7 +25,7 @@ const chip = (type: string) => { const I = iconOf({ type }); return <a key={type
 const GROUPS: Array<[string, string[]]> = [
   [tr('La aplicación'), ['application', 'module', 'project', 'service', 'datastore', 'external']],
   [tr('Procesos y pruebas'), ['process', 'flow', 'scenario', 'test-plan']],
-  [tr('Diseño'), ['agreement', 'plan', 'decision', 'contract', 'data-model', 'convention', 'guide']],
+  [tr('Diseño'), ['agreement', 'plan', 'specification', 'decision', 'contract', 'data-model', 'convention', 'guide']],
   [tr('Construcción y operación'), ['architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary']],
 ];
 function ModelMap({ types, count }: { types: Shape[]; count: (t: string) => number }) {

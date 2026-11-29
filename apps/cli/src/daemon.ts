@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, specProgress, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -549,7 +549,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
         shapes: Object.fromEntries(PIECE_TYPES.map((t) => [t, knowledgeShape(w, t, false)])),
         containers: CONTAINERS,
         conventions: Object.fromEntries(conventions),
-        pieces: k.pieces.map((p) => { const { source: _s, ...rest } = p; return { ...rest, note: documentNote(p, endpoint), sheet: isContainer(p.type) ? sheetNote(w, k, g, p, conventions, memo) : undefined, freshness: freshness(w, p), coverage: isContainer(p.type) ? coverage(w, k, g, p, conventions) : undefined, homes: g && p.anchors?.length ? homesOf(g, p.anchors) : undefined }; }),
+        pieces: k.pieces.map((p) => { const { source: _s, ...rest } = p; return { ...rest, note: documentNote(p, endpoint), sheet: isContainer(p.type) ? sheetNote(w, k, g, p, conventions, memo) : undefined, freshness: freshness(w, p), coverage: isContainer(p.type) ? coverage(w, k, g, p, conventions) : undefined, progress: p.type === 'specification' ? specProgress(w, k, p) : undefined, homes: g && p.anchors?.length ? homesOf(g, p.anchors) : undefined }; }),
       };
     }); },
     'GET /api/live': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const d = liveOf(w, k, graph(w), p); return { ...d, tests: withStates(w, d.tests) }; },

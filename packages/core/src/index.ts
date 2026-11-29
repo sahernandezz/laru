@@ -55,7 +55,7 @@ export { sheetNote, acceptKey, owedLine, type SheetNote, type OwedItem } from '.
 export { migrateWorkspace, type MigrationReport } from './knowledge/migrate.ts';
 export { documentNote, endpointIn, type DocNote, type NoteItem } from './knowledge/lint.ts';
 export { loadKnowledge, keepKnowledge, knowledgeFor, ancestors, childrenOf, anchorResolver, fingerprint, freshness, type Knowledge, type Loaded, type Freshness, type FileIssue } from './knowledge/store.ts';
-export { coverage, evaluateConventions, conventionsFor, scopeFiles, type StageCoverage, type CovState, type Reason, type ConventionResult } from './knowledge/coverage.ts';
+export { coverage, evaluateConventions, conventionsFor, scopeFiles, specProgress, type StageCoverage, type CovState, type Reason, type ConventionResult, type SpecProgress, type SpecState } from './knowledge/coverage.ts';
 export { diagramShape, knowledgeShape, knowledgeWrite, writeFlowGuide, verifyPiece, checkDigest, checkWorkspace, todoOf, docsLang, slugify, type WriteInput, type WriteResult, type CheckResult } from './knowledge/write.ts';
 export { scaffoldSpec, specSteps, maestroSteps, checkFlowSpec, lintSpec, provesOnScreen, holdsValidations, codeOnly, specPath, type FlowCheck, type FlowCheckKey } from './flows.ts';
 export { E2E_GUIDE, E2E_RULES } from './knowledge/e2e.ts';

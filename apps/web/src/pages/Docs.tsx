@@ -12,7 +12,7 @@ import { frontNodes } from '../lib/fronts.ts';
 import { api, useApi, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, findingText, lastText, secs, FINDING, KIND, pieceLabel, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { ago, findingText, lastText, secs, FINDING, KIND, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
@@ -385,6 +385,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
         </div>
       </div>
       <Stale p={p} reload={reload} />
+      <Progress p={p} />
       {p.type === 'flow' ? (
         <>
           <Tabs id="piece" label={tr('Secciones de {title}', { title: p.title })} value={tab} onChange={pick} tabs={tabs} className="tabs piece-tabs" />
@@ -488,6 +489,7 @@ function holdsOf(k: KnowledgeData, x: DocPiece): string {
   if (x.type === 'test-plan') return rows('scope').filter((r) => r.target).map((r) => `${title(r.target)}: ${r.levels ?? '—'}`).join(' · ');
   if (x.type === 'secrets') return rows('needs').map((r) => r.secret).filter(Boolean).join(', ');
   if (x.type === 'data-model') return rows('entities').map((r) => r.entity).filter(Boolean).join(', ');
+  if (x.type === 'specification') return [x.progress && PROGRESS[x.progress.state], plural(rows('acceptance').length, tr('criterio'), tr('criterios'))].filter(Boolean).join(' · ');
   return '';
 }
 
@@ -981,6 +983,18 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 }
 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
+
+/** Where a specification stands, from its flows and the pieces it changes: what is left before it is done. */
+function Progress({ p }: { p: DocPiece }) {
+  if (!p.progress) return null;
+  const { state, reasons } = p.progress;
+  const done = state === 'done';
+  return (
+    <div className={`notice ${done ? 'info' : 'warn'}`}>{done ? <CircleCheck /> : <CircleDashed />}<div><b>{PROGRESS[state]}</b>
+      {done ? <>{'. '}{reasonText(reasons[0])}</> : <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{reasons.map((r) => <li key={`${r.key}:${JSON.stringify(r.params ?? {})}`}>{reasonText(r)}</li>)}</ul>}
+    </div></div>
+  );
+}
 
 /** The code a piece is anchored to changed since it was verified: it says so, and the piece can be marked still true. */
 export function Stale({ p, reload }: { p: DocPiece; reload: () => void }) {

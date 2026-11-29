@@ -146,6 +146,15 @@ export const EXAMPLE_ES: Record<string, Example> = {
       risks: [{ risk: 'Límites de los reembolsos parciales de Stripe', mitigation: 'Prueba de concepto en la primera semana' }],
     },
   },
+  specification: {
+    title: 'Devolución parcial', summary: 'Un cliente devuelve algunas líneas de un pedido pagado en lugar del pedido entero.',
+    fields: {
+      goal: 'Un cliente devuelve solo las líneas que no quiere y recupera solo lo que cuestan esas líneas.',
+      changes: [{ piece: 'mod:returns', change: 'Una devolución nombra las líneas que se lleva' }, { piece: 'flow:return-a-paid-order', change: 'Una variante que devuelve una línea de dos' }],
+      acceptance: [{ criterion: 'Devolver una línea de dos reembolsa solo esa línea', flow: 'flow:return-a-paid-order' }],
+      'out-of-scope': ['Devolver parte de una línea'],
+    },
+  },
   decision: {
     title: 'Los reembolsos son asíncronos', summary: 'Los reembolsos pasan por una cola, no dentro de la petición.',
     fields: {

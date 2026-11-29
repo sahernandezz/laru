@@ -13,11 +13,11 @@ type P = Record<string, string | number> | undefined;
 
 const PIECE: Record<string, string> = {
   application: tr('Aplicativo'), module: tr('Módulo'), process: tr('Proceso'), project: tr('Proyecto'), repository: tr('Proyecto'), service: tr('Servicio'), datastore: tr('Almacén'), external: tr('Sistema externo'),
-  agreement: tr('Forma de trabajo'), plan: tr('Plan'), decision: tr('Decisión'), contract: tr('Contrato'), 'data-model': tr('Modelo de datos'), convention: tr('Convención'), guide: tr('Guía'), 'test-plan': tr('Plan de pruebas'),
+  agreement: tr('Forma de trabajo'), plan: tr('Plan'), specification: tr('Especificación'), decision: tr('Decisión'), contract: tr('Contrato'), 'data-model': tr('Modelo de datos'), convention: tr('Convención'), guide: tr('Guía'), 'test-plan': tr('Plan de pruebas'),
   flow: tr('Flujo'), scenario: tr('Escenario'), artifact: tr('Artefacto'), architecture: tr('Arquitectura'), versioning: tr('Versionamiento'), stack: tr('Stack'), infrastructure: tr('Infraestructura'), secrets: tr('Secretos'), glossary: tr('Glosario'),
 };
 const PIECES: Record<string, string> = {
-  agreement: tr('Formas de trabajo'), plan: tr('Planes'), decision: tr('Decisiones'), contract: tr('Contratos'), 'data-model': tr('Modelos de datos'), convention: tr('Convenciones'), guide: tr('Guías'), 'test-plan': tr('Planes de pruebas'),
+  agreement: tr('Formas de trabajo'), plan: tr('Planes'), specification: tr('Especificaciones'), decision: tr('Decisiones'), contract: tr('Contratos'), 'data-model': tr('Modelos de datos'), convention: tr('Convenciones'), guide: tr('Guías'), 'test-plan': tr('Planes de pruebas'),
   flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), glossary: tr('Glosarios'),
 };
 export const pieceLabel = (t: string) => PIECE[t] ?? t;
@@ -33,6 +33,8 @@ export const PLATFORM: Record<string, string> = { ios: 'iOS', android: 'Android'
 export const STATUS: Record<string, string> = {
   draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptada'), superseded: tr('Sustituida'), rejected: tr('Rechazada'), implemented: tr('Implementado'),
 };
+/** Where a specification stands, from its flows and the pieces it changes. */
+export const PROGRESS: Record<string, string> = { pending: tr('Sin empezar'), building: tr('En construcción'), done: tr('Hecha') };
 export const STAGE: Record<string, string> = { plan: tr('Planificar'), design: tr('Diseñar'), build: tr('Construir'), test: tr('Probar'), deploy: tr('Desplegar'), operate: tr('Operar') };
 
 const REASON: Record<string, (p: P) => string> = {
@@ -52,6 +54,13 @@ const REASON: Record<string, (p: P) => string> = {
   'flow-no-spec': (p) => `${p?.flow} no tiene spec.`,
   'flow-not-run': (p) => `${p?.flow} no se ha ejecutado.`,
   'flow-failed': (p) => `${p?.flow} falló en el run ${p?.run}.`,
+  'no-criteria': () => 'Sin criterios de aceptación.',
+  'criterion-no-flow': (p) => `«${p?.criterion}» no nombra el flujo que lo prueba.`,
+  'flow-missing': (p) => `${p?.flow} no está escrito.`,
+  'flow-passed-before': (p) => `${p?.flow} pasó antes de su último cambio o del de la especificación: vuelve a ejecutarlo.`,
+  'piece-missing': (p) => `${p?.piece} no está escrita.`,
+  'piece-stale': (p) => `${p?.piece} está desactualizada: su código cambió; revísala y verifícala.`,
+  'spec-done': (p) => (p?.count === 1 ? 'Su criterio lo prueba un flujo que pasó.' : `Sus ${p?.count} criterios los prueban flujos que pasaron.`),
   'flows-green': (p) => (p?.count === 1 ? 'Su flujo pasó en su último run.' : `${p?.count} flujos pasaron en su último run.`),
   phase: (p) => `Llega en la fase ${p?.phase}.`,
   'no-envs': () => 'Ningún entorno se ha levantado todavía: laru env init y laru up.',

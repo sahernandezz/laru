@@ -1,16 +1,16 @@
 /**
- * The standard of every piece: seven containers and twelve facets. One source for the validator, the
+ * The standard of every piece: seven containers and eighteen facets. One source for the validator, the
  * renderer, the interface's forms and what `knowledge_shape` hands the AI. Section headings exist in every
  * documentation language; the content is written by whoever writes, in the workspace's language.
  */
 
 export const CONTAINERS = ['application', 'module', 'process', 'project', 'service', 'datastore', 'external'] as const;
-export const FACETS = ['agreement', 'plan', 'decision', 'contract', 'data-model', 'convention', 'guide', 'test-plan', 'flow', 'scenario', 'architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary'] as const;
+export const FACETS = ['agreement', 'plan', 'specification', 'decision', 'contract', 'data-model', 'convention', 'guide', 'test-plan', 'flow', 'scenario', 'architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary'] as const;
 export type ContainerType = (typeof CONTAINERS)[number];
 export type FacetType = (typeof FACETS)[number];
 export type PieceType = ContainerType | FacetType;
 export const ALL_PIECE_TYPES: PieceType[] = [...CONTAINERS, ...FACETS];
-/** The 24 types a person or the AI can create: 7 containers and 17 facets. */
+/** The 25 types a person or the AI can create: 7 containers and 18 facets. */
 export const PIECE_TYPES: PieceType[] = ALL_PIECE_TYPES;
 export const isContainer = (t: string): t is ContainerType => (CONTAINERS as readonly string[]).includes(t);
 /** Facets with a folder of their own, beside the files they run: `flows/<slug>/flow.md` and its spec, `scenarios/<slug>/scenario.md` and its setup. */
@@ -79,6 +79,8 @@ export interface PieceStandard {
 const L = (en: string, es: string): Label => ({ en, es });
 const ANY: ContainerType[] = [...CONTAINERS];
 const SERVICE = ['svc:'], MODULE_OR_PROCESS = ['mod:', 'proc:', 'svc:'];
+/** what a specification may change: the pieces that say what the application does */
+const CHANGED = ['mod:', 'proc:', 'ctr:', 'dm:', 'dec:', 'conv:', 'arch:', 'flow:', 'scn:', 'gls:'];
 const LIFECYCLE = ['draft', 'active', 'deprecated'];
 
 /** what production runs when no file of the repos says it: fidelity compares every env with it */
@@ -215,6 +217,22 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
       md('done', 'Definition of done', 'Definición de terminado', 'What must be true to call it finished.', 'Qué debe ser cierto para darlo por terminado.', { required: true }),
     ],
     example: { title: 'Partial returns', status: 'active', summary: 'Returns of part of an order, by December.', fields: { goal: 'A customer can return some lines of an order.', team: [{ role: 'Back end', team: 'Commerce' }], done: 'Customers return part of an order from the portal and the flow passes.', milestones: [{ milestone: 'Contract agreed', date: '2026-11-15', done: 'no' }], risks: [{ risk: 'Stripe partial refunds limits', mitigation: 'Spike in week one' }] } },
+  },
+  specification: {
+    type: 'specification', prefix: 'sp', label: L('Specification', 'Especificación'), question: L('What is going to change, and how is it known to be done?', '¿Qué va a cambiar y cómo se sabe que está hecho?'),
+    folder: 'specifications', statuses: LIFECYCLE, livesIn: ['application', 'module'], stage: 'design', anchors: 'no',
+    fields: [
+      md('goal', 'Goal', 'Objetivo', 'The problem it solves and what is true for whoever uses the application once it is done.', 'El problema que resuelve y qué es cierto para quien usa el aplicativo cuando está hecha.', { required: true }),
+      table('changes', 'Changes', 'Cambios', 'One row per piece it creates or changes, and what changes in it. Those pieces are written before the code, and none may be STALE when it is done.', 'Una fila por pieza que crea o cambia, y qué cambia en ella. Esas piezas se escriben antes que el código, y ninguna puede quedar desactualizada cuando está hecha.', [col('piece', 'Piece', 'Pieza', { required: true, ref: CHANGED }), col('change', 'Change', 'Cambio', { required: true })], { required: true }),
+      table('acceptance', 'Acceptance criteria', 'Criterios de aceptación', 'Each check that says it is done, with the flow that proves it. It is done when every one of those flows passed in a run after it and its flow last changed.', 'Cada comprobación que dice que está hecha, con el flujo que la prueba. Está hecha cuando cada uno de esos flujos pasó en un run posterior a su último cambio y al del flujo.', [col('criterion', 'Criterion', 'Criterio', { required: true }), col('flow', 'Flow', 'Flujo', { required: true, ref: ['flow:'] })], { required: true }),
+      items('out-of-scope', 'Out of scope', 'Fuera de alcance', 'What someone could expect from it and it does not do.', 'Lo que alguien podría esperar de ella y no hace.', {}),
+    ],
+    example: { title: 'Partial returns', status: 'active', summary: 'A customer returns some lines of a paid order instead of all of it.', fields: {
+      goal: 'A customer returns only the lines they do not want and gets back only what those lines cost.',
+      changes: [{ piece: 'mod:returns', change: 'A return names the lines it takes back' }, { piece: 'flow:return-a-paid-order', change: 'A variant that returns one line of two' }],
+      acceptance: [{ criterion: 'Returning one line of two refunds only that line', flow: 'flow:return-a-paid-order' }],
+      'out-of-scope': ['Returning part of one line'],
+    } },
   },
   decision: {
     type: 'decision', prefix: 'dec', label: L('Decision', 'Decisión'), question: L('Why is it like this?', '¿Por qué es así?'),
@@ -444,6 +462,7 @@ const SUGGESTED: Record<PieceType, string[]> = {
   external: ['integration', 'sequence', 'c4-context'],
   agreement: ['process'],
   plan: ['roadmap', 'process'],
+  specification: ['sequence', 'state', 'c4-component'],
   decision: ['c4-container', 'sequence', 'deployment', 'network', 'integration'],
   contract: ['sequence', 'state', 'data-model', 'integration'],
   'data-model': ['data-model', 'state', 'data-flow'],

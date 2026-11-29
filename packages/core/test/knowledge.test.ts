@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addRepo, checkDigest, checkWorkspace, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, todoOf,
+  addRepo, checkDigest, checkWorkspace, context, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, specPath, specProgress, stateDir, todoOf,
   E2E_GUIDE, E2E_RULES, PIECE_TYPES, documentNote, refreshMap, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
 } from '../src/index.ts';
 import { EXAMPLE_ES } from '../src/knowledge/standard-es.ts';
 import { makeFixture } from './fixture.ts';
 
 test('every piece of the standard: its example validates and its Markdown reads back byte for byte', () => {
-  assert.equal(PIECE_TYPES.length, 24);
+  assert.equal(PIECE_TYPES.length, 25);
   const examples = PIECE_TYPES.map((t): Piece => {
     const e = STANDARD[t].example;
     return { id: `${STANDARD[t].prefix}:example`, type: t, kind: e.kind, title: e.title, status: e.status, summary: e.summary, anchors: e.anchors, meta: e.meta as Piece['meta'], relations: e.relations as Piece['relations'], fields: e.fields as Record<string, FieldValue> };
@@ -169,6 +169,42 @@ test('the documentation model over a real workspace', async (t) => {
     assert.ok(!check.issues.some((i) => i.key === 'convention-violated'));
   });
 
+  await t.test('a specification says where it stands from what proves it: not started, being built, done', () => {
+    const sp = w({ type: 'specification', in: 'mod:devoluciones', title: 'Devolución parcial', status: 'active', summary: 'Devolver solo algunas líneas de un pedido pagado.', fields: {
+      goal: 'Un cliente devuelve parte de un pedido y recupera solo lo que devuelve.',
+      changes: [{ piece: 'mod:devoluciones', change: 'Una devolución nombra las líneas que se lleva' }, { piece: 'flow:devolver-parte', change: 'El recorrido nuevo' }],
+      acceptance: [{ criterion: 'Devolver una línea de dos reembolsa solo esa', flow: 'flow:devolver-parte' }],
+    } });
+    assert.ok(sp.ok, JSON.stringify(sp.issues));
+    assert.ok(sp.issues.some((i) => i.key === 'unknown-ref' && i.level === 'warning'), 'a piece still to write is a warning: the specification is written first');
+    const at = () => { const k = loadKnowledge(ws); return specProgress(ws, k, k.byId.get('sp:devolucion-parcial')!); };
+    const keys = () => at().reasons.map((r) => r.key);
+    assert.equal(at().state, 'pending');
+    assert.deepEqual(keys(), ['flow-missing', 'piece-missing']);
+
+    const fl = w({ type: 'flow', in: 'mod:devoluciones', title: 'Devolver parte', status: 'active', summary: 'Un cliente devuelve una línea de dos.', fields: { goal: 'Solo vuelve el dinero de lo devuelto.', actors: ['Cliente'], steps: [{ step: 'Devuelve una línea', actor: 'Cliente', expected: 'Ve el reembolso de esa línea' }] } });
+    assert.ok(fl.ok, JSON.stringify(fl.issues));
+    assert.equal(at().state, 'pending', 'a flow with no spec proves nothing yet');
+    assert.deepEqual(keys(), ['flow-no-spec']);
+    const flow = loadKnowledge(ws).byId.get('flow:devolver-parte')!;
+    writeFileSync(join(ws.root, specPath(flow)), "test('Devolver parte', async () => {});\n");
+    assert.equal(at().state, 'building');
+    assert.deepEqual(keys(), ['flow-not-run']);
+
+    const runs = join(stateDir(ws), 'runs');
+    mkdirSync(runs, { recursive: true });
+    const ran = (status: string, when: Date) => writeFileSync(join(runs, 'index.jsonl'), `${JSON.stringify({ run: '7', flow: 'devolver-parte', status, at: when.toISOString() })}\n`);
+    ran('failed', new Date());
+    assert.deepEqual(keys(), ['flow-failed']);
+    ran('passed', new Date(Date.now() - 3_600_000));
+    assert.deepEqual(keys(), ['flow-passed-before'], 'a pass from before the specification or its flow last changed proves nothing of it');
+    ran('passed', new Date());
+    assert.equal(at().state, 'done');
+    assert.deepEqual(keys(), ['spec-done']);
+    assert.match(context(g, ws, 'sp:devolucion-parcial'), /- done — Its criterion is proven by a flow that passed/);
+    assert.match(context(g, ws, 'mod:devoluciones'), /sp:devolucion-parcial \[specification, active, done\]/, 'its module lists it with where it stands');
+  });
+
   await t.test('changing anchored code marks the piece stale in under five seconds', async () => {
     const seed = join(fx.tmp, 'seed', 'billing');
     const t0 = performance.now();
@@ -183,6 +219,8 @@ test('the documentation model over a real workspace', async (t) => {
     assert.ok(ms < 5000, `${ms} ms`);
     const check = await checkWorkspace(ws, loadGraph(ws));
     assert.deepEqual(check.stale, ['mod:devoluciones']);
+    const progress = specProgress(ws, k, k.byId.get('sp:devolucion-parcial')!);
+    assert.deepEqual([progress.state, progress.reasons.map((r) => r.key)], ['building', ['piece-stale']], 'its flow passed, and the module it changes no longer says what the code does');
     assert.ok(check.issues.some((i) => i.key === 'convention-violated' && /RefundResource\.java:3/.test(i.message)), 'the new System.out breaks the inherited convention');
     assert.ok(verifyPiece(ws, 'mod:devoluciones').ok);
     assert.equal(freshness(ws, loadKnowledge(ws).byId.get('mod:devoluciones')!), 'fresh');

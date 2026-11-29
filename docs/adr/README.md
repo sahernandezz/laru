@@ -12,6 +12,7 @@ en [CONSTRAINTS.md](../../CONSTRAINTS.md).
 | [0004](0004-traduccion.md) | Cómo se traduce | aceptada | 2026-11-16 |
 | [0005](0005-estandar-de-calidad.md) | El estándar de calidad, con trinquetes | aceptada | 2026-11-27 |
 | [0006](0006-ide-desde-la-documentacion.md) | Laru es un IDE de alto nivel: se desarrolla desde la documentación viva | aceptada | 2026-11-28 |
+| [0007](0007-especificacion-la-pieza-del-cambio.md) | La especificación es la pieza del cambio | aceptada | 2026-11-29 |
 
 ## Cómo se añade una
 

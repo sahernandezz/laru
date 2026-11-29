@@ -55,13 +55,16 @@ Todo corre en tu máquina. Nada sale de ella: ni el código, ni los datos, ni lo
 
 Una funcionalidad nueva, por ejemplo devolver un pedido, de principio a fin:
 
-1. **La describes.** En su módulo escribes qué hace y sus reglas, la operación que añade a su contrato y los pasos
-   de su flujo. Puedes escribirla tú en la interfaz, o pedírselo a tu agente: «documenta las devoluciones». Laru
-   comprueba que cada pieza sea asertiva y que lo que nombra exista.
+1. **La describes.** Primero su especificación: qué va a cambiar, en qué piezas y qué flujo prueba cada criterio de
+   aceptación. Después, en su módulo, qué hace y sus reglas, la operación que añade a su contrato y los pasos de su
+   flujo. Puedes escribirlo tú en la interfaz, o pedírselo a tu agente: «especifica las devoluciones». Laru comprueba
+   que cada pieza sea asertiva y que lo que nombra exista.
 2. **Tu agente la construye.** Le pides «desarrolla las devoluciones». Lee la pieza, recibe el contexto exacto del
    código que toca y tus instrucciones, y escribe el código en el repositorio para que la cumpla.
 3. **Laru la prueba.** Levanta el entorno con sus datos y juega el flujo: queda el vídeo y la traza de cada servicio.
-   Si falla, el estudio dice dónde.
+   Si falla, el estudio dice dónde. La especificación dice en qué punto está: sin empezar, en construcción o hecha.
+   Está hecha cuando el flujo de cada criterio pasó después de su último cambio y ninguna de las piezas que cambia
+   está desactualizada.
 4. **Queda viva.** La pieza se verifica contra el código. Si mañana alguien cambia ese código, Laru la marca como
    desactualizada y te enseña qué cambió, como un pull request.
 
@@ -104,7 +107,7 @@ sabes tú, como el plan, te lo pregunta.
 ### Desarrollar desde la documentación, con tu agente de IA
 
 Abre `claude` (o Codex) en el workspace y ya sabe dónde está todo. Cuando le pides una funcionalidad, empieza por su
-documentación (el módulo, el contrato, los pasos del flujo), construye el código para que la cumpla, la prueba con su
+documentación (su especificación, el módulo, el contrato, los pasos del flujo), construye el código para que la cumpla, la prueba con su
 flujo y verifica que la documentación sigue diciendo lo que el código hace:
 - **Servidor MCP:** `.mcp.json` lo declara, con herramientas para el mapa, la documentación, los entornos, los runs y las sesiones en vivo.
 - **Guías del workspace:** `CLAUDE.md` y `AGENTS.md` explican cómo se documenta y cómo se prueba. Se reescriben

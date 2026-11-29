@@ -4,7 +4,7 @@
  * Every reason travels with a stable key and its parameters; English is the default text.
  */
 import { normalizePath } from '@laru/detect';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { cacheOf, sha1 } from '../cache.ts';
 import { specPath } from '../flows.ts';
@@ -15,7 +15,7 @@ import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
 import { stateDir, type Workspace } from '../workspace.ts';
 import type { Row } from './piece.ts';
-import { anchorResolver, ancestors, childrenOf, type Knowledge, type Loaded } from './store.ts';
+import { anchorResolver, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './store.ts';
 import { DEFAULT_PROFILE, STAGES, type Stage } from './standard.ts';
 
 export type CovState = 'full' | 'part' | 'miss' | 'na';
@@ -125,12 +125,49 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
 }
 
 /** The last result of each flow (error runs, which say nothing about the code, do not count). */
-function lastResults(ws: Workspace): Map<string, { run: string; status: string }> {
+function lastResults(ws: Workspace): Map<string, { run: string; status: string; at?: string }> {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
-  const out = new Map<string, { run: string; status: string }>();
+  const out = new Map<string, { run: string; status: string; at?: string }>();
   if (!existsSync(f)) return out;
-  for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) { const x = JSON.parse(l); if (x.status !== 'error') out.set(x.flow, { run: x.run, status: x.status }); }
+  for (const l of readFileSync(f, 'utf8').split('\n').filter(Boolean)) { const x = JSON.parse(l); if (x.status !== 'error') out.set(x.flow, { run: x.run, status: x.status, at: x.at }); }
   return out;
+}
+
+export type SpecState = 'pending' | 'building' | 'done';
+export interface SpecProgress { state: SpecState; reasons: Reason[] }
+
+/**
+ * Where a specification stands, from what proves it and never from what someone wrote: done when the flow of every
+ * criterion passed in a run after the specification and that flow last changed, and every piece it changes is written
+ * and not STALE; pending while none of its flows has a spec to play and none of its pieces' code has moved.
+ */
+export function specProgress(ws: Workspace, k: Knowledge, p: Loaded): SpecProgress {
+  const last = lastResults(ws);
+  // ponytail: a file's mtime says when it changed, so a checkout or a typo fixed asks for the flow to be played again; a content hash if that bothers
+  const changed = (...files: string[]) => Math.max(...files.map((f) => { try { return Math.floor(statSync(join(ws.root, f)).mtimeMs); } catch { return 0; } }));
+  const criteria = (p.fields.acceptance ?? []) as Row[];
+  const reasons: Reason[] = [];
+  let started = false;
+  if (!criteria.length) reasons.push(R('no-criteria', 'No acceptance criterion'));
+  for (const c of criteria) {
+    const fl = c.flow ? k.byId.get(c.flow) : undefined;
+    if (!c.flow) { reasons.push(R('criterion-no-flow', `"${c.criterion}" names no flow that proves it`, { criterion: c.criterion })); continue; }
+    if (!fl) { reasons.push(R('flow-missing', `${c.flow} is not written`, { flow: c.flow })); continue; }
+    const spec = specPath(fl);
+    if (!existsSync(join(ws.root, spec))) { reasons.push(R('flow-no-spec', `${fl.id} has no spec`, { flow: fl.id })); continue; }
+    started = true;
+    const r = last.get(fl.id.replace(/^flow:/, ''));
+    if (!r) reasons.push(R('flow-not-run', `${fl.id} has not run`, { flow: fl.id }));
+    else if (r.status !== 'passed') reasons.push(R('flow-failed', `${fl.id} ${r.status} in run ${r.run}`, { flow: fl.id, run: r.run, status: r.status }));
+    else if (!r.at || Date.parse(r.at) < changed(p.path, fl.path, spec)) reasons.push(R('flow-passed-before', `${fl.id} last passed before it or this specification changed: play it again`, { flow: fl.id, run: r.run }));
+  }
+  for (const c of (p.fields.changes ?? []) as Row[]) {
+    const x = c.piece ? k.byId.get(c.piece) : undefined;
+    if (!x) reasons.push(R('piece-missing', `${c.piece} is not written`, { piece: c.piece }));
+    else if (freshness(ws, x) === 'stale') { started = true; reasons.push(R('piece-stale', `${x.id} is STALE: its code changed, review it and verify it`, { piece: x.id })); }
+  }
+  if (!reasons.length) return { state: 'done', reasons: [R('spec-done', criteria.length === 1 ? 'Its criterion is proven by a flow that passed' : `Its ${criteria.length} criteria are proven by flows that passed`, { count: criteria.length })] };
+  return { state: started ? 'building' : 'pending', reasons };
 }
 
 /** Envs this machine has started: when each was last ready and which services its last up included (from the runtime's state.json). */
