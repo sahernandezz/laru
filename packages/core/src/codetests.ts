@@ -244,7 +244,7 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  * How to run some test files of one project: its folder, the commands in order, and a config file to write first
  * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
  */
-export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo';
+export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo' | 'act' | 'gitlab-ci-local';
   /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`) */
   parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
 
@@ -379,7 +379,7 @@ const GRADLE_JACOCO = [
 /** Why Laru could not measure a build, by a code the pages say in their language. */
 export type CoverageSkip = { name: string; key: string; why: string };
 /** A command on this machine's PATH, or in the folder its tool installs to (`~/.cargo/bin`). */
-const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin')].some((d) => d && existsSync(join(d, cmd)));
+export const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin')].some((d) => d && existsSync(join(d, cmd)));
 const read = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
 
 /**

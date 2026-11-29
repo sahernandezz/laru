@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import {
   addRepo, appCoverage, diffCoverage, pct, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
-  instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
+  instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests, ciStatus, ciLocalPlan,
 } from '@laru/core';
 import { runtimeCommand } from './env-cli.ts';
 
@@ -65,6 +65,8 @@ const HELP = `laru — a workspace around your application's repositories
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
+  laru ci status [--json]              the last run of each pipeline on GitHub or GitLab, read with your own gh or glab (installed and logged in); exits 1 when one failed
+  laru ci local <repo> [--file <pipeline file>] [--job <id>]   run a pipeline on this machine before pushing: act for GitHub Actions, gitlab-ci-local for GitLab CI (when installed); its output as it goes
   laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
   laru findings [--json] | findings accept <key> --reason "…" [--until YYYY-MM-DD]
@@ -113,6 +115,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
       kind: { type: 'string' }, q: { type: 'string' }, part: { type: 'string' }, to: { type: 'string' }, as: { type: 'string' }, code: { type: 'string' }, within: { type: 'string' }, join: { type: 'string' }, share: { type: 'string' }, ignore: { type: 'string' },
       for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
+      file: { type: 'string' }, job: { type: 'string' },
     },
   });
   const rootOf = () => resolveRoot({ dir: o.workspace ? String(o.workspace) : undefined, ws: o.ws as string | undefined, env: envOf('WORKSPACE'), cwd });
@@ -221,6 +224,27 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         const r = await runTests(ws(), args.slice(1), o.verbose ? (l) => io.log(l) : undefined);
         (r.ok ? io.log : io.err)(r.text);
         return r.ok ? 0 : 1;
+      }
+      case 'ci': {
+        if (args[0] === 'status') {
+          const out = await ciStatus(ws());
+          if (o.json) { io.log(JSON.stringify(out, null, 2)); return 0; }
+          if (!out.length) io.log('No repo has a pipeline Laru reads');
+          for (const r of out) {
+            io.log(`${r.repo}${r.forge ? ` (${r.forge === 'github' ? 'GitHub' : 'GitLab'})` : ''}${r.skipped ? `: ${r.skipped.why}` : ''}`);
+            for (const p of r.pipelines) io.log(`- ${p.name === p.file ? p.file : `${p.name} (${p.file})`}: ${p.last ? `${p.last.state} on ${p.last.branch}, ${p.last.at}${p.last.url ? `  ${p.last.url}` : ''}` : 'no run yet'}`);
+          }
+          return out.some((r) => r.pipelines.some((p) => p.last?.state === 'failed')) ? 1 : 0;
+        }
+        if (args[0] === 'local' && args[1]) {
+          const { plan, skipped } = ciLocalPlan(ws(), args[1], { ...(typeof o.file === 'string' ? { file: o.file } : {}), ...(typeof o.job === 'string' ? { job: o.job } : {}) });
+          if (!plan) { io.err(skipped!.why); return 1; }
+          const code = await runPlan(plan, io.log);
+          (code ? io.err : io.log)(`${plan.name} with ${plan.tool}: ${code ? `it ended with ${code}` : 'it passed'}`);
+          return code ? 1 : 0;
+        }
+        io.err('usage: laru ci status [--json] | ci local <repo> [--file <pipeline file>] [--job <id>]');
+        return 2;
       }
       case 'verify': {
         const w = ws(); const g = loadGraph(w); const lock = await verify(w, g.map);

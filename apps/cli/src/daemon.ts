@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { acceptFinding, ciLocalPlan, ciStatus, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -247,10 +247,10 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     return op;
   };
   // The project test runs this service started, newest last: what each runs, how it ended, its output's last lines and its first errors.
-  type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; coverage?: string; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
+  type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; coverage?: string; ci?: string; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
   /** A plan run detached, kept with its last lines and its first errors for the page that asks how it goes. */
-  const startTestRun = (w: Workspace, p: TestPlan, coverage?: string) => {
-    const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, ...(coverage ? { coverage } : {}), startedAt: new Date().toISOString(), tail: [], errors: [] };
+  const startTestRun = (w: Workspace, p: TestPlan, coverage?: string, ci?: string) => {
+    const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, ...(coverage ? { coverage } : {}), ...(ci ? { ci } : {}), startedAt: new Date().toISOString(), tail: [], errors: [] };
     testRuns.push(r);
     const old = testRuns.length > 50 ? testRuns.findIndex((x) => x.code !== undefined) : -1;
     if (old >= 0) testRuns.splice(old, 1);
@@ -617,6 +617,17 @@ let testRunIds = 0;
     // what each project's next version brings, since its last tag
     'GET /api/release-notes': async () => { const w = ws(), k = loadKnowledge(w); return Promise.all(w.repos.filter((r) => r.source === 'git').map(async (r) => { try { const n = await releaseNotes(w, k, r.name); return { ...n, md: releaseNotesMd(n, w.docsLanguage === 'es' ? 'es' : 'en') }; } catch (e) { return { repo: r.name, error: (e as Error).message }; } })); },
     'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
+    // the last run of each pipeline, from the person's own gh or glab: a POST, asked only when they press it
+    'POST /api/ci/status': async () => ciStatus(ws()),
+    // a pipeline on this machine (act, gitlab-ci-local), detached and followed like a run of tests (its runs carry `ci`)
+    'POST /api/ci/local': async (_req, _url, b: { repo?: unknown; file?: unknown; job?: unknown }) => {
+      const w = ws(), repo = typeof b.repo === 'string' ? b.repo : '';
+      const { plan, skipped } = ciLocalPlan(w, repo, { ...(typeof b.file === 'string' ? { file: b.file } : {}), ...(typeof b.job === 'string' && b.job ? { job: b.job } : {}) });
+      if (!plan) return { skipped };
+      const going = testRuns.find((r) => r.project === plan.project && r.code === undefined);
+      if (going) throw new Error(`the tests of ${going.name} are running already`);
+      return { run: startTestRun(w, plan, undefined, plan.name) };
+    },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {

@@ -4,12 +4,12 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerLeftUp, GitBranch, GitPullRequestArrow, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type CiSkip, type RepoCi, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -29,7 +29,7 @@ import { PieceForm } from './PieceForm.tsx';
 import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras } from './Sheets.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
-import { Ring, tally, type LiveTest } from '../components/TestList.tsx';
+import { Ring, tally, type LiveTest, type TestRun } from '../components/TestList.tsx';
 import { Review } from '../components/Review.tsx';
 import type { FlowView } from './Runs.tsx';
 import { tr } from '../lib/i18n.ts';
@@ -1055,24 +1055,69 @@ function SecretsLive() {
 
 const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('build'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint') };
 const CI_TOOL: Record<string, string> = { github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', azure: 'Azure Pipelines', bitbucket: 'Bitbucket Pipelines' };
+/** A pipeline's last run as its forge says it, in a word and the chip that colors it. */
+const CI_STATE: Record<string, [string, string]> = { passed: [tr('pasó'), 'ok'], failed: [tr('falló'), 'err'], running: [tr('en curso'), 'accent'], queued: [tr('en cola'), ''], canceled: [tr('cancelado'), ''], skipped: [tr('omitido'), ''] };
+/** Why Laru could not read a repo's CI, or run a pipeline here, by its code. */
+const CI_SKIP: Record<string, string> = {
+  unsupported: tr('Laru lee el estado del CI de GitHub Actions en GitHub y de GitLab CI en GitLab, y este repo no tiene ninguno.'),
+  'gh-missing': tr('Para ver el estado del CI de GitHub, instala GitHub CLI (gh) y entra con gh auth login.'),
+  'gh-auth': tr('GitHub CLI no ha entrado en tu cuenta: ejecuta gh auth login en una terminal.'),
+  'glab-missing': tr('Para ver el estado del CI de GitLab, instala GitLab CLI (glab) y entra con glab auth login.'),
+  'glab-auth': tr('GitLab CLI no ha entrado en tu cuenta: ejecuta glab auth login en una terminal.'),
+  'not-local': tr('Laru ejecuta en local los workflows de GitHub Actions (con act) y los pipelines de GitLab CI (con gitlab-ci-local).'),
+  'act-missing': tr('Para ejecutar un workflow en local, instala act (brew install act): corre cada job en Docker.'),
+  'act-unconfigured': tr('act aún no ha elegido su imagen: ejecuta act -l una vez en una terminal y elige una.'),
+  'gitlab-ci-local-missing': tr('Para ejecutar el pipeline en local, instala gitlab-ci-local (npm install -g gitlab-ci-local).'),
+};
+
+/** A pipeline's last run on its forge (when asked for), and its run on this machine: «Ejecutar en local», its output as it goes and how it ended. */
+function PipelineCi({ p, last, run, skipped, onLocal }: { p: Pipeline; last?: NonNullable<RepoCi['pipelines'][number]['last']>; run?: TestRun; skipped?: CiSkip; onLocal: () => Promise<unknown> }) {
+  const local = p.tool === 'github' || p.tool === 'gitlab', going = run && run.code === undefined;
+  if (!last && !local) return null;
+  return (
+    <>
+      <span className="chips-inline">
+        {last && <span className={`chip ${CI_STATE[last.state]?.[1] ?? ''}`}>{CI_STATE[last.state]?.[0] ?? last.state} · {last.branch} · {ago(last.at)}</span>}
+        {last?.url && <a className="rowlink" href={last.url} target="_blank" rel="noreferrer">{tr('Ver el run')}<span className="sr-only"> {tr('(se abre en otra pestaña)')}</span></a>}
+        {local && <ActionButton sm icon={Play} disabled={Boolean(going)} title={tr('Corre este pipeline en esta máquina antes de hacer push, con act o gitlab-ci-local')} run={onLocal}>{going ? tr('Ejecutando…') : tr('Ejecutar en local')}</ActionButton>}
+      </span>
+      {skipped && <div className="notice warn"><CircleAlert /><div>{CI_SKIP[skipped.key] ?? skipped.why}</div></div>}
+      {run && (going ? <div className="notice info"><CircleDashed /><div><b>{tr('Ejecutando {name} con {tool}…', { name: run.name, tool: run.tool })}</b>{run.tail.length > 0 && <pre className="trun-tail">{run.tail.slice(-12).join('\n')}</pre>}</div></div>
+        : run.code === 0 ? <div className="notice info"><CircleCheck /><div>{tr('En local pasó, {when}.', { when: ago(run.endedAt ?? run.startedAt) })}</div></div>
+        : <div className="notice warn"><CircleX /><div><b>{tr('En local terminó con {code}', { code: run.code ?? '' })}</b><pre className="trun-tail">{(run.errors.length ? run.errors : run.tail.slice(-14)).join('\n')}</pre></div></div>)}
+    </>
+  );
+}
 
 /** What the code says of the infrastructure, beside what its piece says: the deployment its Terraform declares, and how its pipelines deliver. */
 function InfraLive() {
   const list = useApi<Array<{ id: string }>>('/api/diagrams');
   const ci = useApi<{ pipelines: Pipeline[]; undocumented: string[]; undeployed: string[] }>('/api/delivery').data;
   const has = list.data?.some((d) => d.id === 'deployment');
+  // the forge is asked only when the person presses it: their own gh or glab, with their login
+  const [status, setStatus] = useState<RepoCi[] | null>(null);
+  const [skipped, setSkipped] = useState<Record<string, CiSkip | undefined>>({});
+  const runs = useApi<TestRun[]>('/api/tests/runs');
+  const ciRuns = (runs.data ?? []).filter((r) => r.ci), going = ciRuns.some((r) => r.code === undefined);
+  useEffect(() => { if (!going) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [going, runs.reload]);
+  const local = (p: Pipeline) => api<{ skipped?: CiSkip }>('/api/ci/local', { method: 'POST', body: { repo: p.repo, file: p.file } }).then((r) => {
+    setSkipped((s) => ({ ...s, [`${p.repo}:${p.file}`]: r.skipped }));
+    runs.reload();
+  });
   return (
     <>
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ci-h">
-      <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" />{ci && ci.pipelines.length > 0 && <ActionButton sm icon={RefreshCw} title={tr('Lee el último run de cada pipeline con tu gh o glab, si los tienes y has entrado')} run={() => api<RepoCi[]>('/api/ci/status', { method: 'POST' }).then(setStatus)}>{tr('Ver el estado del CI')}</ActionButton>}</div></header>
       {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (
         <>
           {ci.undocumented.map((e) => <div key={e} className="notice warn"><CircleAlert /><div>{tr('Un pipeline despliega a {env} y esta pieza no lo nombra entre sus entornos.', { env: e })}</div></div>)}
           {ci.undeployed.map((e) => <div key={e} className="notice info"><CircleDashed /><div>{tr('{env} está entre sus entornos y ningún pipeline de los repos lo despliega: si es a mano o desde otro sitio, dilo en «Entrega».', { env: e })}</div></div>)}
+          {status?.filter((r) => r.skipped).map((r) => <div key={r.repo} className="notice warn"><CircleAlert /><div><b>{r.repo}</b>: {CI_SKIP[r.skipped!.key] ?? r.skipped!.why}</div></div>)}
           <ul className="feed">{ci.pipelines.map((p) => (
             <li key={`${p.repo}:${p.file}`} className="feed-2 piece-row">
               <span className="piece-row-h"><span className="main mono">{p.repo}:{p.file}</span><span className="faint">{CI_TOOL[p.tool]}{p.triggers.length ? ` · ${p.triggers.join(', ')}` : ''}</span></span>
               <span className="piece-row-d chips-inline">{p.jobs.map((j) => <span key={j.name} className={`chip${j.environment ? ' accent' : ''}`} title={j.needs.length ? tr('Después de {jobs}', { jobs: j.needs.join(', ') }) : undefined}>{j.name}{j.does.length ? ` · ${j.does.map((d) => DOES[d] ?? d).join(', ')}` : ''}{j.environment ? ` → ${j.environment}` : ''}</span>)}</span>
+              <PipelineCi p={p} last={status?.find((r) => r.repo === p.repo)?.pipelines.find((x) => x.file === p.file)?.last} run={ciRuns.filter((r) => r.ci === `${p.repo}:${p.file}`).at(-1)} skipped={skipped[`${p.repo}:${p.file}`]} onLocal={() => local(p)} />
             </li>
           ))}</ul>
         </>
