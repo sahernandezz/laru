@@ -33,3 +33,20 @@ test('an action is a mark: its kind and target, a named key, a path without quer
     { e: 'action', test: 't1', t0: 1_800_000_000_000, ms: 12, kind: 'click' },
   ]);
 });
+
+test('a step\'s end carries what its page measured, kept to its shape: the app\'s page writes it', async () => {
+  const { qualityOf } = await import('../src/reporter.ts');
+  const body = (q: unknown) => ({ attachments: [], steps: [{ attachments: [{ name: 'ks-quality', contentType: 'application/json', body: Buffer.from(JSON.stringify(q)) }] }] }) as never;
+  assert.deepEqual(qualityOf(body({
+    a11y: [{ id: 'color-contrast', impact: 'serious', help: 'Elements must meet minimum color contrast ratio thresholds', url: 'https://dequeuniversity.com/rules/axe/4.14/color-contrast', nodes: 7, targets: ['.a', '.b', '.c', '.d', '.e', '.f'], html: '<p>Ana</p>' },
+      { id: 'region', impact: 'loud', help: 'x', url: 'javascript:alert(1)', nodes: -1 }, 'not a violation'],
+    vitals: { lcp: 2512.6, cls: 0.12345, inp: Infinity, nav: true, extra: 1 },
+  })), {
+    a11y: [{ id: 'color-contrast', impact: 'serious', help: 'Elements must meet minimum color contrast ratio thresholds', url: 'https://dequeuniversity.com/rules/axe/4.14/color-contrast', nodes: 7, targets: ['.a', '.b', '.c', '.d', '.e'] },
+      { id: 'region', impact: 'minor', help: 'x', nodes: 0, targets: [] }],
+    vitals: { lcp: 2513, cls: 0.123, nav: true },
+  });
+  assert.deepEqual(qualityOf(body({ a11y: [], vitals: { cls: 0 } })), { a11y: [], vitals: { cls: 0 } }, 'axe looked and found nothing');
+  assert.deepEqual(qualityOf({ attachments: [], steps: [] }), {}, 'nothing measured: a step of a case, a failed one');
+  assert.deepEqual(qualityOf({ attachments: [{ name: 'ks-quality', contentType: 'application/json', body: Buffer.from('{oops') }], steps: [] }), {});
+});

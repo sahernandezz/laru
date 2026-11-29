@@ -12,9 +12,10 @@ import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
 import { unstableTests } from './codetests.ts';
+import { webBudget, webIssueLine, webIssues, type QualityStep } from './webquality.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
 
 export interface Finding {
   key: string;
@@ -48,17 +49,17 @@ export function acceptFinding(ws: Workspace, key: string, a: Acceptance): void {
 }
 
 interface RunIndexRow { run: string; flow: string; status: string; at: string; fixed?: string[] }
-function runIndex(ws: Workspace): RunIndexRow[] {
+export function runIndex(ws: Workspace): RunIndexRow[] {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RunIndexRow) : [];
 }
 
-interface TraceLike { flow: string; run: string; test?: string; exchanges: Array<{ id: string; from: string; to: string; label: string; status?: number; endpoint?: string; method?: string; path?: string; drift?: string[]; kind: string; asset?: boolean; t0: number; t1?: number }> }
+interface TraceLike { flow: string; run: string; test?: string; variant?: string; steps?: QualityStep[]; exchanges: Array<{ id: string; from: string; to: string; label: string; status?: number; endpoint?: string; method?: string; path?: string; drift?: string[]; kind: string; asset?: boolean; t0: number; t1?: number }> }
 /**
  * What the service sheet reads too: each flow's newest result that is not an error (a cached one read from the run
  * it reused), its story and its cases, each with its test so a finding says where to look.
  */
-function lastTraces(ws: Workspace, idx: RunIndexRow[]): TraceLike[] {
+export function lastTraces(ws: Workspace, idx: RunIndexRow[]): TraceLike[] {
   const last = new Map<string, RunIndexRow>();
   for (const r of idx) if (r.status !== 'error') last.set(r.flow, r);
   const read = (f: string) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined);
@@ -183,6 +184,13 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
 
   // A test of the code that flips with its file unchanged: accepting it is its quarantine, as a flow's.
   for (const t of unstableTests(ws)) add({ type: 'test-unstable', subject: t.file, detail: t.name, severity: 'warning', message: `${t.file}: ${t.name} changed result ${t.flips} times in its last ${t.statuses.length} runs of the same code (${t.statuses.join(' ')})` });
+
+  // What a story's pages broke of the workspace's budget: axe-core's rules past the impact allowed, vitals over their mark.
+  const budget = webBudget(ws);
+  for (const t of traces) for (const i of webIssues(t.steps ?? [], budget)) {
+    const subject = `flow:${t.flow}`;
+    add({ type: i.kind === 'a11y' ? 'a11y-violation' : 'web-vital-over-budget', subject, detail: i.kind === 'a11y' ? i.rule : i.kind, severity: i.kind === 'a11y' && i.impact === 'critical' ? 'error' : 'warning', message: webIssueLine(subject, i), evidence: `run ${t.run}${t.variant ? ` · ${t.variant}` : ''}` });
+  }
 
   // A flow that flips: at least 2 changes of result in its last 6 (infrastructure errors do not count).
   const byFlow = new Map<string, string[]>();

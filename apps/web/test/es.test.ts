@@ -46,6 +46,10 @@ test('findings read in Spanish from their key and message shapes', () => {
   assert.equal(f('flow-unstable', 'flow:x', '', 'flow:x changed result 3 times in its last 5 runs (passed failed passed failed passed)'), 'x cambió de resultado 3 veces en sus últimos 5 runs (correcto, falló, correcto, falló, correcto).');
   assert.equal(f('scenario-broken', 'scn:x', 'local', 'scn:x failed its setup on local: expect(received).toBe(201)'), 'La preparación de scn:x falló en local: expect(received).toBe(201)');
   assert.equal(f('scenario-broken', 'scn:y', 'setup', 'scn:y has no setup to play: docs/scenarios/y/y.setup.ts'), 'scn:y no tiene preparación que jugar: falta docs/scenarios/y/y.setup.ts.');
+  assert.equal(f('a11y-violation', 'flow:pagar', 'color-contrast', 'flow:pagar, step 1 «Abrir la tienda»: color-contrast (critical), Elements must meet minimum color contrast ratio thresholds; 4 element(s), first .pay; also in steps 3'),
+    'pagar, paso 1 «Abrir la tienda»: incumple color-contrast (crítico), Elements must meet minimum color contrast ratio thresholds; 4 elementos, el primero .pay; también en los pasos 3.');
+  assert.equal(f('web-vital-over-budget', 'flow:pagar', 'lcp', 'flow:pagar, step 1 «Abrir la tienda»: LCP 3100 ms, over the budget of 2500 ms (policies.lcp)'), 'pagar, paso 1 «Abrir la tienda»: LCP de 3100 ms, por encima del presupuesto de 2500 ms (policies.lcp).');
+  assert.equal(f('web-vital-over-budget', 'flow:pagar', 'cls', 'flow:pagar, step 2 «Elegir»: CLS 0.3, over the budget of 0.1 (policies.cls); also in steps 4'), 'pagar, paso 2 «Elegir»: CLS de 0.3, por encima del presupuesto de 0.1 (policies.cls); también en los pasos 4.');
   assert.equal(f('something-new', 's', '', 'english stays'), 'english stays');
 });
 

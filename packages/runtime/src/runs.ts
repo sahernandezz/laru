@@ -29,7 +29,8 @@ import { flowsVars, injection } from './vault.ts';
 import { urlJournal, urlTap, type BrowserLogLine } from './urlenv.ts';
 import type { BrowserHit } from '@laru/trace';
 
-export const RUNNER_IMAGE = 'laru/runner:1.64.1';
+/** Playwright's version, then axe-core's: a new tag is a new image, built once on each machine */
+export const RUNNER_IMAGE = 'laru/runner:1.64.1-axe4.14.0';
 export const runsDir = (ws: Workspace) => join(stateDir(ws), 'runs');
 /** A run and a flow are names, never paths: an id with a `/` or a `..` reached folders the runner writes (out/). */
 const NAME = /^[\w-]+$/;

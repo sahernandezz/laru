@@ -22,6 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
+import { webBudget } from '@laru/core';
 import { acceptFinding, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
@@ -739,7 +740,8 @@ let testRunIds = 0;
     'GET /api/run/trace': async (_req, url) => {
       const w = ws(), id = url.searchParams.get('id') ?? '', flow = url.searchParams.get('flow') ?? '';
       const variants = join(flowDir(w, id, flow), 'variants.json');
-      return { trace: readTrace(w, id, flow), variants: existsSync(variants) ? JSON.parse(readFileSync(variants, 'utf8')) : [] };
+      // the workspace's budget beside it: the steps say what their pages measured, the screen marks what goes past it
+      return { trace: readTrace(w, id, flow), variants: existsSync(variants) ? JSON.parse(readFileSync(variants, 'utf8')) : [], budget: webBudget(w) };
     },
     // The story of a run against the flow's approved behavior, for the Run screen's «Comportamiento».
     'GET /api/behavior': async (_req, url) => {

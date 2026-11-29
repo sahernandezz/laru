@@ -13,7 +13,7 @@ const rec = (id: string, from: string, svc: string, t0: number, t1: number, extr
 const events: RunnerEvent[] = [
   { e: 'test-begin', t: T, test: 'a', title: 'subir fichero', file: 'x.spec.ts', story: true },
   { e: 'video-t0', t: T + 100, test: 'a' },
-  { e: 'step-end', t: T + 1100, test: 'a', title: 'Abrir', t0: T + 100, status: 'passed' },
+  { e: 'step-end', t: T + 1100, test: 'a', title: 'Abrir', t0: T + 100, status: 'passed', a11y: [{ id: 'image-alt', impact: 'critical', help: 'Images must have alternative text', nodes: 1, targets: ['#logo'] }], vitals: { lcp: 900, cls: 0, nav: true } },
   { e: 'step-end', t: T + 3100, test: 'a', title: 'Subir', t0: T + 1100, status: 'failed', error: 'expect(…).toHaveText("Limpio") — recibido «Error»' },
   { e: 'test-end', t: T + 3200, test: 'a', status: 'failed', durationMs: 3200, error: 'boom' },
   { e: 'test-begin', t: T + 4000, test: 'b', title: 'otro', file: 'x.spec.ts', story: false },
@@ -81,6 +81,7 @@ test('one trace per test, its window clipped at the next test, times from video 
   const [a, b] = traces;
   assert.equal(a.t0, T + 150, 'videoT0 plus the calibrated offset');
   assert.deepEqual(a.steps.map((s) => [s.n, s.t0, s.t1, s.status]), [[1, -50, 950, 'passed'], [2, 950, 2950, 'failed']]);
+  assert.deepEqual([a.steps[0].a11y?.[0].id, a.steps[0].vitals, a.steps[1].a11y, a.steps[1].vitals], ['image-alt', { lcp: 900, cls: 0, nav: true }, undefined, undefined], 'what each step\'s page measured stays on its step');
   assert.ok(!a.exchanges.some((e) => e.id === 'late'), 'the next test owns its traffic');
   assert.ok(b.exchanges.some((e) => e.id === 'late' && e.from === 'runner'), 'Playwright requests are the test, not the browser');
 });

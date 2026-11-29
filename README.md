@@ -182,7 +182,9 @@ un spec de Playwright los juega de extremo a extremo. Cada run guarda:
 - la traza de todo el sistema: cada petición HTTP con su cuerpo, cada consulta SQL con las filas que devolvió,
   cada mensaje de Kafka, los eventos del servidor y los logs de cada servicio;
 - los datos que dejó al terminar: las tablas, las colecciones, las claves, las colas, los ficheros, los correos
-  y las variables. Se ven en las mismas pantallas que en vivo, aunque el entorno esté apagado.
+  y las variables. Se ven en las mismas pantallas que en vivo, aunque el entorno esté apagado;
+- la accesibilidad y el rendimiento web de cada paso: lo que axe-core encuentra en la página que el paso cargó o cambió,
+  y sus Web Vitals (LCP, CLS, INP). Lo que pasa del presupuesto del workspace (`policies` en `laru.yaml`) es un hallazgo.
 
 La historia grabada se mueve como una persona: un cursor se desliza hasta lo que toca cada acción y lo que rellena
 se escribe tecla a tecla, así que el vídeo se sigue a velocidad normal. Los casos y la preparación de datos van a

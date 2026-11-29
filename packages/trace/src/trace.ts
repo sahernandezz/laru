@@ -39,7 +39,19 @@ export interface Step {
   /** what flow.md says should happen in this step */
   expected?: string;
   screenshot?: string;
+  /** what axe-core found on the page the step left, when it loaded or changed it (none: it did not look) */
+  a11y?: A11yViolation[];
+  /** the page's Web Vitals at the step's end */
+  vitals?: Vitals;
 }
+
+/** An axe-core rule the page breaks: its id, impact and what it asks, how many elements and the first five (CSS selectors). */
+export interface A11yViolation { id: string; impact: 'minor' | 'moderate' | 'serious' | 'critical'; help: string; url?: string; nodes: number; targets: string[] }
+/**
+ * Web Vitals in ms (CLS has no unit): LCP once per page load, on the step it first shows on; CLS and INP of the page
+ * so far (its largest burst of shifts, its slowest interaction). `nav`: the step ended on a page it loaded.
+ */
+export interface Vitals { lcp?: number; cls?: number; inp?: number; nav?: true }
 
 export type ExchangeKind = 'http' | 'sse' | 'sql' | 'kafka' | 'tcp' | 'ws';
 
@@ -158,7 +170,7 @@ export type RunnerEvent =
   | { e: 'video-t0'; t: number; test: string }
   | { e: 'marker'; t: number; test: string }
   | { e: 'step-begin'; t: number; test: string; title: string }
-  | { e: 'step-end'; t: number; test: string; title: string; t0: number; status: StepStatus; error?: string; /** what failed it is a known deviation (`// app:`) */ known?: boolean }
+  | { e: 'step-end'; t: number; test: string; title: string; t0: number; status: StepStatus; error?: string; /** what failed it is a known deviation (`// app:`) */ known?: boolean; a11y?: A11yViolation[]; vitals?: Vitals }
   | { e: 'action'; t: number; test: string; t0: number; ms: number; kind: ActionKind; target?: string; key?: string; path?: string }
   | { e: 'test-end'; t: number; test: string; /** the other screens of the test, each with its own video */ screens?: Array<{ name: string; t0?: number; marker?: number; video?: string }>; status: 'passed' | 'failed' | 'skipped' | 'timedOut' | 'interrupted'; error?: string; errors?: string[]; /** how many of the errors sit on a line the app is known to deviate on (`// app:`), and how many do not */ known?: number; unexpected?: number; video?: string; /** Playwright's trace.zip of this test, when the run asked for it */ pwTrace?: string; durationMs: number }
   | { e: 'end'; t: number; status: string };

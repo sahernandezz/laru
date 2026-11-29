@@ -236,7 +236,7 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
     const steps: Step[] = input.events
       .filter((e): e is Extract<RunnerEvent, { e: 'step-end' }> => e.e === 'step-end' && e.test === b.test)
       .sort((x, y) => x.t0 - y.t0)
-      .map((e, n) => ({ n: n + 1, title: e.title, t0: rel(e.t0), t1: rel(e.t), status: e.status, error: e.error, ...(e.known ? { known: true as const } : {}), expected: input.expected?.[n + 1] }));
+      .map((e, n) => ({ n: n + 1, title: e.title, t0: rel(e.t0), t1: rel(e.t), status: e.status, error: e.error, ...(e.known ? { known: true as const } : {}), expected: input.expected?.[n + 1], ...(e.a11y ? { a11y: e.a11y } : {}), ...(e.vitals ? { vitals: e.vitals } : {}) }));
     const stepAt = (t: number) => steps.find((s) => t >= s.t0 && t < s.t1)?.n;
 
     const ex: Exchange[] = [];

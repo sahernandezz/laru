@@ -54,11 +54,18 @@ export interface Workspace {
   /** which lifecycle stages each container class must cover; merged over the default */
   profile?: Record<string, Array<'plan' | 'design' | 'build' | 'test' | 'deploy' | 'operate'>>;
   /** minimum notes that make `laru check` fail; both off unless the workspace turns them on */
-  /** what a check holds the workspace to: a document's note, a sheet's, and how much of the changed lines its tests run (`cobertura`) */
-  policies?: { documento?: number; hoja?: number; cobertura?: number };
+  /**
+   * what a check holds the workspace to: a document's note, a sheet's, and how much of the changed lines its tests run
+   * (`cobertura`); and a story's pages (webquality.ts): the highest axe-core impact allowed (`a11y`), LCP and INP in ms, CLS
+   */
+  policies?: { documento?: number; hoja?: number; cobertura?: number; a11y?: A11yImpact | 'none'; lcp?: number; cls?: number; inp?: number };
   /** hosts the code names that are not part of the system (a search engine, a vendor's API): left off the map; `*` stands for any part */
   ignoreExternals?: string[];
 }
+
+/** axe-core's impacts, mildest first */
+export const A11Y_IMPACTS = ['minor', 'moderate', 'serious', 'critical'] as const;
+export type A11yImpact = (typeof A11Y_IMPACTS)[number];
 
 export class WorkspaceError extends Error {
   readonly at?: string;
@@ -179,6 +186,11 @@ export function loadWorkspace(root: string): Workspace {
   for (const [name, v] of Object.entries(policies ?? {})) {
     if (!['documento', 'hoja', 'cobertura'].includes(name)) continue; // a policy Laru does not measure blocks nothing
     if (typeof v !== 'number' || v < 0 || v > 100) throw new WorkspaceError('a note between 0 and 100', `policies.${name}`);
+  }
+  if (policies?.a11y !== undefined && !['none', ...A11Y_IMPACTS].includes(policies.a11y)) throw new WorkspaceError('the highest impact allowed: none, minor, moderate, serious or critical', 'policies.a11y');
+  for (const name of ['lcp', 'cls', 'inp'] as const) {
+    const v = policies?.[name];
+    if (v !== undefined && (typeof v !== 'number' || v < 0)) throw new WorkspaceError('a number, 0 or more', `policies.${name}`);
   }
   const ignoreExternals = raw['ignore-externals'];
   if (ignoreExternals !== undefined && (!Array.isArray(ignoreExternals) || ignoreExternals.some((x) => typeof x !== 'string' || !x.trim()))) throw new WorkspaceError('a list of hosts; * stands for any part, e.g. `*.example.com`', 'ignore-externals');

@@ -12,6 +12,8 @@ import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { pct } from '../codecoverage.ts';
+import { lastTraces, runIndex } from '../findings.ts';
+import { budgetLine, webBudget, webQualityLines } from '../webquality.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -80,6 +82,9 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const vars = [...varFiles].map(([file, names]) => `- ${file}: ${names.join(', ')}`);
   const undeclared = [...new Set((live?.endpoints ?? []).filter((e) => !e.declared).map((e) => `- ${e.method} ${e.path}`))];
   const unbuilt = [...new Set((live?.declaredOnly ?? []).map((o) => `- ${o.method} ${o.path} (${o.contract})`))];
+  // a flow's story in its newest run: what each step's page measured, against the workspace's budget
+  const story = p.type === 'flow' ? lastTraces(ws, runIndex(ws).filter((r) => r.flow === p.id.replace(/^flow:/, ''))).find((t) => !t.variant) : undefined;
+  const web = story?.steps?.some((s) => s.a11y || s.vitals) ? [`- run ${story.run}. ${budgetLine(webBudget(ws))}`, ...webQualityLines(story.steps, webBudget(ws))] : [];
   return {
     header,
     sections: [
@@ -90,6 +95,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },
       { title: 'Declared', lines: fields },
+      { title: 'Accessibility (axe-core) and Web Vitals of each step, in its last run', lines: web },
       { title: 'Coverage by stage', lines: cov },
       { title: 'Endpoints in the code and in no contract', lines: undeclared },
       { title: 'Endpoints in a contract and not in the code', lines: unbuilt },
