@@ -1,8 +1,9 @@
 /** Migrations and synthetic data from the CLI: what the map, `context` and `check` say of them, and `laru scenario synth`. */
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { makeFixture } from '../../../packages/core/test/fixture.ts';
 import { knowledgeWrite, loadGraph, loadWorkspace, STANDARD, type FieldValue } from '@laru/core';
 import { run } from '../src/cli.ts';
 
@@ -12,15 +13,16 @@ const capture = () => {
 };
 
 test('a project\'s migrations in context and against its data models in check; made-up rows for one of its tables', async () => {
-  const fx = makeFixture();
-  const root = join(fx.tmp, 'ws');
-  const ledger = join(fx.tmp, 'code', 'ledger');
-  fx.write(ledger, {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'laru-mig-')));
+  process.env.LARU_HOME = join(tmp, 'home');
+  const root = join(tmp, 'ws');
+  const ledger = join(tmp, 'code', 'ledger');
+  for (const [p, c] of Object.entries({
     'api/package.json': JSON.stringify({ name: 'ledger', dependencies: { express: '^5.0.0' } }),
     'api/server.js': "require('express')().listen(3000);\n",
     'api/db/migration/V1__accounts.sql': 'CREATE TABLE accounts (\n  id SERIAL PRIMARY KEY,\n  owner_email VARCHAR(120) NOT NULL UNIQUE\n);\n',
     'api/db/migration/V2__entries.sql': 'CREATE TABLE entries (\n  id SERIAL PRIMARY KEY,\n  account_id INT NOT NULL REFERENCES accounts(id),\n  amount NUMERIC(10, 2) NOT NULL\n);\n',
-  });
+  })) { mkdirSync(dirname(join(ledger, p)), { recursive: true }); writeFileSync(join(ledger, p), c); }
   const c = capture();
   assert.equal(await run(['init', root, '--app', 'libro'], c.io), 0);
   assert.equal(await run(['repo', 'add', ledger, '--name', 'ledger'], c.io, root), 0);
