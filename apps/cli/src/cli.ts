@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  addRepo, ask, auditLines, auditWorkspace, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  addRepo, appCoverage, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
 } from '@laru/core';
@@ -62,6 +62,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
+  laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru tests run <repo:path>…          a project's own tests (JUnit, Vitest, Jest) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
   laru findings [--json] | findings accept <key> --reason "…" [--until YYYY-MM-DD]
@@ -191,6 +192,21 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         return Object.values(a.services).some((x) => x.packages.length) ? 1 : 0;
       }
       case 'tests': {
+        if (args[0] === 'coverage') {
+          if (!args[1]) { io.err('usage: laru tests coverage <repo>   every test of a project, with coverage'); return 2; }
+          const w = ws(), { plans, skipped } = coveragePlan(w, args[1]);
+          for (const s of skipped) io.err(`${s.name}: ${s.why}`);
+          if (!plans.length) { io.err(`no build of ${args[1]} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)`); return 1; }
+          let ok = true;
+          for (const p of plans) {
+            const errors = firstErrors();
+            const code = await runPlan(p, (l) => { errors.push(l); if (o.verbose) io.log(l); });
+            if (code) { ok = false; io.err(`${p.name} with ${p.tool}: it ended with ${code}`); for (const l of errors.lines) io.err(`  ${l}`); }
+          }
+          const r = appCoverage(w, args[1]).repos[0];
+          for (const l of r ? coverageLines(r) : []) io.log(l);
+          return ok ? 0 : 1;
+        }
         if (args[0] !== 'run' || args.length < 2) { io.err('usage: laru tests run <repo:path> [...]   a project\'s own tests, as Laru runs them'); return 2; }
         const r = await runTests(ws(), args.slice(1), o.verbose ? (l) => io.log(l) : undefined);
         (r.ok ? io.log : io.err)(r.text);

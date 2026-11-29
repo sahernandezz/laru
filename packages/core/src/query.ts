@@ -13,7 +13,8 @@ import type { Workspace } from './workspace.ts';
 import type { Param } from '@laru/detect';
 import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './knowledge/store.ts';
 import { coverage } from './knowledge/coverage.ts';
-import { pct, repoCoverage } from './codecoverage.ts';
+import { coverageLines, repoCoverage } from './codecoverage.ts';
+import { coverageDir } from './codetests.ts';
 import { auditLines, lastAudit } from './vulns.ts';
 import { isContainer } from './knowledge/standard.ts';
 import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
@@ -263,11 +264,8 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   }
   // what its own tests run of its code, from the reports its build left: one line per report, its least covered files under it
   const checkout = n.type === 'repository' && ws ? ws.checkouts?.[n.name] : undefined;
-  const reports = checkout ? repoCoverage(n.name, checkout).reports : [];
-  const covered = checkout && !reports.length ? ['- No coverage report beside its code: run its tests with coverage (JaCoCo, lcov or Cobertura) and it shows here.'] : reports.flatMap((r) => [
-    `- ${r.project || '.'}: ${pct(r.lines)}% of ${r.lines.total} lines${r.branches ? `, ${pct(r.branches)}% of branches` : ''} (${r.tool}, ${r.path}, ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')})`,
-    ...r.worst.slice(0, 5).map((f) => `  - ${f.file}: ${f.covered}/${f.total}`),
-  ]);
+  const measured = checkout && ws ? repoCoverage(n.name, checkout, (p) => coverageDir(ws, n.name, p)) : undefined;
+  const covered = !measured ? [] : !measured.reports.length ? [`- No coverage report beside its code: \`laru tests coverage ${n.name}\` runs its tests with coverage, or its own build's report (JaCoCo, lcov, Cobertura) shows here.`] : coverageLines(measured);
   return render(header, [
     ...declared,
     features,

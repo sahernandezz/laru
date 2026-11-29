@@ -52,9 +52,9 @@ export { deriveDeployment, deriveDiagram, derivedList, protocolOf, relationsOf, 
 export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource } from './terraform.ts';
 export { affects, auditLines, auditWorkspace, lastAudit, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
 export { deliveryOf, jenkins, pipelinesOf, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
-export { appCoverage, parseCobertura, parseJacoco, parseLcov, pct, repoCoverage, type AppCoverage, type CoverageReport, type Counted, type RepoCoverage } from './codecoverage.ts';
+export { appCoverage, coverageLines, parseCobertura, parseJacoco, parseLcov, pct, repoCoverage, type AppCoverage, type CoverageReport, type Counted, type RepoCoverage } from './codecoverage.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
-export { parseJunit, parseJestJson, statesOf, withStates, testPlan, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type TestPlan } from './codetests.ts';
+export { parseJunit, parseJestJson, statesOf, withStates, testPlan, coveragePlan, coverageDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type TestPlan } from './codetests.ts';
 export { sheetNote, acceptKey, owedLine, type SheetNote, type OwedItem } from './knowledge/sheet.ts';
 export { migrateWorkspace, type MigrationReport } from './knowledge/migrate.ts';
 export { documentNote, endpointIn, type DocNote, type NoteItem } from './knowledge/lint.ts';

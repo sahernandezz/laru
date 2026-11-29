@@ -148,6 +148,16 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  */
 export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest'; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
 
+/** The JDK a JVM project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters). */
+function javaEnv(project: string): Pick<TestPlan, 'env' | 'note'> {
+  const want = javaOf(project), jdk = want ? jdks().get(want) : undefined;
+  return jdk ? { env: { JAVA_HOME: jdk, PATH: `${join(jdk, 'bin')}${delimiter}${process.env.PATH ?? ''}` }, note: `Java ${want}, el que pide el proyecto: ${jdk}` }
+    : want ? { note: `El proyecto pide Java ${want} y esta máquina no lo tiene: se usa el que haya por defecto` } : {};
+}
+/** Its dependencies, when they are not installed: its lock's own tool; npm ci refuses a lock out of step with package.json, install follows it where it can and --no-save leaves it as it is. */
+const installSteps = (project: string) => (existsSync(join(project, 'node_modules')) ? [] : [existsSync(join(project, 'pnpm-lock.yaml')) ? { cmd: 'pnpm', args: ['install', '--frozen-lockfile'] }
+  : existsSync(join(project, 'yarn.lock')) ? { cmd: 'yarn', args: ['install', '--frozen-lockfile'] } : { cmd: 'npm', args: ['install', '--no-save'] }]);
+
 const major = (v?: string) => { const m = v?.match(/^(?:1\.)?(\d+)/); return m ? Number(m[1]) : undefined; };
 /** The Java a JVM project asks for: Maven's compiler release, java.version or source; Gradle's toolchain or compatibility. */
 export function javaOf(project: string): number | undefined {
@@ -210,10 +220,7 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
     const dir = posix(relative(g.checkout, project)), base = { project, name: `${g.repo}:${dir || '.'}`, files: g.files.map((f) => f.file) };
     if (g.jvm) {
       const tests = g.files.map((f) => { const m = JVM_TEST.exec(f.path)!; return { set: m[1], cls: m[2].replace(/\//g, '.') }; });
-      // the JDK the project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters)
-      const want = javaOf(project), jdk = want ? jdks().get(want) : undefined;
-      const java = jdk ? { env: { JAVA_HOME: jdk, PATH: `${join(jdk, 'bin')}${delimiter}${process.env.PATH ?? ''}` }, note: `Java ${want}, el que pide el proyecto: ${jdk}` }
-        : want ? { note: `El proyecto pide Java ${want} y esta máquina no lo tiene: se usa el que haya por defecto` } : {};
+      const java = javaEnv(project);
       const simple = (cls: string) => cls.split('.').at(-1)!;
       if (existsSync(join(project, 'pom.xml'))) {
         // an integration test (*IT) is failsafe's, in verify; the others surefire's, in test
@@ -230,9 +237,7 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
     const pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')) as { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
     const deps = { ...pkg.dependencies, ...pkg.devDependencies }, rels = g.files.map((f) => posix(relative(project, f.abs)));
     const reports = reportsDir(ws, g.repo, dir), report = join(reports, String(Date.now()));
-    // its lock's own tool; npm ci refuses a lock out of step with package.json, install follows it where it can and --no-save leaves it as it is
-    const install = existsSync(join(project, 'node_modules')) ? [] : [existsSync(join(project, 'pnpm-lock.yaml')) ? { cmd: 'pnpm', args: ['install', '--frozen-lockfile'] }
-      : existsSync(join(project, 'yarn.lock')) ? { cmd: 'yarn', args: ['install', '--frozen-lockfile'] } : { cmd: 'npm', args: ['install', '--no-save'] }];
+    const install = installSteps(project);
     if (deps.vitest) {
       const ng = ngTestOf(project, rels[0]);
       // Angular's own builder runs Vitest itself, from its options: these files, and the junit report first, where Laru reads it
@@ -255,6 +260,66 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
     if (deps.jest) return { ...base, tool: 'jest', steps: [...install, { cmd: 'npx', args: ['jest', '--ci', '--json', `--outputFile=${report}.json`, ...rels] }], reports };
     throw new Error(`${base.name} uses neither Vitest nor Jest: Laru cannot run its tests yet`);
   });
+}
+
+/** Where Laru keeps the lcov of a JavaScript project whose tests it ran with coverage: beside its test reports, out of its code. */
+export const coverageDir = (ws: Pick<Workspace, 'root'>, repo: string, dir: string) => join(stateDir(ws), 'coverage', repo, (dir || '_').replace(/[\\/]/g, '~'));
+// ponytail: one JaCoCo for every Maven project; a Java newer than it knows needs the next one here
+const JACOCO = 'org.jacoco:jacoco-maven-plugin:0.8.13';
+/** Applied to every Gradle project that builds Java: JaCoCo, its report after the tests, in XML where Laru reads it. */
+const GRADLE_JACOCO = [
+  '// Written by Laru to measure the coverage of these tests, and removed when they end.',
+  "allprojects { plugins.withId('java') { apply plugin: 'jacoco'; test { finalizedBy jacocoTestReport }; jacocoTestReport { reports { xml.required = true } } } }",
+  '',
+].join('\n');
+
+/**
+ * How to measure a project's coverage: every test of each of its builds, run by its own tool with coverage on. Maven
+ * with JaCoCo's agent and report (its pom untouched), Gradle with an init script that applies JaCoCo, Vitest with the
+ * coverage provider the project has, Jest with its own. The whole suite, never a few files: a part of it would say less
+ * of the code than its tests cover. A build Laru cannot measure is said, with why.
+ */
+export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; skipped: Array<{ name: string; key: string; why: string }> } {
+  const checkout = ws.checkouts?.[repo];
+  if (!checkout || !existsSync(checkout)) throw new Error(`${repo} is not cloned on this machine`);
+  const builds: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 6) return;
+    const names = readdirSync(dir);
+    // a build inside another of the same tool is one of its modules: the outer one runs it
+    const inside = (b: string[]) => builds.some((x) => dir.startsWith(x + sep) && b.some((f) => existsSync(join(x, f))));
+    if ((names.includes('pom.xml') && !inside(['pom.xml'])) || (names.some((n) => /^(build|settings)\.gradle(\.kts)?$/.test(n)) && !inside(['settings.gradle', 'settings.gradle.kts', 'build.gradle', 'build.gradle.kts'])) || (names.includes('package.json') && !dir.includes(`${sep}node_modules${sep}`))) builds.push(dir);
+    for (const n of names) if (!/^(node_modules|target|build|dist|coverage|\.\w+)$/.test(n) && statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
+  };
+  walk(checkout, 0);
+  const plans: TestPlan[] = [], skipped: Array<{ name: string; key: string; why: string }> = [];
+  for (const project of builds) {
+    const dir = posix(relative(checkout, project)), base = { project, name: `${repo}:${dir || '.'}`, files: [] as string[] };
+    if (existsSync(join(project, 'pom.xml'))) {
+      const wrapper = upward(project, checkout, 'mvnw');
+      // the report runs even when a test fails: what ran is still covered
+      const args = ['-B', `${JACOCO}:prepare-agent`, 'test', `${JACOCO}:report`, '-Dmaven.test.failure.ignore=true'];
+      plans.push({ ...base, ...javaEnv(project), tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] });
+      continue;
+    }
+    if (['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'].some((f) => existsSync(join(project, f)))) {
+      const wrapper = upward(project, checkout, 'gradlew'), script = join(project, '.laru-jacoco.gradle');
+      const args = ['--init-script', script, 'test', '--continue'];
+      plans.push({ ...base, ...javaEnv(project), tool: 'gradle', write: { path: script, text: GRADLE_JACOCO }, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
+      continue;
+    }
+    let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    try { pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')); } catch { continue; }
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies }, out = coverageDir(ws, repo, dir);
+    if (deps.vitest) {
+      const provider = deps['@vitest/coverage-v8'] ? 'v8' : deps['@vitest/coverage-istanbul'] ? 'istanbul' : undefined;
+      if (!provider) { skipped.push({ name: base.name, key: 'vitest-no-coverage', why: 'Vitest measures coverage with @vitest/coverage-v8 (or -istanbul), and the project does not have it: add it to its devDependencies' }); continue; }
+      plans.push({ ...base, tool: 'vitest', reports: out, steps: [...installSteps(project), { cmd: 'npx', args: ['vitest', 'run', '--coverage.enabled=true', `--coverage.provider=${provider}`, '--coverage.reporter=lcov', `--coverage.reportsDirectory=${out}`] }] });
+    } else if (deps.jest) {
+      plans.push({ ...base, tool: 'jest', reports: out, steps: [...installSteps(project), { cmd: 'npx', args: ['jest', '--ci', '--passWithNoTests', '--coverage', '--coverageReporters=lcov', `--coverageDirectory=${out}`] }] });
+    }
+  }
+  return { plans, skipped };
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;

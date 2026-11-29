@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, utimesSync } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { firstErrors, javaOf, jdks, parseJestJson, parseJunit, reportsDir, runPlan, runTests, statesOf, stateDir, testFiles, testLines, testPlan, withStates, type Workspace } from '../src/index.ts';
+import { coverageDir, coveragePlan, firstErrors, javaOf, jdks, parseJestJson, parseJunit, reportsDir, runPlan, runTests, statesOf, stateDir, testFiles, testLines, testPlan, withStates, type Workspace } from '../src/index.ts';
 
 const write = (root: string, files: Record<string, string>) => { for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), c); } };
 /** A workspace with one checkout, `shop`, holding these files. */
@@ -196,4 +196,29 @@ test('only test files Laru read from the code are known: a run of any other runs
   const r = await runTests(ws, ['shop:api/pom.xml']);
   assert.equal(r.ok, false);
   assert.match(r.text, /^Not test files Laru read from the code: shop:api\/pom\.xml/);
+});
+
+test("a project's coverage runs all its tests with coverage, each build with its own tool; one Laru cannot measure says why", () => {
+  const { ws, checkout } = shop({
+    'api/pom.xml': '<project/>', 'api/mvnw': '#!/bin/sh', 'api/returns/pom.xml': '<project/>',
+    'jobs/settings.gradle.kts': '', 'jobs/build.gradle.kts': '', 'jobs/worker/build.gradle.kts': '',
+    'web/package.json': '{"devDependencies":{"vitest":"4","@vitest/coverage-v8":"4"}}', 'web/node_modules/x/package.json': '{"devDependencies":{"jest":"29"}}',
+    'old/package.json': '{"devDependencies":{"jest":"29"}}', 'old/node_modules/.keep': '',
+    'bare/package.json': '{"devDependencies":{"vitest":"4"}}', 'docs/package.json': '{}', 'fresh/package.json': '{"devDependencies":{"jest":"29"}}', 'fresh/yarn.lock': '',
+  });
+  const { plans, skipped } = coveragePlan(ws, 'shop');
+  const by = (name: string) => plans.find((p) => p.name === name)!;
+  assert.deepEqual(plans.map((p) => `${p.name} ${p.tool}`).sort(), ['shop:api maven', 'shop:fresh jest', 'shop:jobs gradle', 'shop:old jest', 'shop:web vitest'], 'a module is run by its parent build; a dependency in node_modules is not a project');
+  assert.deepEqual(by('shop:api').steps, [{ cmd: 'sh', args: [join(checkout, 'api/mvnw'), '-B', 'org.jacoco:jacoco-maven-plugin:0.8.13:prepare-agent', 'test', 'org.jacoco:jacoco-maven-plugin:0.8.13:report', '-Dmaven.test.failure.ignore=true'] }], 'JaCoCo by its coordinates: the pom is not touched');
+  const gradle = by('shop:jobs');
+  assert.deepEqual([gradle.steps[0], gradle.write?.path], [{ cmd: 'gradle', args: ['--init-script', join(checkout, 'jobs/.laru-jacoco.gradle'), 'test', '--continue'] }, join(checkout, 'jobs/.laru-jacoco.gradle')]);
+  assert.match(gradle.write!.text, /apply plugin: 'jacoco'[\s\S]*xml\.required = true/);
+  const out = coverageDir(ws, 'shop', 'web');
+  assert.ok(out.startsWith(stateDir(ws)), 'a JavaScript project\'s lcov goes to Laru\'s state, out of its code');
+  assert.deepEqual(by('shop:web').steps.at(-1), { cmd: 'npx', args: ['vitest', 'run', '--coverage.enabled=true', '--coverage.provider=v8', '--coverage.reporter=lcov', `--coverage.reportsDirectory=${out}`] });
+  assert.deepEqual(by('shop:fresh').steps[0], { cmd: 'yarn', args: ['install', '--frozen-lockfile'] }, 'its dependencies first, with its lock\'s tool, when they are not installed');
+  assert.deepEqual(by('shop:old').steps, [{ cmd: 'npx', args: ['jest', '--ci', '--passWithNoTests', '--coverage', '--coverageReporters=lcov', `--coverageDirectory=${coverageDir(ws, 'shop', 'old')}`] }]);
+  assert.deepEqual(skipped.map((s) => [s.name, s.key]), [['shop:bare', 'vitest-no-coverage']]);
+  assert.match(skipped[0].why, /@vitest\/coverage-v8/);
+  assert.throws(() => coveragePlan(ws, 'nope'), /not cloned/);
 });

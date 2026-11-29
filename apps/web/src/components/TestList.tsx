@@ -16,7 +16,7 @@ export type CaseState = { status: 'passed' | 'failed' | 'skipped'; ms?: number; 
 export type TestState = { report: string; at: number; stale: boolean; cases: Record<string, CaseState> };
 export type LiveTest = { file: string; level: string; count: number; title?: string; cases: Array<{ name: string; line: number; title?: string }>; state?: TestState };
 /** A run of a project's tests Laru started: what it runs, how it ended (`code`, none while it goes), its output's last lines and first errors. */
-export type TestRun = { id: number; name: string; tool: string; files: string[]; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
+export type TestRun = { id: number; name: string; tool: string; files: string[]; coverage?: string; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
 
 export const LEVEL: Record<string, string> = { unit: tr('Unitarias'), integration: tr('De integración'), e2e: tr('De punta a punta') };
 /** What a level of tests is, for whoever reads it: what it starts and what a failure there says. */

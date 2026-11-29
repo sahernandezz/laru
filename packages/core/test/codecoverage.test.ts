@@ -1,10 +1,10 @@
 /** The coverage each project's build leaves beside its code, read per project and for the whole application. */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appCoverage, parseCobertura, parseJacoco, parseLcov, pct } from '../src/index.ts';
+import { appCoverage, coverageDir, coverageLines, parseCobertura, parseJacoco, parseLcov, pct } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -49,4 +49,16 @@ test('a JaCoCo aggregate already holds its modules: they are not counted twice',
   put(root, { 'pom.xml': '', 'target/site/jacoco-aggregate/jacoco.xml': JACOCO, 'returns/pom.xml': '', 'returns/target/site/jacoco/jacoco.xml': JACOCO });
   const r = appCoverage({ checkouts: { shop: root } }).repos[0];
   assert.deepEqual([r.reports.map((x) => x.project), r.lines.total], [[''], 20]);
+});
+
+test('the coverage Laru measured is read beside the build\'s own, the newest winning, and says it was Laru', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-cov-')), shop = join(root, 'shop'), ws = { root: join(root, 'ws'), checkouts: { shop } };
+  put(shop, { 'web/package.json': '{}', 'web/coverage/lcov.info': 'SF:src/a.ts\nLF:10\nLH:1\nend_of_record\n' });
+  utimesSync(join(shop, 'web/coverage/lcov.info'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  put(coverageDir(ws, 'shop', 'web'), { 'lcov.info': `SF:${join(shop, 'web', 'src', 'a.ts')}\nLF:10\nLH:9\nend_of_record\n` });
+  const r = appCoverage(ws).repos[0].reports[0];
+  assert.deepEqual([r.byLaru, pct(r.lines), r.worst[0].file], [true, 90, 'src/a.ts'], 'the newer one, its files from the project');
+  assert.match(coverageLines(appCoverage(ws).repos[0]).join('\n'), /- web: 90% of 10 lines \(lcov, measured by Laru, [\d-]+ [\d:]+\)\n {2}- src\/a\.ts: 9\/10/);
+  utimesSync(join(shop, 'web/coverage/lcov.info'), new Date(), new Date(Date.now() + 60_000));
+  assert.equal(appCoverage(ws).repos[0].reports[0].byLaru, undefined, 'a build\'s report written after it wins');
 });

@@ -2,8 +2,8 @@
  * Projects: git repos by URL and branch, or plain folders. Where each one stands, where it lives on this machine, and
  * the sheet extracted from what the map read (a repo's reference branch, a folder's content now).
  */
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
 import { api, useApi, type AppCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoCoverage, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
@@ -13,7 +13,7 @@ import { ago, ENV_STATE, pct, size } from '../lib/es.ts';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
-import { Ring } from '../components/TestList.tsx';
+import { Ring, type TestRun } from '../components/TestList.tsx';
 
 const ROLE: Record<string, string> = { service: tr('Servicio'), frontend: tr('Front'), library: tr('Librería'), infra: tr('Infraestructura'), docs: tr('Documentación') };
 
@@ -183,18 +183,34 @@ function AddProject({ onClose, onDone }: { onClose: () => void; onDone: () => vo
  * project's own, as a service's is: written from here, read by the agents with the rest.
  */
 const TOOL: Record<string, string> = { jacoco: 'JaCoCo', lcov: 'lcov', cobertura: 'Cobertura' };
+/** Why Laru could not measure a build, by its code. */
+const SKIPPED: Record<string, string> = { 'vitest-no-coverage': tr('Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.') };
 
 /** What its own tests run of its code, by the report each of its builds left: lines and branches, and the least covered files. */
-function CoveragePanel({ cov }: { cov?: RepoCoverage }) {
+function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string; reload: () => void }) {
+  const runs = useApi<TestRun[]>('/api/tests/runs');
+  const mine = (runs.data ?? []).filter((r) => r.coverage === repo), going = mine.filter((r) => r.code === undefined);
+  // the last measurement of each build, when it did not end well: what it said
+  const failed = [...new Map(mine.filter((r) => r.code !== undefined).map((r) => [r.name, r])).values()].filter((r) => r.code !== 0 && !going.some((g) => g.name === r.name));
+  const [skipped, setSkipped] = useState<Array<{ name: string; key: string; why: string }>>([]);
+  // while it measures, ask how it goes; when a measurement ends, read the reports again
+  const busy = going.length > 0;
+  useEffect(() => { if (!busy) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [busy, runs.reload]);
+  const ended = mine.length - going.length, seen = useRef(ended);
+  useEffect(() => { if (ended > seen.current) reload(); seen.current = ended; }, [ended, reload]);
+  const measure = () => api<{ skipped: Array<{ name: string; key: string; why: string }> }>('/api/coverage/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); runs.reload(); });
   return (
     <section className="panel" aria-labelledby="cov-h">
-      <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build: JaCoCo (Maven, Gradle), lcov (Vitest, Jest) o Cobertura (coverage.py). Laru lo lee; no corre las pruebas para sacarlo.')}</p>
+      <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Gauge} disabled={busy} run={measure}>{tr('Medir la cobertura')}</ActionButton></div></header>
+      <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build: JaCoCo (Maven, Gradle), lcov (Vitest, Jest) o Cobertura (coverage.py). «Medir la cobertura» corre todas sus pruebas con cobertura, con su propia herramienta.')}</p>
+      {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Midiendo {name} con {tool}…', { name: r.name, tool: r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
+      {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {SKIPPED[s.key] ?? s.why}</div></div>)}
+      {failed.map((r) => <div key={r.id} className="notice warn"><CircleX /><div><b>{tr('La medición de {name} terminó con {code}', { name: r.name, code: r.code ?? '' })}</b><pre className="trun-tail">{(r.errors.length ? r.errors : r.tail.slice(-14)).join('\n')}</pre></div></div>)}
       {!cov ? <div className="body"><Skeleton lines={3} /></div>
-        : !cov.reports.length ? <div className="empty">{tr('Ningún build de este proyecto ha dejado un informe de cobertura. Corre sus pruebas con cobertura (con el plugin de JaCoCo, o')}{' '}<code>vitest run --coverage</code>{tr(') y aparece aquí.')}</div>
+        : !cov.reports.length ? <div className="empty">{tr('Ningún build de este proyecto ha dejado un informe de cobertura. «Medir la cobertura» corre sus pruebas con ella, o la de su propio build aparece aquí.')}</div>
         : cov.reports.map((r) => (
           <section key={r.path} className="link-group" aria-label={r.project || '.'}>
-            <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{TOOL[r.tool]} · {ago(new Date(r.at).toISOString())}</span></h4>
+            <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{TOOL[r.tool]} · {r.byLaru ? tr('medida por Laru') : r.path} · {ago(new Date(r.at).toISOString())}</span></h4>
             <div className="facts"><div><b className="num">{pct(r.lines)} %</b><span>{tr('de {n} líneas', { n: r.lines.total })}</span></div>{r.branches && <div><b className="num">{pct(r.branches)} %</b><span>{tr('de {n} ramas', { n: r.branches.total })}</span></div>}<div><b className="num">{r.files}</b><span>{tr('ficheros')}</span></div></div>
             {r.worst.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Los ficheros menos cubiertos')}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
               <tbody>{r.worst.map((f) => <tr key={f.file}><td className="mono">{f.file}</td><td className="num">{f.covered} / {f.total} · {pct(f)} %</td></tr>)}</tbody></table></div>}
@@ -209,7 +225,7 @@ const REPO_TABS = ['doc', 'features', 'coverage', 'code'];
 
 function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed; k?: KnowledgeData; repo: RepoStatus; snapshots: DiskReport['snapshots']; refresh: ReactNode; tab?: string }) {
   const tree = useApi<{ dirs: string[]; commit: string }>(`/api/repo-tree?repo=${encodeURIComponent(repo.name)}`);
-  const cov = useApi<AppCoverage>(`/api/coverage?repo=${encodeURIComponent(repo.name)}`).data?.repos[0];
+  const covApi = useApi<AppCoverage>(`/api/coverage?repo=${encodeURIComponent(repo.name)}`), cov = covApi.data?.repos[0];
   const tab = REPO_TABS.includes(asked ?? '') ? asked! : 'doc';
   const setTab = (t: string) => { location.hash = t === 'doc' ? href('repos', repo.name) : href('repos', repo.name, 't', t); };
   const node = g.nodes.get(`repo:${repo.name}`);
@@ -280,7 +296,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
           ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
-      {tab === 'coverage' && <CoveragePanel cov={cov} />}
+      {tab === 'coverage' && <CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} />}
       {tab === 'code' && (
         <section className="panel">
           <div className="grid cols-2" style={{ gap: 0 }}>

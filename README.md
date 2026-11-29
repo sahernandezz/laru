@@ -241,7 +241,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
   - El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
   - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
   - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
-- **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov o Cobertura), con sus ficheros menos cubiertos. El resumen del aplicativo da la cobertura de todos los proyectos juntos.
+- **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov o Cobertura), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura, con su propia herramienta y sin tocar su build. El resumen del aplicativo da la cobertura de todos los proyectos juntos.
 - **Vulnerabilidades de las librerías:**
   - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.
   - En npm entran también las dependencias de las dependencias, según su lockfile.

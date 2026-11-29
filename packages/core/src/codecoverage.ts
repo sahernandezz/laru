@@ -5,6 +5,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { coverageDir } from './codetests.ts';
 import type { Workspace } from './workspace.ts';
 
 export interface Counted { covered: number; total: number }
@@ -12,8 +13,10 @@ export interface CoverageReport {
   /** the folder of its build, from the root of the checkout ('' for the root) */
   project: string;
   tool: 'jacoco' | 'lcov' | 'cobertura';
-  /** the report, from the root of the checkout */
+  /** the report, from the root of the checkout; where Laru keeps it when Laru measured it */
   path: string;
+  /** Laru ran the tests that wrote it (`laru tests coverage`) */
+  byLaru?: boolean;
   /** when it was written (ms) */
   at: number;
   lines: Counted;
@@ -81,8 +84,8 @@ export function parseCobertura(xml: string): Array<{ file: string; lines: Counte
 
 const PARSE = { jacoco: parseJacoco, lcov: parseLcov, cobertura: parseCobertura };
 
-/** The coverage reports of one checkout: one per build that has one, its own tool's. */
-export function repoCoverage(repo: string, root: string): RepoCoverage {
+/** The coverage reports of one checkout: one per build that has one, the newest of its tool's and the one Laru measured. */
+export function repoCoverage(repo: string, root: string, laru?: (project: string) => string): RepoCoverage {
   const builds: string[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 6) return;
@@ -93,17 +96,18 @@ export function repoCoverage(repo: string, root: string): RepoCoverage {
   try { if (existsSync(root)) walk(root, 0); } catch { /* an unreadable folder has no report */ }
   const reports: CoverageReport[] = [];
   for (const dir of builds) {
-    const found = REPORTS.map(([p, tool]) => ({ abs: join(dir, p), tool })).find((r) => existsSync(r.abs));
+    const rel = (f: string) => relative(root, f).split('\\').join('/');
+    const found = [...REPORTS.map(([p, tool]) => ({ abs: join(dir, p), tool, byLaru: false })), ...(laru ? [{ abs: join(laru(rel(dir)), 'lcov.info'), tool: 'lcov' as const, byLaru: true }] : [])]
+      .filter((r) => existsSync(r.abs)).sort((a, b) => statSync(b.abs).mtimeMs - statSync(a.abs).mtimeMs)[0];
     if (!found) continue;
     let files: ReturnType<typeof parseLcov>;
     try { files = PARSE[found.tool](readFileSync(found.abs, 'utf8')); } catch { continue; }
     if (!files.length) continue;
-    const rel = (f: string) => relative(root, f).split('\\').join('/');
     reports.push({
-      project: rel(dir), tool: found.tool, path: rel(found.abs), at: statSync(found.abs).mtimeMs,
+      project: rel(dir), tool: found.tool, path: found.byLaru ? found.abs : rel(found.abs), ...(found.byLaru ? { byLaru: true } : {}), at: statSync(found.abs).mtimeMs,
       lines: sum(files.map((f) => f.lines)), ...(some(sum(files.map((f) => f.branches))) ? { branches: sum(files.map((f) => f.branches)) } : {}),
       worst: files.filter((f) => f.lines.total).sort((a, b) => a.lines.covered / a.lines.total - b.lines.covered / b.lines.total || b.lines.total - a.lines.total).slice(0, WORST)
-        .map((f) => ({ file: f.file.startsWith(root) ? rel(f.file) : f.file, ...f.lines })),
+        .map((f) => ({ file: f.file.startsWith(dir) ? relative(dir, f.file).split('\\').join('/') : f.file, ...f.lines })),
       files: files.length,
     });
   }
@@ -115,10 +119,16 @@ export function repoCoverage(repo: string, root: string): RepoCoverage {
 }
 
 /** Every project of the workspace with its coverage, and the application's as a whole (lines of every report). */
-export function appCoverage(ws: Pick<Workspace, 'checkouts'>, only?: string): AppCoverage {
-  const repos = Object.entries(ws.checkouts ?? {}).filter(([r, dir]) => dir && (!only || r === only)).map(([r, dir]) => repoCoverage(r, dir));
+export function appCoverage(ws: Pick<Workspace, 'checkouts'> & Partial<Pick<Workspace, 'root'>>, only?: string): AppCoverage {
+  const repos = Object.entries(ws.checkouts ?? {}).filter(([r, dir]) => dir && (!only || r === only)).map(([r, dir]) => repoCoverage(r, dir, ws.root ? (p) => coverageDir({ root: ws.root! }, r, p) : undefined));
   const branches = some(sum(repos.flatMap((r) => (r.branches ? [r.branches] : []))));
   return { repos, lines: sum(repos.map((r) => r.lines)), ...(branches ? { branches } : {}) };
 }
+
+/** A project's coverage in lines, for the CLI and the agent: one per report, its least covered files under it. */
+export const coverageLines = (r: RepoCoverage, worst = 5) => r.reports.flatMap((x) => [
+  `- ${x.project || '.'}: ${pct(x.lines)}% of ${x.lines.total} lines${x.branches ? `, ${pct(x.branches)}% of branches` : ''} (${x.tool}, ${x.byLaru ? 'measured by Laru' : x.path}, ${new Date(x.at).toISOString().slice(0, 16).replace('T', ' ')})`,
+  ...x.worst.slice(0, worst).map((f) => `  - ${f.file}: ${f.covered}/${f.total}`),
+]);
 
 export const pct = (c?: Counted) => (c?.total ? Math.round((c.covered / c.total) * 1000) / 10 : undefined);
