@@ -1,7 +1,7 @@
 /** `laru spec`, `laru pr` and `laru dora`, against a fake gh and jira first on PATH: the real ones are never called. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeFixture } from '@laru/core/test/fixture';
@@ -87,7 +87,9 @@ test('a Spec\'s ticket and pull request from the CLI and the service, gh or jira
   assert.deepEqual((await forOf(['nothing']))[0], 1);
   const checkout = ws.checkouts.billing;
   assert.deepEqual((await forOf([], checkout)).slice(0, 2), [1, 'no Spec for the branch main of billing: a Spec names its ticket in its meta ticket and its pull request in its meta pr; a branch names its ticket\'s key, its issue\'s number or the Spec\'s slug']);
-  execFileSync('git', ['checkout', '-q', '-b', '12-partial-returns'], { cwd: checkout });
+  execFileSync('git', ['checkout', '-q', '-b', '12-rounding'], { cwd: checkout });
+  assert.equal((await forOf([], checkout))[0], 1, 'issue 12 of acme/billing, not of a project whose remote is not it');
+  writeFileSync(join(root, 'laru.yaml'), readFileSync(join(root, 'laru.yaml'), 'utf8').replace(fx.billingUrl, 'git@github.com:acme/billing.git'));
   assert.deepEqual(await forOf([], checkout), [0, 'sp:partial-returns  Partial returns']);
   const byBranch = capture();
   assert.equal(await run(['pr', 'body', '-C', root], byBranch.io, checkout), 0);

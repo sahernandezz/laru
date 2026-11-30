@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addRepo, branchSpec, closeIssue, context, githubOf, initWorkspace, issueState, knowledgeWrite, linkOnly, loadGraph, loadKnowledge, openPr, prBody, prState, refreshMap, remoteOf, specFor, specPath, specRepo, specTicket, stateDir, ticketOf, trackerOf, type Cli } from '../src/index.ts';
+import { addRepo, branchSpec, cli, closeIssue, context, githubOf, initWorkspace, issueState, knowledgeWrite, linkOnly, loadGraph, loadKnowledge, openPr, prBody, prState, refreshMap, remoteOf, specFor, specForPr, specPath, specRepo, specTicket, stateDir, ticketOf, trackerOf, type Cli } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 const GITHUB = { forge: 'github', host: 'github.com', path: 'acme/shop' } as const;
@@ -43,7 +43,34 @@ test('#n is an issue of the Spec\'s own project, on GitHub or GitLab; one that c
   assert.equal(specTicket(one, { byId: new Map() } as never, sp)?.url, 'https://github.com/acme/portal/issues/12', 'the only remote');
 });
 
-test('a ticket is read with gh or glab, a Jira key with jira only once its CLI is set up; Linear and any other link only', (t) => {
+test('a branch\'s issue number is one of its own project; an address no Spec names is no branch; a pull request nobody recorded, by its description\'s Spec line or its branch', async () => {
+  const ws = { repos: [{ name: 'billing', source: 'git', url: 'git@github.com:acme/billing.git' }, { name: 'portal', source: 'git', url: 'git@github.com:acme/portal.git' }], checkouts: {} } as never;
+  const mod = (id: string, anchor: string) => ({ id, type: 'module', anchors: [anchor], fields: {} });
+  const spec = (id: string, parent: string, meta: object) => ({ id, type: 'specification', parent, meta, fields: {} });
+  const pieces = [mod('mod:pay', 'billing:api/**'), mod('mod:web', 'portal:web/**'), spec('sp:partial-returns', 'mod:pay', { ticket: 'acme/billing#12', pr: 'https://github.com/acme/billing/pull/5' }), spec('sp:login-page', 'mod:web', { ticket: '#12' })];
+  const k = { pieces, byId: new Map(pieces.map((p) => [p.id, p])) } as never;
+  const forRef = (ref: string, repo?: string) => specFor(ws, k, ref, repo)?.id;
+  assert.deepEqual(
+    [['12-fix-rounding', 'billing'], ['12-fix-rounding', 'portal'], ['12-fix-rounding'], ['#12', 'billing'], ['#12', 'portal'], ['https://github.com/acme/portal/issues/12'], ['https://github.com/acme/portal/pull/12'], ['https://github.com/other/thing/issues/12'], ['https://gitlab.com/x/y/-/merge_requests/12']].map(([ref, repo]) => forRef(ref, repo)),
+    ['sp:partial-returns', 'sp:login-page', undefined, 'sp:partial-returns', 'sp:login-page', 'sp:login-page', undefined, undefined, undefined],
+    'issue 12 of billing is not portal\'s; an address no Spec names, never a branch',
+  );
+  assert.throws(() => forRef('12-x', 'nope'), /^Error: no repo "nope" in laru\.yaml$/);
+
+  const calls: string[][] = [];
+  const answer = (j: object): Cli => async (cli, args) => { calls.push([cli, ...args]); return JSON.stringify(j); };
+  assert.equal((await specForPr(ws, k, 'https://github.com/acme/portal/pull/40', answer({ body: 'Log in.\n\nSpec: sp:login-page\n\n## Goal', headRefName: 'x' })))?.id, 'sp:login-page');
+  assert.deepEqual(calls.pop(), ['gh', 'pr', 'view', 'https://github.com/acme/portal/pull/40', '--json', 'body,headRefName']);
+  assert.equal((await specForPr(ws, k, 'https://github.com/acme/billing/pull/41', answer({ body: 'By hand.', headRefName: '12-fix-rounding' })))?.id, 'sp:partial-returns', 'else its branch, in its own project');
+  assert.equal(await specForPr(ws, k, 'https://github.com/other/thing/pull/42', answer({ body: 'Spec: sp:nope', headRefName: '12-fix-rounding' })), undefined, 'a project the workspace has not: no branch of its');
+  assert.equal((await specForPr(ws, k, 'https://gitlab.com/acme/billing/-/merge_requests/3', answer({ description: 'Spec: sp:partial-returns', source_branch: 'x' })))?.id, 'sp:partial-returns');
+  assert.deepEqual(calls.pop(), ['glab', 'mr', 'view', '3', '-R', 'https://gitlab.com/acme/billing', '-F', 'json']);
+  calls.length = 0;
+  assert.equal(await specForPr(ws, k, 'https://github.com/acme/portal/issues/12', answer({})), undefined);
+  assert.equal(calls.length, 0, 'an issue is no pull request: nothing is asked');
+});
+
+test('a ticket is read with gh or glab, a Jira key with jira only once its CLI is set up; Linear and any other link only', async (t) => {
   const conf = process.env.JIRA_CONFIG_FILE, path = process.env.PATH, fx = makeFixture();
   t.after(() => { process.env.PATH = path; if (conf === undefined) delete process.env.JIRA_CONFIG_FILE; else process.env.JIRA_CONFIG_FILE = conf; });
   process.env.JIRA_CONFIG_FILE = join(fx.tmp, 'jira.yml');
@@ -53,6 +80,7 @@ test('a ticket is read with gh or glab, a Jira key with jira only once its CLI i
   chmodSync(join(fx.tmp, 'bin', 'jira'), 0o755);
   process.env.PATH = `${join(fx.tmp, 'bin')}:${path}`;
   assert.equal(trackerOf(ticketOf('SHOP-9')), undefined, 'installed but not set up: still a link');
+  await assert.rejects(cli('jira', ['issue', 'view', 'SHOP-9', '--raw']), /^Error: the command jira issue view failed: /, 'a CLI that fails says which, in words the web says in Spanish');
   writeFileSync(process.env.JIRA_CONFIG_FILE, 'server: https://acme.atlassian.net\n');
   assert.deepEqual([ticketOf('SHOP-9'), ticketOf('https://acme.atlassian.net/browse/SHOP-9'), ticketOf('https://linear.app/a/issue/SHO-4/x')].map(trackerOf), ['jira', 'jira', undefined], 'a Linear key is never Jira\'s');
 });
@@ -165,7 +193,8 @@ test('a Spec\'s ticket is read and closed with gh, glab or jira only once it is 
   assert.equal((await closeIssue(ws, k(), total(), { yes: true, run: fake, status: 'Hecho' })).closed, true);
   assert.deepEqual(calls.pop()?.args.slice(0, 5), ['issue', 'move', 'SHOP-9', 'Hecho', '--comment']);
 
-  // from a ticket, a pull request or a branch, its Spec
+  // from a ticket, a pull request or a branch, its Spec; a branch's issue number is one of its project's GitHub remote
+  ws.repos.find((r) => r.name === 'billing')!.url = 'git@github.com:acme/billing.git';
   const forRef = (ref: string) => specFor(ws, k(), ref)?.id;
   assert.deepEqual(
     ['acme/billing#12', 'https://github.com/acme/billing/issues/12', 'https://github.com/acme/billing/pull/5/', 'shop-9', 'https://acme.atlassian.net/browse/SHOP-9', 'feature/SHOP-9-total', '12-devolver-una-linea', 'feature/devolucion-parcial-v2', 'sp-devolucion-total', 'main', 'feature/SHOP-91'].map(forRef),

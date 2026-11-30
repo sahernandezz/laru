@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  infraCost, addRepo, appCoverage, diffCoverage, pct, planMutation, recordMutation, repoMutation, mutationLines, releaseNotes, releaseNotesMd, changeText, contractChanges, branchSpec, closeIssue, dora, doraLines, issueState, openPr, prBody, prState, specFor, specTicket, trackerOf, type Knowledge, type Loaded, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  infraCost, addRepo, appCoverage, diffCoverage, pct, planMutation, recordMutation, repoMutation, mutationLines, releaseNotes, releaseNotesMd, changeText, contractChanges, branchSpec, closeIssue, dora, doraLines, issueState, openPr, prBody, prState, specFor, specForPr, specTicket, trackerOf, type Knowledge, type Loaded, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests, ciStatus, ciLocalPlan,
   traceability, traceLine, traceSummary,
@@ -317,7 +317,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         // with no Spec named: the one of the branch the project's checkout is on
         const at = (cmd === 'pr' || args[0] === 'for') && !args[1] ? await branchSpec(w, k, { repo, cwd }) : undefined;
         if (args[0] === 'for') {
-          const sp = at ? at.spec : specFor(w, k, args[1]);
+          const sp = at ? at.spec : specFor(w, k, args[1], repo) ?? await specForPr(w, k, args[1]);
           if (!sp) { io.err(`no Spec for ${at ? `the branch ${at.branch} of ${at.repo}` : args[1]}: a Spec names its ticket in its meta ticket and its pull request in its meta pr; a branch names its ticket's key, its issue's number or the Spec's slug`); return 1; }
           io.log(`${sp.id}  ${sp.title}`);
           return 0;

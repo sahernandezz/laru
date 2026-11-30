@@ -147,6 +147,7 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} is a mock in {1}, not a service of its own': '{0} es un simulado en {1}, no un servicio propio',
   '{0} is not an issue of GitHub, GitLab or Jira: Laru only links it': '{0} no es un issue de GitHub, GitLab ni Jira: Laru solo lo enlaza',
   '{0} is not installed: {1}': '{0} no está instalado: {1}',
+  'the command {0} failed: {1}': 'falló el comando {0}: {1}',
   '{0} is on no branch: its checkout is at a detached commit': '{0} no está en ninguna rama: su checkout está en un commit suelto',
   '{0} is read and moved with your jira CLI (https://github.com/ankitpokhrel/jira-cli), installed and set up with `jira init`: until then Laru only links it': '{0} se lee y se mueve con tu CLI de Jira (https://github.com/ankitpokhrel/jira-cli), instalada y configurada con `jira init`: hasta entonces Laru solo lo enlaza',
   '{0} names no pull request yet: `laru pr open {1} --yes` writes it in its meta pr': '{0} aún no nombra ningún pull request: `laru pr open {1} --yes` lo escribe en su meta pr',

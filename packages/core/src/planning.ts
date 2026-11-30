@@ -112,7 +112,7 @@ export const cli: Cli = async (name, args, cwd) => {
   try { return (await exec(onPath(name) ?? name, args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_PROMPT: '1', NO_COLOR: '1' } })).stdout; }
   catch (e) {
     const x = e as NodeJS.ErrnoException & { stderr?: string };
-    throw new Error(x.code === 'ENOENT' ? `${name} is not installed: ${INSTALL[name]}` : `${name} ${args.slice(0, 2).join(' ')} failed: ${String(x.stderr ?? '').trim() || x.message}`);
+    throw new Error(x.code === 'ENOENT' ? `${name} is not installed: ${INSTALL[name]}` : `the command ${[name, ...args.slice(0, 2)].join(' ')} failed: ${String(x.stderr ?? '').trim() || x.message}`);
   }
 };
 
@@ -236,7 +236,7 @@ export async function prBody(ws: Workspace, k: Knowledge, g: Graph | null, p: Lo
   const out = [
     p.summary,
     ...(ticket ? ['', `Ticket: ${ticket.url ? `[${ticket.ref}](${ticket.url})` : ticket.ref}`] : []),
-    // the line `specFor` and a reader follow back to the Spec
+    // the line a reader and `specForPr` follow back to the Spec
     '', `Spec: ${p.id}`,
     '', `## ${L('Goal', 'Objetivo')}`, '', String(p.fields.goal ?? '').trim(),
     '', `## ${L('Changes', 'Cambios')}`, '', ...((p.fields.changes ?? []) as Row[]).map((c) => `- \`${c.piece}\`: ${c.change ?? ''}`),
@@ -276,11 +276,17 @@ export async function openPr(ws: Workspace, k: Knowledge, g: Graph | null, p: Lo
   return { ...b, repo, forge, url, recorded: w.ok };
 }
 
+/** How gh (asked for `fields`) or glab view a pull request's or a merge request's address. */
+function prView(url: string, fields: string): { cli: Tracker; args: string[] } | undefined {
+  if (/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(url)) return { cli: 'gh', args: ['pr', 'view', url, '--json', fields] };
+  const m = /^(https?:\/\/[^/]+\/.+?)\/-\/merge_requests\/(\d+)/.exec(url);
+  return m ? { cli: 'glab', args: ['mr', 'view', m[2], '-R', m[1], '-F', 'json'] } : undefined;
+}
+
 /** A pull request's or a merge request's address, and the CLI that reads it. */
 export function prOf(p: Loaded): { url: string; cli?: Tracker } | undefined {
-  const url = typeof p.meta?.pr === 'string' ? p.meta.pr.trim() : '';
-  if (!url) return undefined;
-  return { url, ...(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(url) ? { cli: 'gh' as const } : /\/-\/merge_requests\/\d+/.test(url) ? { cli: 'glab' as const } : {}) };
+  const url = typeof p.meta?.pr === 'string' ? p.meta.pr.trim() : '', via = prView(url, '')?.cli;
+  return url ? { url, ...(via ? { cli: via } : {}) } : undefined;
 }
 
 export interface PrState { url: string; title: string; state: 'OPEN' | 'CLOSED' | 'MERGED'; review?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'; mergedAt?: string; draft?: boolean }
@@ -293,14 +299,14 @@ const GL_REVIEW: Record<string, PrState['review']> = { not_approved: 'REVIEW_REQ
 export async function prState(ws: Workspace, k: Knowledge, p: Loaded, run: Cli = cli): Promise<PrState> {
   const pr = prOf(p);
   if (!pr) throw new Error(`${p.id} names no pull request yet: \`laru pr open ${p.id} --yes\` writes it in its meta pr`);
-  if (!pr.cli) throw new Error(`${pr.url} is not a pull request of GitHub or a merge request of GitLab: Laru only links it`);
-  if (pr.cli === 'gh') {
-    const j = JSON.parse(await run('gh', ['pr', 'view', pr.url, '--json', 'state,reviewDecision,mergedAt,url,title'])) as { state?: string; reviewDecision?: string; mergedAt?: string; url?: string; title?: string };
+  const view = prView(pr.url, 'state,reviewDecision,mergedAt,url,title');
+  if (!view) throw new Error(`${pr.url} is not a pull request of GitHub or a merge request of GitLab: Laru only links it`);
+  if (view.cli === 'gh') {
+    const j = JSON.parse(await run('gh', view.args)) as { state?: string; reviewDecision?: string; mergedAt?: string; url?: string; title?: string };
     const review = (['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'] as const).find((r) => r === j.reviewDecision);
     return { url: j.url || pr.url, title: String(j.title ?? ''), state: j.state === 'MERGED' ? 'MERGED' : j.state === 'CLOSED' ? 'CLOSED' : 'OPEN', ...(review ? { review } : {}), ...(j.mergedAt ? { mergedAt: j.mergedAt } : {}) };
   }
-  const m = /^(https?:\/\/[^/]+\/.+?)\/-\/merge_requests\/(\d+)/.exec(pr.url)!;
-  const j = JSON.parse(await run('glab', ['mr', 'view', m[2], '-R', m[1], '-F', 'json'], checkoutOf(ws, k, p))) as { state?: string; title?: string; web_url?: string; merged_at?: string; detailed_merge_status?: string; draft?: boolean };
+  const j = JSON.parse(await run('glab', view.args, checkoutOf(ws, k, p))) as { state?: string; title?: string; web_url?: string; merged_at?: string; detailed_merge_status?: string; draft?: boolean };
   const review = GL_REVIEW[j.detailed_merge_status ?? ''];
   return { url: j.web_url || pr.url, title: String(j.title ?? ''), state: j.state === 'merged' ? 'MERGED' : j.state === 'opened' ? 'OPEN' : 'CLOSED', ...(review ? { review } : {}), ...(j.merged_at ? { mergedAt: j.merged_at } : {}), ...(j.draft ? { draft: true } : {}) };
 }
@@ -309,24 +315,50 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * The Spec a ticket (its key, its address, `#12`), a pull request's address or a branch is about: the one whose meta
- * names it; else, for a branch, the one whose ticket's key is in it or whose issue's number starts its last part
+ * names it; else, for a branch (never an address or an issue), the one whose ticket's key is in it, or whose issue of
+ * the branch's project (`repo`, else the workspace's only remote) has the number that starts its last part
  * (`12-partial-returns`, as gh and GitLab name them), else the one whose slug is in it (the longest). Several alike: it
  * says which.
  */
-export function specFor(ws: Workspace, k: Knowledge, ref: string): Loaded | undefined {
+export function specFor(ws: Workspace, k: Knowledge, ref: string, repo?: string): Loaded | undefined {
   const r = ref.trim(), specs = k.pieces.filter((p) => p.type === 'specification');
   if (!r) return undefined;
+  if (repo && !ws.repos.some((x) => x.name === repo)) throw new WorkspaceError(`no repo "${repo}" in laru.yaml`);
   const one = (xs: Loaded[]) => { if (xs.length > 1) throw new WorkspaceError(`${r} names several Specs: ${xs.map((x) => x.id).join(', ')}; give the one you mean`); return xs[0]; };
-  const norm = (s?: string) => (s ?? '').trim().replace(/\/+$/, '').toLowerCase(), asked = ticketOf(r, onlyRemote(ws));
+  const remote = repo ? projectRemote(ws, repo) : onlyRemote(ws);
+  const norm = (s?: string) => (s ?? '').trim().replace(/\/+$/, '').toLowerCase(), asked = ticketOf(r, remote);
   const tickets = new Map(specs.map((p) => [p.id, specTicket(ws, k, p)]));
-  const named = specs.filter((p) => { const t = tickets.get(p.id); return norm(prOf(p)?.url) === norm(r) || (!!t && [t.ref, t.url, t.key].some((x) => !!x && [norm(r), norm(asked.url)].includes(norm(x)))); });
+  // an issue by its address, as `#12` of one project is not another's; else as said, or its key
+  const said = (asked.number !== undefined ? [asked.url] : [r, asked.url, asked.key]).map(norm).filter(Boolean);
+  const named = specs.filter((p) => { const t = tickets.get(p.id); return norm(prOf(p)?.url) === norm(r) || (!!t && [t.ref, t.url, t.key].some((x) => !!x && said.includes(norm(x)))); });
   if (named.length) return one(named);
+  // an address or an issue no Spec names is no branch
+  if (asked.kind !== 'key') return undefined;
   const branch = r.toLowerCase(), last = branch.split('/').at(-1)!;
   const inBranch = (s: string) => new RegExp(`(^|[^a-z0-9])${escapeRe(s.toLowerCase())}($|[^a-z0-9])`).test(branch);
-  const byTicket = specs.filter((p) => { const t = tickets.get(p.id); return !!t && ((!!t.key && inBranch(t.key)) || (t.number !== undefined && new RegExp(`^${t.number}($|[-_])`).test(last))); });
+  // `12-…` is issue 12 of the branch's own project, never another's
+  const ours = (t: Ticket) => !!remote && t.kind === remote.forge && t.repo?.toLowerCase() === remote.path && (t.host ?? 'github.com').toLowerCase() === remote.host;
+  const byTicket = specs.filter((p) => { const t = tickets.get(p.id); return !!t && ((!!t.key && inBranch(t.key)) || (t.number !== undefined && ours(t) && new RegExp(`^${t.number}($|[-_])`).test(last))); });
   if (byTicket.length) return one(byTicket);
   const bySlug = specs.filter((p) => inBranch(p.id.slice(p.id.indexOf(':') + 1))), longest = Math.max(0, ...bySlug.map((p) => p.id.length));
   return bySlug.length ? one(bySlug.filter((p) => p.id.length === longest)) : undefined;
+}
+
+/**
+ * The Spec of a pull request's or a merge request's address no Spec's meta names: the one the `Spec: sp:x` line of its
+ * description names, else its branch's in the project it is of; read with the person's gh or glab, on this ask only.
+ * Any other address: none.
+ */
+export async function specForPr(ws: Workspace, k: Knowledge, url: string, run: Cli = cli): Promise<Loaded | undefined> {
+  const view = prView(url.trim(), 'body,headRefName');
+  if (!view) return undefined;
+  const at = url.trim().toLowerCase().replace(/^https?:\/\//, ''), repo = ws.repos.find((r) => { const x = projectRemote(ws, r.name); return !!x && at.startsWith(`${x.host}/${x.path}/`); })?.name;
+  const dir = ws.checkouts?.[repo ?? ''];
+  const j = JSON.parse(await run(view.cli, view.args, dir && existsSync(dir) ? dir : undefined)) as { body?: string; description?: string; headRefName?: string; source_branch?: string };
+  const named = k.byId.get(/^Spec: (sp:\S+)\s*$/m.exec(j.body ?? j.description ?? '')?.[1] ?? '');
+  if (named?.type === 'specification') return named;
+  const branch = j.headRefName ?? j.source_branch;
+  return branch && repo ? specFor(ws, k, branch, repo) : undefined;
 }
 
 /**
@@ -344,6 +376,6 @@ export async function branchSpec(ws: Workspace, k: Knowledge, o: { repo?: string
   if (r.source !== 'git') throw new WorkspaceError(`${repo} is a folder project: it has no branch`);
   const branch = await tryGit(gitOf(ws, repo).cwd, ['branch', '--show-current']);
   if (!branch) throw new Error(`${repo} is on no branch: its checkout is at a detached commit`);
-  const spec = specFor(ws, k, branch);
+  const spec = specFor(ws, k, branch, repo);
   return { repo, branch, ...(spec ? { spec } : {}) };
 }
