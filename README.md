@@ -255,7 +255,7 @@ Lo que importa llega como aviso: un run que falló, Docker que dejó de responde
 Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde no coinciden:
 - **Infraestructura:**
   - El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
-  - También de sus manifiestos de Kubernetes y sus charts de Helm: un marco por namespace, con sus workloads y los Ingress delante. Un almacén del mapa que el Terraform despliega como gestionado (RDS, ElastiCache, SQS, S3…) lo dice en su ficha.
+  - También de sus manifiestos de Kubernetes y sus charts de Helm: un marco por namespace, con sus workloads y los Ingress delante. El Terraform es parte del mapa: un almacén o un tema dice qué servicio gestionado es (RDS, ElastiCache, S3, SQS, Pub/Sub, Service Bus…), lo que declara y ningún código usa todavía aparece como pieza propia con su fichero y su línea, y cada servicio dice dónde corre (Lambda, ECS, Cloud Run, App Service o Kubernetes) con su memoria, su CPU y sus réplicas.
   - Su coste al mes por recurso, cuando lo pides y con tu infracost (`laru infra cost`): infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código.
   - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
   - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.

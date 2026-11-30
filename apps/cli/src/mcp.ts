@@ -640,7 +640,8 @@ const FOR_STORE: Array<[RegExp, string]> = [[/^mongo_/, 'document'], [/^redis_/,
  * without the JSON Schema dialect and the task-support note the SDK adds to every one, which no model reads.
  */
 function offerFor(tools: Map<string, ReturnType<McpServer['registerTool']>>, g: ReturnType<typeof loadGraph> | null) {
-  const kinds = g ? new Set(g.map.nodes.filter((n) => n.type === 'datastore').map((n) => n.kind)) : null;
+  // a store only the Terraform declares runs in no env: its tools would have nothing to reach
+  const kinds = g ? new Set(g.map.nodes.filter((n) => n.type === 'datastore' && n.attrs?.source !== 'terraform').map((n) => n.kind)) : null;
   for (const [name, t] of tools) {
     const k = FOR_STORE.find(([re]) => re.test(name))?.[1];
     const want = !k || !kinds?.size || kinds.has(k);

@@ -25,7 +25,7 @@ export function scaffoldPieces(ws: Workspace, k: Knowledge, g: Graph | null, env
     const components: Row[] = nodes.map((n) => ({
       component: n.name,
       role: k.byId.get(n.id)?.summary ?? (n.type === 'service' ? (es ? `Servicio ${TECH[String(n.attrs?.tech)] ?? ''}`.trim() : `${TECH[String(n.attrs?.tech)] ?? ''} service`.trim()) : es ? 'Almacén' : 'Store'),
-      tech: n.type === 'service' ? TECH[String(n.attrs?.tech)] ?? String(n.attrs?.tech ?? '') : String(n.attrs?.image ?? ''),
+      tech: n.type === 'service' ? TECH[String(n.attrs?.tech)] ?? String(n.attrs?.tech ?? '') : String(n.attrs?.image ?? n.attrs?.cloud ?? ''),
     }));
     out.push({ ...base, type: 'architecture', title: es ? 'Arquitectura' : 'Architecture', summary: es ? `Cómo está construido ${ws.title}: sus piezas y las decisiones que lo explican.` : `How ${ws.title} is built: its parts and the decisions that explain it.`, fields: { components, decisions: k.pieces.filter((p) => p.type === 'decision').map((p) => p.id) } });
   }

@@ -215,6 +215,9 @@ test('`keep` places every store, with edges or not; without it only the stores a
   const stores = (o = {}) => layout(g, calls, o).nodes.map((n) => n.node.id).filter((id) => id.startsWith('ds:')).sort();
   assert.deepEqual(stores(), []);
   assert.deepEqual(stores({ keep: true }), ['ds:kafka', 'ds:postgres']);
+  // infrastructure only the Terraform declares has its place: no code uses it yet, so no edge would place it
+  const bucket: MapNode = { id: 'ds:shop-receipts', type: 'datastore', name: 'shop-receipts', kind: 'file', attrs: { source: 'terraform', cloud: 'AWS S3' } };
+  assert.deepEqual(layout(index([...nodes, bucket], facts), calls).nodes.map((n) => n.node.id).filter((id) => id.startsWith('ds:')), ['ds:shop-receipts']);
 });
 
 test('a flow that never ran lights what it expects on the same full map', () => {

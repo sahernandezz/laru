@@ -23,6 +23,8 @@ export interface K8sContainer {
   /** every key of these ConfigMaps and Secrets (`envFrom`) */
   configMaps: string[]; secretSets: string[];
   command?: string[]; args?: string[];
+  /** what it may use, its limits else its requests: `512Mi`, `500m` */
+  memory?: string; cpu?: string;
   /** it answers HTTP: a probe asks it by HTTP, or a port of its is named so */
   http?: boolean;
 }
@@ -66,8 +68,8 @@ function container(c: any): K8sContainer {
   }
   for (const f of arr(c?.envFrom)) { if (f?.configMapRef?.name) out.configMaps.push(String(f.configMapRef.name)); if (f?.secretRef?.name) out.secretSets.push(String(f.secretRef.name)); }
   if ([c?.readinessProbe, c?.livenessProbe, c?.startupProbe].some((p) => p?.httpGet)) out.http = true;
-  const command = words(c?.command), args = words(c?.args);
-  return { ...out, ...(command ? { command } : {}), ...(args ? { args } : {}) };
+  const command = words(c?.command), args = words(c?.args), size = strs(c?.resources?.limits ?? c?.resources?.requests);
+  return { ...out, ...(command ? { command } : {}), ...(args ? { args } : {}), ...(size.memory ? { memory: size.memory } : {}), ...(size.cpu ? { cpu: size.cpu } : {}) };
 }
 
 function object(x: any, repo: string, file: string, chart?: string): K8sObject | null {

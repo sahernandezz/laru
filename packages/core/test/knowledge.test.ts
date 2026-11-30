@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   addRepo, checkDigest, checkWorkspace, context, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, specPath, specProgress, stateDir, testPlanContrast, todoOf,
-  E2E_GUIDE, E2E_RULES, PIECE_TYPES, documentNote, refreshMap, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
+  E2E_GUIDE, E2E_RULES, Graph, PIECE_TYPES, documentNote, refreshMap, terraformOf, withTerraform, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
 } from '../src/index.ts';
 import { EXAMPLE_ES } from '../src/knowledge/standard-es.ts';
 import { makeFixture } from './fixture.ts';
@@ -292,7 +292,9 @@ test('the documentation model over a real workspace', async (t) => {
     const r = w({ type: 'infrastructure', in: 'app:comercio', title: 'Producción', summary: 'Dónde corre el cobro en producción.', fields: { envs: [{ env: 'prod', purpose: 'Clientes' }], observability: 'Logs en CloudWatch.' } });
     assert.ok(r.ok, JSON.stringify(r.issues));
     const said = context(g, ws, 'infra:produccion');
-    assert.match(said, /## Deployed, as the Terraform of the repos declares it \(diagram: deployment\) \(1\)\n- aws_db_instance\.billing \(RDS, postgres\) in billing:infra\/main\.tf/);
+    assert.match(said, /## Deployed, as the Terraform of the repos declares it \(diagram: deployment\) \(1\)\n- aws_db_instance\.billing \(RDS, postgres\) in billing:infra\/main\.tf:1\n/);
+    // read into the map, each resource says the node it is
+    assert.match(context(new Graph(withTerraform(structuredClone(g.map), terraformOf(ws))), ws, 'infra:produccion'), /- aws_db_instance\.billing \(RDS, postgres\) in billing:infra\/main\.tf:1 → ds:\S+\n/);
     assert.match(said, /- billing:\.github\/workflows\/deploy\.yml \(github, on push\): ship \[deploy\] → staging/);
     assert.match(said, /- A pipeline deploys to staging, and this piece does not name it/);
     assert.match(said, /- prod is among its environments and no pipeline of the repos deploys it/);

@@ -102,6 +102,10 @@ test('the MCP server answers through the real SDK client', async () => {
   let told = 0;
   client.setNotificationHandler(ToolListChangedNotificationSchema, async () => { told++; });
   const file = mapFile(loadWorkspace(root)), m = JSON.parse(readFileSync(file, 'utf8'));
+  m.nodes.push({ id: 'ds:orders-table', type: 'datastore', kind: 'document', name: 'orders-table', attrs: { source: 'terraform', cloud: 'AWS DynamoDB' } });
+  writeFileSync(file, JSON.stringify(m));
+  utimesSync(file, new Date(), new Date(Date.now() + 2500));
+  assert.ok(!(await client.listTools()).tools.some((t) => t.name === 'mongo_find'), 'a store only the Terraform declares runs in no env: no tools for it');
   m.nodes.push({ id: 'ds:catalog', type: 'datastore', kind: 'document', name: 'catalog' });
   writeFileSync(file, JSON.stringify(m));
   utimesSync(file, new Date(), new Date(Date.now() + 5000));

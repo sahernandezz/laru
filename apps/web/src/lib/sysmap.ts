@@ -94,12 +94,13 @@ export function appsOf(g: Indexed): Map<string, string> | undefined {
 }
 
 /**
- * `keep`: every store and external has its place, edges or not (the full map); else only the ones an edge reaches.
+ * `keep`: every store and external has its place, edges or not (the full map); else only the ones an edge reaches, and
+ * those only the Terraform declares: infrastructure no code uses yet.
  * `bands`: a horizontal band per application when the map holds more than one; the columns stay, each split by band.
  */
 export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean; bands?: boolean } = {}): Layout<E> {
   const services = g.map.nodes.filter((n) => n.type === 'service');
-  const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (o.keep || edges.some((e) => e.to === n.id || e.from === n.id)));
+  const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (o.keep || n.attrs?.source === 'terraform' || edges.some((e) => e.to === n.id || e.from === n.id)));
   const calls = edges.filter((e) => e.kind === 'call');
 
   // Rank: longest chain of calls reaching the service. A cycle is cut where a walk from the entrances closes it (the

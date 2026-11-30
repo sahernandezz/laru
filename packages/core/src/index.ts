@@ -1,6 +1,7 @@
 /** Laru core: the workspace, its repositories, the extracted map and the questions it answers. */
 import { buildSystemMap } from './build.ts';
-import { terraformOf, withManagedStores } from './terraform.ts';
+import { terraformOf, withTerraform } from './terraform.ts';
+import { k8sOf } from './k8s.ts';
 import { extractRepo, type ExtractStats } from './extract.ts';
 import { saveMap } from './graph.ts';
 import type { SystemMap } from './model.ts';
@@ -26,8 +27,9 @@ export { BIG as FOLDER_BIG, DEFAULT_IGNORE, gitOf, keepTree, refOf, scanFolder, 
 export async function refreshMap(ws: Workspace): Promise<{ map: SystemMap; stats: ExtractStats[]; ms: number }> {
   const t0 = performance.now();
   const results = await Promise.all(ws.repos.map((r) => extractRepo(ws, r)));
-  // a store of the map that the Terraform deploys as a managed one says which (`cloud: AWS RDS`)
-  const map = withManagedStores(buildSystemMap(ws, results.map((r) => r.extraction)), terraformOf(ws));
+  // what the Terraform deploys joins the map: a store says which managed one it is (`cloud: AWS RDS`), what no code uses
+  // yet is a node of its own, and a service says where it runs (its Kubernetes manifests too)
+  const map = withTerraform(buildSystemMap(ws, results.map((r) => r.extraction)), terraformOf(ws), k8sOf(ws));
   saveMap(ws, map);
   // A folder's tree stays in its shadow while the map points at it, and its copy in projects/ is what the team reads.
   for (const r of ws.repos.filter((x) => x.source === 'folder')) {
@@ -52,7 +54,7 @@ export { scaffoldPieces } from './knowledge/scaffold.ts';
 export { newPiece, movePiece, renamePiece, deletePiece } from './knowledge/ops.ts';
 export { deriveDeployment, deriveDiagram, derivedList, protocolOf, relationsOf, type DerivedInfo, type EnvMembers } from './knowledge/derive.ts';
 export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource } from './terraform.ts';
-export { CLOUD_SDK, cloudNeeds, managedStores, standsFor, withManagedStores, type Cloud } from './terraform.ts';
+export { CLOUD_SDK, cloudNeeds, managedStores, standsFor, withManagedStores, withTerraform, type Cloud } from './terraform.ts';
 export { infraCost, lastCost, parseInfracost, type CostResource, type InfraCost } from './infracost.ts';
 export { k8sCompose, k8sIn, k8sOf, parseK8s, renderHelm, serviceOf, WORKLOADS, type K8sContainer, type K8sKind, type K8sObject } from './k8s.ts';
 export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';

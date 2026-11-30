@@ -30,7 +30,11 @@ test('a project on AWS and Kubernetes: its RDS in the map, the emulators its env
   assert.equal(await run(['map'], c.io, root), 0);
   const w = loadWorkspace(root), g = loadGraph(w);
   assert.deepEqual([g.nodes.get('ds:postgres')?.attrs?.cloud, g.nodes.get('ds:postgres')?.attrs?.engine], ['AWS RDS', 'postgres'], 'the compose\'s postgres is the RDS the Terraform deploys');
-  assert.match(context(g, w, 'ds:postgres'), /Deployed as AWS RDS \(postgres\), aws_db_instance\.main \(shop:infra\/main\.tf\)/);
+  assert.match(context(g, w, 'ds:postgres'), /Deployed as AWS RDS \(postgres\), aws_db_instance\.main \(shop:infra\/main\.tf:4\)/);
+  // the queue no code names is a node of its own, from its block; the service says it runs as the manifests' Deployment
+  assert.deepEqual([g.nodes.get('ds:refunds')?.kind, g.nodes.get('ds:refunds')?.attrs?.source, g.nodes.get('ds:refunds')?.anchor?.line], ['queue', 'terraform', 7]);
+  assert.match(context(g, w, 'ds:refunds'), /Deployed as AWS SQS, aws_sqs_queue\.refunds \(shop:infra\/main\.tf:7\)\. Only its Terraform declares it: no code of the map uses it yet\./);
+  assert.match(context(g, w, 'svc:api'), /Deployed as Kubernetes Deployment, Deployment api \(shop:deploy\/k8s\/api\.yaml\)\./);
 
   const e = capture();
   assert.equal(await run(['env', 'init', 'local', '--from', 'shop:docker-compose.yml'], e.io, root), 0);

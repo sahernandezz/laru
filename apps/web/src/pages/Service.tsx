@@ -29,6 +29,11 @@ const ICON: Record<string, LucideIcon> = { service: Server, datastore: Database,
 const where = (f: Fact) => (f.anchor ? `${f.anchor.path.split('/').pop()}${f.anchor.line ? `:${f.anchor.line}` : ''}` : '');
 const full = (f: Fact) => (f.anchor ? `${f.anchor.repo}:${f.anchor.path}${f.anchor.line ? `:${f.anchor.line}` : ''}` : '');
 const kindOf = (n: MapNode) => KIND[n.kind ?? ''] ?? n.kind ?? '';
+/** The managed service it is, with its engine and the size its Terraform or manifest gives it: `AWS Lambda (512 MB, 2 réplicas)`. */
+const deployedAs = (n: MapNode) => {
+  const a = n.attrs ?? {}, size = [a.engine, a.memory, a.cpu, a.replicas && plural(Number(a.replicas), tr('réplica'), tr('réplicas'))].filter(Boolean).join(', ');
+  return `${String(a.cloud)}${size ? ` (${size})` : ''}`;
+};
 type Hop = NonNullable<NonNullable<NonNullable<FlowInfo['last']>['failure']>['hop']>;
 const failed = (f: FlowInfo) => f.last?.status === 'failed';
 
@@ -116,7 +121,8 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
             {node.repo && <a className="rowlink" href={href('repos', node.repo)} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><GitBranch size={13} />{node.repo}</a>}
             {node.attrs?.dir !== undefined && <span className="mono">{String(node.attrs.dir)}/</span>}
             {repo && <span className="mono">{String(repo.attrs?.ref)}@{String(repo.attrs?.commit).slice(0, 7)}</span>}
-            {node.attrs?.cloud !== undefined && <span title={String(node.attrs.terraform ?? '')}>{tr('Desplegado como {cloud}', { cloud: `${String(node.attrs.cloud)}${node.attrs.engine ? ` (${String(node.attrs.engine)})` : ''}` })}</span>}
+            {node.attrs?.cloud !== undefined && <span title={String(node.attrs.terraform ?? node.attrs.manifest ?? '')}>{tr('Desplegado como {cloud}', { cloud: deployedAs(node) })}</span>}
+            {node.attrs?.source === 'terraform' && node.anchor && <span>{tr('Solo lo declara el Terraform, en')}{' '}<span className="mono">{node.anchor.repo}:{node.anchor.path}:{node.anchor.line}</span></span>}
             {svc && <span title={Object.entries(tests).map(([t, n]) => `${t}: ${n}`).join(', ') || undefined}>{plural(Object.values(tests).reduce((a, b) => a + b, 0), tr('prueba'), tr('pruebas'))}</span>}
           </div>
         </div>
