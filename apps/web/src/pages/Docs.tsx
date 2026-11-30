@@ -26,7 +26,7 @@ import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
 import { ownerOf } from '../lib/findingOwner.ts';
 import { PieceForm } from './PieceForm.tsx';
-import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras } from './Sheets.tsx';
+import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras, Traceability } from './Sheets.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
 import { Ring, tally, type LiveTest } from '../components/TestList.tsx';
@@ -420,6 +420,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type === 'application' && tab === 'fronts' && <FrontCards g={g} envs={envs} />}
             {p.type === 'application' && tab === 'flows' && <><Scenarios embedded /><div style={{ height: 24 }} /><FlowList embedded /></>}
             {p.type === 'application' && tab === 'envs' && <ProjectsEnvs k={k} g={g} envs={envs} />}
+            {p.type === 'application' && tab === 'trace' && <Traceability k={k} />}
             {tab.startsWith('p-') && !(p.type === 'module' && OWN_VIEW.includes(tab)) && <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}
             {/* what a module's code says lives with the pieces that say it in writing, as its service's sheet shows it */}
             {p.type === 'module' && tab === 'p-contract' && (g ? <ModuleApi g={g} k={k} p={p} seen={seen} flows={flows.data} eps={p.anchors?.length ? ownedEndpoints(g, p) : []} own={k.pieces.filter((x) => x.type === 'contract' && under(x))} /> : <section className="panel"><div className="body"><Skeleton lines={4} /></div></section>)}

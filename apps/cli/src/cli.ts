@@ -7,6 +7,7 @@ import {
   addRepo, appCoverage, diffCoverage, pct, planMutation, recordMutation, repoMutation, mutationLines, releaseNotes, releaseNotesMd, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests,
+  traceability, traceLine, traceSummary,
 } from '@laru/core';
 import { runtimeCommand } from './env-cli.ts';
 
@@ -31,6 +32,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru check [--json] [--all] [--worklist]   validate the documentation in three blocks (structure, contrast, policies); exits 1 on errors (for CI); the first 50 issues, errors first, unless --all; --worklist lists what each container still owes
   laru docs tree [--budget 2000]       containers with their coverage by stage
   laru docs todo                       what documenting the application still owes, by section
+  laru docs trace [--json]             the traceability matrix: each acceptance criterion (Specs, modules) and use case, the flow and the code tests that prove it, and its last result
   laru docs release-notes [repo] [--since <tag>]   what each project's next version brings since its last tag: Specs done, ADRs accepted, commits by kind, the next semver
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
@@ -296,6 +298,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         let g = null; try { g = loadGraph(w); } catch { /* the map is optional for writing */ }
         if (args[0] === 'tree') { io.log(docsTree(w, g, Number(o.budget ?? 2000))); return 0; }
         if (args[0] === 'todo') { io.log(todoOf(await checkWorkspace(w, g), g, loadKnowledge(w))); return 0; }
+        if (args[0] === 'trace') {
+          const rows = traceability(w, loadKnowledge(w));
+          if (o.json) { io.log(JSON.stringify(rows, null, 2)); return 0; }
+          if (!rows.length) { io.log('No acceptance criterion nor use case written yet: a Spec and a module write them, each with the flow that proves it.'); return 0; }
+          for (const r of rows) io.log(traceLine(r));
+          io.log(`\n${traceSummary(rows, 0)[0].slice(2)}.`);
+          return 0;
+        }
         if (args[0] === 'release-notes') {
           const k = loadKnowledge(w), repos = args[1] ? [args[1]] : w.repos.filter((r) => r.source === 'git').map((r) => r.name);
           for (const r of repos) io.log(releaseNotesMd(await releaseNotes(w, k, r, typeof o.since === 'string' ? o.since : undefined), w.docsLanguage === 'es' ? 'es' : 'en'));

@@ -21,6 +21,7 @@ import { coverage, endpointsWithoutContract, evaluateConventions, undocumented }
 import { deliveryOf } from '../pipelines.ts';
 import { testPlanContrast } from './testplan.ts';
 import { loadContrast } from './loadplan.ts';
+import { traceability } from './traceability.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -348,6 +349,15 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   for (const tp of k.pieces.filter((p) => p.type === 'test-plan')) for (const r of loadContrast(ws, tp)) for (const m of r.over) {
     const got = m === 'p95' ? r.result?.p95 ?? 0 : r.result?.errorRate ?? 0, want = (m === 'p95' ? r.p95 : r.errors) ?? 0;
     out.push({ level: 'warning', at: 'fields.load', key: 'load-over-budget', message: `${r.target}: under load its ${m === 'p95' ? `p95 is ${got} ms, over the budget of ${want} ms` : `error rate is ${got}%, over the budget of ${want}%`} (laru test load ${r.result?.env})`, params: { target: r.target, metric: m, got, want }, path: tp.path, id: tp.id, block: 'contrast' });
+  }
+  // An active Spec's criteria against what proves them: its flow failed or has not passed since, or a test naming it fails.
+  // No flow, or a flow with no spec, is said already (a required cell, an unknown id, flow-spec-missing): not again here.
+  for (const r of traceability(ws, k, (p) => p.type === 'specification' && p.status === 'active')) {
+    const why = r.reason && ['flow-failed', 'flow-not-run', 'flow-passed-before'].includes(r.reason.key) ? r.reason : undefined;
+    const tests = (r.tests ?? []).filter((t) => t.status === 'failed').map((t) => `${t.file}:${t.line}`).join(', ');
+    if (!why && !tests) continue;
+    const sp = k.byId.get(r.piece)!;
+    out.push({ level: 'warning', at: 'fields.acceptance', key: 'criterion-unproven', message: `"${r.criterion}" is not proven: ${[why?.text, tests && `${tests} fail`].filter(Boolean).join('; ')}`, params: { criterion: r.criterion, flow: r.flow ?? '', why: why?.key ?? '', run: r.run ?? '', tests }, path: sp.path, id: sp.id, block: 'contrast' });
   }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');

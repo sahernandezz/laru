@@ -4,7 +4,7 @@
  */
 import {
   Archive, BookOpen, Handshake, BookText, Bookmark, Box, Braces, CalendarRange, ClipboardCheck, Cloud, Container, Database, DatabaseBackup, FileText, GitBranch, GitFork, Globe, KeyRound,
-  Layers, ListChecks, Monitor, Network, Package, Puzzle, Radio, Route, Ruler, Scale, Server, Table, Tag, Workflow, type LucideIcon,
+  Layers, ListChecks, Monitor, Network, Package, Puzzle, Radio, Route, Ruler, Scale, Server, Table, Tag, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { createElement, forwardRef } from 'react';
 import type { DocPiece, KnowledgeData } from '../api.ts';
@@ -19,7 +19,7 @@ export const TYPE_ICON: Record<string, LucideIcon> = {
   agreement: Handshake, plan: CalendarRange, specification: ClipboardCheck, decision: Scale, contract: Braces, 'data-model': Table, convention: Ruler, guide: BookOpen, 'test-plan': ListChecks, flow: Route, scenario: DatabaseBackup, artifact: Archive, architecture: Network, versioning: Tag, stack: Package, infrastructure: Cloud, secrets: KeyRound, glossary: BookText,
 };
 const SECTION_ICON: Record<string, LucideIcon> = {
-  summary: FileText, arch: Network, built: Layers, modules: Layers, processes: Workflow, fronts: Monitor, flows: Route, envs: Container, gov: Scale,doc: BookText, rel: GitFork,
+  summary: FileText, arch: Network, built: Layers, modules: Layers, processes: Workflow, fronts: Monitor, flows: Route, trace: Waypoints, envs: Container, gov: Scale,doc: BookText, rel: GitFork,
   live: Radio, env: Database, scope: ListChecks, interfaces: Braces, data: Database, tests: ListChecks, vars: KeyRound, code: GitBranch,
 };
 const KIND_ICON: Record<string, LucideIcon> = { area: Layers, feature: Puzzle, story: Bookmark, subprocess: GitFork };
@@ -49,7 +49,7 @@ export const FLOW_TABS: Array<[string, string]> = [['summary', tr('Resumen')], [
 
 /** The tabs of the classes that have their own sheet (as the approved mock has them): key and label. ⌘K reaches each one. */
 export const TABS_OF: Record<string, Array<[string, string]>> = {
-  application: [['summary', tr('Resumen')], ['arch', tr('Diagramas')], ['modules', tr('Módulos')], ['processes', tr('Procesos')], ['fronts', tr('Clientes')], ['flows', tr('Escenarios y flujos')], ['envs', tr('Entornos')]],
+  application: [['summary', tr('Resumen')], ['arch', tr('Diagramas')], ['modules', tr('Módulos')], ['processes', tr('Procesos')], ['fronts', tr('Clientes')], ['flows', tr('Escenarios y flujos')], ['trace', tr('Trazabilidad')], ['envs', tr('Entornos')]],
   flow: FLOW_TABS,
   module: [['summary', tr('Resumen')], ['flows', tr('Escenarios y flujos')], ['code', tr('Código')]],
 };

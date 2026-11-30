@@ -56,6 +56,7 @@ export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind,
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
 export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
+export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus, type TraceTest } from './knowledge/traceability.ts';
 export { deliveryOf, jenkins, pipelinesOf, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
 export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
