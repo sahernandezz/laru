@@ -830,6 +830,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   if (readConfig().videoOptimize) {
     const stop = () => { done(); process.exit(130); };
     process.once('SIGINT', stop).once('SIGTERM', stop);
+    save(); // with its tests' result: a cancel meanwhile only signals it (cancelRun), and one that dies keeps it (readRun)
     o.onEvent?.({ e: 'encode', t: Date.now() });
     await Promise.all(Object.keys(run.results).map((slug) => optimizeFlow(FFMPEG, join(dir, 'flows', slug), { renamed: (from, to) => { const r = run.results[slug]; if (r.video === `flows/${slug}/${from}`) r.video = `flows/${slug}/${to}`; } })))
       .finally(() => process.off('SIGINT', stop).off('SIGTERM', stop));
@@ -1080,15 +1081,17 @@ export async function startRun(ws: Workspace, o: Omit<RunOptions, 'onEvent' | 'i
   return id;
 }
 
-/** Stops a run: its runner and, for an ephemeral run, its env, by label. */
+/** Stops a run: its process, its runner and, for an ephemeral run, its env, by label. */
 export async function cancelRun(ws: Workspace, id: string): Promise<boolean> {
   const r = readRun(ws, id);
   if (!r || r.phase === 'done') return false;
+  // run.json has one writer at a time: a run still playing is written cancelled before it is signalled (it dies at once);
+  // one whose tests are over (destroying its env, encoding its videos) ends on the signal with their result, written by
+  // itself (runFlows) or, once it is gone, by readRun
+  if (r.status === 'running') { r.status = 'cancelled'; r.phase = 'done'; r.endedAt = new Date().toISOString(); writeFileSync(join(runDir(ws, id), 'run.json'), JSON.stringify(r, null, 2)); }
+  if (alive(r.pid) && r.pid !== process.pid) { try { process.kill(r.pid); } catch { /* gone */ } }
   const ids = (await docker(['ps', '-aq', ...byLabel(ws, { run: id })])).split('\n').filter(Boolean);
   if (ids.length) await docker(['rm', '-f', ...ids]);
-  if (alive(r.pid) && r.pid !== process.pid) { try { process.kill(r.pid); } catch { /* gone */ } }
-  r.status = 'cancelled'; r.phase = 'done'; r.endedAt = new Date().toISOString();
-  writeFileSync(join(runDir(ws, id), 'run.json'), JSON.stringify(r, null, 2));
   if (r.ephemeral) { await destroyByLabel(ws, { env: r.env, run: id }).catch(() => undefined); forgetValues(ws, r.env, id); }
   return true;
 }

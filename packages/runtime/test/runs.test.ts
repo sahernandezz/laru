@@ -1,12 +1,13 @@
 /** A run's evidence on disk and where each flow starts, without Docker: the media moved once, the base URL per project. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Workspace } from '@laru/core';
 import type { Trace } from '@laru/trace';
-import { baseUrls, dropRawMedia, envDir, keepEvidence, partsOf, readRun, recordingOn, variantsOf, type FlowSpec } from '../src/index.ts';
+import { baseUrls, cancelRun, dropRawMedia, envDir, keepEvidence, partsOf, readRun, recordingOn, variantsOf, type FlowSpec } from '../src/index.ts';
 
 test("a run's evidence: each play's video, Playwright trace and screenshots move to flows/<slug>/, a variant's under its prefix; the raw media left in out/ goes, the rest stays", () => {
   const dir = mkdtempSync(join(tmpdir(), 'laru-run-'));
@@ -122,4 +123,35 @@ test('a run whose process died is done: interrupted while it played, its result 
   assert.deepEqual([readRun(ws, '2')?.status, readRun(ws, '2')?.phase], ['passed', 'done']);
   assert.deepEqual([readRun(ws, '3')?.status, readRun(ws, '3')?.phase], ['running', 'evidence'], 'its process is still going');
   assert.equal(JSON.parse(readFileSync(join(root, '.laru', 'runs', '2', 'run.json'), 'utf8')).phase, 'done', 'and so it stays');
+});
+
+test("a cancel never writes run.json while its run does: one still playing is written cancelled before it is signalled, one encoding its videos ends with its result", async () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-cancel-')), bin = join(root, 'bin'), was = process.env.PATH;
+  const ws = { root, app: 'a', title: 'A', repos: [] } as unknown as Workspace;
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\n', { mode: 0o755 }); // a docker with no runner of the run left
+  process.env.PATH = `${bin}${delimiter}${was}`;
+  const file = (id: string) => join(root, '.laru', 'runs', id, 'run.json');
+  // the run's process (gone by itself in 30 s): playing, a signal ends it at once; encoding, it writes its own end (runFlows),
+  // and says what it found there
+  const run = async (id: string, r: object, ends: boolean) => {
+    mkdirSync(dirname(file(id)), { recursive: true });
+    const end = `process.once('SIGTERM', () => { const fs = require('node:fs'), f = ${JSON.stringify(file(id))}, r = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...r, phase: 'done', found: r.status })); process.exit(130); });`;
+    const p = spawn(process.execPath, ['-e', `${ends ? end : ''} setTimeout(() => {}, 30_000); console.log('ready');`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const exit = new Promise((ok) => p.on('exit', (code, signal) => ok(signal ?? code)));
+    await new Promise((ok) => p.stdout.once('data', ok));
+    writeFileSync(file(id), JSON.stringify({ id, env: 'local', flows: [], ephemeral: false, results: {}, startedAt: '', pid: p.pid, ...r }));
+    return { exit };
+  };
+  try {
+    const playing = await run('1', { phase: 'tests', status: 'running' }, false);
+    assert.equal(await cancelRun(ws, '1'), true);
+    assert.equal(await playing.exit, 'SIGTERM');
+    assert.deepEqual([readRun(ws, '1')?.status, readRun(ws, '1')?.phase], ['cancelled', 'done']);
+    const encoding = await run('2', { phase: 'evidence', status: 'passed' }, true);
+    assert.equal(await cancelRun(ws, '2'), true);
+    assert.equal(await encoding.exit, 130);
+    const r = JSON.parse(readFileSync(file('2'), 'utf8'));
+    assert.deepEqual([r.status, r.phase, r.found, r.endedAt], ['passed', 'done', 'passed', undefined], 'written by the run alone');
+  } finally { process.env.PATH = was; }
 });

@@ -1,6 +1,6 @@
 /** A recorded video as Laru keeps it: H.264, smaller, every frame at its instant; the recorded one stays when it cannot be. */
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -117,33 +117,21 @@ setInterval(() => { if (readdirSync(${JSON.stringify(d)}).some((n) => n.startsWi
   assert.deepEqual(readdirSync(d).sort(), [`other.mp4.${process.pid}.part.mp4`, 'video.webm']);
 });
 
-test('one encode at a time on the machine: one asked while another process holds the lock waits for it', async () => {
-  const lock = join(process.env.LARU_HOME!, 'locks', 'encode.lock');
+test('another process never holds an encode back, only the instant a video is put in place: one encoded while it holds the lock waits for it, the recorded file still there', async () => {
+  const d = dir(), webm = join(d, 'video.webm'), lock = join(process.env.LARU_HOME!, 'locks', 'encode.lock');
+  recorded(webm);
   mkdirSync(join(process.env.LARU_HOME!, 'locks'), { recursive: true });
-  writeFileSync(lock, JSON.stringify({ pid: process.pid, what: 'another encode' })); // a holder that is alive
-  let ran = false;
-  const going = encodeSlot(async () => { ran = true; });
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(ran, false, 'it waits');
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, what: 'another process putting its video in place' })); // a holder that is alive
+  let renamed = false;
+  const going = optimizeVideo(FFMPEG, webm, { crf: 26, renamed: () => { renamed = true; } });
+  await new Promise((r) => setImmediate(r)); // its encode has begun
+  await encodeSlot(async () => undefined); // this process's next one goes once it is encoded: the lock held back neither
+  await new Promise((r) => setImmediate(r)); // and it went on to put its video in place
+  assert.deepEqual([renamed, readdirSync(d).filter((n) => !n.includes('.part'))], [false, ['video.webm']], 'it waits to put the new one in place');
   writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, what: 'gone' })); // its holder is gone: taken over
-  await going;
-  assert.equal(ran, true);
+  assert.equal((await going).kept, undefined);
+  assert.deepEqual([renamed, readdirSync(d)], [true, ['video.mp4']]);
   assert.ok(!existsSync(lock), 'and released');
-});
-
-test('between processes encodes take turns: one asked while another process encodes video after video waits for one of them, not for all', async () => {
-  const lock = join(process.env.LARU_HOME!, 'locks', 'encode.lock');
-  const script = `import { encodeSlot } from ${JSON.stringify(new URL('../src/encode.ts', import.meta.url).pathname)};
-for (let i = 0; i < 10; i++) await encodeSlot(() => new Promise((r) => setTimeout(r, 500)));`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: process.env, stdio: 'ignore' });
-  const exited = new Promise((r) => child.on('exit', r));
-  while (!existsSync(lock)) await new Promise((r) => setTimeout(r, 20));
-  const t0 = Date.now();
-  await encodeSlot(async () => undefined);
-  const waited = Date.now() - t0;
-  await exited;
-  assert.ok(waited < 3000, `waited ${waited} ms, not the other's 5 s`);
-  assert.deepEqual(readdirSync(join(process.env.LARU_HOME!, 'locks')), [], 'no lock and no turn left');
 });
 
 test('`laru videos optimize` never follows a link on its way: a flows/ folder of evidence/ that leads elsewhere is not touched', async () => {
