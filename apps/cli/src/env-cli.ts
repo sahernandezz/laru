@@ -2,14 +2,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { synthesize, cloudNeeds, k8sCompose, k8sIn, terraformOf, loadLine, acceptFinding, contractLines, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
 import { visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
   runLoad, sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
-  rebuildText, setVar, status, testContractsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
+  rebuildText, setVar, status, testContractsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
 import { auditImages } from '@laru/runtime';
@@ -1030,6 +1030,19 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       if (b) io.log(`build      ${!b.gb ? 'left its build cache alone' : b.error ? `could not trim Laru's build cache: ${b.error}` : b.before === undefined ? `would trim Laru's build cache to ${b.gb} GB` : `Laru's build cache (builder laru; Docker's own is never touched) ${human(b.before)} → ${human(b.after!)}${b.after! > b.gb * 1e9 ? ` (still above ${b.gb} GB: the rest is layers images use)` : b.before <= b.gb * 1e9 ? ` (under ${b.gb} GB: left as it was)` : ''}`} (buildCacheGB in ~/.laru/config.yaml; 0: left alone)`);
       io.log(`shadow     ${o['dry-run'] ? 'would collect' : 'collected'} ${r.shadow.length} folder shadows`);
       io.log(`${o['dry-run'] ? 'would free' : 'freed'} about ${human(r.bytes)}${o['dry-run'] ? '. Run it without --dry-run to remove.' : '.'}`);
+      return 0;
+    }
+    case 'videos': {
+      if (args[0] !== 'optimize') { io.err('usage: laru videos optimize [--dry-run]'); return 2; }
+      const w = ws(), dry = Boolean(o['dry-run']);
+      const WHY = { ours: 'encoded by Laru already', unreadable: 'not a video ffmpeg reads', failed: 'ffmpeg could not encode it; kept as recorded', bigger: 'not smaller; kept as recorded', retimed: 'its frames would move; kept as recorded', changed: 'put again or encoded elsewhere meanwhile; left as it is', 'dry-run': 'would be encoded' };
+      // Ctrl-C ends it as an exit: the encode going on and its .part go with it (encode.ts)
+      const bye = () => process.exit(130);
+      process.once('SIGINT', bye);
+      const all = await optimizeVideos(w, { dryRun: dry, each: (v) => io.log(`${human(v.before).padStart(9)}${v.kept ? '         ' : ` → ${human(v.after).padStart(7)}`}  ${relative(w.root, v.file)}${v.kept ? `  (${WHY[v.kept]})` : ''}`) }).finally(() => process.off('SIGINT', bye));
+      const made = all.filter((v) => !v.kept), would = all.filter((v) => v.kept === 'dry-run'), sum = (xs: typeof all, k: 'before' | 'after') => xs.reduce((n, v) => n + v[k], 0);
+      io.log(dry ? `${would.length} of ${all.length} videos would be encoded again (${human(sum(would, 'before'))} now). Run it without --dry-run to encode them.`
+        : `${made.length} of ${all.length} videos encoded again: ${human(sum(made, 'before'))} → ${human(sum(made, 'after'))}${made.length ? ` (${Math.round(100 - (100 * sum(made, 'after')) / sum(made, 'before'))} % less)` : ''}.`);
       return 0;
     }
     case 'doctor': {

@@ -13,10 +13,10 @@ import { chmodSync, closeSync, createReadStream, createWriteStream, existsSync, 
 import { homedir, tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { CLEANUP_EVERY_MS, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
+import { CLEANUP_EVERY_MS, FFMPEG, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
 import { testContractsOn, mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
@@ -280,6 +280,9 @@ const audits = new Map<string, { running: boolean; error?: string }>();
 const costs = new Map<string, { running: boolean; error?: string }>();
   /** The image scan going on in each workspace (Trivy, in its own container), and how the last one ended. */
   const imageScans = new Map<string, { running: boolean; error?: string }>();
+/** «Reducir los vídeos» in each workspace: how many it encoded so far, their bytes before and after, and how it ended. */
+type Shrink = { running: boolean; videos: number; before: number; after: number; error?: string };
+const shrinking = new Map<string, Shrink>();
 let testRunIds = 0;
   const shownRun = ({ root: _root, project: _project, ...r }: TestRun) => r;
   /** The newest `max` bytes of an env's interceptor journal as whole lines (none when it has none), and whether it holds more. */
@@ -477,14 +480,29 @@ let testRunIds = 0;
     'POST /api/run/screen-video': (req, url, res) => {
       const w = ws(), id = url.searchParams.get('id') ?? '', flow = url.searchParams.get('flow') ?? '', screen = url.searchParams.get('screen') ?? '';
       const fail = (code: number, error: string) => { req.resume(); json(res, code, { error }); };
-      if (!/^\d+$/.test(id) || !/^[a-z0-9][a-z0-9-]*$/.test(flow) || !/^[\w-]{1,32}$/.test(screen)) return fail(400, 'id, flow and screen are plain names');
+      if (!/^\d+$/.test(id) || !/^[a-z0-9][a-z0-9-]*$/.test(flow) || !/^[\w-]{1,32}$/.test(screen) || screen === 'all') return fail(400, 'id, flow and screen are plain names, and a screen is never all (the joint video\'s name)');
       const r = readRun(w, id), dir = join(runsDir(w), id, 'flows', flow);
       if (!r || r.phase !== 'done' || !existsSync(dir)) return fail(409, `run ${id} has no finished evidence of ${flow}`);
       const file = join(dir, `video-${screen}.webm`), tmp = `${file}.part`, out = createWriteStream(tmp);
       let size = 0, over = false;
       req.on('data', (c: Buffer) => { size += c.length; if (size > 2 ** 30 && !over) { over = true; req.destroy(); out.destroy(); } });
       req.pipe(out);
-      out.on('finish', () => { if (over || !size) { rmSync(tmp, { force: true }); return json(res, over ? 413 : 400, { error: over ? 'a video over 1 GiB is not kept' : 'no video in the request' }); } renameSync(tmp, file); try { shareRunEvidence(w, id, flow); } catch { /* the video is kept all the same */ } json(res, 200, { ok: true, bytes: size, video: `video-${screen}.webm` }); });
+      out.on('finish', () => {
+        if (over || !size) { rmSync(tmp, { force: true }); return json(res, over ? 413 : 400, { error: over ? 'a video over 1 GiB is not kept' : 'no video in the request' }); }
+        // put in place as an encode puts its own: another process's encode of this screen's earlier upload never interleaves
+        void putInPlace(() => {
+          renameSync(tmp, file);
+          // the screen's video Laru had encoded before (video-<screen>.mp4) is this one now: its names follow the upload, then it goes
+          const old = join(dir, `video-${screen}.mp4`);
+          if (existsSync(old)) { renamedInFlow(dir, basename(old), basename(file)); rmSync(old, { force: true }); }
+        })
+          // kept as each video is (H.264 beside it, the names that change rewritten), then shared: the evidence copies the one that stands
+          .then(() => (readConfig().videoOptimize ? optimizeVideo(FFMPEG, file, { renamed: (to) => renamedInFlow(dir, basename(file), basename(to)) }) : { file }))
+          .then((kept) => {
+            try { shareRunEvidence(w, id, flow); } catch { /* the video is kept all the same */ }
+            json(res, 200, { ok: true, bytes: size, video: basename(kept.file) });
+          }, () => { rmSync(tmp, { force: true }); json(res, 500, { error: 'could not keep the video' }); });
+      });
       out.on('error', () => { rmSync(tmp, { force: true }); if (!res.headersSent) json(res, 500, { error: 'could not keep the video' }); });
     },
     'GET /api/run-file': (req, url, res) => {
@@ -536,6 +554,16 @@ let testRunIds = 0;
     'GET /api/workspace': async () => { const w = ws(); void touch(root).catch(() => undefined); return { app: w.app, title: w.title, docsLanguage: w.docsLanguage, repos: w.repos, root: w.root, id: idOf(root), key: workspaceKey(w) }; },
     'GET /api/disk': async () => diskReport(ws()),
     'GET /api/disk/docker': async () => dockerSizes(ws().app),
+    // every video the workspace keeps, encoded again as new ones are (H.264, a fifth of the bytes), in the background: the page asks how it goes
+    'GET /api/videos/optimize': async () => shrinking.get(ws().root) ?? { running: false, videos: 0, before: 0, after: 0 },
+    'POST /api/videos/optimize': async () => {
+      const w = ws(), was = shrinking.get(w.root);
+      if (was?.running) return was;
+      const job: Shrink = { running: true, videos: 0, before: 0, after: 0 };
+      shrinking.set(w.root, job);
+      optimizeVideos(w, { each: (v) => { if (!v.kept) { job.videos++; job.before += v.before; job.after += v.after; } } }).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
+      return job;
+    },
     'GET /api/prune/plan': async () => prune(ws(), { dryRun: true }),
     'POST /api/prune': async (_req, _url, b: { dryRun?: boolean; what?: PruneWhat[] }) => prune(ws(), { dryRun: b.dryRun !== false, what: b.what }),
     // A key, never a path: the service builds the path from what the workspace knows.

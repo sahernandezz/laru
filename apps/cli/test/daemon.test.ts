@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { appHome, idOf, initWorkspace, laruHome, knowledgeWrite, loadRegistry, loadWorkspace, resolveId, unregister } from '@laru/core';
@@ -64,14 +64,34 @@ test('the local service started with --token: token once, cookie after, localhos
       q.on('error', fail); q.end(body);
     });
     const clip = Buffer.alloc(5000, 3);
-    const kept = await send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip);
+    // the run had encoded luis's screen already: the upload is what its names say now, and the old one goes
+    writeFileSync(join(runDir, 'flows', 'x', 'trace.json'), JSON.stringify({ video: 'video.webm', screens: [{ name: 'luis', video: 'video-luis.mp4' }] }));
+    writeFileSync(join(runDir, 'flows', 'x', 'video-luis.mp4'), 'the old one');
+    // put in place as an encode puts its video: while another process holds encode.lock, the upload waits for it
+    const lock = join(laruHome(), 'locks', 'encode.lock');
+    mkdirSync(join(laruHome(), 'locks'), { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, what: 'another process putting its video in place' }));
+    const going = send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([existsSync(join(runDir, 'flows', 'x', 'video-luis.webm')), existsSync(join(runDir, 'flows', 'x', 'video-luis.mp4'))], [false, true], 'nothing moved while the lock is held');
+    rmSync(lock);
+    const kept = await going;
     assert.equal(kept.status, 200, kept.body);
     assert.deepEqual(readFileSync(join(runDir, 'flows', 'x', 'video-luis.webm')), clip);
+    assert.ok(!existsSync(join(runDir, 'flows', 'x', 'video-luis.mp4')));
+    assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'flows', 'x', 'trace.json'), 'utf8')).screens, [{ name: 'luis', video: 'video-luis.webm' }]);
+    assert.equal((await send('/run/screen-video?id=7&flow=x&screen=all', 'video/webm', clip)).status, 400, 'all is the joint video\'s name');
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=luis', 'application/octet-stream', clip)).status, 415, 'only video/webm skips the JSON rule');
     assert.equal((await send('/runs/start', 'video/webm', clip)).status, 415, 'and only on that route');
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=a%20b', 'video/webm', clip)).status, 400, 'a screen is a plain name');
     assert.equal((await send('/run/screen-video?id=7&flow=nada&screen=luis', 'video/webm', clip)).status, 409, 'a flow the run has no evidence of');
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip, {})).status, 401, 'with the cookie');
+    assert.equal(JSON.parse(kept.body).video, 'video-luis.webm', 'what ffmpeg cannot read stays as it came');
+    // «Reducir los vídeos»: in the background, the page asks how it goes
+    assert.equal(JSON.parse((await send('/videos/optimize', 'application/json', Buffer.from('{}'))).body).running, true);
+    let job = { running: true };
+    for (let i = 0; i < 200 && job.running; i++) { await new Promise((r) => setTimeout(r, 25)); job = JSON.parse((await get(`${api}/videos/optimize`, { cookie })).body); }
+    assert.deepEqual(job, { running: false, videos: 0, before: 0, after: 0 }, 'run 7 holds no video ffmpeg reads: none encoded, none touched');
 
     // A flow's last result: the newest row that is not an error; a cached one points at the run with the evidence,
     // whose story is matched against today's map.

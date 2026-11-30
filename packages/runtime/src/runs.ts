@@ -16,6 +16,7 @@ import { interpolations } from './compose.ts';
 import { ksVar, type TrafficRecord } from './types.ts';
 import { assemble, isGreen, MASK_KEYS, otlpEnd, otlpSpans, parseKafkaDump, parsePgLog, type Exchange, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type Span, type SqlLine, type Trace } from '@laru/trace';
 import { readConfig } from './config.ts';
+import { optimizeVideo } from './encode.ts';
 import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
 import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, inspectEnv, keepEngineOn, LABEL, stats, withLock, workspaceKey, type ContainerState } from './docker.ts';
@@ -785,6 +786,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
           if (frame) screenOffsets[`${e.test}|${s.name}`] = Math.round(s.marker - s.t0 - frame);
         }
       }
+      await encodeRecorded(out, ev);
       const observed: Array<{ s: string; p: string; o: string }> = [];
       for (const f of toRun) {
         const mine = new Set(ev.filter((b) => b.e === 'test-begin' && b.file.endsWith(`/${basename(f.spec)}`)).map((b) => (b as { test: string }).test));
@@ -838,9 +840,23 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
 }
 
 /**
+ * Each test's videos (its own and its other screens') as Laru keeps them (encode.ts), once their markers were read from
+ * what was recorded and before keepEvidence: the events name the file that stands, so every name is written once.
+ */
+export async function encodeRecorded(out: string, ev: RunnerEvent[]): Promise<void> {
+  if (!readConfig().videoOptimize) return;
+  await Promise.all(ev.flatMap((e) => (e.e === 'test-end' ? [e, ...(e.screens ?? [])] : [])).map(async (x) => {
+    const v = x.video, raw = v && runnerFile(out, relative('/ks/out', v));
+    if (v && raw) x.video = v.replace(/[^/]+$/, basename((await optimizeVideo(FFMPEG, raw)).file));
+  }));
+}
+
+const kind = (video?: string) => (video?.endsWith('.mp4') ? 'mp4' : 'webm');
+/**
  * A flow's evidence in flows/<slug>/: each play's video, Playwright trace and step screenshots moved, not copied, out of
  * the runner's results (the evidence keeps the one copy), then the traces naming them: the story's (its first variant's)
  * in trace.json, the other variants' in variants.json, each one's files under a prefix of its own (`v2-video.webm`).
+ * A video keeps its kind: .mp4 once Laru encoded it (encodeRecorded) or as a phone recorded it, else .webm.
  */
 export function keepEvidence(dir: string, slug: string, traces: Trace[], story: Trace | undefined): void {
   const out = join(dir, 'flows', slug), from = join(dir, 'out');
@@ -859,9 +875,9 @@ export function keepEvidence(dir: string, slug: string, traces: Trace[], story: 
     const p = t === story ? '' : `v${others.indexOf(t) + 2}-`;
     // the test's own results folder, where its video and its screenshots are: by it one variant's never pass for another's
     const home = t.video ? dirname(relative('/ks/out', t.video)) : undefined;
-    t.video = keep(t.video, `${p}video.${t.video?.endsWith('.mp4') ? 'mp4' : 'webm'}`);
-    // the test's other screens, `video-<screen>.webm` beside its own
-    for (const sc of t.screens ?? []) sc.video = keep(sc.video, `${p}video-${sc.name}.webm`);
+    t.video = keep(t.video, `${p}video.${kind(t.video)}`);
+    // the test's other screens, `video-<screen>.webm` (or .mp4) beside its own
+    for (const sc of t.screens ?? []) sc.video = keep(sc.video, `${p}video-${sc.name}.${kind(sc.video)}`);
     // Playwright's own trace, only when the run asked; it is not masked
     t.pwTrace = keep(t.pwTrace, `${p}trace.zip`);
     for (const s of t.steps) {

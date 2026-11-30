@@ -6,11 +6,13 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { createReadStream, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 import type { Trace } from '@laru/trace';
-import type { Workspace } from '@laru/core';
-import { FFMPEG, flowDir, readRun, runDir } from './runs.ts';
+import { plainPath, type Workspace } from '@laru/core';
+import { readConfig } from './config.ts';
+import { dropPart, encodeSlot, optimizeFlow, partOf, runFfmpeg, sweepParts, x264, type KeptVideo } from './encode.ts';
+import { FFMPEG, flowDir, readRun, runDir, runsDir } from './runs.ts';
 
 /** The exported video is at most this wide and this tall: side by side, the screens share one height. */
 const MAX = { w: 3840, h: 1080 };
@@ -86,7 +88,7 @@ async function make(ws: Workspace, id: string, slug: string): Promise<string> {
   const inputs = [main, ...screens.map((s) => s.file)];
   const layout = tiles(await Promise.all(inputs.map(sizeOf)));
   const starts = [0, ...screens.map((s) => s.startMs)];
-  const out = join(dir, 'video-all.mp4'), tmp = `${out}.part.mp4`, rel = `flows/${slug}/video-all.mp4`;
+  const out = join(dir, 'video-all.mp4'), rel = `flows/${slug}/video-all.mp4`;
   // kept while it is newer than its screens and was made by this very layout (each tile and each start, written beside it):
   // one exported before (960x540 tiles, or with no record of how) is made again
   const made = JSON.stringify({ tiles: layout, starts }), record = join(dir, 'video-all.json');
@@ -95,18 +97,34 @@ async function make(ws: Workspace, id: string, slug: string): Promise<string> {
     // the record is of this very file (its content's hash): a video put there another way is not taken for it
     if (had === `${made}\n${await hashOf(out)}`) return rel;
   }
-  rmSync(tmp, { force: true });
+  sweepParts(dir);
+  const tmp = partOf(out);
   try {
-    await new Promise<void>((done, fail) => {
-      const p = spawn(FFMPEG, ['-loglevel', 'error', '-y', ...inputs.flatMap((f) => ['-i', f]), '-filter_complex', graph(layout.map((t, i) => ({ ...t, start: starts[i] }))), '-map', '[out]',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp], { stdio: ['ignore', 'ignore', 'pipe'] });
-      let err = '';
-      p.stderr.on('data', (c) => (err += c));
-      p.on('error', () => fail(new Error('no ffmpeg: reinstall Laru (pnpm install) or install ffmpeg')));
-      p.on('close', (code) => (code === 0 ? done() : fail(new Error(`ffmpeg failed: ${err.trim().split('\n').pop()}`))));
-    });
+    // as each video is kept (encode.ts), among the encodes going on
+    const r = await encodeSlot(() => runFfmpeg(FFMPEG, ['-loglevel', 'error', '-y', ...inputs.flatMap((f) => ['-i', f]), '-filter_complex', graph(layout.map((t, i) => ({ ...t, start: starts[i] }))), '-map', '[out]', ...x264(readConfig().videoCrf), tmp]));
+    if (r.code === null) throw new Error('no ffmpeg: reinstall Laru (pnpm install) or install ffmpeg');
+    if (r.code !== 0) throw new Error(`ffmpeg failed: ${r.err.trim().split('\n').pop()}`);
     renameSync(tmp, out);
     writeFileSync(record, `${made}\n${await hashOf(out)}`);
-  } finally { rmSync(tmp, { force: true }); }
+  } finally { dropPart(tmp); }
   return rel;
+}
+
+/** The folders that hold a flow's videos: each finished run's flows/<slug>/, and each shared evidence's. Plain folders, never a link, nor one on the way. */
+function videoFolders(ws: Workspace): string[] {
+  const plain = (d: string) => { try { return lstatSync(d).isDirectory(); } catch { return false; } };
+  const dirs = (base: string | undefined) => { if (!base || !plain(base)) return []; try { return readdirSync(base).filter((n) => /^[\w-]+$/.test(n) && plain(join(base, n))).map((n) => join(base, n)); } catch { return []; } };
+  const done = (id: string) => { try { return readRun(ws, id)?.phase === 'done'; } catch { return false; } }; // a run.json torn or not JSON: not a finished run
+  const runs = dirs(runsDir(ws)).filter((d) => /^\d+$/.test(basename(d)) && done(basename(d)));
+  return [...runs, ...dirs(plainPath(ws.root, 'evidence'))].flatMap((d) => dirs(join(d, 'flows')));
+}
+
+/**
+ * Every video the workspace already keeps (its finished runs' and its shared evidence's) as Laru keeps them now
+ * (encode.ts), one at a time, each to `each` once done; a name that changes is rewritten where it is written.
+ */
+export async function optimizeVideos(ws: Workspace, o: { dryRun?: boolean; each?: (v: KeptVideo) => void } = {}): Promise<KeptVideo[]> {
+  const all: KeptVideo[] = [];
+  for (const dir of videoFolders(ws)) all.push(...(await optimizeFlow(FFMPEG, dir, o)));
+  return all;
 }

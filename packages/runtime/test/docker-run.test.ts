@@ -107,7 +107,7 @@ test('runs on a small app, each in an ephemeral env', { skip: heavy, timeout: 30
     assert.ok(hop, 'nginx → api through the tap');
     assert.equal(story.exchanges.find((e) => e.id === hop!.parent)?.from, 'browser');
     const files: string[] = [];
-    const walk = (d: string) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else if (!/\.(webm|png)$/.test(n)) files.push(p); } };
+    const walk = (d: string) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else if (!/\.(webm|mp4|png)$/.test(n)) files.push(p); } };
     walk(join(ws.root, '.laru', 'runs', run.id));
     const forms = [TOKEN, Buffer.from(TOKEN).toString('base64').replace(/=+$/, ''), encodeURIComponent(TOKEN)];
     const leaks = files.filter((f) => forms.some((x) => readFileSync(f, 'latin1').includes(x)));
@@ -116,8 +116,12 @@ test('runs on a small app, each in an ephemeral env', { skip: heavy, timeout: 30
     assert.equal(execFileSync('docker', ['ps', '-aq', '--filter', `label=keelson.run=${run.id}`], { encoding: 'utf8' }).trim(), '', 'the ephemeral env is gone');
     // Each video is kept once: the story's was moved into flows/<slug>/ with the screenshots; out/ keeps no media.
     const dir = join(ws.root, '.laru', 'runs', run.id);
-    assert.deepEqual((readdirSync(join(dir, 'out'), { recursive: true }) as string[]).filter((f) => /\.(webm|png)$/.test(f)), [], 'no video or screenshot left in out/');
-    assert.ok(statSync(join(dir, 'flows', story.flow, 'video.webm')).size > 0, 'the story\'s video');
+    assert.deepEqual((readdirSync(join(dir, 'out'), { recursive: true }) as string[]).filter((f) => /\.(webm|mp4|png)$/.test(f)), [], 'no video or screenshot left in out/');
+    // encoded in the evidence phase (H.264, a fraction of Playwright's VP9): the run names the one that stands
+    const video = readRun(ws, run.id)!.results[story.flow].video!;
+    assert.match(video, /^flows\/[\w-]+\/video\.mp4$/);
+    assert.ok(statSync(join(dir, video)).size > 0, 'the story\'s video');
+    assert.deepEqual(readdirSync(join(dir, 'flows', story.flow)).filter((n) => n === 'video.webm' || n.includes('.part')), [], 'the recorded one went, and no .part is left');
     for (const s of traces.flatMap((x) => x.steps).filter((x) => x.screenshot)) assert.ok(existsSync(join(dir, 'flows', story.flow, s.screenshot!)), s.screenshot);
     assert.ok(JSON.parse(readFileSync(join(ws.root, '.laru', 'runs', 'prune.json'), 'utf8')).at, 'retention ran after the run');
   });

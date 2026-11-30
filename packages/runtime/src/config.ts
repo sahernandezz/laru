@@ -31,9 +31,13 @@ export interface MachineConfig {
   buildCacheGB: number;
   /** what no build of Laru's used in this many days leaves its build cache whatever its size (an old version's layers, an app no longer built); 0: kept */
   buildCacheDays: number;
+  /** each video Laru keeps is H.264 at this CRF (0–51: lower is sharper and heavier); 26 keeps a UI's text as sharp as recorded at about a fifth of the bytes */
+  videoCrf: number;
+  /** re-encode each video as it is recorded (runs, sessions, a screen's uploaded video); false keeps them as recorded. `laru videos optimize` re-encodes those there are whatever this says */
+  videoOptimize: boolean;
 }
 
-export const CONFIG_DEFAULTS: MachineConfig = { maxEnvs: 0, videoOffsetMs: 0, retention: { videoDays: 7, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7 };
+export const CONFIG_DEFAULTS: MachineConfig = { maxEnvs: 0, videoOffsetMs: 0, retention: { videoDays: 7, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7, videoCrf: 26, videoOptimize: true };
 const file = () => join(laruHome(), 'config.yaml');
 const num = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : dflt);
 
@@ -42,6 +46,7 @@ export function readConfig(): MachineConfig {
   const r = raw?.retention ?? {}, d = CONFIG_DEFAULTS;
   return {
     maxEnvs: num(raw?.maxEnvs, d.maxEnvs), videoOffsetMs: num(raw?.videoOffsetMs, d.videoOffsetMs), workers: num(raw?.workers, d.workers), stepHoldMs: Math.max(0, num(raw?.stepHoldMs, d.stepHoldMs)), ...(raw?.storyPaceMs !== undefined ? { storyPaceMs: Math.max(0, num(raw.storyPaceMs, 0)) } : {}), mask: raw?.mask === true, buildCacheGB: Math.max(0, num(raw?.buildCacheGB, d.buildCacheGB)), buildCacheDays: Math.max(0, num(raw?.buildCacheDays, d.buildCacheDays)),
+    videoCrf: Math.min(51, Math.max(0, num(raw?.videoCrf, d.videoCrf))), videoOptimize: raw?.videoOptimize !== false,
     retention: { videoDays: num(r.videoDays, d.retention.videoDays), keepRuns: Math.max(0, Math.floor(num(r.keepRuns, d.retention.keepRuns))), maxGB: num(r.maxGB, d.retention.maxGB) },
   };
 }

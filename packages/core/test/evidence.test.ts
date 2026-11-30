@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -29,10 +29,13 @@ test('the last passing evidence of a flow travels by git and opens as a run of t
   const mine = mkdtempSync(join(tmpdir(), 'laru-ev-'));
   runOn(mine, '7', '2026-10-26T10:00:00.000Z', 'passed');
   symlinkSync('/etc/hosts', join(stateDir({ root: mine }), 'runs', '7', 'flows', 'login', 'hosts'));
+  // what an encode or an upload was still writing, left by a process that was killed
+  for (const n of ['video.mp4.4242.part.mp4', 'video-luis.webm.part']) writeFileSync(join(stateDir({ root: mine }), 'runs', '7', 'flows', 'login', n), 'half');
   assert.ok(shareEvidence(wsAt(mine), '7', 'login'));
   const ev = join(mine, 'evidence', 'login');
   assert.ok(existsSync(join(ev, 'flows', 'login', 'video.webm')));
   assert.ok(!existsSync(join(ev, 'flows', 'login', 'hosts')), 'a link is never shared');
+  assert.deepEqual(readdirSync(join(ev, 'flows', 'login')).filter((n) => n.includes('.part')), [], 'nor a file still being written');
   assert.deepEqual(readFileSync(join(ev, 'out', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).test ?? null), ['a', 'a', null], 'only this flow\'s events');
   assert.deepEqual(importEvidence(wsAt(mine)), [], 'the machine that shared it does not import it again');
 
@@ -114,4 +117,22 @@ test('what git takes leaves the machine: every text file through the mask, never
   assert.ok(shareEvidence(wsAt(root), '7', 'login'));
   assert.equal(readFileSync(join(ev, 'flows', 'login', 'trace.json'), 'utf8'), '{"note":"…m4sk"}');
   assert.equal(readFileSync(join(ev, 'flows', 'login', 'video-luis.webm'), 'utf8'), 'luis');
+});
+
+test('shared again after its videos were encoded or put again, the text kept from the first share names the files the evidence holds', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-ev-'));
+  runOn(root, '7', '2026-10-26T10:00:00.000Z', 'passed');
+  const flow = join(stateDir({ root }), 'runs', '7', 'flows', 'login'), ev = join(root, 'evidence', 'login', 'flows', 'login');
+  const trace = (video: string, luis: string) => JSON.stringify({ note: 'hunter2-plain', video, screens: [{ name: 'luis', video: luis }], url: '/a/video.webm' });
+  writeFileSync(join(flow, 'trace.json'), trace('video.webm', 'video-luis.mp4'));
+  writeFileSync(join(flow, 'video-luis.mp4'), 'luis encoded');
+  assert.ok(shareEvidence(wsAt(root), '7', 'login', (_, t) => t.replaceAll('hunter2-plain', '…m4sk')));
+  // the run's video encoded since; luis uploaded again, kept as recorded
+  renameSync(join(flow, 'video.webm'), join(flow, 'video.mp4'));
+  rmSync(join(flow, 'video-luis.mp4'));
+  writeFileSync(join(flow, 'video-luis.webm'), 'luis again');
+  writeFileSync(join(flow, 'trace.json'), trace('video.mp4', 'video-luis.webm'));
+  assert.ok(shareEvidence(wsAt(root), '7', 'login'));
+  assert.deepEqual(readdirSync(ev).sort(), ['trace.json', 'video-luis.webm', 'video.mp4']);
+  assert.deepEqual(JSON.parse(readFileSync(join(ev, 'trace.json'), 'utf8')), { note: '…m4sk', video: 'video.mp4', screens: [{ name: 'luis', video: 'video-luis.webm' }], url: '/a/video.webm' }, 'masked as it was, a path that is no file name of it untouched');
 });

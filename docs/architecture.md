@@ -196,6 +196,14 @@ La web llama a lo mismo con `POST /api/w/<id>/env/up`: `up()` corre dentro del p
 6. **evidence:**
    - `capture()` lee lo que pasó en la ventana del run: el diario del tap, el SQL, Kafka y los logs, todo enmascarado.
    - El fotograma magenta de cada vídeo da su desfase con la traza.
+   - `optimizeVideo()` (`runtime/src/encode.ts`) vuelve a codificar cada vídeo en H.264 (MP4), cada fotograma en su
+     instante; se queda el grabado cuando el nuevo no pesa menos, no se decodifica, mueve algún fotograma o el fichero cambió
+     mientras tanto. Uno a la vez en cada proceso, sin esperar a los de otro; solo el instante en que el nuevo ocupa su
+     sitio y cambia de nombre es uno a la vez en la máquina (`locks/encode.lock`, `putInPlace()`, que también toma la
+     subida del vídeo de una pantalla). El run codifica los suyos aquí
+     (`encodeRecorded()`), tras leer sus marcadores y antes de `keepEvidence()`: sus eventos ya nombran el fichero que
+     queda, así que `trace.json`, `variants.json`, `run.json` y la evidencia compartida lo nombran una sola vez. Son unos
+     segundos más dentro del bloqueo del entorno.
    - `assemble()` de `@laru/trace` monta una traza por test.
    - `keepEvidence()` la deja en `.laru/runs/<id>/flows/<slug>/` con el vídeo y las capturas.
 7. **destroy:** solo en un run efímero, que borra su entorno.
@@ -246,7 +254,7 @@ variables que Laru lee con `envOf()` aceptan también su nombre antiguo: `KEELSO
 | Ruta | Qué guarda |
 |---|---|
 | `workspaces.yaml` | Los workspaces registrados en esta máquina (`core/src/registry.ts`). |
-| `config.yaml` | Lo de la máquina (`MachineConfig` en `runtime/src/config.ts`): cuántos entornos a la vez, los runners por run, la retención de la limpieza, el ritmo y el desfase del vídeo y si se enmascaran los secretos. |
+| `config.yaml` | Lo de la máquina (`MachineConfig` en `runtime/src/config.ts`): cuántos entornos a la vez, los runners por run, la retención de la limpieza, el ritmo, el desfase y la calidad del vídeo y si se enmascaran los secretos. |
 | `daemon.json`, `daemon.log`, `session` | El servicio en marcha (pid, puerto y token), su log y el secreto de la cookie. Los dos ficheros con secretos, en 0600. |
 | `locks/` | `machine.lock`, `registry.lock` y uno por entorno (`env-<clave del workspace>-<env>.lock`). |
 | `ca/` | La CA local para los entornos con TLS (`runtime/src/tls.ts`). Su clave nunca se monta en un contenedor. |

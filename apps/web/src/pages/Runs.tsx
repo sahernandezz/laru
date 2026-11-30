@@ -1711,7 +1711,7 @@ function ChangesBar() {
 }
 
 /** A frame of a flow's video as its thumbnail, loaded only when the tile is on screen (a list has hundreds of videos). */
-function Thumb({ run, slug, bad, ms, video }: { run: string; slug: string; bad: boolean; ms?: number; /** its file in the run (flows/<slug>/video.webm, or .mp4 from a phone) */ video?: string }) {
+function Thumb({ run, bad, ms, video }: { run: string; bad: boolean; ms?: number; /** its file in the run, as run.json names it (flows/<slug>/video.mp4, or .webm as recorded) */ video: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -1722,7 +1722,7 @@ function Thumb({ run, slug, bad, ms, video }: { run: string; slug: string; bad: 
     return () => o.disconnect();
   }, [seen]);
   // a little past the middle: every run opens on the same login screen, the middle is where the flow differs
-  return <div ref={box} className={`thumb${bad ? ' bad' : ''}`}>{seen && <video muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" src={`${fileUrl(run, video ?? `flows/${slug}/video.webm`)}#t=${ms ? Math.max(1, (ms / 1000) * 0.55).toFixed(1) : 1}`} />}</div>;
+  return <div ref={box} className={`thumb${bad ? ' bad' : ''}`}>{seen && <video muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" src={`${fileUrl(run, video)}#t=${ms ? Math.max(1, (ms / 1000) * 0.55).toFixed(1) : 1}`} />}</div>;
 }
 
 /** One run: a single thumbnail (a frame of the first flow that failed, else of the first), and what it played, when, where and how it ended. */
@@ -1732,10 +1732,10 @@ function RunCard({ r }: { r: RunInfo }) {
   const known = r.status === 'passed' && Object.values(r.results).some((x) => x.known);
   const done = r.phase === 'done';
   const bad = (f: string) => r.results[f]?.status === 'failed' || r.results[f]?.status === 'error';
-  const shown = r.flows.find((f) => bad(f) && r.results[f]?.video) ?? r.flows.find((f) => r.results[f]?.video);
+  const shown = r.flows.find((f) => bad(f) && r.results[f]?.video) ?? r.flows.find((f) => r.results[f]?.video), video = shown && r.results[shown]?.video;
   return (
     <article className="run-card" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select')) location.hash = open; }}>
-      {shown && <a className="run-thumb" href={href('runs', r.id, shown)} aria-label={tr('Abrir {shown}', { shown })} title={shown}><Thumb run={r.id} slug={shown} bad={bad(shown)} ms={r.results[shown]?.ms} video={typeof r.results[shown]?.video === 'string' ? r.results[shown]?.video : undefined} /></a>}
+      {shown && video && <a className="run-thumb" href={href('runs', r.id, shown)} aria-label={tr('Abrir {shown}', { shown })} title={shown}><Thumb run={r.id} bad={bad(shown)} ms={r.results[shown]?.ms} video={video} /></a>}
       <div className="run-main">
         <header className="run-head">
           <a className="rowlink mono" href={open}>#{r.id}</a>

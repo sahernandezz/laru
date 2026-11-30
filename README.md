@@ -347,6 +347,12 @@ Tras cada `up`, tras cada run, al arrancar el servicio y cada 6 horas, Laru reco
 **Nada que no sea de Laru se borra:** ni imágenes, ni volúmenes, ni contenedores, ni redes, ni caché de otros proyectos.
 - **Runs:** de cada flujo quedan sus últimos 5 runs y, siempre, el último que pasó, que no se borra nunca, ni su vídeo.
   Los anteriores se borran. El vídeo y las capturas de los demás, a los 7 días, y los más viejos si pasan de 5 GB.
+- **Vídeos:** cada uno se guarda en H.264 (MP4) en cuanto se graba, unas cinco veces más ligero que como lo graba el
+  navegador (2 minutos de prueba pasan de 7,5 MB a 1,4 MB) y con el texto igual de nítido; cada fotograma sigue en su
+  instante, así que la traza sigue cuadrando con él. Si el nuevo no pesa menos, se queda el grabado. La calidad es
+  `videoCrf` en `~/.laru/config.yaml` (26; menos es más nítido y pesa más), y `videoOptimize: false` los deja como se
+  grabaron. Los de antes se reducen con «Reducir los vídeos» en Archivos locales o con `laru videos optimize`
+  (`--dry-run` dice cuáles).
 - **Instantáneas** del código que ningún entorno usa.
 
 Nunca toca los flujos, el `compose.yml` de cada entorno ni los datos de tus apps. Cada limpieza que libera algo
@@ -374,7 +380,8 @@ recuerda en él. Cambia los textos, las fechas y los números; la documentación
 
 `ffmpeg` no hace falta instalarlo: `pnpm install` descarga uno para tu sistema
 ([ffmpeg-static](https://www.npmjs.com/package/ffmpeg-static)). Laru lo usa para sincronizar el vídeo de cada prueba con su traza,
-grabar las sesiones en vivo y unir en un solo vídeo las pantallas de una prueba con varios usuarios.
+grabar las sesiones en vivo, guardar cada vídeo en H.264 para que pese menos y unir en un solo vídeo las pantallas de
+una prueba con varios usuarios.
 
 ### Instalación
 

@@ -26,10 +26,10 @@ const keyOf = (slug: string, at: string) => `${slug}@${at}`;
 export type EvidenceMask = (name: string, text: string) => string;
 const TEXT = /\.(json|jsonl|md|txt|log)$/;
 const readJson = <T>(f: string | undefined): T | undefined => { if (!f) return undefined; try { return JSON.parse(readFileSync(f, 'utf8')) as T; } catch { return undefined; } };
-/** The plain files, with plain names, of a folder with no link on its way from `base`. */
+/** The plain files, with plain names, of a folder with no link on its way from `base`; one still being written (`<name>.part`, an encode's `.part.mp4`) is none. */
 const plainFiles = (base: string, ...parts: string[]) => {
   const dir = inside(base, ...parts);
-  return dir ? readdirSync(dir).filter((n) => FILE.test(n) && lstatSync(join(dir, n)).isFile()).map((n) => join(dir, n)) : [];
+  return dir ? readdirSync(dir).filter((n) => FILE.test(n) && !/\.part(\.\w+)?$/.test(n) && lstatSync(join(dir, n)).isFile()).map((n) => join(dir, n)) : [];
 };
 const seen = (ws: Pick<Workspace, 'root'>) => readJson<Record<string, string>>(seenFile(ws)) ?? {};
 const remember = (ws: Pick<Workspace, 'root'>, key: string, id: string) => { mkdirSync(runsOf(ws), { recursive: true }); writeFileSync(seenFile(ws), JSON.stringify({ ...seen(ws), [key]: id }, null, 2)); };
@@ -88,12 +88,14 @@ export function shareEvidence(ws: Workspace, id: string, slug: string, mask: Evi
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(join(tmp, 'flows', slug), { recursive: true });
   // The same run shared again (a screen's video came after it): its text stays as it was masked then, with the values
-  // its env had.
+  // its env had; a video encoded or put again since has another kind (.webm, .mp4), and the text names the one copied.
   const again = there?.run.origin === id && there.run.startedAt === String(run.startedAt);
+  const files = plainFiles(runsOf(ws), id, 'flows', slug), names = new Set(files.map((f) => basename(f)));
+  const follow = (text: string) => text.replace(/"([\w.-]+)\.(webm|mp4)"/g, (was, stem: string, kind: string) => { const now = `${stem}.${kind === 'webm' ? 'mp4' : 'webm'}`; return names.has(`${stem}.${kind}`) || !names.has(now) ? was : JSON.stringify(now); });
   const put = (text: string, ...to: string[]) => {
     const name = to.at(-1)!;
     const kept = again && plainFiles(ws.root, 'evidence', slug, ...to.slice(0, -1)).find((f) => basename(f) === name);
-    writeFileSync(join(tmp, ...to), kept ? readFileSync(kept, 'utf8') : mask(name, text));
+    writeFileSync(join(tmp, ...to), kept ? follow(readFileSync(kept, 'utf8')) : mask(name, text));
   };
   copyFlow(ws, id, slug, tmp, put);
   const { pid: _pid, results: _r, flows: _f, id: _id, ...rest } = run;
