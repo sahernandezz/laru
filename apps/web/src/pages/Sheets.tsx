@@ -10,6 +10,7 @@ import { api, useApi, type Dora, type TraceRow, type TraceStatus, type AppCovera
 import { ActionButton, Dot, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
+import { AppDebtPanel } from '../components/Quality.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { admissionText, ago, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
@@ -53,6 +54,8 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
       <DoraStats />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Dónde corre cada servicio')}</h2>
       <section className="panel"><header><h3>{tr('Servicios por entorno')}</h3><div className="meta"><Origin of="observed" /> · <a className="rowlink" href={href('envs')}>{tr('Entornos ›')}</a></div></header><ServiceEnvMap g={g} envs={envs} limit={12} /></section>
+      <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Deuda técnica')}</h2>
+      <AppDebtPanel />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Módulos')}</h2>
       <ModuleCards k={k} p={p} />
       <div style={{ height: 16 }} />

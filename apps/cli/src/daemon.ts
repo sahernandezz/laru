@@ -24,6 +24,7 @@ import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idO
 import { drawModel } from '@laru/diagrams';
 import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck } from '@laru/core';
+import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages } from '@laru/runtime';
@@ -698,6 +699,9 @@ let testRunIds = 0;
     'GET /api/threats': async () => { const w = ws(); return threatsToConsider(loadKnowledge(w), graph(w)); },
     // each SLO of an infrastructure piece against what the last runs measured through the tap
     'GET /api/slo': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'infrastructure') throw new WorkspaceError('no such infrastructure piece', 'id'); return sloContrast(w, k, graph(w), p); },
+    // the Architecture piece's dependency rules against the imports of the code; a module's debt, or (no id) the application's worst
+    'GET /api/architecture': async () => { const w = ws(); return architectureOf(w, loadKnowledge(w), graph(w)); },
+    'GET /api/debt': async (_req, url) => { const w = ws(), k = loadKnowledge(w), id = url.searchParams.get('id'); if (!id) return appDebt(w, k); if (!k.byId.has(id)) throw new WorkspaceError('no such piece', 'id'); return debtOf(w, k).get(id) ?? null; },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {

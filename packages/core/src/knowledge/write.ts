@@ -27,6 +27,7 @@ import { traceability } from './traceability.ts';
 import { authMismatches } from './security.ts';
 import { sloContrast } from './slo.ts';
 import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
+import { architectureOf } from '../quality.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -377,6 +378,12 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   for (const pm of k.pieces.filter((p) => p.type === 'postmortem')) for (const a of postmortemActions(ws, k, pm)) {
     if (a.overdue) out.push({ level: 'warning', at: 'fields.actions', key: 'postmortem-action-overdue', message: `"${a.action}" was due on ${a.due} and is not done${a.spec ? ` (${a.link} is ${a.spec})` : ''}`, params: { action: a.action, due: a.due ?? '', ...(a.spec ? { spec: a.link ?? '', state: a.spec } : {}) }, path: pm.path, id: pm.id, block: 'contrast' });
     else if (a.spec && a.spec !== 'done') out.push({ level: 'warning', at: 'fields.actions', key: 'postmortem-action-spec', message: `"${a.action}": ${a.link} ${a.spec === 'missing' ? 'is not written' : `is ${a.spec}, not done`}`, params: { action: a.action, spec: a.link ?? '', state: a.spec }, path: pm.path, id: pm.id, block: 'contrast' });
+  }
+  // The Architecture piece's dependency rules against the imports of the code: each import that breaks one, and a side that names no file.
+  for (const a of architectureOf(ws, k, g)) {
+    const p = k.byId.get(a.piece)!;
+    for (const r of a.rules) for (const side of ['from', 'to'] as const) if (r[side] && !r.files[side === 'from' ? 0 : 1]) out.push({ level: 'warning', at: `fields.rules[${r.index}].${side}`, key: 'architecture-rule-unresolved', message: `«${r[side]}» names no file of the code: a module, a project, \`repo:path/**\` or a path glob`, params: { value: r[side] }, path: p.path, id: p.id, block: 'contrast' });
+    for (const v of a.violations) out.push({ level: 'warning', at: `fields.rules[${v.index}]`, key: 'architecture-rule', message: `${v.file}:${v.line} imports ${v.target}: ${v.kind === 'forbidden' ? `${v.from} must not depend on ${v.to}` : `${v.from} may only depend on ${v.to}`}${v.reason ? ` (${v.reason})` : ''}`, params: { file: `${v.file}:${v.line}`, target: v.target, kind: v.kind, from: v.from, to: v.to, reason: v.reason ?? '' }, path: p.path, id: p.id, block: 'contrast' });
   }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');

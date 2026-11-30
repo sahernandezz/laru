@@ -1,6 +1,9 @@
 /** Small text helpers shared by the detectors. */
 import type { Auth, Finding } from './types.ts';
 
+/** Folders of dependencies, builds and tools: never the project's own code. */
+export const SKIP_DIR = /(^|\/)(node_modules|dist|build|target|\.git|vendor|coverage|\.next|\.angular|\.nuxt|out|bin|obj|\.idea|\.vscode|\.gradle|\.mvn)\//;
+
 /** Line number (1-based) of a character offset, precomputed once per file. */
 export function lineIndex(src: string): (offset: number) => number {
   const starts = [0];

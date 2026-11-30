@@ -59,6 +59,7 @@ export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV
 export { imageAuditFile, imageAuditLines, lastImageAudit, type ImageAudit, type ImageScan, type ImageVuln } from './vulns.ts';
 export { imagePurl, purl, sbom, type Sbom, type SbomComponent } from './sbom.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
+export { appDebt, architectureOf, debtOf, importEdges, type AppDebt, type ArchitectureCheck, type ArchRule, type ArchViolation, type CodeFile, type Debt, type DebtFunction, type ImportEdge } from './quality.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { changeText, contractChanges, openApiChanges, pieceChanges, type ChangeKind, type ContractChange, type ContractDiff } from './breaking.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';

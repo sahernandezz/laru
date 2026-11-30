@@ -227,7 +227,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   // What is declared about this node, when it has a piece of documentation: it goes first.
   const doc = k?.byId.get(n.id);
   // shorter than in the piece's own context: the file named in its title has it whole, and the map's sections need the room
-  const declared = doc && ws && k ? pieceSections(ws, k, g, doc).sections.filter((s) => ['Declared', 'Facets', 'Coverage by stage'].includes(s.title) || s.title.startsWith('Traceability')).map((s) => ({ ...s, title: `${s.title} (${doc.path})`, lines: s.lines.map((l) => clip(l, 300)) })) : [];
+  const declared = doc && ws && k ? pieceSections(ws, k, g, doc).sections.filter((s) => ['Declared', 'Facets', 'Coverage by stage', 'Technical debt, the worst of its code (tests aside)'].includes(s.title) || s.title.startsWith('Traceability')).map((s) => ({ ...s, title: `${s.title} (${doc.path})`, lines: s.lines.map((l) => clip(l, 300)) })) : [];
   const flows = { title: 'Flows that go through it (their last run)', lines: flowsThrough(ws, k, n), more: 'flow_run <flow>' };
   // the documented features whose code lives here: the map and the documentation joined
   const features = { title: n.type === 'repository' ? 'Features in this project' : 'Features whose code is here', lines: k && ws && (n.type === 'service' || n.type === 'repository') ? featuresIn(k, g, n.id).map((p) => pieceSummaryLine(k, p, ws)) : [], more: 'context <id>' };

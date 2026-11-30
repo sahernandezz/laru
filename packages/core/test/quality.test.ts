@@ -1,0 +1,170 @@
+/** The architecture as it is built and the debt of its code: imports resolved in every language, rules checked, modules measured. */
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { importsIn } from '@laru/detect';
+import { addRepo, appDebt, architectureOf, checkWorkspace, context, debtOf, importEdges, initWorkspace, knowledgeWrite, loadGraph, loadKnowledge, refreshMap, syncRepos, type CodeFile } from '../src/index.ts';
+import { makeFixture } from './fixture.ts';
+
+/** Each file read as the core reads it, and where its imports land. */
+function edges(files: Record<string, string>): string[] {
+  const code: CodeFile[] = Object.entries(files).map(([path, src]) => ({ repo: 'shop', path, ...importsIn(path, src) }));
+  return importEdges(code, { shop: Object.keys(files) }).map((e) => `${e.from.slice(5)}:${e.line} → ${e.to.map((t) => t.slice(5)).join(', ')}`).sort();
+}
+
+test('imports resolve to the files of the workspace as each language resolves them', () => {
+  assert.deepEqual(edges({
+    'api/src/main/java/acme/web/A.java': 'package acme.web;\nimport acme.db.Table;\nimport static acme.db.Table.of;\nimport acme.util.*;\nimport java.util.List;\n',
+    'api/src/main/java/acme/db/Table.java': 'package acme.db;\nclass Table {}',
+    'api/src/main/kotlin/acme/util/Strings.kt': 'package acme.util\nfun slug(s: String) = s\n',
+    'api/src/main/kotlin/acme/web/B.kt': 'package acme.web\nimport acme.util.slug\n',
+  }), ['api/src/main/java/acme/web/A.java:2 → api/src/main/java/acme/db/Table.java', 'api/src/main/java/acme/web/A.java:3 → api/src/main/java/acme/db/Table.java', 'api/src/main/java/acme/web/A.java:4 → api/src/main/kotlin/acme/util/Strings.kt', 'api/src/main/kotlin/acme/web/B.kt:2 → api/src/main/kotlin/acme/util/Strings.kt']);
+  assert.deepEqual(edges({
+    'web/package.json': '{"name": "web"}', 'shared/package.json': '{"name": "@acme/shared"}', 'shared/src/index.ts': 'export {}', 'shared/src/money.ts': '',
+    'web/src/app.tsx': "import { a } from './db/client.js';\nimport { b } from '@/ui';\nimport { c } from '@acme/shared';\nimport { d } from '@acme/shared/money';\nimport React from 'react';\nimport V from './V.vue';\n",
+    'web/src/db/client.ts': '', 'web/src/ui/index.tsx': '', 'web/src/V.vue': '',
+  }), ['web/src/app.tsx:1 → web/src/db/client.ts', 'web/src/app.tsx:2 → web/src/ui/index.tsx', 'web/src/app.tsx:3 → shared/src/index.ts', 'web/src/app.tsx:4 → shared/src/money.ts', 'web/src/app.tsx:6 → web/src/V.vue']);
+  assert.deepEqual(edges({
+    'src/shop/__init__.py': '', 'src/shop/db/__init__.py': '', 'src/shop/db/tables.py': '', 'src/shop/web/__init__.py': '', 'src/shop/web/helpers.py': '', 'src/shop/logging.py': '',
+    'src/shop/web/views.py': 'import logging\nfrom shop.db.tables import Refund\nfrom . import helpers\nfrom ..db import tables\nimport shop.db\n',
+  }), ['src/shop/web/views.py:2 → src/shop/db/tables.py', 'src/shop/web/views.py:3 → src/shop/web/helpers.py', 'src/shop/web/views.py:4 → src/shop/db/tables.py', 'src/shop/web/views.py:5 → src/shop/db/__init__.py'], 'the standard library\'s logging is not the package\'s own shop/logging.py');
+  assert.deepEqual(edges({
+    'svc/go.mod': 'module github.com/acme/shop\n', 'svc/internal/db/db.go': 'package db', 'svc/internal/db/db_test.go': 'package db', 'svc/internal/db/sql.go': 'package db',
+    'svc/internal/web/web.go': 'package web\nimport (\n\t"fmt"\n\t"github.com/acme/shop/internal/db"\n\t"github.com/other/log"\n)\n',
+  }), ['svc/internal/web/web.go:4 → svc/internal/db/db.go, svc/internal/db/sql.go']);
+  assert.deepEqual(edges({
+    'Shop/Db/Repo.cs': 'namespace Shop.Db;\nclass Repo {}', 'Shop/Db/Sql.cs': 'namespace Shop.Db { class Sql {} }',
+    'Shop/Web/C.cs': 'using System;\nusing Shop.Db;\nusing static Shop.Db.Repo;\nnamespace Shop.Web;\n',
+  }), ['Shop/Web/C.cs:2 → Shop/Db/Repo.cs, Shop/Db/Sql.cs', 'Shop/Web/C.cs:3 → Shop/Db/Repo.cs']);
+  assert.deepEqual(edges({
+    'src/Db/Repo.php': '<?php\nnamespace App\\Db;\nclass Repo {}', 'bootstrap.php': '<?php',
+    'src/Web/C.php': "<?php\nnamespace App\\Web;\nuse App\\Db\\Repo;\nuse Illuminate\\Http\\Request;\nrequire __DIR__ . '/../../bootstrap.php';\n",
+  }), ['src/Web/C.php:3 → src/Db/Repo.php', 'src/Web/C.php:5 → bootstrap.php']);
+  assert.deepEqual(edges({
+    'lib/shop/db/store.rb': '', 'app/web/helpers.rb': '',
+    'app/web/routes.rb': "require 'json'\nrequire 'shop/db/store'\nrequire_relative 'helpers'\n",
+  }), ['app/web/routes.rb:2 → lib/shop/db/store.rb', 'app/web/routes.rb:3 → app/web/helpers.rb']);
+  assert.deepEqual(edges({
+    'core/Cargo.toml': '[package]\nname = "shop-core"\n', 'core/src/lib.rs': 'pub mod money;', 'core/src/money.rs': '',
+    'api/Cargo.toml': '[package]\nname = "shop-api"\n', 'api/src/main.rs': 'mod web;\nmod db;\n', 'api/src/db.rs': '', 'api/src/web/mod.rs': 'mod routes;', 'api/src/web/routes.rs': '',
+    'api/src/web/handlers.rs': 'use crate::db::Store;\nuse super::routes;\nuse shop_core::money::{Money, Cents};\nuse std::io;\n',
+  }), ['api/src/main.rs:1 → api/src/web/mod.rs', 'api/src/main.rs:2 → api/src/db.rs', 'api/src/web/handlers.rs:1 → api/src/db.rs', 'api/src/web/handlers.rs:2 → api/src/web/routes.rs', 'api/src/web/handlers.rs:3 → core/src/money.rs', 'api/src/web/handlers.rs:3 → core/src/money.rs', 'api/src/web/mod.rs:1 → api/src/web/routes.rs', 'core/src/lib.rs:1 → core/src/money.rs']);
+});
+
+/** The same, across projects: `repo:path:line → repo:path`. */
+function edgesIn(repos: Record<string, Record<string, string>>): string[] {
+  const code: CodeFile[] = Object.entries(repos).flatMap(([repo, files]) => Object.entries(files).map(([path, src]) => ({ repo, path, ...importsIn(path, src) })));
+  return importEdges(code, Object.fromEntries(Object.entries(repos).map(([r, fs]) => [r, Object.keys(fs)]))).map((e) => `${e.from}:${e.line} → ${e.to.join(', ')}`).sort();
+}
+
+test('where two services hold the same name, an import reaches the importer\'s own: its build, its project, its nearest source root', () => {
+  // Java: two projects declare acme.config; what only the other has is still the other's
+  assert.deepEqual(edgesIn({
+    orders: { 'pom.xml': '', 'src/main/java/acme/config/Security.java': 'package acme.config;\nclass Security {}', 'src/main/java/acme/web/A.java': 'package acme.web;\nimport acme.config.Security;\nimport acme.money.Money;\n' },
+    payments: { 'pom.xml': '', 'src/main/java/acme/config/Security.java': 'package acme.config;\nclass Security {}', 'src/main/java/acme/money/Money.java': 'package acme.money;\nclass Money {}' },
+  }), ['orders:src/main/java/acme/web/A.java:2 → orders:src/main/java/acme/config/Security.java', 'orders:src/main/java/acme/web/A.java:3 → payments:src/main/java/acme/money/Money.java']);
+  // C# and Kotlin: the projects of one repo, each with its build
+  assert.deepEqual(edges({
+    'orders/Orders.csproj': '', 'orders/Config/Security.cs': 'namespace Acme.Config;\nclass Security {}', 'orders/Web/C.cs': 'using Acme.Config;\nusing Acme.Shared;\nnamespace Acme.Web;\n',
+    'payments/Payments.csproj': '', 'payments/Config/Security.cs': 'namespace Acme.Config;\nclass Security {}', 'shared/Shared.csproj': '', 'shared/Money.cs': 'namespace Acme.Shared;\nclass Money {}',
+    'a/build.gradle.kts': '', 'a/src/main/kotlin/Db.kt': 'package acme.db\nclass Db', 'a/src/main/kotlin/Web.kt': 'package acme.web\nimport acme.db.Db\n', 'b/build.gradle.kts': '', 'b/src/main/kotlin/Db.kt': 'package acme.db\nclass Db',
+  }), ['a/src/main/kotlin/Web.kt:2 → a/src/main/kotlin/Db.kt', 'orders/Web/C.cs:1 → orders/Config/Security.cs', 'orders/Web/C.cs:2 → shared/Money.cs']);
+  // PHP: two Composer services
+  assert.deepEqual(edges({
+    'a/composer.json': '{}', 'a/src/Db/Repo.php': '<?php\nnamespace App\\Db;\nclass Repo {}', 'a/src/Web/C.php': '<?php\nnamespace App\\Web;\nuse App\\Db\\Repo;\n',
+    'b/composer.json': '{}', 'b/src/Db/Repo.php': '<?php\nnamespace App\\Db;\nclass Repo {}',
+  }), ['a/src/Web/C.php:3 → a/src/Db/Repo.php']);
+  // Python and Ruby: a monorepo of services with the same packages
+  assert.deepEqual(edges({
+    'svc-a/app/__init__.py': '', 'svc-a/app/db.py': '', 'svc-b/app/__init__.py': '', 'svc-b/app/db.py': '', 'svc-b/app/web.py': 'from app.db import Table\n',
+    'a/lib/shop/db.rb': '', 'b/lib/shop/db.rb': '', 'b/app/x.rb': "require 'shop/db'\n",
+  }), ['b/app/x.rb:1 → b/lib/shop/db.rb', 'svc-b/app/web.py:1 → svc-b/app/db.py']);
+});
+
+/** A project with the same shape in every language: a web layer that must not reach the data layer, and a copied block. */
+const SHOP: Record<string, string> = {
+  'api/src/main/java/acme/web/RefundController.java': 'package acme.web;\n\nimport acme.db.RefundTable;\nimport acme.refunds.RefundService;\n\npublic class RefundController {}\n',
+  'api/src/main/java/acme/web/Dto.java': 'package acme.web;\npublic class Dto {}\n',
+  'api/src/main/java/acme/db/RefundTable.java': 'package acme.db;\npublic class RefundTable {}\n',
+  'api/src/main/java/acme/refunds/RefundService.java': [
+    'package acme.refunds;', 'import acme.db.RefundTable;', 'import acme.web.Dto;', 'public class RefundService {',
+    '  public Refund refund(Order o) {', '    if (o == null || !o.paid()) return null;', '    for (Line l : o.lines()) { if (l.qty() > 0 && l.open()) add(l); }',
+    '    switch (o.kind()) { case A: break; case B: break; default: break; }', '    return null;', '  }', '}',
+  ].join('\n'),
+  'api/src/test/java/acme/web/RefundControllerTest.java': 'package acme.web;\nimport acme.db.RefundTable;\nclass RefundControllerTest {}\n',
+  'py/shop/__init__.py': '', 'py/shop/db/__init__.py': '', 'py/shop/db/tables.py': 'REFUNDS = "refunds"\n', 'py/shop/web/__init__.py': '',
+  'py/shop/web/views.py': `from shop.db import tables\n\n# ${['TO', 'DO'].join('')}: page it\ndef refunds(order):\n    total = 0\n    for line in order.lines:\n        total += line.price * line.qty\n    if total > order.limit:\n        raise TooMuch(total)\n    tax = total * order.rate\n    return total + tax\n`,
+  'py/shop/web/admin.py': 'def refunds_admin(order):\n    total = 0\n    for line in order.lines:\n        total += line.price * line.qty\n    if total > order.limit:\n        raise TooMuch(total)\n    tax = total * order.rate\n    return total + tax\n',
+  'gosvc/go.mod': 'module github.com/acme/shop\n', 'gosvc/internal/db/db.go': 'package db\n',
+  'gosvc/internal/web/web.go': 'package web\n\nimport "github.com/acme/shop/internal/db"\n',
+  'front/package.json': '{"name": "front", "scripts": {"build": "vite build"}}', 'front/src/db/client.ts': 'export const db = 1;\n',
+  'front/src/web/routes.ts': "import { db } from '../db/client';\n",
+  'cs/Shop/Db/Repo.cs': 'namespace Shop.Db;\npublic class Repo {}\n', 'cs/Shop/Web/Controller.cs': 'using Shop.Db;\nnamespace Shop.Web;\npublic class Controller {}\n',
+  'rb/app/db/store.rb': 'class Store; end\n', 'rb/app/web/routes.rb': "require_relative '../db/store'\n",
+  'php/src/Db/Repo.php': '<?php\nnamespace App\\Db;\nclass Repo {}\n', 'php/src/Web/Controller.php': '<?php\nnamespace App\\Web;\n\nuse App\\Db\\Repo;\n',
+  'rs/Cargo.toml': '[package]\nname = "shop"\n', 'rs/src/lib.rs': 'mod web;\nmod db;\n', 'rs/src/db.rs': 'pub struct Store;\n', 'rs/src/web.rs': 'use crate::db::Store;\n',
+};
+
+test('the dependency rules of the Architecture piece are checked against the imports of every language, and the modules carry their debt', async () => {
+  const fx = makeFixture();
+  const seed = join(fx.tmp, 'seed', 'shop');
+  fx.write(seed, SHOP);
+  for (const args of [['init', '--quiet', '-b', 'main'], ['add', '-A'], ['commit', '--quiet', '-m', 'first']]) fx.sh(seed, ...args);
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
+  await addRepo(ws, `file://${seed}`);
+  await syncRepos(ws);
+  await refreshMap(ws);
+  const g = loadGraph(ws);
+  const w = (input: Parameters<typeof knowledgeWrite>[1]) => { const r = knowledgeWrite(ws, input, g); assert.ok(r.ok, JSON.stringify(r.issues)); };
+  w({ type: 'application', title: 'Tienda', kind: 'product', status: 'active', summary: 'Una tienda.', fields: { purpose: 'Vender.' } });
+  w({ type: 'module', in: 'app:tienda', id: 'mod:web', title: 'Web', kind: 'feature', status: 'active', summary: 'Lo que ve el cliente.', anchors: ['shop:**/web/**', 'shop:**/Web/**', 'shop:rs/src/web.rs'], fields: { purpose: 'Pantallas.' } });
+  w({ type: 'module', in: 'app:tienda', id: 'mod:db', title: 'Datos', kind: 'feature', status: 'active', summary: 'Las tablas.', anchors: ['shop:**/db/**', 'shop:**/Db/**', 'shop:rs/src/db.rs'], fields: { purpose: 'Guardar.' } });
+  w({ type: 'module', in: 'app:tienda', id: 'mod:refunds', title: 'Devoluciones', kind: 'feature', status: 'active', summary: 'Devolver pedidos.', anchors: ['shop:api/src/main/java/acme/refunds/**'], fields: { purpose: 'Devolver.' } });
+  w({ type: 'architecture', in: 'app:tienda', title: 'Arquitectura', status: 'active', summary: 'Capas.', fields: {
+    components: [{ component: 'web', role: 'Pantallas' }], views: '```mermaid\nflowchart LR\n  web --> db\n```', decisions: [],
+    rules: [
+      { from: 'mod:web', to: 'mod:db', rule: 'forbidden', reason: 'la web pasa por los servicios' },
+      { from: 'mod:refunds', to: 'mod:db', rule: 'allowed' },
+      { from: 'mod:web', to: 'shop:nothing/**', rule: 'forbidden' },
+    ],
+  } });
+  const k = loadKnowledge(ws);
+  const [a] = architectureOf(ws, k, g);
+  assert.deepEqual(a.violations.filter((v) => v.index === 0).map((v) => `${v.file.slice(5)}:${v.line} → ${v.target.slice(5)}`), [
+    'api/src/main/java/acme/web/RefundController.java:3 → api/src/main/java/acme/db/RefundTable.java',
+    'cs/Shop/Web/Controller.cs:1 → cs/Shop/Db/Repo.cs',
+    'front/src/web/routes.ts:1 → front/src/db/client.ts',
+    'gosvc/internal/web/web.go:3 → gosvc/internal/db/db.go',
+    'php/src/Web/Controller.php:4 → php/src/Db/Repo.php',
+    'py/shop/web/views.py:1 → py/shop/db/tables.py',
+    'rb/app/web/routes.rb:1 → rb/app/db/store.rb',
+    'rs/src/web.rs:1 → rs/src/db.rs',
+  ], 'one in each language; the test that reads the table breaks nothing');
+  assert.deepEqual(a.violations.filter((v) => v.index === 1).map((v) => [v.kind, v.file.slice(5), v.target.slice(5)]), [['allowed', 'api/src/main/java/acme/refunds/RefundService.java', 'api/src/main/java/acme/web/Dto.java']], 'refunds may use the data and not the web');
+  assert.deepEqual(a.rules[2].files[1], 0);
+
+  const issues = (await checkWorkspace(ws, g)).issues;
+  assert.equal(issues.filter((i) => i.key === 'architecture-rule').length, 9);
+  assert.ok(issues.some((i) => i.key === 'architecture-rule' && i.message === 'shop:rs/src/web.rs:1 imports shop:rs/src/db.rs: mod:web must not depend on mod:db (la web pasa por los servicios)'));
+  assert.deepEqual(issues.filter((i) => i.key === 'architecture-rule-unresolved').map((i) => [i.at, i.params?.value]), [['fields.rules[2].to', 'shop:nothing/**']]);
+
+  const said = context(g, ws, 'arch:arquitectura');
+  assert.match(said, /## Dependency rules, against the imports of the code \(tests aside\)/);
+  assert.match(said, /- \[1\] mod:web → mod:db forbidden \(la web pasa por los servicios\): BROKEN 8 times/);
+  assert.match(said, /- \[3\] mod:web → shop:nothing\/\*\* forbidden: «shop:nothing\/\*\*» names no file of the code/);
+
+  // the debt of each module: its size, its most complex function, the block copied between two files, its markers
+  const refunds = debtOf(ws, k).get('mod:refunds')!;
+  assert.deepEqual([refunds.files, refunds.functions, refunds.complex[0].name, refunds.complex[0].complexity], [1, 1, 'refund', 8]);
+  const web = debtOf(ws, k, 'mod:web').get('mod:web')!;
+  assert.deepEqual(web.duplicated?.blocks.map((b) => [b.file.slice(5), b.line, b.end, b.also.file.slice(5), b.also.line]), [['py/shop/web/views.py', 5, 11, 'py/shop/web/admin.py', 2]]);
+  assert.equal(Object.values(web.markers)[0], 1);
+  assert.match(context(g, ws, 'mod:web'), /## Technical debt of its code \(tests aside\)[^#]*- Duplicated: 14 lines in blocks of 6 or more: shop:py\/shop\/web\/views\.py:5-11 repeats shop:py\/shop\/web\/admin\.py:2/);
+  const app = appDebt(ws, k);
+  assert.deepEqual([app.complex[0].name, app.modules[0].id, app.modules[0].duplicated], ['refund', 'mod:web', 14]);
+  assert.match(context(g, ws, 'app:tienda'), /## Technical debt, the worst of its code \(tests aside\)[^#]*- Most complex[^\n]*refund at shop:api\/src\/main\/java\/acme\/refunds\/RefundService\.java:5 \(complexity 8/);
+  assert.match(context(g, ws, 'app:tienda'), /- Largest files: shop:api\/src\/main\/java\/acme\/refunds\/RefundService\.java \(11 lines of code\); shop:py\/shop\/web\/views\.py \(9 lines of code\)/);
+  const t0 = performance.now();
+  appDebt(ws, loadKnowledge(ws));
+  assert.ok(performance.now() - t0 < 500, 'a blob already read is not read again');
+});

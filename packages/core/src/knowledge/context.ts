@@ -25,6 +25,7 @@ import { lastVisual, visualLines } from '../visual.ts';
 import { traceability, traceSummary } from './traceability.ts';
 import { threatsToConsider } from './security.ts';
 import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
+import { appDebt, appDebtLines, architectureLines, architectureOf, debtLines, debtOf } from '../quality.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -105,6 +106,10 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const verified = isRunbook(p) ? (({ items, missing }) => missing.length ? missing.map((m) => `- NO LONGER EXISTS: ${m.name} (${m.kind}, ${m.at})`) : items.length ? [`- every name it gives exists: ${items.map((i) => i.name).join(', ')}`] : [])(runbookCheck(ws, k, g, p)) : [];
   const actions = p.type === 'postmortem' ? postmortemActions(ws, k, p).map((a) => `- "${a.action}" (${a.owner ?? 'no owner'}, due ${a.due ?? 'no date'}): ${a.done ? 'done' : a.overdue ? 'OVERDUE' : 'open'}${a.spec ? `; ${a.link} ${a.spec === 'missing' ? 'is not written' : `is ${a.spec}`}` : a.link ? `; ${a.link}` : ''}`) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
+  // the dependency rules against the imports of the code; a module's debt, and the worst of the application's
+  const rules = p.type === 'architecture' ? architectureOf(ws, k, g).filter((a) => a.piece === p.id).flatMap((a) => architectureLines(a)) : [];
+  const ownDebt = p.type === 'module' && p.anchors?.length ? debtOf(ws, k, p.id).get(p.id) : undefined;
+  const debt = ownDebt ? debtLines(ownDebt) : p.type === 'application' ? appDebtLines(appDebt(ws, k)).filter((l) => !l.startsWith('- No code')) : [];
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
   const code = (p.anchors ?? []).map((a) => `- ${a} → ${(resolve(a) ?? []).length} files`);
@@ -148,9 +153,11 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Verified against the map (runbook)', lines: verified },
       { title: 'Its actions, against what became of them', lines: actions },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },
+      { title: 'Dependency rules, against the imports of the code (tests aside)', lines: rules },
       { title: 'Declared', lines: fields },
       { title: 'Accessibility (axe-core) and Web Vitals of each step, in its last run', lines: web },
       { title: 'Coverage by stage', lines: cov },
+      { title: p.type === 'application' ? 'Technical debt, the worst of its code (tests aside)' : 'Technical debt of its code (tests aside)', lines: debt },
       { title: 'Endpoints in the code and in no contract', lines: undeclared },
       { title: 'Endpoints in a contract and not in the code', lines: unbuilt },
       { title: 'Visual regression (its step screenshots against the approved ones)', lines: visual ? visualLines(visual) : [] },
