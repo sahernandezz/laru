@@ -56,6 +56,14 @@ export function MapCanvas({ lay, label, keep, onBackground, className, children 
   }, []);
   const zRef = useRef(z);
   zRef.current = z;
+  // a map wider than its box opens fitted to it, down to 75 %: past that the names no longer read
+  const fitted = useRef(false);
+  useLayoutEffect(() => {
+    const b = box.current;
+    if (fitted.current || !b || !lay.width) return;
+    fitted.current = true;
+    if (lay.width > b.clientWidth) setZ(Math.max(0.75, b.clientWidth / lay.width));
+  }, [lay.width]);
   // Only when it is out of sight, and at once: the box scrolls, never the page.
   useLayoutEffect(() => {
     const b = box.current, p = lay.nodes.find((n) => n.node.id === keep);

@@ -12,7 +12,7 @@ import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { AppDebtPanel, GatesPanel } from '../components/Quality.tsx';
 import { askFirst } from '../lib/ask.ts';
-import { admissionText, ago, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
+import { admissionText, ago, ENV_STATE, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { noteLevel, PieceFields } from './Docs.tsx';
@@ -20,6 +20,7 @@ import { iconOf } from '../lib/pieceMenu.ts';
 import { flowDot, lastWord } from './Flows.tsx';
 import { Session, Start, type Preset } from './Live.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import { Inline } from '../lib/md.tsx';
 
 /**
  * The application's first page: what it is (purpose, users, scope), how it is doing (flows, environments, what the
@@ -30,7 +31,8 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
   const runnable = (flows ?? []).filter((f) => f.exists);
   const failing = runnable.filter((f) => flowDot(f) === 'err'), passing = runnable.filter((f) => flowDot(f) === 'ok'), idle = runnable.filter((f) => flowDot(f) === 'idle');
   const attention = [...failing, ...idle, ...(flows ?? []).filter((f) => !f.exists)].slice(0, 6);
-  const ready = (envs ?? []).filter((e) => e.state === 'ready');
+  // a flow's own env (f-…) is not one of the application's: Overview counts the same way
+  const own = (envs ?? []).filter((e) => !/^f-/.test(e.env)), ready = own.filter((e) => e.state === 'ready');
   const cov = useApi<AppCoverage>('/api/coverage').data, reported = cov?.repos.filter((r) => r.reports.length) ?? [];
   return (
     <>
@@ -38,9 +40,9 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Cómo va')}</h2>
       <div className="stats">
         <a className="stat" href={href('docs', p.id, 't', 'flows')}><span className="k"><Workflow />{tr('Flujos que pasan')}</span><span className="v">{passing.length}<span className="faint"> / {flows?.length ?? '…'}</span></span><span className="s">{failing.length ? `${plural(failing.length, tr('falla'), tr('fallan'))}` : idle.length ? `${plural(idle.length, tr('sin ejecutar'), tr('sin ejecutar'))}` : tr('sin fallos')}</span></a>
-        <a className="stat" href={href('envs')}><span className="k"><Container />{tr('Entornos listos')}</span><span className="v">{ready.length}<span className="faint"> / {envs?.length ?? '…'}</span></span><span className="s">{ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado')}</span></a>
-        <a className="stat" href={href('map')}><span className="k"><Server />{tr('Servicios')}</span><span className="v">{g?.map.nodes.filter((n) => n.type === 'service').length ?? '—'}</span><span className="s">{g ? tr('{length} proyectos leídos', { length: g.map.repos.length }) : tr('sin leer el código')}</span></a>
-        <a className="stat" href={href('repos')}><span className="k"><Gauge />{tr('Cobertura')}</span><span className="v">{reported.length ? `${pct(cov!.lines)} %` : '—'}</span><span className="s">{cov ? tr('{n} de {m} proyectos con informe de cobertura', { n: reported.length, m: cov.repos.length }) : '…'}</span></a>
+        <a className="stat" href={href('envs')}><span className="k"><Container />{tr('Entornos listos')}</span><span className="v">{ready.length}<span className="faint"> / {envs ? own.length : '…'}</span></span><span className="s">{ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado')}</span></a>
+        <a className="stat" href={href('map')}><span className="k"><Server />{tr('Servicios')}</span><span className="v">{g?.map.nodes.filter((n) => n.type === 'service').length ?? '—'}</span><span className="s">{g ? plural(g.map.repos.length, tr('proyecto leído'), tr('proyectos leídos')) : tr('sin leer el código')}</span></a>
+        <a className="stat" href={href('repos')}><span className="k"><Gauge />{tr('Cobertura')}</span><span className="v">{reported.length ? `${pct(cov!.lines)} %` : '—'}</span><span className="s">{!cov ? '…' : reported.length ? tr('{n} de {m} proyectos con informe de cobertura', { n: reported.length, m: cov.repos.length }) : tr('sin informe: Proyectos › Medir la cobertura, o laru tests coverage <repo>')}</span></a>
       </div>
       {attention.length > 0 && (
         <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('docs', p.id, 't', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>
@@ -72,16 +74,17 @@ function DoraStats() {
   const d = useApi<Dora>('/api/dora').data;
   if (!d) return <div className="stats"><div className="stat"><Skeleton lines={2} /></div></div>;
   const tags = d.repos.filter((r) => r.source === 'tags').length, pushes = d.repos.filter((r) => r.source === 'pushes').length;
+  const none = d.repos.every((r) => r.source === 'none'), pipes = d.repos.flatMap((r) => r.pipelines);
   return (
     <div className="stats" title={tr('Los últimos {days} días, desde git y la documentación', { days: d.days })}>
-      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span><span className="v">{d.perWeek}<span className="faint"> {tr('a la semana')}</span></span>
-        <span className="s">{tr('{n} en {days} días', { n: d.deployments, days: d.days })} · {!d.deployments ? tr('ninguna etiqueta ni pipeline que despliegue en cada push') : pushes && !tags ? tr('los pushes que despliega un pipeline') : tr('las etiquetas de cada proyecto')}</span></div>
-      <div className="stat"><span className="k"><Timer />{tr('Lead time for changes')}</span><span className="v">{span(d.leadTimeHours)}</span>
+      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span><span className="v">{none ? '—' : <>{d.perWeek}<span className="faint"> {tr('a la semana')}</span></>}</span>
+        <span className="s">{none ? (pipes.length ? tr('{pipelines} despliega, pero no en cada push a su rama, y no hay etiquetas en {days} días: etiqueta cada versión (git tag v1.2.0)', { pipelines: pipes.join(', '), days: d.days }) : tr('ninguna etiqueta ni pipeline que despliegue en cada push en {days} días: etiqueta cada versión (git tag v1.2.0)', { days: d.days })) : <>{tr('{n} en {days} días', { n: d.deployments, days: d.days })} · {pushes && !tags ? tr('los pushes que despliega un pipeline') : tr('las etiquetas de cada proyecto')}</>}</span></div>
+      <div className="stat"><span className="k" title={tr('Lead time for changes')}><Timer />{tr('Tiempo hasta producción')}</span><span className="v">{span(d.leadTimeHours)}</span>
         <span className="s">{d.leadTimeHours === undefined ? tr('sin etiquetas en la ventana') : tr('mediana, del commit a la primera etiqueta que lo contiene')}</span></div>
-      <div className="stat"><span className="k"><TriangleAlert />{tr('Change failure rate')}</span><span className="v">{d.changeFailureRate === undefined ? '—' : `${d.changeFailureRate} %`}</span>
+      <div className="stat"><span className="k" title={tr('Change failure rate')}><TriangleAlert />{tr('Tasa de fallos por cambio')}</span><span className="v">{d.changeFailureRate === undefined ? '—' : `${d.changeFailureRate} %`}</span>
         <span className="s">{d.changeFailureRate === undefined ? (d.failureSource === 'postmortems' ? tr('ningún despliegue') : tr('sin versiones etiquetadas')) : d.failureSource === 'postmortems' ? tr('{f} de {r} despliegues seguidos de un postmortem', { f: d.failed, r: d.releases }) : tr('{f} de {r} versiones seguidas de un fix o un revert', { f: d.failed, r: d.releases })}</span></div>
-      <div className="stat"><span className="k"><LifeBuoy />{tr('Time to restore')}</span><span className="v">{span(d.restoreHours)}</span>
-        <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span></div>
+      <div className="stat"><span className="k" title={tr('Time to restore')}><LifeBuoy />{tr('Tiempo de recuperación')}</span><span className="v">{span(d.restoreHours)}</span>
+        <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó: escribe un Postmortem con su inicio y su recuperación') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span></div>
     </div>
   );
 }
@@ -168,22 +171,25 @@ export function Traceability({ k }: { k: KnowledgeData }) {
   const title = (id: string) => k.pieces.find((x) => x.id === id)?.title ?? id;
   const all = rows.data ?? [];
   const n = (s: TraceStatus) => all.filter((r) => r.status === s).length;
+  // a test proves a criterion when its name starts with the criterion's words: until one does, the column is noise
+  const tested = all.some((r) => r.tests?.length);
   return (
     <section className="panel" aria-labelledby="trace-h">
       <header><h3 id="trace-h">{tr('Matriz de trazabilidad')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <p className="api-note">{tr('Cada criterio de aceptación (de las Specs y de los módulos) y cada caso de uso, con el flujo que lo prueba, las pruebas del código que lo nombran (en cualquier lenguaje) y su último resultado.')}</p>
       {rows.error ? <div className="empty">{rows.error}</div> : !rows.data ? <div className="body"><Skeleton lines={4} /></div> : !all.length ? <div className="empty">{tr('Ningún criterio de aceptación ni caso de uso escrito todavía: los escriben las Specs y los módulos, cada uno con el flujo que lo prueba.')}</div> : (
         <>
+          {!tested && <p className="api-note">{tr('Ninguna prueba del código nombra estos criterios: llama a la prueba con las palabras del criterio (p. ej. test_ver_los_indicadores…) y aparecerá aquí.')}</p>}
           <div className="body"><Segmented label={tr('Filtrar por estado')} value={show} onChange={setShow} options={[{ key: 'all' as const, label: tr('Todos ({n})', { n: all.length }) }, ...TRACE_ORDER.filter(n).map((s) => ({ key: s, label: `${TRACE[s].label} (${n(s)})` }))]} /></div>
           <div className="scroll-x"><table className="t">
-            <thead><tr><th>{tr('Criterio')}</th><th>{tr('Pieza')}</th><th>{tr('Flujo')}</th><th>{tr('Estado')}</th><th>{tr('Pruebas del código')}</th></tr></thead>
+            <thead><tr><th>{tr('Criterio')}</th><th>{tr('Pieza')}</th><th>{tr('Flujo')}</th><th>{tr('Estado')}</th>{tested && <th>{tr('Pruebas del código')}</th>}</tr></thead>
             <tbody>{all.filter((r) => show === 'all' || r.status === show).map((r, i) => (
               <tr key={i}>
-                <td className="wrap">{r.criterion}<span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
+                <td className="two">{r.criterion}<span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
                 <td><a className="rowlink" href={pageOf(r.piece)}>{title(r.piece)}</a></td>
-                <td>{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
-                <td className="wrap"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
-                <td className="wrap">{r.tests?.length ? r.tests.map((t) => <span key={`${t.file}:${t.line}`} className="sub mono" title={t.name}><Dot state={t.status === 'passed' ? 'ok' : t.status === 'failed' ? 'err' : 'idle'} /> {t.file}:{t.line}</span>) : <span className="faint">—</span>}</td>
+                <td className="two">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
+                <td className="two"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
+                {tested && <td className="two">{r.tests?.length ? r.tests.map((t) => <span key={`${t.file}:${t.line}`} className="sub mono" title={t.name}><Dot state={t.status === 'passed' ? 'ok' : t.status === 'failed' ? 'err' : 'idle'} /> {t.file}:{t.line}</span>) : <span className="faint">—</span>}</td>}
               </tr>
             ))}</tbody>
           </table></div>
@@ -206,11 +212,11 @@ export function ProjectsEnvs({ k, g, envs }: { k: KnowledgeData; g: Indexed | nu
       </section>
       <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Entornos')}</h3><div className="meta"><Origin of="observed" /> · <a className="rowlink" href={href('envs')}>{tr('Entornos ›')}</a></div></header>
         {envs?.length ? <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Entorno')}</th><th>{tr('Estado')}</th><th>{tr('Servicios')}</th></tr></thead><tbody>
-          {envs.map((e) => <tr key={e.env}><td><a className="rowlink" href={href('envs', e.env)}>{e.env}</a></td><td>{e.state}</td><td>{e.services.length}</td></tr>)}
+          {envs.map((e) => <tr key={e.env}><td><a className="rowlink" href={href('envs', e.env)}>{e.env}</a></td><td>{ENV_STATE[e.state] ?? e.state}</td><td>{e.services.length}</td></tr>)}
         </tbody></table></div> : <div className="empty">{tr('Ningún entorno todavía:')}{' '}<code>laru env init</code>.</div>}
       </section>
       <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Escenarios')}</h3><div className="meta"><Origin of="declared" /> · <a className="rowlink" href={href('scenarios')}>{tr('Escenarios ›')}</a></div></header>
-        {scn.length ? <ul className="plain">{scn.map((x) => <li key={x.id}><a className="rowlink" href={pageOf(x.id)}>{x.title}</a> <span className="faint">{x.summary}</span></li>)}</ul> : <div className="empty">{tr('Ningún escenario declarado.')}</div>}
+        {scn.length ? <ul className="feed">{scn.map((x) => <li key={x.id} className="feed-2 piece-row"><span className="piece-row-h"><a className="rowlink" href={pageOf(x.id)}>{x.title}</a></span>{x.summary && <span className="piece-row-d faint">{x.summary}</span>}</li>)}</ul> : <div className="empty">{tr('Ningún escenario declarado.')}</div>}
       </section>
     </>
   );
@@ -240,6 +246,7 @@ export function Architecture() {
       <div className="chips-row" role="tablist" aria-label={tr('Diagramas calculados')}>
         {shown.map((d) => <button key={d.id} role="tab" aria-selected={d.id === id} className={`chip pick${d.id === id ? ' on' : ''}`} onClick={() => setPick(d.id)}>{d.title}</button>)}
       </div>
+      {!shown.some((d) => d.kind === 'deployment') && <p className="faint" style={{ margin: '0 0 12px' }}>{tr('El despliegue se dibuja aquí en cuanto un repo tiene ficheros .tf, manifiestos de Kubernetes o charts de Helm.')}</p>}
       <DiagramViewer id={id} />
     </>
   );
@@ -399,7 +406,7 @@ export function FidelityTable({ env, compact }: { env: string; compact?: boolean
     <div className="body scroll-x"><table className="t">
       <thead><tr><th>{tr('Quién')}</th><th>{tr('Aspecto')}</th><th>{tr('Producción')}</th><th>{tr('Este entorno')}</th><th>{tr('Veredicto')}</th></tr></thead>
       <tbody>{rows.map((r, i) => (
-        <tr key={i}><td className="mono">{r.name}</td><td>{FIDELITY_WORDS[r.aspect ?? ''] ?? r.aspect ?? r.kind}</td><td className="wrap">{r.prod !== null && r.prod !== undefined ? fidelityText(r.prod) : <span className="faint">{tr('sin referencia')}</span>}</td><td className="wrap">{fidelityText(r.local)}</td>
+        <tr key={i}><td className="mono" style={{ overflowWrap: 'normal', whiteSpace: 'nowrap' }}>{r.name}</td><td>{FIDELITY_WORDS[r.aspect ?? ''] ?? r.aspect ?? r.kind}</td><td className="wrap">{r.prod !== null && r.prod !== undefined ? <Inline text={fidelityText(r.prod)} /> : <span className="faint">{tr('sin referencia')}</span>}</td><td className="wrap"><Inline text={fidelityText(r.local)} /></td>
           <td><Status state={VERDICT_DOT[r.verdict ?? 'sin referencia']}>{VERDICT_WORDS[r.verdict ?? ''] ?? r.verdict}</Status>{r.accepted && <div className="faint small">{r.accepted.reason}{r.accepted.until ? tr('. Hasta el {until}', { until: r.accepted.until }) : ''}</div>}</td></tr>
       ))}</tbody>
     </table>{noRef > 0 && <p className="faint small" style={{ marginTop: 8 }}>{plural(noRef, tr('aspecto de este entorno'), tr('aspectos de este entorno'))}{' '}{tr('sin referencia de producción: no se comparan hasta que la infraestructura los declare.')}</p>}</div>

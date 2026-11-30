@@ -7,6 +7,7 @@ import type { DotState } from '../components/ui.tsx';
 import type { FlowInfo } from '../api.ts';
 import { LANG, LOCALE, tr } from './i18n.ts';
 import { fromService, toSpanish } from './service-es.ts';
+import { FIDELITY_WORDS, fidelityText } from './fidelity.ts';
 import { fold } from './search.ts';
 
 type P = Record<string, string | number> | undefined;
@@ -25,7 +26,7 @@ export const piecesLabel = (t: string) => PIECES[t] ?? t;
 export const KIND: Record<string, string> = {
   product: tr('producto'), platform: tr('plataforma'), automation: tr('automatización'), legacy: tr('heredado'), area: tr('área'), feature: tr('feature'), story: tr('user story'),
   process: tr('proceso'), subprocess: tr('subproceso'), relational: tr('relacional'), document: tr('documental'), cache: tr('caché'), queue: tr('cola'), file: tr('ficheros'), search: tr('búsqueda'),
-  directory: tr('directorio'), saas: tr('SaaS'), partner: tr('socio'), corporate: tr('corporativo'), infra: tr('infraestructura'),
+  directory: tr('directorio'), service: tr('servicio'), saas: tr('SaaS'), partner: tr('socio'), corporate: tr('corporativo'), infra: tr('infraestructura'),
 };
 /** What a front is made with, and where a mobile one runs. */
 export const STACK: Record<string, string> = { next: 'Next.js', react: 'React', angular: 'Angular', vue: 'Vue', svelte: 'Svelte', solid: 'Solid', vite: 'Vite', expo: 'Expo', 'react-native': 'React Native', nativescript: 'NativeScript', flutter: 'Flutter', android: 'Android nativo', ios: 'iOS nativo' };
@@ -33,6 +34,8 @@ export const PLATFORM: Record<string, string> = { ios: 'iOS', android: 'Android'
 export const STATUS: Record<string, string> = {
   draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptado'), superseded: tr('Sustituido'), rejected: tr('Rechazado'), implemented: tr('Implementado'),
 };
+/** A piece's links and references by their key in its frontmatter: a flow's, a Spec's. */
+export const META: Record<string, string> = { needs: tr('Necesita'), realizes: tr('Realiza'), ticket: tr('Ticket'), pr: tr('Pull request') };
 /** Where a Spec stands, from its flows and the pieces it changes. */
 export const PROGRESS: Record<string, string> = { pending: tr('Sin empezar'), building: tr('En construcción'), done: tr('Hecha') };
 export const STAGE: Record<string, string> = { plan: tr('Planificar'), design: tr('Diseñar'), build: tr('Construir'), test: tr('Probar'), deploy: tr('Desplegar'), operate: tr('Operar') };
@@ -318,7 +321,7 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'), 'visual-drift': tr('Regresión visual'),
-  'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'),
+  'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'), 'fidelity-gap': tr('Distinto de producción'), 'deviation-fixed': tr('Desviación ya corregida'),
   'dast-csp': tr('Sin Content-Security-Policy'), 'dast-hsts': tr('Sin HSTS'), 'dast-nosniff': tr('Sin X-Content-Type-Options'), 'dast-frame': tr('Se puede enmarcar (clickjacking)'), 'dast-referrer': tr('Sin Referrer-Policy'),
   'dast-cookie': tr('Cookie sin sus atributos'), 'dast-cors': tr('CORS abierto con credenciales'), 'dast-version': tr('Versión del servidor a la vista'), 'dast-url-secret': tr('Secreto en la URL'), 'dast-stacktrace': tr('Stack trace en la respuesta'),
 };
@@ -353,6 +356,12 @@ export function findingText(f: { key: string; type: string; subject: string; mes
     case 'dast-version': return (x = m.match(/^(\S+) says what it runs in (\S+): (.+) \((.+)\)$/)) ? `${bare(x[1])} dice lo que corre en ${x[2]}: ${x[3]} (${x[4]}).` : m;
     case 'dast-url-secret': return (x = m.match(/^(.+) to (\S+) carries (\S+) in its URL$/)) ? `${x[1]} a ${bare(x[2])} lleva ${x[3]} en su URL: queda en el historial, en los logs y en el Referer.` : m;
     case 'dast-stacktrace': return (x = m.match(/^(\S+) answered (.+) (\d{3}) with a stack trace \((.+)\) in its body$/)) ? `${bare(x[1])} respondió ${x[2]} con un ${x[3]} y un stack trace (${x[4]}) en su cuerpo.` : m;
+    case 'fidelity-gap': {
+      // `env: name (kind) runs local; production: prod (source)`, the aspect in the key: `kind:name:aspect`
+      const aspect = detail.split(':')[2], KIND_ES: Record<string, string> = { service: 'servicio', external: 'sistema externo', datastore: 'almacén', resources: 'recursos', security: 'seguridad' };
+      return (x = m.match(/^(\S+): (.+) \((\w+)\) runs (.*); production: (.*) \(([^()]*)\)$/))
+        ? `${x[1]}: ${x[2]} (${aspect ? (FIDELITY_WORDS[aspect] ?? aspect).toLowerCase() : KIND_ES[x[3]] ?? x[3]}) corre ${fidelityText(x[4])}; en producción, ${x[5] === 'null' ? 'sin decir' : fidelityText(x[5])} (${x[6]}).` : m;
+    }
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;
     case 'untested-endpoint': return `Ningún flujo recorre ${m.replace(/^no flow reaches /, '')}.`;

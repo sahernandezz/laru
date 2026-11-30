@@ -238,6 +238,14 @@ export function Reveal({ name, load, masked }: { name: string; load: () => Promi
 /** Tabs with arrow-key movement; the page renders one panel with `id={`${id}-panel`}` labelled by the selected tab. */
 export function Tabs<K extends string>({ id, label, tabs, value, onChange, className = 'tabs' }: { id: string; label: string; tabs: Array<{ key: K; label: ReactNode; n?: number; icon?: LucideIcon; italic?: boolean }>; value: K; onChange: (k: K) => void; className?: string }) {
   const list = useRef<HTMLDivElement>(null);
+  // a section opened from a menu while the page is scrolled past its tabs starts at them, not halfway down the new one
+  const shown = useRef(value);
+  useLayoutEffect(() => {
+    if (shown.current === value) return;
+    shown.current = value;
+    const t = list.current, box = t?.closest('.sheet, main');
+    if (t && box && t.getBoundingClientRect().top < box.getBoundingClientRect().top) t.scrollIntoView({ block: 'start' });
+  }, [value]);
   const key = (e: KeyboardEvent, i: number) => {
     const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
     if (to === null) return;

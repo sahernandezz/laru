@@ -8,7 +8,8 @@ import { TechIcon } from './TechIcon.tsx';
 import { type EnvSummary, type Indexed } from '../api.ts';
 import { href } from '../lib/route.ts';
 import { appsOf, groupsOf } from '../lib/sysmap.ts';
-import { Dot, type DotState } from './ui.tsx';
+import { Dot, Skeleton, type DotState } from './ui.tsx';
+import { KIND } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 
 const HEALTH: Record<string, [DotState, string]> = {
@@ -25,6 +26,8 @@ export function ServiceEnvMap({ g, envs, limit }: { g: Indexed | null; envs?: En
   // which of the code's services each env runs: an app by URL runs none of them in Laru
   const cols = (envs ?? []).filter((e) => !e.url).sort((a, b) => Number(/^f-/.test(a.env)) - Number(/^f-/.test(b.env)) || a.env.localeCompare(b.env));
   if (!rows.length) return <div className="empty">{tr('El mapa no tiene servicios todavía.')}</div>;
+  // the envs come from Docker and may answer after the map: «none yet» only once they have
+  if (!envs) return <div className="body"><Skeleton lines={2} /></div>;
   if (!cols.length) return <div className="empty">{tr('Ningún entorno todavía:')}{' '}<code>laru env init</code>.</div>;
   const shown = limit ? rows.slice(0, limit) : rows;
   return (
@@ -37,7 +40,7 @@ export function ServiceEnvMap({ g, envs, limit }: { g: Indexed | null; envs?: En
           const I = n.type === 'datastore' ? Database : n.type === 'external' ? Globe : Server;
           return (
             <tr key={n.id}>
-              <td><a className="rowlink" href={href('map', n.id)}><TechIcon g={g} node={n} size={13} fallback={I} style={{ marginRight: 6, verticalAlign: -2 }} />{n.name}</a><span className="faint sub"> {n.type === 'datastore' ? n.kind : ''}</span></td>
+              <td><a className="rowlink" href={href('map', n.id)}><TechIcon g={g} node={n} size={13} fallback={I} style={{ marginRight: 6, verticalAlign: -2 }} />{n.name}</a><span className="faint sub"> {n.type === 'datastore' ? KIND[n.kind ?? ''] ?? n.kind : ''}</span></td>
               {apps && <td>{apps.get(n.id)}</td>}
               {cols.map((e) => {
                 const s = e.services.find((x) => norm(x.service) === norm(n.name) || norm(x.compose) === norm(n.name));

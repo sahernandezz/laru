@@ -270,7 +270,7 @@ function MutationPanel({ repo }: { repo: string }) {
   const run = () => api<{ skipped: Array<{ name: string; key: string; why: string }>; unplanned: string[] }>('/api/mutation/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); setUnplanned(r.unplanned); runs.reload(); });
   return (
     <section className="panel" aria-labelledby="mut-h">
-      <header><h3 id="mut-h">{tr('Mutation testing de lo cambiado')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Bug} disabled={busy} run={run}>{tr('Mutar lo cambiado')}</ActionButton></div></header>
+      <header><h3 id="mut-h">{tr('Pruebas de mutación de lo cambiado')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Bug} disabled={busy} run={run}>{tr('Mutar lo cambiado')}</ActionButton></div></header>
       <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting y mutant. Cada mutante que sobrevive es una prueba por escribir.')}</p>
       {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Mutando {name} con {tool}…', { name: r.name, tool: MUTATION_TOOL[r.tool] ?? r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {MUTATION_SKIPPED[s.key] ?? s.why}</div></div>)}
@@ -373,7 +373,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
           ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
-      {tab === 'coverage' && <><CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} /><MutationPanel repo={repo.name} /></>}
+      {tab === 'coverage' && <><CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} /><div style={{ height: 16 }} /><MutationPanel repo={repo.name} /></>}
       {tab === 'code' && (
         <section className="panel" aria-labelledby="code-h">
           <header><h3 id="code-h">{tr('Su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Download} title={tr('CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base')} run={() => api(`/api/sbom?id=${encodeURIComponent(node.id)}`).then((b) => download(`${repo.name}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton></div></header>

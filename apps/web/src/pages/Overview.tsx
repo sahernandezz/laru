@@ -16,6 +16,8 @@ import { tr } from '../lib/i18n.ts';
 const ENV_DOT: Record<string, DotState> = { ready: 'ok', starting: 'run', failed: 'err', stopped: 'idle', absent: 'idle' };
 /** The envs that are not ready, by state, as the reference says it: «1 arrancando, 2 parados». */
 const NOT_READY: Array<[string, string, string]> = [['starting', tr('arrancando'), tr('arrancando')], ['failed', tr('con fallos'), tr('con fallos')], ['stopped', tr('parado'), tr('parados')], ['absent', tr('sin levantar'), tr('sin levantar')], ['unknown', tr('sin respuesta de Docker'), tr('sin respuesta de Docker')]];
+/** Where the findings of a type are listed: the map's sheets for what is about a service or an endpoint, the envs for production's contrast; the rest, the application's «Lo que debe». */
+const FINDING_HOME: Record<string, string> = { 'untested-endpoint': href('map'), 'contract-drift': href('map'), 'contract-broken': href('map'), 'undeclared-call': href('map'), 'dead-declaration': href('map'), 'fidelity-gap': href('envs') };
 const took = (r: Data['runs'][number]) => (r.endedAt ? secs(Date.parse(r.endedAt) - Date.parse(r.startedAt)) : undefined);
 
 export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
@@ -36,6 +38,9 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
   const notReady = NOT_READY.flatMap(([s, one, many]) => { const n = d.envs.filter((e) => e.state === s).length; return n ? [plural(n, one, many)] : []; }).join(', ');
   const runnable = new Set(d.flows.filter((f) => f.exists).map((f) => f.slug));
   const affected = (d.impact?.flows ?? []).map((f) => f.id.replace(/^flow:/, '')).filter((s) => runnable.has(s));
+  const whyOf = new Map((d.impact?.flows ?? []).map((f) => [f.id.replace(/^flow:/, ''), f.why.map(whyText).join('; ')]));
+  // one reason for all of them is said in the sentence; several, each in its tile
+  const whys = [...new Set((d.impact?.flows ?? []).flatMap((f) => f.why))];
   const done = d.runs.filter((r) => r.phase === 'done');
   const passed = done.filter((r) => r.status === 'passed').length;
   const failed = done.filter((r) => r.status === 'failed' || r.status === 'error').length;
@@ -101,7 +106,7 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
             {tiles.map((f) => {
               const st = flowDot(f);
               return (
-                <a key={f.slug} className={`ov-flow ${st}${affected.includes(f.slug) ? ' touched' : ''}`} href={pageOf(f.id)} title={affected.includes(f.slug) ? tr('Tus cambios lo tocan') : undefined}>
+                <a key={f.slug} className={`ov-flow ${st}${affected.includes(f.slug) ? ' touched' : ''}`} href={pageOf(f.id)} title={affected.includes(f.slug) ? tr('Tus cambios lo tocan: {why}', { why: whyOf.get(f.slug) ?? '' }) : undefined}>
                   <span className="ov-flow-t"><Dot state={st} />{f.title}</span>
                   <span className="ov-flow-f"><Spark history={f.history.slice(-10)} />{affected.includes(f.slug) && <span className="chip run">{tr('afectado')}</span>}</span>
                 </a>
@@ -136,9 +141,10 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
             <header><h3 id="ov-impact">{tr('Tus cambios')}</h3><div className="meta">{tr('desde el último run')}</div></header>
             {!d.impact ? <div className="empty">{tr('No se pudo calcular: hace falta el mapa. Pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</div> : (
               <p className="impact-sum">
-                {d.impact.changes ? `${plural(d.impact.changes, tr('fichero cambiado'), tr('ficheros cambiados'))}` : tr('Ningún fichero cambiado')}
+                {d.impact.changes ? `${plural(d.impact.changes, tr('fichero cambiado'), tr('ficheros cambiados'))}` : tr('Ningún fichero del código cambiado')}
                 {d.impact.services.length ? <>{tr(', en')}{' '}{d.impact.services.map((s, i) => <span key={s.id}>{i ? ', ' : ' '}<a className="rowlink mono" href={href('map', s.id)}>{s.id.replace(/^svc:/, '')}</a></span>)}</> : null}
-                {d.impact.flows.length ? tr('; {plural}, marcados arriba', { plural: plural(d.impact.flows.length, tr('flujo afectado'), tr('flujos afectados')) }) : ''}.
+                {d.impact.flows.length ? tr('; {plural}, marcados arriba', { plural: plural(d.impact.flows.length, tr('flujo afectado'), tr('flujos afectados')) }) : ''}
+                {d.impact.flows.length && whys.length === 1 ? tr(', porque {why}', { why: whyText(whys[0]) }) : ''}.
               </p>
             )}
           </section>
@@ -147,7 +153,7 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
             {high ? (
               <ul className="feed">{d.findings.errors.map((f) => <li key={f.key}><span className={`sev ${SEVERITY[f.severity].cls}`}><i />{SEVERITY[f.severity].label}</span><span className="main" title={findingText(f)}>{findingText(f)}</span></li>)}</ul>
             ) : Object.keys(d.findings.byType).length ? (
-              <div className="body ov-chips">{Object.entries(d.findings.byType).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([t, n]) => <a key={t} className="chip" href={href('docs')}>{FINDING[t] ?? t}<b className="num">{n}</b></a>)}</div>
+              <div className="body ov-chips">{Object.entries(d.findings.byType).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([t, n]) => <a key={t} className="chip" href={FINDING_HOME[t] ?? (t.startsWith('dast-') ? href('map') : href('docs'))}>{FINDING[t] ?? t}<b className="num">{n}</b></a>)}</div>
             ) : <div className="empty">{tr('Nada abierto: el código, la documentación y los runs coinciden.')}</div>}
           </section>
           {d.stale.length > 0 && (

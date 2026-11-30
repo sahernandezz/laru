@@ -32,7 +32,6 @@ export function Files() {
       <div><h1>{tr('Archivos locales')}</h1><p>{tr('Dónde guarda Laru el código, los entornos y la evidencia de este workspace, y cuánto ocupa cada cosa. Nada sale de esta máquina.')}</p></div>
       <div className="actions">
         <ActionButton icon={RefreshCw} run={async () => disk.reload()}>{tr('Actualizar')}</ActionButton>
-        <ActionButton icon={Film} disabled={shrinking} title={tr('Vuelve a codificar en H.264 los vídeos de los runs y de la evidencia: pesan unas cinco veces menos, se ven igual de nítidos y cada fotograma sigue en su instante')} run={() => api('/api/videos/optimize', { method: 'POST' }).then(shrink.reload)}>{shrinking ? tr('Reduciendo los vídeos…') : tr('Reducir los vídeos')}</ActionButton>
         <button className="btn" onClick={() => setPruning(true)}><Eraser />{tr('Liberar espacio…')}</button>
       </div>
     </div>
@@ -52,7 +51,7 @@ export function Files() {
       <section className="panel block" aria-labelledby="f-ws">
         <header><h3 id="f-ws">{tr('Workspace')}</h3></header>
         <dl className="places">
-          <Place label={tr('Lo versionado')} path={d.workspace.path} reveal={{ what: 'workspace' }} bytes={d.workspace.bytes} what={tr('laru.yaml, docs/, envs/ y vault/: lo que se comparte con git.')} />
+          <Place label={tr('Lo versionado')} path={d.workspace.path} reveal={{ what: 'workspace' }} bytes={d.workspace.bytes} what={tr('laru.yaml, docs/, envs/, mocks/, vault/ y evidence/ (la evidencia compartida, con sus vídeos): lo que se comparte con git.')} />
           <Place label={tr('Lo derivado')} path={d.state.path} reveal={{ what: 'state' }} bytes={d.state.bytes} what={tr('El mapa, los entornos y los runs de esta máquina. Se puede borrar: se rehace.')} />
         </dl>
       </section>
@@ -79,13 +78,15 @@ export function Files() {
       </section>
 
       <section className="panel block" aria-labelledby="f-runs">
-        <header><h3 id="f-runs">{tr('Ejecuciones')}</h3><div className="meta">{plural(d.runs.count, 'run', 'runs')}</div></header>
+        <header><h3 id="f-runs">{tr('Ejecuciones')}</h3><div className="meta">{plural(d.runs.count, 'run', 'runs')}
+          {/* beside what it acts on, and saying how much */}
+          {d.runs.videoBytes > 0 && <ActionButton sm icon={Film} disabled={shrinking} title={tr('Vuelve a codificar en H.264 los vídeos de los runs y de la evidencia: pesan unas cinco veces menos, se ven igual de nítidos y cada fotograma sigue en su instante')} run={() => api('/api/videos/optimize', { method: 'POST' }).then(shrink.reload)}>{shrinking ? tr('Reduciendo los vídeos…') : tr('Reducir {size} de vídeo', { size: size(d.runs.videoBytes) })}</ActionButton>}</div></header>
         <dl className="places">
           <Place label="Runs" path={d.runs.path} reveal={{ what: 'runs' }} bytes={d.runs.bytes} what={tr('{size} de vídeo{p1}.', { size: size(d.runs.videoBytes), p1: d.runs.rawBytes ? tr(', {size} repetidos en out/ (la salida en bruto del runner, que nunca se sirve): se borran al liberar espacio', { size: size(d.runs.rawBytes) }) : '' })} />
         </dl>
         <p className="retention">{tr('Retención: de cada flujo se guardan sus últimos')}{' '}{p.keepRuns}{' '}{tr('runs y, siempre, su último run verde, que no se borra nunca (ni su vídeo); los anteriores se borran. Vídeos de los demás')}{' '}{p.videoDays}{' '}{tr('días · máximo')}{' '}{p.maxGB}{' '}{tr('GB. Se aplica tras cada run.')}{last ? tr(' Última limpieza: {ago}, {plural} y {plural2} ({size}).', { ago: ago(last.at), plural: plural(last.removed.media, tr('run aligerado'), tr('runs aligerados')), plural2: plural(last.removed.runs, tr('run borrado'), tr('runs borrados')), size: size(last.removed.bytes) }) : ''}
           {' '}{tr('Se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(retention).')}</p>
-        <p className="retention" aria-live="polite">{shrink.data?.error ? tr('No se pudieron reducir los vídeos: {error}', { error: shrink.data.error }) : shrink.data?.videos ? tr('{plural}: de {before} a {after}{p1}.', { plural: plural(shrink.data.videos, tr('vídeo reducido'), tr('vídeos reducidos')), before: size(shrink.data.before), after: size(shrink.data.after), p1: shrinking ? tr(', y sigue') : '' }) : shrinking ? tr('Reduciendo los vídeos…') : tr('Cada vídeo se guarda en H.264 al grabarse, unas cinco veces más ligero que como lo graba el navegador; «Reducir los vídeos» hace lo mismo con los de antes.')}
+        <p className="retention" aria-live="polite">{shrink.data?.error ? tr('No se pudieron reducir los vídeos: {error}', { error: shrink.data.error }) : shrink.data?.videos ? tr('{plural}: de {before} a {after}{p1}.', { plural: plural(shrink.data.videos, tr('vídeo reducido'), tr('vídeos reducidos')), before: size(shrink.data.before), after: size(shrink.data.after), p1: shrinking ? tr(', y sigue') : '' }) : shrinking ? tr('Reduciendo los vídeos…') : tr('Cada vídeo se guarda en H.264 al grabarse, unas cinco veces más ligero que como lo graba el navegador; «Reducir» hace lo mismo con los de antes.')}
           {' '}{tr('La calidad se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(videoCrf; videoOptimize: false los deja como se grabaron).')}</p>
         {runs.length > 0 && <>
           <div style={{ padding: '10px 16px 0' }}><Segmented label={tr('Orden de los runs')} value={order} onChange={setOrder} options={[{ key: 'recent', label: tr('Más recientes') }, { key: 'size', label: tr('Más grandes') }]} /></div>

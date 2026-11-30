@@ -11,9 +11,11 @@ import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { api, useApi, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
-import { ArchitectureRules, DebtPanel } from '../components/Quality.tsx';
+import { ArchitectureRules, DebtPanel, RULE } from '../components/Quality.tsx';
+import { FIDELITY_WORDS } from '../lib/fidelity.ts';
+import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { ago, findingText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
@@ -34,7 +36,7 @@ import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
 import { Ring, tally, type LiveTest, type TestRun } from '../components/TestList.tsx';
 import { Review } from '../components/Review.tsx';
 import type { FlowView } from './Runs.tsx';
-import { tr } from '../lib/i18n.ts';
+import { tr, trx } from '../lib/i18n.ts';
 import { ask } from '../lib/ask.ts';
 import { hit, marks, search, words, type Field } from '../lib/search.ts';
 import { FileCode } from 'lucide-react';
@@ -48,8 +50,6 @@ const TREE = ['application', 'module', 'process'];
 const TREE_ORDER = ['module', 'process', 'flow'];
 const GROUP_NAME: Record<string, [string, string]> = { module: [tr('Módulos'), tr('Submódulos')], process: [tr('Procesos'), tr('Subprocesos')], flow: [tr('Flujos'), tr('Flujos')] };
 
-/** A flow's links: what must run (on the map) and the process it walks (in the documentation). */
-const META: Record<string, string> = { needs: tr('Necesita'), realizes: tr('Realiza') };
 
 /** What a flow runs on, in «Detalles»: its projects and env, its scenario, what it needs by kind, and its last run. */
 const NEED_KIND: Array<[RegExp, string]> = [[/^svc:/, tr('Servicios')], [/^ds:/, tr('Almacenes')], [/^ext:/, tr('Externos')]];
@@ -108,7 +108,7 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   return (
     <div className={`docs${showTree ? '' : ' no-tree'}`}>
       {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => toggleTree(false)} />}
-      <div className="sheet">{!showTree && <button className="btn sm tree-show" onClick={() => toggleTree(true)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}{main}</div>
+      <div className="sheet" key={first ?? ''}>{!showTree && <button className="btn sm tree-show" onClick={() => toggleTree(true)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}{main}</div>
     </div>
   );
 }
@@ -511,12 +511,14 @@ function ModuleTests({ k, g, p, under, flows }: { k: KnowledgeData; g: Indexed |
   // its own flows, and those whose last run walked an endpoint of its code
   const mine = (flows ?? []).filter((f) => own.has(f.id) || f.last?.endpoints.some((e) => ids.has(e.id)));
   const cov = useApi<Counted | null>(p.anchors?.length ? `/api/piece-coverage?id=${encodeURIComponent(p.id)}` : null).data;
+  const repo = p.homes?.projects[0]?.replace(/^repo:/, '');
   return (
     <>
-      {cov && <p className="api-note"><b>{tr('Cobertura de su código: {pct} % de {n} líneas', { pct: pct(cov) ?? 0, n: cov.total })}</b>{' '}<span className="faint">{tr('según los informes de cobertura más nuevos de sus proyectos.')}</span></p>}
       <TestPlans k={k} p={p} under={under} tests={live.data?.tests} flows={(flows ?? []).filter((f) => own.has(f.id))} />
       <div style={{ height: 16 }} />
       <TestsPanel title={tr('Pruebas de su código')} files={live.data?.tests ?? (live.error ? [] : undefined)} reload={live.reload} eps={eps} flows={flows} mine={mine}
+        note={cov ? <><b>{tr('Cobertura de su código: {pct} % de {n} líneas', { pct: pct(cov) ?? 0, n: cov.total })}</b>{' '}<span className="faint">{tr('según los informes de cobertura más nuevos de sus proyectos.')}</span></>
+          : cov === null && repo ? <>{tr('Sin cobertura medida: «Medir la cobertura» en')}{' '}<a className="rowlink" href={href('repos', repo, 't', 'coverage')}>{tr('Proyectos › {repo} › Cobertura', { repo })}</a></> : undefined}
         empty={p.anchors?.length ? <>{tr('Ninguna prueba cuelga de sus anclas.')}{' '}<span className="faint">{tr('Una prueba es de esta pieza si su fichero cuelga de la carpeta de sus anclas o de su espejo en')}{' '}<code>src/test</code>.</span></> : tr('Sin anclas al código: ánclalo y Laru encontrará sus pruebas.')} />
     </>
   );
@@ -663,8 +665,9 @@ export function owedItemText(k: KnowledgeData, p: DocPiece, o: OwedItem): string
   if (o.key.startsWith('has-')) return tr('Falta {toLowerCase}.', { toLowerCase: pieceLabel(o.key.slice(4)).toLowerCase() });
   if (o.key === 'retired-decision') return tr('Está retirado: falta el ADR que lo retiró.');
   if (o.key.startsWith('stage-') && o.stage) {
-    const rest = o.key.slice(`stage-${o.stage}-`.length);
-    return `${STAGE[o.stage]}: ${reasonText({ key: rest, params: prm, text: rest })}`;
+    const rest = o.key.slice(`stage-${o.stage}-`.length), said = reasonText({ key: rest, params: prm, text: rest });
+    // «Planificar: Falta: plan.» says «falta» twice
+    return said.startsWith('Falta: ') ? tr('Para {stage} le falta: {what}', { stage: STAGE[o.stage].toLowerCase(), what: said.slice(7) }) : `${STAGE[o.stage]}: ${said}`;
   }
   return o.key;
 }
@@ -698,7 +701,7 @@ function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
       {mine.length > 0 && (
         <ul className="owed-list">{mine.map((f) => (
           <li key={f.key}><span className="owed-kind">{tr('Hallazgo')}</span>
-            <span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {FINDING[f.type] ?? f.type}: {findingText(f)}</span>
+            <span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {FINDING[f.type] ?? f.type}: <Inline text={findingText(f)} /></span>
             <span className="owed-btns"><button className="btn sm" onClick={() => setAcceptingFinding(f)}>{tr('Aceptar con motivo')}</button>
               <button className="btn sm" onClick={() => copy(fixPrompt(f, k.pieces.find((x) => x.type === 'application')?.title ?? ''), tr('Copiado: pégalo en Claude Code y lo coge el agente developer'))}>{tr('Pedir arreglo')}</button></span></li>
         ))}</ul>
@@ -923,7 +926,7 @@ export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: 
       {shown.map((f) => (
         <section key={f.name} id={`f-${f.name}`} className="field-view"><h3>{f.heading}</h3><FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} /></section>
       ))}
-      {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
+      {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket' && m !== 'pr').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
     </div>
     {index.length > 0 && (
       <nav ref={nav} className="piece-index" aria-label={tr('Contenido de la pieza')}>
@@ -952,12 +955,28 @@ export function facetsOf(k: KnowledgeData, p: DocPiece) {
 
 const hasValue = (v: unknown) => v !== undefined && (Array.isArray(v) ? v.length > 0 : String(v).trim() !== '');
 
+const STRIDE_NAME: Record<string, string> = { spoofing: 'Spoofing', tampering: 'Tampering', repudiation: 'Repudiation', 'information-disclosure': 'Information disclosure', 'denial-of-service': 'Denial of service', 'elevation-of-privilege': 'Elevation of privilege' };
+/** The words of a column's enum values, by the column's name: `forbidden` reads «Prohibida», `out` «sale». */
+const CELL_WORDS: Record<string, Record<string, string>> = {
+  aspect: FIDELITY_WORDS, rule: RULE, stride: STRIDE_NAME,
+  status: { open: tr('Abierta'), mitigated: tr('Mitigada'), accepted: tr('Aceptada') },
+  direction: { out: tr('sale'), in: tr('entra'), both: tr('en los dos sentidos'), exposes: tr('expone'), consumes: tr('consume'), publishes: tr('publica') },
+  done: { yes: tr('sí'), no: tr('no') },
+};
+/** One cell of a section's rows: an enum value in words, a piece's id as a link with its title, the rest as inline Markdown (`code`, [[id]]). */
+function Cell({ column, value }: { column: string; value: string }) {
+  const word = CELL_WORDS[column]?.[value];
+  if (word) return <>{word}</>;
+  if (/^(svc|mod|proc|ds|ext|repo|flow|ctr|dm|dec|conv|guide|rb|tp|plan|scn|gls|infra|arch|ver|stack|sec):\S+$/.test(value)) return <a className="rowlink" href={pageOf(value)} title={value}>{titles.get(value) ?? value}</a>;
+  return <Inline text={value} />;
+}
+
 export function FieldView({ value, columns, ordered }: { value: unknown; columns?: Array<{ name: string; heading: string }>; ordered?: boolean }) {
   if (typeof value === 'string') return <Markdown text={value} />;
   if (columns) return (
     <div className="scroll-x"><table className="t">
       <thead><tr>{columns.map((c) => <th key={c.name}>{c.heading}</th>)}</tr></thead>
-      <tbody>{(value as Array<Record<string, string>>).map((r, i) => <tr key={i}>{columns.map((c) => <td key={c.name} className="wrap">{/^(svc|mod|proc|ds|ext|repo|flow|ctr|dm|dec|conv|guide|rb|tp|plan|scn|gls|infra|arch|ver|stack|sec):/.test(r[c.name] ?? '') ? <a className="rowlink mono" href={pageOf(r[c.name])}>{r[c.name]}</a> : r[c.name]}</td>)}</tr>)}</tbody>
+      <tbody>{(value as Array<Record<string, string>>).map((r, i) => <tr key={i}>{columns.map((c) => <td key={c.name} className="wrap"><Cell column={c.name} value={r[c.name] ?? ''} /></td>)}</tr>)}</tbody>
     </table></div>
   );
   // steps are a sequence: numbered, so «el paso 3» can be pointed at
@@ -1085,7 +1104,13 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
 /** A test plan's «Carga»: each row with what k6 measured last against its budgets, or why it has not run. Absent without one. */
 function TestPlanLoad({ id }: { id: string }) {
   const rows = useApi<LoadRowContrast[]>(`/api/testplan-load?id=${encodeURIComponent(id)}`).data;
-  if (!rows?.length) return null;
+  if (!rows) return null;
+  if (!rows.length) return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tpl-h">
+      <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <div className="empty">{trx('Sin pruebas de carga: añade la sección «Carga» (el objetivo, su carga en VU o rps, cuánto dura y su presupuesto de p95 y de errores) con «Editar»; se corren con {cmd}.', { cmd: <code>laru test load &lt;env&gt; --plan {id}</code> })}</div>
+    </section>
+  );
   const budget = (b: number | undefined, unit: string) => (b === undefined ? null : <span className="sub">{tr('presupuesto {b}', { b: `${b} ${unit}` })}</span>);
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tpl-h">
@@ -1129,7 +1154,7 @@ function SecretsLive() {
       <p className="api-note">{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs y contraseñas escritas en la configuración. Nunca muestra el valor.')}</p>
       {!fl.data ? <div className="body"><Skeleton lines={2} /></div> : !hits.length ? <div className="empty">{tr('Ningún secreto escrito en el código.')}</div> : (
         <ul className="owed-list">{hits.map((f) => (
-          <li key={f.key}><span className="owed-kind">{tr('Hallazgo')}</span><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {findingText(f)}</span>
+          <li key={f.key}><span className="owed-kind">{tr('Hallazgo')}</span><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> <Inline text={findingText(f)} /></span>
             <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
         ))}</ul>
       )}
@@ -1181,7 +1206,12 @@ const SLO_ASPECTS: Array<['p95' | 'p99' | 'errors' | 'availability', string]> = 
 /** Each SLO of the piece against what the last runs measured through the tap: what it asks, what they saw and what it breaks. */
 function SloLive({ id }: { id: string }) {
   const rows = useApi<SloResult[]>(`/api/slo?id=${encodeURIComponent(id)}`).data;
-  if (rows && !rows.length) return null;
+  if (rows && !rows.length) return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="slo-h">
+      <header><h3 id="slo-h">{tr('SLO frente a lo medido')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <div className="empty">{tr('Sin SLO: añade la sección «SLO» (el objetivo, un servicio o una operación, con su p95, p99, errores o disponibilidad) con «Editar»; Laru los mide con lo que vio el tap en los últimos runs.')}</div>
+    </section>
+  );
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="slo-h">
       <header><h3 id="slo-h">{tr('SLO frente a lo medido')}</h3><div className="meta"><Origin of="observed" /></div></header>
@@ -1233,7 +1263,7 @@ function InfraLive({ id }: { id: string }) {
     <>
     <SloLive id={id} />
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ci-h">
-      <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" />{ci && ci.pipelines.length > 0 && <ActionButton sm icon={RefreshCw} title={tr('Lee el último run de cada pipeline con tu gh o glab, si los tienes y has entrado')} run={() => api<RepoCi[]>('/api/ci/status', { method: 'POST' }).then(setStatus)}>{tr('Ver el estado del CI')}</ActionButton>}</div></header>
+      <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" />{ci && ci.pipelines.some((p) => p.tool === 'github' || p.tool === 'gitlab') && <ActionButton sm icon={RefreshCw} title={tr('Lee el último run de cada pipeline con tu gh o glab, si los tienes y has entrado')} run={() => api<RepoCi[]>('/api/ci/status', { method: 'POST' }).then(setStatus)}>{tr('Ver el estado del CI')}</ActionButton>}</div></header>
       {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (
         <>
           {ci.undocumented.map((e) => <div key={e} className="notice warn"><CircleAlert /><div>{tr('Un pipeline despliega a {env} y esta pieza no lo nombra entre sus entornos.', { env: e })}</div></div>)}
@@ -1256,7 +1286,7 @@ function InfraLive({ id }: { id: string }) {
         : list.data || list.error ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform ni workloads de Kubernetes. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf, sus manifiestos o sus charts de Helm.')}</div>
         : <div className="body"><Skeleton lines={3} /></div>}
     </section>
-    <InfraCostPanel />
+    <InfraCostPanel priceable={list.data || list.error ? has : undefined} />
     </>
   );
 }
@@ -1275,14 +1305,14 @@ function PipelineInit({ tool: first }: { tool: CiTool }) {
   return (
     <div className="body" aria-live="polite">
       <h4>{tr('El pipeline del workspace')}</h4>
-      <p className="api-note">{tr('En la raíz del git del workspace, nunca en un proyecto: instala esta versión de Laru, corre laru ci y lo que pide la documentación (pruebas de contrato y de carga, mutation testing, la revisión de las imágenes, los cambios incompatibles) y termina con laru gate.')}</p>
-      <Segmented label={tr('Dónde corre el pipeline')} value={tool} onChange={(t) => void show(t).catch((e: Error) => toast(e.message))} options={(Object.keys(CI_TOOL) as CiTool[]).map((key) => ({ key, label: CI_TOOL[key] }))} />
+      <p className="faint">{tr('En la raíz del git del workspace, nunca en un proyecto: instala esta versión de Laru, corre laru ci y lo que pide la documentación (pruebas de contrato y de carga, mutation testing, la revisión de las imágenes, los cambios incompatibles) y termina con laru gate.')}</p>
+      <div style={{ margin: '8px 0 12px' }}><Segmented label={tr('Dónde corre el pipeline')} value={tool} onChange={(t) => void show(t).catch((e: Error) => toast(e.message))} options={(Object.keys(CI_TOOL) as CiTool[]).map((key) => ({ key, label: CI_TOOL[key] }))} /></div>
       <div className={`notice ${shown.env ? 'info' : 'warn'}`}><CircleDashed /><div>{shown.env ? tr('Juega en {env}, el entorno que nombran los planes de pruebas, los flujos que afecta cada cambio.', { env: shown.env }) : tr('Sin entorno: ningún plan de pruebas nombra uno, así que no juega flujos ni pruebas contra un entorno.')}</div></div>
       {shown.written ? <div className="notice info"><CircleCheck /><div>{tr('Escrito: haz commit de {file} en el repo del workspace.', { file: shown.file })}</div></div>
         : shown.exists && <div className="notice warn"><CircleAlert /><div>{tr('{file} ya está en el git del workspace: escribirlo lo reemplaza.', { file: shown.file })}</div></div>}
       <p className="mono">{shown.file}</p>
       <pre className="trun-tail">{shown.text}</pre>
-      <div className="actions">
+      <div className="actions" style={{ display: 'flex', gap: 8, marginTop: 10 }}>
         {!shown.written && <ActionButton sm primary icon={FileCode} run={() => api<CiInit>('/api/ci/init', { method: 'POST', body: { tool, write: true, force: shown.exists } }).then(setShown)}>{shown.exists ? tr('Reemplazarlo') : tr('Escribirlo')}</ActionButton>}
         <CopyButton value={shown.text} label={tr('Copiar el pipeline')} />
         <button className="btn sm" onClick={() => setShown(null)}>{tr('Cerrar')}</button>
@@ -1292,7 +1322,7 @@ function PipelineInit({ tool: first }: { tool: CiTool }) {
 }
 
 /** What the repos' Terraform costs a month, by the person's own infracost, priced only when they ask. */
-function InfraCostPanel() {
+function InfraCostPanel({ priceable }: { priceable?: boolean }) {
   const cost = useApi<{ last: InfraCost | null; running: boolean; error?: string }>('/api/infra-cost');
   const { last, running, error } = cost.data ?? { last: null, running: false };
   // while infracost runs, ask how it goes
@@ -1301,9 +1331,10 @@ function InfraCostPanel() {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="cost-h">
       <header><h3 id="cost-h">{tr('Coste al mes, según infracost')}</h3><div className="meta"><Origin of="extracted" />{last && <> · <span className="faint">{tr('Calculado {ago}', { ago: ago(last.at) })}</span></>}{' '}
-        <ActionButton sm icon={Coins} disabled={running} run={() => api('/api/infra-cost', { method: 'POST' }).then(cost.reload)}>{running ? tr('Calculando…') : last ? tr('Calcular de nuevo') : tr('Calcular el coste')}</ActionButton></div></header>
+        {(priceable !== false || last) && <ActionButton sm icon={Coins} disabled={running} run={() => api('/api/infra-cost', { method: 'POST' }).then(cost.reload)}>{running ? tr('Calculando…') : last ? tr('Calcular de nuevo') : tr('Calcular el coste')}</ActionButton>}</div></header>
       {error && <div className="notice warn"><CircleAlert /><div>{fromService(error)}</div></div>}
-      {!last && !running && <p className="api-note">{tr('Laru corre tu infracost sobre el Terraform de los repos solo cuando lo pides: infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código. Necesita infracost instalado y su clave gratuita (infracost auth login).')}</p>}
+      {!last && !running && priceable === false && <div className="empty">{tr('Sin Terraform en los repos: no hay nada que valorar.')}</div>}
+      {!last && !running && priceable !== false && <p className="api-note">{tr('Laru corre tu infracost sobre el Terraform de los repos solo cuando lo pides: infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código. Necesita infracost instalado y su clave gratuita (infracost auth login).')}</p>}
       {last?.failed.map((f) => <div key={f.repo} className="notice warn"><CircleAlert /><div>{tr('infracost no pudo calcular {repo}: {error}', { repo: f.repo, error: f.error })}</div></div>)}
       {last && (!last.resources.length ? <div className="empty">{tr('infracost no encontró recursos con precio en el Terraform de los repos.')}</div> : (
         <div className="scroll-x"><table className="t">
@@ -1319,7 +1350,6 @@ function InfraCostPanel() {
 }
 
 /** STRIDE's categories, by their industry names in both languages. */
-const STRIDE_NAME: Record<string, string> = { spoofing: 'Spoofing', tampering: 'Tampering', repudiation: 'Repudiation', 'information-disclosure': 'Information disclosure', 'denial-of-service': 'Denial of service', 'elevation-of-privilege': 'Elevation of privilege' };
 /** A threat the map suggests, said from its key and values; one this page does not know says the core's text. */
 function threatText(t: ThreatHint): string {
   const v = t.params;
@@ -1344,7 +1374,7 @@ function ThreatsLive() {
         <>
           {open > 0 && <div className="notice warn"><CircleAlert /><div>{tr('{n} sin una fila en el modelo de amenazas.', { n: open })}</div></div>}
           <ul className="owed-list">{list.map((t) => (
-            <li key={`${t.element} ${t.key}`}><span className="owed-kind mono">{t.element}</span><span className="owed-text"><span className="chip">{STRIDE_NAME[t.stride] ?? t.stride}</span> {threatText(t)}</span>
+            <li key={`${t.element} ${t.key}`}><span className="owed-kind" title={t.element}>{t.element.split(' -> ').map((e) => titles.get(e) ?? e.replace(/^\w+:/, '')).join(' → ')}</span><span className="owed-text"><span className="chip">{STRIDE_NAME[t.stride] ?? t.stride}</span> {threatText(t)}</span>
               <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <span className="chip err">{tr('Por modelar')}</span>}</span></li>
           ))}</ul>
         </>

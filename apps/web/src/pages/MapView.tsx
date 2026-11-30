@@ -35,7 +35,10 @@ export function MapView({ g: whole, selected, tabArg }: { g: Indexed; selected?:
     return indexMap({ ...whole.map, nodes: keep, facts: whole.map.facts.filter((f) => ids.has(f.s) && ids.has(f.o)) });
   }, [whole, project]);
   const all = useMemo(() => edgesOf(g), [g]);
-  const lay = useMemo(() => layout(g, all, { bands: true }), [g, all]);
+  const home = selected && homeOf(g, selected);
+  // a store or an external with no edge is laid out only while it is the one selected
+  const lone = home && !all.some((e) => e.from === home || e.to === home) ? home : undefined;
+  const lay = useMemo(() => layout(g, all, { bands: true, sel: lone }), [g, all, lone]);
   /** an edge from one application to another, when the map is split by application: where one depends on the other */
   const apps = useMemo(() => groupsOf(g, all).of, [g, all]);
   const xapp = (e: { from: string; to: string }) => {
@@ -47,7 +50,6 @@ export function MapView({ g: whole, selected, tabArg }: { g: Indexed; selected?:
   const edges = all.filter((e) => show[e.kind] && (derived || e.origin !== 'derived'));
   const shown = lay.edges.filter((e) => edges.some((x) => x.id === e.id));
   // A table or a topic is shown by its store, an endpoint by its service, each at that one's address.
-  const home = selected && homeOf(g, selected);
   const sel = home && ICON[g.nodes.get(home)?.type ?? ''] ? g.nodes.get(home) : undefined;
   const near = new Set(sel ? edges.filter((e) => e.from === sel.id || e.to === sel.id).flatMap((e) => [e.from, e.to]) : []);
 
@@ -113,7 +115,7 @@ export function MapView({ g: whole, selected, tabArg }: { g: Indexed; selected?:
             {shown.filter((e) => sel && e.kind !== 'store' && (e.from === sel.id || e.to === sel.id)).map((e) => <EdgeLabel key={e.id} e={e} className="hot" />)}
           </g>
           {lay.nodes.map(({ node, x, y }) => (
-            <NodeBox key={node.id} g={whole} node={node} x={x} y={y} sub={`${node.type === 'service' ? `${node.kind}, ${g.out(node.id).filter((f) => f.p === 'exposes').length} endpoints` : KIND[node.kind ?? ''] ?? node.kind ?? ''}${node.attrs?.source === 'terraform' ? ' · Terraform' : ''}${several && node.repo ? ` · ${node.repo}` : ''}`}
+            <NodeBox key={node.id} g={whole} node={node} x={x} y={y} sub={`${node.type === 'service' ? `${node.kind}, ${plural(g.out(node.id).filter((f) => f.p === 'exposes').length, tr('endpoint'), tr('endpoints'))}` : KIND[node.kind ?? ''] ?? node.kind ?? ''}${node.attrs?.source === 'terraform' ? ' · Terraform' : ''}${several && node.repo ? ` · ${node.repo}` : ''}`}
               className={sel?.id === node.id ? 'sel' : sel && !near.has(node.id) ? 'dim' : ''} role="button" tabIndex={0} aria-pressed={sel?.id === node.id} aria-label={nodeName(node)}
               onClick={() => select(node.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(node.id); } }} />
           ))}

@@ -213,7 +213,7 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
     <div className="journey" ref={box} onKeyDown={keys} onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}
       role="group" aria-label={tr('Recorrido: {plural} en orden, cada una con lo que llevó y lo que recibió. Las flechas arriba y abajo pasan de una a otra.', { plural: plural(flat.length, tr('petición'), tr('peticiones')) })}>
       <div className="jr-lanes" aria-hidden="true">
-        <div className="jr-names" style={{ width: W }}>{lanes.map((l) => <span key={l.id} style={{ width: LW }} title={l.name}>{midCut(l.name, 20)}</span>)}</div>
+        <div className="jr-names" style={{ width: W, height: Math.min(128, 16 + 6.5 * Math.max(0, ...lanes.map((l) => midCut(l.name, 20).length))) }}>{lanes.map((l) => <span key={l.id} style={{ width: LW }} title={l.name}>{midCut(l.name, 20)}</span>)}</div>
       </div>
       {groups.map((g) => (
         <section key={g.key} className="jr-act">

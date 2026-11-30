@@ -11,7 +11,7 @@ import { typeColor } from '../lib/typeColor.ts';
 import { useApi, type KnowledgeData, type Shape, type StandardData } from '../api.ts';
 import { copy, Skeleton } from '../components/ui.tsx';
 import { pieceLabel, plural, STAGE, STATUS } from '../lib/es.ts';
-import { Diagram, Markdown } from '../lib/md.tsx';
+import { Diagram, Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { FieldView } from './Docs.tsx';
 import { iconOf } from '../lib/pieceMenu.ts';
@@ -170,7 +170,7 @@ function PieceStandard({ t }: { t: Shape }) {
               <td className="wrap"><b>{f.heading}</b></td>
               <td className="wrap">{f.type === 'rows' ? tr('tabla ({p0})', { p0: f.columns?.map((c) => c.heading).join(' · ') }) : f.type === 'list' ? tr('lista') : f.type === 'refs' ? tr('ids de {p0}', { p0: f.ref?.join(' ') ?? tr('piezas') }) : f.type === 'markdown' ? tr('texto') : tr('una línea')}</td>
               <td className="wrap">{[f.required ? tr('obligatoria') : tr('opcional'), f.diagram === 'required' ? tr('con diagrama') : f.diagram === 'optional' ? tr('diagrama opcional') : '', f.minWords ? tr('≥ {n} palabras', { n: f.minWords }) : ''].filter(Boolean).join(' · ')}</td>
-              <td className="wrap faint">{(LANG === 'es' ? f.hintEs ?? f.hint : f.hintEn ?? f.hint)}</td>
+              <td className="wrap faint"><Inline text={(LANG === 'es' ? f.hintEs ?? f.hint : f.hintEn ?? f.hint) ?? ''} /></td>
             </tr>
           ))}</tbody>
         </table></div>

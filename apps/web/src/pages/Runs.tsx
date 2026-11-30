@@ -28,6 +28,7 @@ import { langOf, statusClass } from '../lib/syntax.ts';
 import { actName, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
 import type { WebBudget } from '../api.ts';
 import type { VisualDiff } from '@laru/core';
 
@@ -142,7 +143,7 @@ function RunList() {
         <div className="run-filters" role="search" aria-label={tr('Filtrar runs')}>
           <label>{tr('Flujo')}<select value={filters.flujo} onChange={(e) => setFilters((f) => ({ ...f, flujo: e.target.value }))}>
               <option value="">{tr('Todos los flujos')}</option>
-              {flowsOf(all).map((f) => <option key={f} value={f}>{f}</option>)}
+              {flowsOf(all).map((f) => <option key={f} value={f}>{f === 'session' ? tr('Sesiones de «Probar en vivo»') : f}</option>)}
             </select>
           </label>
           <label>{tr('Estado')}<select value={filters.estado} onChange={(e) => setFilters((f) => ({ ...f, estado: e.target.value }))}>
@@ -207,6 +208,12 @@ function Run({ id, slug: slugArg, test, g }: { id: string; slug?: string; test?:
     if (wasLive.current && (!document.activeElement || document.activeElement === document.body)) headline.current?.focus();
     wasLive.current = false;
   }, [done, Boolean(run)]);
+  // the flow shown, in sight in its switcher: a run's page may open on one far to the right of the strip
+  const switcher = useRef<HTMLElement>(null), loaded = Boolean(run);
+  useEffect(() => {
+    const n = switcher.current, a = n?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (n && a) n.scrollLeft += a.getBoundingClientRect().left - n.getBoundingClientRect().left - (n.clientWidth - a.offsetWidth) / 2;
+  }, [slugArg, loaded]);
   if (error) return <div className="page"><div className="notice" role="alert"><CircleX />{error}</div></div>;
   if (!run) return <div className="page wide"><Skeleton lines={3} /><div style={{ height: 16 }} /><Skeleton lines={8} /></div>;
 
@@ -226,7 +233,7 @@ function Run({ id, slug: slugArg, test, g }: { id: string; slug?: string; test?:
 
   return (
     <div className="page wide">
-      <nav className="crumbs" aria-label={tr('Migas')}><a href={href('runs')}>Runs</a><ChevronRight /><span>Run {run.id}</span>{slug ? <><ChevronRight /><a href={href('docs', `flow:${slug}`)} title={tr('El flujo en Documentación y flujos')}>{slug}</a></> : null}</nav>
+      <nav className="crumbs" aria-label={tr('Migas')}><a href={href('runs')}>Runs</a><ChevronRight /><span>Run {run.id}</span>{run.kind === 'session' ? <><ChevronRight /><span>{run.title ?? tr('Sesión en vivo')}</span></> : slug ? <><ChevronRight /><a href={href('docs', `flow:${slug}`)} title={tr('El flujo en Documentación y flujos')}>{slug}</a></> : null}</nav>
       <div className="head">
         <div style={{ minWidth: 0 }}>
           <div className={`status run-state ${dot}`} aria-live="polite" ref={headline} tabIndex={-1}><Dot state={dot} />{label}</div>
@@ -246,11 +253,11 @@ function Run({ id, slug: slugArg, test, g }: { id: string; slug?: string; test?:
         </div>
       </div>
 
-      {run.error && <div className="notice" role="alert"><CircleX /><div><b>{run.status === 'error' ? tr('No llegó a terminar.') : tr('Aviso.')}</b> <span className="mono pre-line">{run.error}</span></div></div>}
+      {run.error && <div className="notice" role="alert"><CircleX /><div><b>{run.status === 'error' ? tr('No llegó a terminar.') : tr('Aviso.')}</b> <span className="mono pre-line">{fromService(run.error)}</span></div></div>}
       {run.note && <div className="notice info" role="status"><Info /><div>{run.note}{run.waiting && <> <a className="rowlink" href={href('live', run.waiting)}>{tr('Ver la sesión')}</a></>}</div></div>}
       {run.kind !== 'session' && <Phases run={run} />}
       {run.flows.length > 1 && (
-        <nav className="seg flow-switch" aria-label={tr('Flujo del run')}>
+        <nav className="seg flow-switch" aria-label={tr('Flujo del run')} ref={switcher}>
           {run.flows.map((f) => <a key={f} href={href('runs', run.id, f)} aria-current={f === slug ? 'page' : undefined}><Dot state={RUN_DOT[flowStatus(f)] ?? 'idle'} />{f}<span className="sr-only">, {RUN_STATUS[flowStatus(f)] ?? flowStatus(f)}</span></a>)}
         </nav>
       )}
@@ -878,7 +885,8 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
           card={<StepCard ctx={ctx} layout={layout} cur={cur} go={go} where={where} logs={trace.logs} onLogs={() => setTab('logs')} onWalk={mode === 'clock' ? (s) => enter(s) : undefined} />}
           contract={selected ? <ExchangeContract ex={selected} exchanges={trace.exchanges} k={k} types={types} g={g} match={match} /> : null} />
   );
-  const side = journey && (tab === 'msg' || tab === 'chain') ? 'steps' : tab;
+  // a session marks no steps: it opens on what it sent
+  const side = journey && (tab === 'msg' || tab === 'chain') ? (run.kind === 'session' ? 'net' : 'steps') : tab;
   const evidence = (
     <>
           <Tabs id={`run-${run.id}-${slug}`} label={tr('Evidencia del run')} value={side} onChange={setTab} tabs={[
@@ -1238,7 +1246,7 @@ const STEP_DOT: Record<Step['status'], DotState> = { passed: 'ok', failed: 'err'
 
 function StepsTab({ run, slug, steps, total, cur, flow, go, to, budget }: { run: RunInfo; slug: string; steps: Step[]; total: number; cur?: number; flow?: FlowInfo; go: (s: Step) => void; to: (s: Step) => number; budget?: WebBudget }) {
   const missing = Array.from({ length: Math.max(0, total - steps.length) }, (_, i) => steps.length + i + 1);
-  if (!steps.length && !missing.length) return <p className="empty">{tr('Esta prueba no marcó pasos con')}{' '}<code>step()</code>.</p>;
+  if (!steps.length && !missing.length) return <p className="empty">{run.kind === 'session' ? tr('Una sesión no marca pasos: lo que hiciste está en «Recorrido» y «Red».') : <>{tr('Esta prueba no marcó pasos con')}{' '}<code>step()</code>.</>}</p>;
   return (
     <ol className="steps">
       {steps.map((s) => (
@@ -1441,6 +1449,9 @@ const DRIFT = { new: ['+', tr('ahora lo hace')], missing: ['−', tr('ya no lo h
  * are shown but never drift; what changes something and anything that fails does. Approving writes behavior.yaml,
  * which goes in the workspace's PR with the change.
  */
+/** A hop as behavior.yaml keeps it (`browser → backend POST /graphql 2xx`), in the words of the rest of the page. */
+const hopWords = (h: string) => h.replace(/^browser\b/, tr('Navegador')).replace(/ ok$/, ` ${tr('correcto')}`);
+
 function BehaviorTab({ run, flow, complete }: { run: string; flow: string; complete: boolean }) {
   const d = useApi<BehaviorData>(`/api/behavior?run=${encodeURIComponent(run)}&flow=${encodeURIComponent(flow)}`);
   if (d.error) return <div className="notice" role="alert"><CircleX />{d.error}</div>;
@@ -1462,8 +1473,8 @@ function BehaviorTab({ run, flow, complete }: { run: string; flow: string; compl
           <section key={i} className="behavior-step">
             <h4>{i + 1}. {s.step}</h4>
             <ul>
-              {s.hops.map((h) => { const x = mine.find((y) => y.hop === h && y.kind !== 'missing'); return <li key={h} className={x ? `drift ${x.kind}` : ''}><span className="mark">{x ? DRIFT[x.kind][0] : ''}</span><code>{h}</code>{s.causes[h] && <span className="faint"> ⟵ {s.causes[h]}</span>}{x && <span className="why">{DRIFT[x.kind][1]}{x.kind === 'cause' ? tr(': antes ⟵ {was}', { was: x.was }) : ''}</span>}</li>; })}
-              {gone.map((x) => <li key={`-${x.hop}`} className="drift missing"><span className="mark">−</span><code>{x.hop}</code><span className="why">{DRIFT.missing[1]}</span></li>)}
+              {s.hops.map((h) => { const x = mine.find((y) => y.hop === h && y.kind !== 'missing'); return <li key={h} className={x ? `drift ${x.kind}` : ''}><span className="mark">{x ? DRIFT[x.kind][0] : ''}</span><code title={h}>{hopWords(h)}</code>{s.causes[h] && <span className="faint"> ⟵ {s.causes[h]}</span>}{x && <span className="why">{DRIFT[x.kind][1]}{x.kind === 'cause' ? tr(': antes ⟵ {was}', { was: x.was }) : ''}</span>}</li>; })}
+              {gone.map((x) => <li key={`-${x.hop}`} className="drift missing"><span className="mark">−</span><code title={x.hop}>{hopWords(x.hop)}</code><span className="why">{DRIFT.missing[1]}</span></li>)}
             </ul>
           </section>
         );
@@ -1485,6 +1496,8 @@ function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; 
   if (!d.data) return <Skeleton lines={6} />;
   const { approvedRun, diff } = d.data;
   const off = diff?.steps.filter((x) => x.drift) ?? [];
+  // a run that left a capture of only some steps is no reference: approving it would compare later runs with nothing
+  const shot = steps.filter((s) => s.screenshot).length, partial = !diff && shot < steps.length;
   const approve = () => api<{ run: string; shots: number }>('/api/behavior/approve', { method: 'POST', body: { flow, run } }).then(() => d.reload());
   const img = (path: string, alt: string) => <a href={fileUrl(run, `flows/${flow}/${path}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run, `flows/${flow}/${path}`)} alt={alt} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>;
   return (
@@ -1494,18 +1507,18 @@ function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; 
           : approvedRun ? <span className="faint">{tr('Este run no se comparó con las capturas aprobadas en el run {run}.', { run: approvedRun })}</span>
           : <span className="faint">{tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.')}</span>}
         <span className="grow" />
-        {approvedRun !== run && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>}
+        {approvedRun !== run && !partial && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>}
       </div>
-      {steps.map((s) => {
+      {partial && <p className="faint">{tr('Solo {shot} de {n} pasos dejaron captura (un run de antes de las capturas por paso, o uno que falló): vuelve a ejecutar el flujo para tener una referencia completa.', { shot, n: steps.length })}</p>}
+      {steps.filter((s) => s.screenshot || diff?.steps.some((x) => x.n === s.n)).map((s) => {
         const v = diff?.steps.find((x) => x.n === s.n);
         return (
           <section key={s.n} className="behavior-step">
             <h4>{s.n}. {s.title}{v && <span className={v.drift ? 'why' : 'faint'}>{' · '}{v.skip === 'failed' ? tr('no se compara: falló') : v.skip === 'no-shot' ? tr('no se compara: no dejó captura') : v.skip === 'unreadable' ? tr('no se compara: su captura no se pudo leer') : v.size ? tr('cambió el tamaño de la pantalla') : tr('{pct} % de los píxeles distintos', { pct: v.pct })}</span>}</h4>
             <div className="visual-shots">
               {v?.was && <figure>{img(v.was, tr('Paso {n}, aprobado', { n: s.n }))}<figcaption>{tr('Aprobada')}</figcaption></figure>}
-              {s.screenshot && <figure>{img(s.screenshot, tr('Paso {n} en este run', { n: s.n }))}<figcaption>{v?.was ? tr('Este run') : tr('Al acabar el paso')}</figcaption></figure>}
+              {s.screenshot && <figure>{img(s.screenshot, tr('Paso {n} en este run', { n: s.n }))}<figcaption>{s.status === 'failed' ? tr('Al fallar') : v?.was ? tr('Este run') : tr('Al acabar el paso')}</figcaption></figure>}
               {v?.diff && <figure>{img(v.diff, tr('Paso {n}: en rojo, los píxeles que cambiaron', { n: s.n }))}<figcaption>{tr('Diferencia, en rojo')}</figcaption></figure>}
-              {!s.screenshot && !v?.was && <p className="faint">{tr('Sin captura.')}</p>}
             </div>
           </section>
         );

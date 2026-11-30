@@ -8,9 +8,9 @@ import { mermaidBlocks } from '@laru/diagrams';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type DocNote, type DocPiece, type Issue, type KnowledgeData, type Shape, type WriteInput, type WriteResult } from '../api.ts';
 import { toast } from '../components/ui.tsx';
-import { issueText, KIND, pieceLabel, STATUS } from '../lib/es.ts';
+import { issueText, KIND, META, pieceLabel, STATUS } from '../lib/es.ts';
 import { pageOf } from '../lib/route.ts';
-import { Diagram } from '../lib/md.tsx';
+import { Diagram, Inline } from '../lib/md.tsx';
 import { noteLevel } from './Docs.tsx';
 import { iconOf } from '../lib/pieceMenu.ts';
 import { tr, LANG } from '../lib/i18n.ts';
@@ -23,6 +23,8 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
     ? { type: piece.type, id: piece.id, title: piece.title, kind: piece.kind, status: piece.status, summary: piece.summary, owner: piece.owner, anchors: piece.anchors, meta: piece.meta, relations: piece.relations, fields: piece.fields as WriteInput['fields'] }
     : { type: (type ?? 'guide') as WriteInput['type'], id: presetId, in: parent === '-' ? undefined : parent, title: presetId ? presetId.split(':')[1] : '', kind: shape?.kinds?.[0], status: shape?.statuses[0], summary: '', fields: {} }, [piece, type, parent, presetId, shape]);
   const [v, setV] = useState<WriteInput>(initial);
+  // a blank new piece is not wrong yet: its problems show once something is typed (an edited one shows them at once)
+  const [touched, setTouched] = useState(Boolean(piece));
   const [issues, setIssues] = useState<Issue[]>([]);
   const [note, setNote] = useState<DocNote | undefined>(piece?.note);
   const [saving, setSaving] = useState(false);
@@ -48,11 +50,11 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
   const [editing, setEditing] = useState<{ field: string; kinds?: string[]; block?: { start: number; end: number; lang: string } } | null>(null);
   if (!shape) return <div className="page"><div className="notice">{tr('No existe el tipo «')}{type}».</div></div>;
 
-  const at = (prefix: string) => issues.filter((i) => i.at === prefix || i.at.startsWith(prefix + '[') || i.at.startsWith(prefix + '.'));
+  const at = (prefix: string) => !touched ? [] : issues.filter((i) => i.at === prefix || i.at.startsWith(prefix + '[') || i.at.startsWith(prefix + '.'));
   const errors = issues.filter((i) => i.level === 'error');
   const owes = (name: string) => note?.owed.some((o) => o.at === `fields.${name}`);
-  const set = (patch: Partial<WriteInput>) => setV((x) => ({ ...x, ...patch }));
-  const setField = (name: string, value: unknown) => setV((x) => ({ ...x, fields: { ...x.fields, [name]: value as never } }));
+  const set = (patch: Partial<WriteInput>) => { setTouched(true); setV((x) => ({ ...x, ...patch })); };
+  const setField = (name: string, value: unknown) => { setTouched(true); setV((x) => ({ ...x, fields: { ...x.fields, [name]: value as never } })); };
   const applyDiagram = (code: string) => {
     if (!editing) return;
     const text = String(v.fields[editing.field] ?? ''), b = editing.block;
@@ -72,7 +74,7 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
 
   return (
     <div className="page">
-      <nav className="crumbs"><a href={pageOf(piece?.id ?? parent ?? '')}>{piece ? piece.title : parent && parent !== '-' ? parent : tr('Documentación')}</a><span>/</span><span>{piece ? tr('Editar') : tr('Nueva pieza')}</span></nav>
+      <nav className="crumbs"><a href={pageOf(piece?.id ?? parent ?? '')}>{piece ? piece.title : parent && parent !== '-' ? k.pieces.find((x) => x.id === parent)?.title ?? parent : tr('Documentación')}</a><span>/</span><span>{piece ? tr('Editar') : tr('Nueva pieza')}</span></nav>
       <div className="head">
         <div><span className="type-badge"><Icon />{pieceLabel(shape.type)}</span><h1 style={{ marginTop: 10 }}>{v.title || tr('Sin título')}</h1><p>{shape.question}</p></div>
         <div className="actions">
@@ -86,7 +88,7 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
           <div><b>{tr('Esta pieza cambió fuera de aquí mientras la editabas')}</b>{' '}{tr('(un agente, un editor o la CLI). Tus cambios siguen en el formulario; si guardas, sustituyen a los de fuera.')}{' '}<button type="button" className="rowlink" onClick={() => { setV(base.current); setOutside(false); }}>{tr('Descartar los míos y cargar la versión nueva')}</button></div>
         </div>
       )}
-      {errors.length > 0 && <div className="notice"><div><b>{errors.length} {errors.length === 1 ? tr('error impide') : tr('errores impiden')}{' '}{tr('guardar.')}</b>{' '}{tr('Cada uno está junto a su campo.')}</div></div>}
+      {touched && errors.length > 0 && <div className="notice"><div><b>{errors.length} {errors.length === 1 ? tr('error impide') : tr('errores impiden')}{' '}{tr('guardar.')}</b>{' '}{tr('Cada uno está junto a su campo.')}</div></div>}
 
       <section className="panel"><div className="body form">
         <Row2>
@@ -104,14 +106,15 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
         </Row2>
         {shape.anchors !== 'no' && <Lines label={tr('Anclas al código')} hint={tr('Una por línea: repo:ruta/o/glob/**')} mono value={v.anchors ?? []} onChange={(l) => set({ anchors: l.length ? l : undefined })} issues={at('anchors')} />}
         {shape.meta?.map((m) => (
-          <Input key={m.name} label={m.name} hint={LANG === 'es' ? m.hintEs ?? m.hint : m.hintEn ?? m.hint} mono value={Array.isArray(v.meta?.[m.name]) ? (v.meta![m.name] as string[]).join(', ') : String(v.meta?.[m.name] ?? '')}
+          <Input key={m.name} label={META[m.name] ?? m.name} hint={<Inline text={(LANG === 'es' ? m.hintEs ?? m.hint : m.hintEn ?? m.hint) ?? ''} />} mono value={Array.isArray(v.meta?.[m.name]) ? (v.meta![m.name] as string[]).join(', ') : String(v.meta?.[m.name] ?? '')}
             onChange={(t) => set({ meta: { ...v.meta, [m.name]: m.list ? t.split(',').map((s) => s.trim()).filter(Boolean) : t } })} issues={at(m.name)} />
         ))}
       </div></section>
 
       {shape.fields.map((f) => (
         <section key={f.name} className="panel" style={{ marginTop: 16 }}>
-          <header><h3>{f.heading}</h3>{f.required && <span className={`chip${owes(f.name) ? ' owed-chip' : ''}`} title={tr('Si queda vacía se guarda igual, pero baja la nota del documento')}>{owes(f.name) ? tr('Obligatoria · falta') : tr('Obligatoria')}</span>}<div className="meta" style={{ maxWidth: '60%', textAlign: 'right' }}>{(LANG === 'es' ? f.hintEs ?? f.hint : f.hintEn ?? f.hint)}</div></header>
+          <header><h3>{f.heading}</h3>{f.required && <span className={`chip${owes(f.name) ? ' owed-chip' : ''}`} title={tr('Si queda vacía se guarda igual, pero baja la nota del documento')}>{owes(f.name) ? tr('Obligatoria · falta') : tr('Obligatoria')}</span>}</header>
+          {(f.hintEs ?? f.hint) && <p className="api-note"><span><Inline text={(LANG === 'es' ? f.hintEs ?? f.hint : f.hintEn ?? f.hint) ?? ''} /></span></p>}
           <div className="body">
             {f.type === 'rows' ? <Rows columns={f.columns!} value={(v.fields[f.name] as Row[] | undefined) ?? []} onChange={(r) => setField(f.name, r)} issues={at(`fields.${f.name}`)} name={f.name} />
               : f.type === 'list' || f.type === 'refs' ? <Lines value={(v.fields[f.name] as string[] | undefined) ?? []} onChange={(l) => setField(f.name, l)} issues={at(`fields.${f.name}`)} hint={tr('Uno por línea.')} />
@@ -134,7 +137,7 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
 const Row2 = ({ children }: { children: React.ReactNode }) => <div className="row2">{children}</div>;
 const Problems = ({ issues }: { issues: Issue[] }) => (issues.length ? <ul className="problems">{issues.map((i, n) => <li key={n} className={i.level}>{issueText(i)}</li>)}</ul> : null);
 
-function Input({ label, value, onChange, issues, hint, mono, placeholder, disabled }: { label: string; value: string; onChange: (v: string) => void; issues: Issue[]; hint?: string; mono?: boolean; placeholder?: string; disabled?: boolean }) {
+function Input({ label, value, onChange, issues, hint, mono, placeholder, disabled }: { label: string; value: string; onChange: (v: string) => void; issues: Issue[]; hint?: React.ReactNode; mono?: boolean; placeholder?: string; disabled?: boolean }) {
   return (
     <label className={`fld${issues.some((i) => i.level === 'error') ? ' bad' : ''}`}>
       <span className="l">{label}</span>

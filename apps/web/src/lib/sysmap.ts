@@ -61,7 +61,7 @@ export function edgesOf(g: Indexed): MapEdge[] {
     const pubs = g.in(t.id).filter((f) => f.p === 'publishes'), subs = g.in(t.id).filter((f) => f.p === 'consumes');
     for (const p of pubs) for (const s of subs) add(p.s, s.s, 'event', s, t.name);
   }
-  for (const e of by.values()) if (e.kind === 'call') e.label = `${new Set(e.facts.map((f) => f.o)).size} endpoints`;
+  for (const e of by.values()) if (e.kind === 'call') { const n = new Set(e.facts.map((f) => f.o)).size; e.label = `${n} ${n === 1 ? 'endpoint' : 'endpoints'}`; }
   return [...by.values()];
 }
 
@@ -98,9 +98,10 @@ export function appsOf(g: Indexed): Map<string, string> | undefined {
  * those only the Terraform declares: infrastructure no code uses yet.
  * `bands`: a horizontal band per application when the map holds more than one; the columns stay, each split by band.
  */
-export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean; bands?: boolean } = {}): Layout<E> {
+export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean; bands?: boolean; sel?: string } = {}): Layout<E> {
   const services = g.map.nodes.filter((n) => n.type === 'service');
-  const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (o.keep || n.attrs?.source === 'terraform' || edges.some((e) => e.to === n.id || e.from === n.id)));
+  // the selected one stays even with no edge: a map that dims everything and shows nothing selected says nothing
+  const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (o.keep || n.id === o.sel || n.attrs?.source === 'terraform' || edges.some((e) => e.to === n.id || e.from === n.id)));
   const calls = edges.filter((e) => e.kind === 'call');
 
   // Rank: longest chain of calls reaching the service. A cycle is cut where a walk from the entrances closes it (the
@@ -231,7 +232,8 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
     else if (p.cb === p.ca) gap[p.ca] = Math.max(gap[p.ca], 14 + p.l * 11 + 5 + p.w + room(p.ca));
   }
   const colX = cols.map((_, ci) => LEFT + gap.slice(0, ci).reduce((s, x) => s + NODE_W + x, 0));
-  const width = (colX.at(-1) ?? LEFT) + NODE_W + (gap.at(-1) ?? COL_GAP) + LEFT;
+  // after the last column, only the room its own lanes need (an edge back or within it), never an empty gap
+  const width = (colX.at(-1) ?? LEFT) + NODE_W + (laneCount.get(`gap${cols.length - 1}`) ? gap.at(-1) ?? COL_GAP : 0) + LEFT;
 
   const placed = new Map<string, Placed>();
   cols.forEach((c, ci) => (c ?? []).forEach((node) => placed.set(node.id, { node, col: ci, x: colX[ci], y: rowY.get(node.id)! })));

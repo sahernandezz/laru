@@ -13,11 +13,11 @@ import { ago, FINDING, findingText, KIND, lastText, MOCK_MODE, pieceLabel, plura
 import { Inline } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { appsOf, groupsOf } from '../lib/sysmap.ts';
-import { nodeParts, nodeTab, through } from '../lib/nodeTabs.ts';
+import { linkEnd, nodeParts, nodeTab, through } from '../lib/nodeTabs.ts';
 import { AddMenu, Anchors, FacetList, facetsOf, PieceFields, Stale } from './Docs.tsx';
 import { failedOn, flowDot, Spark, walkers } from './Flows.tsx';
 import { LEVEL_WORD } from './Sheets.tsx';
-import { tr } from '../lib/i18n.ts';
+import { LOCALE, tr } from '../lib/i18n.ts';
 import { TechIcon } from '../components/TechIcon.tsx';
 import { download } from '../components/Viewer.tsx';
 import { fromService } from '../lib/service-es.ts';
@@ -102,7 +102,8 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
   // the documented features whose code lives in it, as their anchors fall in its folder
   const features = (k?.pieces ?? []).filter((p) => (p.type === 'module' || p.type === 'process') && p.homes?.services.includes(node.id));
   // The failing hop of a flow, when it ended in this node.
-  const here = (f: FlowInfo) => (f.last?.failure?.hop?.to === node.name ? f.last.failure.hop : undefined);
+  // (a run that passed may still carry the failure of a retry before it: that one did not fail here)
+  const here = (f: FlowInfo) => (f.last?.status === 'failed' && f.last.failure?.hop?.to === node.name ? f.last.failure.hop : undefined);
 
   const repo = g.nodes.get(`repo:${node.repo}`);
   const open = node.type === 'external' ? ['mocks', tr('Mocks y fallos')] : OPEN_IN[node.kind ?? ''];
@@ -114,7 +115,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
           <span className="type-badge"><TechIcon g={g} node={node} fallback={Icon} />{pieceLabel(node.type)}{kindOf(node) ? `, ${kindOf(node)}` : ''}</span>{' '}
           {piece && <Origin of="declared" />} <Origin of="extracted" />
           <h1 ref={headRef} tabIndex={-1} style={{ marginTop: 10 }}>{node.name}</h1>
-          <p>{piece?.summary ?? (k && tr('Existe en el código —{plural}— pero nadie ha escrito lo que el código no dice: para qué está, qué no debe hacer, qué hacer cuando falla.', { plural: plural(out.length + inn.length, tr('hecho extraído'), tr('hechos extraídos')) }))}</p>
+          <p>{piece?.summary ? <Inline text={piece.summary} /> : (k && tr('Existe en el código —{plural}— pero nadie ha escrito lo que el código no dice: para qué está, qué no debe hacer, qué hacer cuando falla.', { plural: plural(out.length + inn.length, tr('hecho extraído'), tr('hechos extraídos')) }))}</p>
           {features.length > 0 && <p className="node-features"><span className="faint">{tr('Features que viven aquí:')}</span>{' '}{features.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a className="rowlink" href={href('docs', p.id)}>{p.title}</a></span>)}</p>}
           <div className="idline">
             <code>{node.id}</code><CopyButton value={node.id} label={tr('Copiar el id')} />
@@ -141,9 +142,9 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
       <div role="tabpanel" id="node-panel" aria-labelledby={`node-tab-${tab}`}>
         {tab === 'contracts' && <ServiceContracts g={g} node={node} k={k} seen={seen} flows={flows} />}
         {tab === 'contract' && <MockedFrom g={g} node={node} k={k} seen={seen} />}
-        {tab === 'content' && <><Content g={g} held={held} /><Migrations owners={[...new Set(inn.filter((f) => f.p === 'uses').map((f) => g.nodes.get(f.s)!))].filter((n) => n?.attrs?.migrations)} /></>}
-        {tab === 'links' && <Links g={g} node={node} links={links} k={k} />}
-        {tab === 'data' && <><ServiceData g={g} node={node} k={k} tables={[...tables]} /><Migrations owners={[node]} /></>}
+        {tab === 'content' && <><Content g={g} held={held} /><Migrations hint={held.length > 0} owners={[...new Set(inn.filter((f) => f.p === 'uses').map((f) => g.nodes.get(f.s)!))].filter((n) => n?.attrs?.migrations)} /></>}
+        {tab === 'links' && <Links g={g} node={node} links={links} k={k} seen={seen.data} />}
+        {tab === 'data' && <><ServiceData g={g} node={node} k={k} tables={[...tables]} /><Migrations owners={[node]} hint={tables.size > 0} /></>}
         {tab === 'vars' && <ServiceVars g={g} vars={vars} k={k} />}
         {tab === 'flags' && <ServiceFlags g={g} flags={flags} k={k} />}
         {tab === 'tests' && <ServiceTests g={g} node={node} flows={flows} mine={mine} />}
@@ -168,7 +169,7 @@ function Received({ id }: { id: string }) {
       <header><h3 id="dast-h"><ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{tr('Lo que el navegador recibió de él (DAST pasivo)')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <p className="api-note">{tr('Lo que las respuestas de este servicio en los últimos runs no deberían llevar, o les falta: cabeceras de seguridad, cookies, CORS, versiones, secretos en URLs y stack traces. Se lee de las trazas; a la aplicación no se le envía nada.')}</p>
       <ul className="owed-list">{hits.map((f) => (
-        <li key={f.key}><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {FINDING[f.type] ?? f.type}: {findingText(f)}</span>
+        <li key={f.key}><span className="owed-kind"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span></span><span className="owed-text">{FINDING[f.type] ?? f.type}: <Inline text={findingText(f)} /></span>
           <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
       ))}</ul>
       {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => { setAccepting(null); fl.reload(); }} />}
@@ -197,7 +198,8 @@ function Content({ g, held }: { g: Indexed; held: MapNode[] }) {
   const VERB: Record<string, string> = { 'maps-table': tr('mapea'), 'defines-table': tr('la define'), publishes: tr('publica'), consumes: tr('consume'), reads: tr('lee'), writes: tr('escribe') };
   const said = (fs: Fact[]) => [...Map.groupBy(fs, (f) => f.s)].map(([s, x]) => `${nameOf(g, s)} ${[...new Set(x.map((f) => VERB[f.p]))].join(' y ')}`).join(' · ');
   return (
-    <section className="panel"><Lead>{tr('Lo que guarda: quién lo mapea o lo crea en el código y, aparte, quién lo leyó o escribió en los runs.')}</Lead><div className="scroll-x"><table className="t">
+    <section className="panel"><header><h3>{tr('Contenido')}</h3><div className="meta">{held.every((n) => n.type === 'topic') ? plural(held.length, tr('tema'), tr('temas')) : plural(held.length, tr('tabla'), tr('tablas'))}</div></header>
+      <Lead>{tr('Lo que guarda: quién lo mapea o lo crea en el código y, aparte, quién lo leyó o escribió en los runs.')}</Lead><div className="scroll-x"><table className="t">
       <thead><tr><th>{held.every((n) => n.type === 'topic') ? tr('Tema@@Kafka') : tr('Tabla')}</th><th>{tr('En el código')}</th><th><Origin of="observed" label={false} />{' '}{tr('Datos reales')}</th></tr></thead>
       <tbody>{held.map((n) => {
         const inn = g.in(n.id);
@@ -222,7 +224,10 @@ const VERB: Record<string, [string, string]> = {
 };
 
 /** What a tab is for, said once at its top. */
-const Lead = ({ children }: { children: ReactNode }) => <p className="api-note">{children}</p>;
+// one run of prose: .api-note is a flex row, and every link of a sentence would be an item of its own
+/** How many endpoints the runs saw, in one env or in any. */
+const seenText = (n: number, env?: string) => (env ? (n === 1 ? tr('{n} visto en {env}', { n, env }) : tr('{n} vistos en {env}', { n, env })) : plural(n, tr('visto en los runs'), tr('vistos en los runs')));
+const Lead = ({ children }: { children: ReactNode }) => <p className="api-note"><span>{children}</span></p>;
 const real = (f: Fact) => f.origin === 'observed' || Boolean(f.seen);
 
 /**
@@ -256,10 +261,10 @@ const CALLS = 8;
  * endpoints, through what, whether the runs saw it), then each call: the endpoint, what it is for when a contract says,
  * and where in the code it is made.
  */
-function Links({ g, node, links, k }: { g: Indexed; node: MapNode; links: Fact[]; k?: KnowledgeData }) {
+function Links({ g, node, links, k, seen }: { g: Indexed; node: MapNode; links: Fact[]; k?: KnowledgeData; seen?: Seen }) {
   const self = (id: string) => id === node.id || g.nodes.get(id)?.service === node.id;
   const into = (f: Fact) => !self(f.s);
-  const other = (f: Fact) => { const id = into(f) ? f.s : f.o; const n = g.nodes.get(id); return n?.type === 'endpoint' && n.service ? n.service : id; };
+  const other = (f: Fact) => linkEnd(g, node, f);
   const groups = [...Map.groupBy(links, (f) => VERB[f.p]?.[into(f) ? 1 : 0] || f.p)];
   const ops = k ? opsOf(k.pieces) : [];
   return (
@@ -269,14 +274,14 @@ function Links({ g, node, links, k }: { g: Indexed; node: MapNode; links: Fact[]
       {!links.length ? <div className="empty"><Missing how={tr('El mapa sale del código: si llama a algo por una URL que Laru no ve (un .env, una variable sin valor de ejemplo), decláralo en laru.yaml bajo services.<nombre>.calls y relee el mapa.')}>{tr('Ni el código ni los runs muestran con quién habla.')}</Missing></div> : groups.map(([label, fs]) => (
         <section key={label} className="link-group" aria-label={label}>
           <h4>{label} <span className="faint">{plural(new Set(fs.map(other)).size, tr('pieza'), tr('piezas'))}</span></h4>
-          {[...Map.groupBy(fs, other)].map(([id, xs]) => <LinkCard key={id} g={g} id={id} xs={xs} incoming={into(xs[0])} ops={ops} />)}
+          {[...Map.groupBy(fs, other)].map(([id, xs]) => <LinkCard key={id} g={g} home={node} id={id} xs={xs} incoming={into(xs[0])} ops={ops} seen={seen} />)}
         </section>
       ))}
     </section>
   );
 }
 
-function LinkCard({ g, id, xs, incoming, ops }: { g: Indexed; id: string; xs: Fact[]; incoming: boolean; ops: ReturnType<typeof opsOf> }) {
+function LinkCard({ g, home, id, xs, incoming, ops, seen }: { g: Indexed; home: MapNode; id: string; xs: Fact[]; incoming: boolean; ops: ReturnType<typeof opsOf>; seen?: Seen }) {
   const [all, setAll] = useState(false);
   const n = g.nodes.get(id), name = n?.name ?? nameOf(g, id);
   const code = xs.filter((f) => !real(f)), ran = xs.filter(real);
@@ -284,7 +289,11 @@ function LinkCard({ g, id, xs, incoming, ops }: { g: Indexed; id: string; xs: Fa
   const epOf = (f: Fact) => [f.s, f.o].map((x) => g.nodes.get(x)).find((x) => x?.type === 'endpoint');
   const calls = code.filter((f) => epOf(f)).sort((a, b) => String(epOf(a)!.attrs?.path).localeCompare(String(epOf(b)!.attrs?.path)));
   const rest = code.filter((f) => !epOf(f));
-  const seenEp = new Set(ran.map((f) => epOf(f)?.id).filter(Boolean));
+  // seen also when the runs reached the endpoint it calls, or the tables of the store it uses: the link's own fact comes from the code
+  const seenEp = new Set([...ran.map((f) => epOf(f)?.id), ...calls.map((f) => epOf(f)!.id).filter((ep) => seen?.endpoints[ep])].filter(Boolean));
+  const store = n?.type === 'datastore' ? id : home.type === 'datastore' ? home.id : undefined;
+  const held = new Set(store ? g.out(store).filter((f) => f.p === 'contains').map((f) => f.o) : []);
+  const used = held.size > 0 && g.out(store === id ? home.id : id).some((f) => (f.p === 'reads' || f.p === 'writes') && f.seen && held.has(f.o));
   const eps = new Set(calls.map((f) => epOf(f)!.id)).size;
   // a gateway in between, which the map deduced: the caller reaches it, and it forwards those routes here
   const via = [...new Set(calls.map((f) => f.note?.match(/^through (\S+)/)?.[1]).filter((x): x is string => Boolean(x)))];
@@ -294,7 +303,7 @@ function LinkCard({ g, id, xs, incoming, ops }: { g: Indexed; id: string; xs: Fa
       <div className="link-h">{ICON[n?.type ?? ''] ? <a className="rowlink" href={href('map', id)}>{name}</a> : <span className="mono">{name}</span>}{n?.kind && <span className="faint">{KIND[n.kind] ?? n.kind}</span>}</div>
       <p className="link-sum">
         {eps > 0 && <>{calls.length > eps ? (incoming ? tr('Hace {calls} llamadas distintas a {n} de sus endpoints', { calls: calls.length, n: eps }) : tr('Hace {calls} llamadas distintas a {n} de los endpoints de {name}', { calls: calls.length, n: eps, name })) : incoming ? tr('Llama a {n} de sus endpoints', { n: eps }) : tr('Llama a {n} de los endpoints de {name}', { n: eps, name })}{via.length ? tr(', a través de {via}', { via: via.join(tr(' y ')) }) : ''}. </>}
-        <span className={last ? undefined : 'faint'}><Origin of="observed" label={false} />{' '}{last ? tr('Los runs lo han visto: el último, el {run}; en {n} runs en total.', { run: last.run, n: last.count }) : ran.length ? tr('Los runs lo han visto.') : tr('Ningún run lo ha visto todavía.')}</span>
+        <span className={last ? undefined : 'faint'}><Origin of="observed" label={false} />{' '}{last ? tr('Los runs lo han visto: el último, el {run}; en {n} runs en total.', { run: last.run, n: last.count }) : ran.length || seenEp.size || used ? tr('Los runs lo han visto.') : tr('Ningún run lo ha visto todavía.')}</span>
       </p>
       {via.length > 0 && <p className="link-why"><Origin of="derived" label={false} />{' '}{tr('Deducido del código: {name} llama a {via}, que reenvía esas rutas aquí.', { name: incoming ? name : node(g, calls[0]), via: via.join(tr(' y ')) })}</p>}
       {calls.length > 0 && (
@@ -438,9 +447,12 @@ function ServiceFlags({ g, flags, k }: { g: Indexed; flags: Fact[]; k?: Knowledg
 /** Words of a library that say nothing of which one it is: a stack's row naming «Spring Boot» is not about each starter. */
 const GENERIC = new Set(['spring', 'boot', 'starter', 'core', 'common', 'commons', 'api', 'impl', 'quarkus', 'jakarta', 'javax', 'apache', 'client', 'server', 'test', 'tests', 'angular', 'react', 'types']);
 /** Why this application needs a library, when someone wrote it: the row of the stack's «Dependencias críticas» that names it (`jjwt 0.12.6`, `spring-kafka`). */
+const PART = new Set(['api', 'impl', 'core', 'common', 'commons', 'jackson', 'gson', 'runtime', 'client', 'server', 'annotations', 'plugin']);
 function whyOf(k: KnowledgeData | undefined, coords: string): string | undefined {
   const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const artifact = coords.split(':').pop()!.replace(/^@[^/]+\//, ''), head = artifact.split(/[-.]/)[0];
+  // the head word names the library only when the rest are parts of it (jjwt-api, jjwt-jackson), never another product (next-themes is not next)
+  // ponytail: a list of part words, not the registry's own grouping
+  const artifact = coords.split(':').pop()!.replace(/^@[^/]+\//, ''), [first, ...rest] = artifact.split(/[-.]/), head = rest.every((w) => PART.has(w)) ? first : '';
   for (const p of k?.pieces ?? []) {
     if (p.type !== 'stack') continue;
     for (const r of (p.fields.critical ?? []) as Array<Record<string, unknown>>) {
@@ -479,13 +491,13 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
         {libs.length > 0 && <> · <span className="faint">{running ? tr('Revisando sus vulnerabilidades con OSV…') : last ? tr('Vulnerabilidades revisadas {ago} con OSV', { ago: ago(last.at) }) : tr('Vulnerabilidades sin revisar')}</span>{' '}
           <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/vulnerabilities', { method: 'POST' }).then(audit.reload)}>{last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')}</ActionButton>
           {jvm && <>{' '}<ActionButton sm icon={GitBranch} disabled={running} title={tr('Su propio Maven o Gradle resuelve aquí el árbol entero de sus dependencias, y se revisan también las que traen sus librerías.')} run={() => api('/api/vulnerabilities', { method: 'POST', body: { resolve: [id] } }).then(audit.reload)}>{tr('Resolver su árbol y revisar')}</ActionButton></>}</>}
-        {' '}<ActionButton sm icon={Download} title={tr('CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base')} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${id.replace(/^svc:/, '')}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton></div></header>
+        {' '}{libs.length > 0 && <ActionButton sm icon={Download} title={tr('CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base')} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${id.replace(/^svc:/, '')}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton>}</div></header>
       {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{error}</div>}
       {failed && <div className="notice warn">{tr('{tool} no pudo resolver su árbol de dependencias (terminó con {code}):', { tool: failed.tool === 'gradle' ? 'Gradle' : 'Maven', code: String(failed.code) })}{' '}<span className="mono">{failed.said ?? ''}</span></div>}
       {mine?.tree && <p className="api-note">{tr('Sus versiones salen del árbol que resolvió su build {ago}; si su build cambia, deja de valer hasta que lo resuelvas otra vez.', { ago: ago(mine.tree) })}</p>}
       {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
       <Lead>{tr('Las librerías que declara su build (pom.xml, Gradle, package.json, requirements o pyproject, go.mod, .csproj, Gemfile, composer.json, Cargo.toml), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
-      {!libs.length ? <div className="empty"><Missing how={tr('Laru las lee de los manifiestos de Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust; un build de otro tipo no las muestra aquí.')}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , fs]) => fs.length).map(([label, why, fs]) => (
+      {!libs.length ? <div className="empty"><Missing how={<>{tr('Laru las lee de los manifiestos de Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust; un build de otro tipo no las muestra aquí.')}{' '}{tr('Si su build sí las declara, el mapa es del {date}, quizá de antes de que Laru las leyera: pulsa «Releer el código» en', { date: new Date(g.map.builtAt).toLocaleDateString(LOCALE) })}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</>}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , fs]) => fs.length).map(([label, why, fs]) => (
         <section key={label} className="link-group" aria-label={label}>
           <h4>{label} <span className="faint">{fs.length}</span></h4>
           <p className="group-why">{why}</p>
@@ -601,7 +613,7 @@ function ServiceTests({ g, node, flows, mine }: { g: Indexed; node: MapNode; flo
  * Tests by level, each in its own words and with how it did in its newest report, run again from here; apart, the flows
  * whose last run went through what they test. `files`: none yet while they load; `reload` reads them anew after a run.
  */
-export function TestsPanel({ files: got, reload, eps, flows, mine, empty, title = tr('Pruebas') }: { files?: LiveTest[]; reload: () => void; eps: MapNode[]; flows?: FlowInfo[]; mine: FlowInfo[]; empty: ReactNode; title?: string }) {
+export function TestsPanel({ files: got, reload, eps, flows, mine, empty, title = tr('Pruebas'), note }: { files?: LiveTest[]; reload: () => void; eps: MapNode[]; flows?: FlowInfo[]; mine: FlowInfo[]; empty: ReactNode; title?: string; note?: ReactNode }) {
   const walked = flows ? eps.filter((ep) => walkers(flows, ep.id).length) : [];
   const files = got ?? [];
   // a case with no title and no words of its own (a Java method) is read from its name
@@ -609,8 +621,9 @@ export function TestsPanel({ files: got, reload, eps, flows, mine, empty, title 
   const runs = useTestRuns(files.map((x) => x.file), reload);
   return (
     <section className="panel" aria-labelledby="tests-h">
-      <header><h3 id="tests-h">{title}</h3><div className="meta"><Origin of="extracted" /> · {plural(files.reduce((n, x) => n + x.count, 0), tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(files.length, tr('fichero'), tr('ficheros'))}</div></header>
+      <header><h3 id="tests-h">{title}</h3><div className="meta"><Origin of="extracted" />{got && <> · {plural(files.reduce((n, x) => n + x.count, 0), tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(files.length, tr('fichero'), tr('ficheros'))}</>}</div></header>
       <Lead>{tr('Lo que comprueban sus pruebas automáticas y cómo les fue la última vez: según el informe de Maven o Gradle, o el que Laru pide al ejecutarlas desde aquí.')}{guessed ? ' ' + tr('Los casos sin @DisplayName se leen del nombre de su método.') : ''}</Lead>
+      {note && <Lead>{note}</Lead>}
       {files.length > 0 && <TestsSummary files={files} runs={runs} />}
       <RunBox files={files} runs={runs} />
       {!got ? <div className="body"><Skeleton lines={4} /></div> : !files.length ? <div className="empty">{empty}</div> : <TestLevels files={files} eps={eps} runs={runs} />}
@@ -676,7 +689,7 @@ function NodeFlows({ g, node, flows, mine, here }: { g: Indexed; node: MapNode; 
                   <span className="faint nflow-m">{[lastText(f.last), last?.ms ? secs(last.ms) : '', f.last ? ago(f.last.at) : ''].filter(Boolean).join(' · ')}</span>
                 </div>
                 {eps.length ? <p className="nflow-eps">{eps.map((e) => { const st = stateOf(f, e); return <span key={e.id} className={`ep-chip ${st}`} title={st === 'ok' ? tr('Todas sus llamadas fueron bien') : st === 'warn' ? tr('Alguna llamada respondió con error y el flujo pasó: lo que espera un paso de validación') : tr('Alguna llamada respondió con error y el flujo falló')}>{name(e.id)}</span>; })}</p>
-                  : <p className="nflow-eps faint">{own.size ? tr('ningún endpoint suyo: pasó por sus datos o sus mensajes') : tr('no expone endpoints')}</p>}
+                  : node.type === 'service' && <p className="nflow-eps faint">{own.size ? tr('ningún endpoint suyo: pasó por sus datos o sus mensajes') : tr('no expone endpoints')}</p>}
                 {hop && <p className="nflow-hop">{tr('Falló aquí:')}{' '}{hop.status ?? hop.error ?? tr('sin respuesta')}{' '}{tr('en')}{' '}<span className="mono">{hop.what}</span></p>}
               </li>
             );
@@ -808,13 +821,13 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
       <header>
         <h3 id="api-h">{title}</h3>
         <div className="meta">
-          <span>{k ? [plural(rows.filter((r) => r.ep).length, tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: rows.filter((r) => r.ep && documented(r)).length }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? (env ? tr('{n} vistos en {env}', { n: nSeen, env }) : tr('{n} vistos en los runs', { n: nSeen })) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
+          <span>{k ? [plural(rows.filter((r) => r.ep).length, tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: rows.filter((r) => r.ep && documented(r)).length }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
           {nOff > 0 && <button type="button" className="btn sm" aria-pressed={diff} onClick={() => setDiff((d) => !d)}>{tr('Solo diferencias ({n})', { n: nOff })}</button>}
           {rows.length > 0 && <AllButton o={o} keys={rows.map((r) => r.key)} />}
           {action}
         </div>
       </header>
-      <p className="api-note">{lead}</p>
+      <p className="api-note"><span>{lead}</span></p>
       {seen.error && <p className="api-note err-ink">{env ? tr('No se pudo leer lo que vio el interceptor de {env}:', { env }) : tr('No se pudo leer lo que vieron los runs:')}{' '}{seen.error}</p>}
       {!groups.length && !loose.length ? <div className="empty">{empty}</div> : groups.map((gr) => {
         const list = shown(gr.rows), evs = gr.contract && events ? events(gr.contract) : [];
@@ -827,7 +840,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
               <div className="api-group-t">
                 <h4 className={`ttl${gr.kind === 'resource' ? ' mono' : ''}`}>{c ? <a className="rowlink" href={href('docs', c.id)}><Braces />{c.title}</a> : gr.kind === 'forward' ? tr('Reenvía a otros servicios') : gr.prefix}</h4>
                 {c ? <Status state={c.status === 'deprecated' ? 'idle' : c.status === 'active' ? 'ok' : 'queue'}>{STATUS[c.status] ?? c.status}</Status> : gr.kind === 'resource' ? <Drift>{tr('Sin contrato')}</Drift> : null}
-                <span className="faint">{[gr.rows.length ? plural(gr.rows.length, tr('endpoint'), tr('endpoints')) : '', evs.length ? plural(evs.length, tr('evento'), tr('eventos')) : '', gr.rows.length && seen.data ? (env ? tr('{n} vistos en {env}', { n: seenHere, env }) : tr('{n} vistos en los runs', { n: seenHere })) : ''].filter(Boolean).join(' · ')}</span>
+                <span className="faint">{[gr.rows.length ? plural(gr.rows.length, tr('endpoint'), tr('endpoints')) : '', evs.length ? plural(evs.length, tr('evento'), tr('eventos')) : '', gr.rows.length && seen.data ? seenText(seenHere, env) : ''].filter(Boolean).join(' · ')}</span>
               </div>
               {c ? <p className="api-group-d"><Inline text={c.summary} /></p> : gr.kind === 'forward' ? <p className="api-group-d faint">{tr('Pasan las llamadas a otros servicios: el contrato de cada una es el de lo que alcanza, que se ve al abrirla.')}</p> : <p className="api-group-d faint">{tr('Ningún contrato los documenta todavía.')}</p>}
               {auth && <p className="api-group-auth" title={auth}><span className="faint">{tr('Autenticación:')}</span>{' '}<Inline text={auth} /></p>}
@@ -853,7 +866,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
               );
             })}</div>
             {evs.length > 0 && <ul className="evs">{evs.map((e, i) => <EventRow key={i} e={e} g={g} seen={seen.data} shapes={shapes} self={apart} apart={apart} />)}</ul>}
-            {!gr.rows.length && !evs.length && <p className="api-group-d faint">{tr('Todavía no declara operaciones ni eventos.')}</p>}
+            {!gr.rows.length && !evs.length && <div className="empty">{tr('Todavía no declara operaciones ni eventos: escríbelos en su pieza de contrato.')}{gr.contract && <>{' '}<a className="rowlink" href={href('docs', gr.contract.id, 'edit')}>{tr('Editar')}</a></>}</div>}
           </section>
         );
       })}
@@ -893,10 +906,16 @@ function ServiceData({ g, node, k, tables }: { g: Indexed; node: MapNode; k?: Kn
 
 const SHOWN = 20;
 /** The migrations that make a schema: the version each history leaves the database at, then every migration, newest first. */
-function Migrations({ owners }: { owners: MapNode[] }) {
+function Migrations({ owners, hint }: { owners: MapNode[]; hint?: boolean }) {
   const [all, setAll] = useState(false);
   const list = owners.flatMap((n) => ((n.attrs?.migrations ?? []) as DbMigration[]).map((m) => ({ n, m })));
-  if (!list.length) return null;
+  // said only where a schema is expected: a store, or a service with tables
+  if (!list.length) return hint ? (
+    <section className="panel" aria-labelledby="mig-h" style={{ marginTop: 16 }}>
+      <header><h3 id="mig-h">{tr('Migraciones')}</h3></header>
+      <div className="empty">{tr('Ninguna migración que Laru lea (Flyway, Liquibase, Alembic, Prisma, EF Core y otras herramientas de cada lenguaje): unos .sql que la imagen de la base corre al arrancar no son un historial de migraciones.')}</div>
+    </section>
+  ) : null;
   const last = new Map<string, { n: MapNode; m: DbMigration }>();
   for (const x of list) if (x.m.version) last.set(`${x.n.id} ${x.m.group}`, x);
   const tables = (ts?: string[]) => ts?.join(', ') ?? '';

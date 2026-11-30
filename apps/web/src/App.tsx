@@ -5,7 +5,7 @@ import { indexMap, recordedFlow, useApi, useRecorded, type EnvSummary, type Flow
 import { NAV, Shell, type Jump } from './components/Shell.tsx';
 import { Skeleton } from './components/ui.tsx';
 import { FINDING, pieceLabel, piecesLabel } from './lib/es.ts';
-import { knowPieces } from './lib/titles.ts';
+import { knowPieces, titles } from './lib/titles.ts';
 import { addRouteFix, HOME, href, pageOf, SCREENS, splitStop, useRoute } from './lib/route.ts';
 import { docsTab, EXPLORERS, menuOf, type Menu } from './lib/menu.ts';
 import { FromFlow } from './components/FromFlow.tsx';
@@ -80,15 +80,18 @@ export function App() {
   const thing = piece?.title ?? g?.nodes.get(parts[0] ?? '')?.name ?? parts[0];
   const sectionName = (key = 'summary') => (nav.kind === 'scope' ? nav.sections.find((x) => x.key === key)?.label : undefined)
     ?? (piece && TABS_OF[piece.type]?.find(([x]) => x === key)?.[1]) ?? SECTION[key] ?? Object.values(TABS_OF).flat().find(([x]) => x === key)?.[1] ?? (key.startsWith('p-') ? piecesLabel(key.slice(2)) : key);
-  const said = screen === 'docs' && parts[0] === 'new' ? [tr('Nueva pieza'), pieceLabel(parts[1] ?? ''), ...parts.slice(2).filter((p) => p !== '-')]
+  const said = screen === 'docs' && parts[0] === 'new' ? [tr('Nueva pieza'), pieceLabel(parts[1] ?? ''), ...parts.slice(2).filter((p) => p !== '-').map((p) => titles.get(p) ?? p)]
     : screen === 'standard' || screen === 'diagrams' ? parts.map(pieceLabel)
     : parts[1] === 't' ? [thing, sectionName(section)]
     : screen === 'docs' && parts[1] === 'edit' ? [thing, tr('Editar')]
     : screen === 'flowdata' ? [parts[0], ({ data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), mail: tr('Correo y mensajes'), vars: tr('Variables y secretos') } as Record<string, string>)[parts[1] ?? 'data'] ?? parts[1]]
-    : parts.map((p, i) => (i === 0 ? thing : VIEW[p] ?? p));
+    : parts.map((p, i) => (i === 0 ? thing : (screen === 'studio' || screen === 'runs') && i === 1 && p === 'session' ? tr('Sesión') : VIEW[p] ?? p));
   const title = [...said.reverse(), screenName, ws.data?.title].filter(Boolean).join(' · ');
   useEffect(() => { document.title = `${title} — Laru`; }, [title]);
   useEffect(() => { const t = setTimeout(preload, 1500); return () => clearTimeout(t); }, []);
+  // another screen, or another thing on it, opens at its top: filters and a sheet's own tabs keep their place
+  const opened = route[1];
+  useEffect(() => { document.getElementById('main')?.scrollTo(0, 0); }, [screen, opened]);
 
   // A table or a topic lives at its store's address, an endpoint at its service's: put right before anything is drawn.
   useEffect(() => g ? addRouteFix(([s, id]) => { const home = s === 'map' && id ? homeOf(g, id) : id; return home !== id ? href('map', home) : null; }) : undefined, [g]);

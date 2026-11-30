@@ -313,7 +313,7 @@ export function EndpointBody({ r, seen, diffs, write, reaches, to, shapes, env }
             {s ? <div className="ep-ex"><Request method={r.method} path={r.path} sample={best(s)} /></div> : null}
           </Part>
           {(op?.response || gives) && <Part label={tr('Respuesta')}>{op?.response && <p className="ep-p"><Inline text={op.response} /></p>}{gives}</Part>}
-          {(op?.auth || asks) && <Part label={tr('Auth')}>{op?.auth && <p className="ep-p"><code>{op.auth}</code></p>}{asks ? <Code>{trx('pide {auth}', { auth: <code>{authText(asks)}</code> })} <span className="faint">{asks.via}</span></Code> : r.ep && <Code><span className="faint">{tr('no dice nada de auth: puede pedirla un filtro global o un gateway')}</span></Code>}</Part>}
+          {(op?.auth || asks) && <Part label={tr('Autenticación')}>{op?.auth && <p className="ep-p"><code>{op.auth}</code></p>}{asks ? <Code>{trx('pide {auth}', { auth: <code>{authText(asks)}</code> })} <span className="faint">{asks.via}</span></Code> : r.ep && <Code><span className="faint">{tr('no dice nada de auth: puede pedirla un filtro global o un gateway')}</span></Code>}</Part>}
         </>
       )}
       <Part label={tr('Estados')}>
@@ -435,7 +435,7 @@ export function ContractCheck({ p, envs }: { p: DocPiece; envs?: EnvSummary[] })
         </div>
       </header>
       <p className="api-note">{tr('Envía cada operación a su servicio en el entorno, con la ruta y el cuerpo de su ejemplo, y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato.')}</p>
-      {!shown ? (last.loading ? <div className="body"><Skeleton lines={2} /></div> : <div className="empty">{tr('Todavía no se ha verificado contra ningún entorno.')}</div>) : (
+      {!shown ? (last.loading ? <div className="body"><Skeleton lines={2} /></div> : <div className="empty">{env ? tr('Todavía no se ha verificado contra ningún entorno.') : trx('Ningún entorno está en marcha: levanta uno ({cmd}) para verificar el contrato.', { cmd: <code>laru up local</code> })}</div>) : (
         <>
           <ul className="plain body">{shown.cases.map((c) => (
             <li key={`${c.method} ${c.path}`}>

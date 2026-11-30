@@ -42,8 +42,9 @@ function Stage({ data, height }: { data: DiagramData; height: number }) {
   const fit = () => {
     const r = view.current?.getBoundingClientRect();
     if (!r || !w || !h) return;
-    const s = Math.min(r.width / w, r.height / h, 1.4);
-    setT({ s, x: (r.width - w * s) / 2, y: (r.height - h * s) / 2 });
+    // a physical model of many tables fitted whole reads at a few pixels: it stops at half size and is dragged around from its corner
+    const s = Math.max(data.kind === 'data-model' ? 0.5 : 0, Math.min(r.width / w, r.height / h, 1.4));
+    setT({ s, x: w * s > r.width ? 0 : (r.width - w * s) / 2, y: h * s > r.height ? 0 : (r.height - h * s) / 2 });
   };
   useEffect(() => { fit(); const on = () => fit(); addEventListener('resize', on); document.addEventListener('fullscreenchange', on); return () => { removeEventListener('resize', on); document.removeEventListener('fullscreenchange', on); }; }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -2,7 +2,7 @@
  * A service's, store's or external's sections, read from the map: its sheet shows them as tabs and the side menu as its
  * sections, from this one function, so the two always agree and the menu needs no sheet open to know them.
  */
-import type { FlowInfo, Indexed, KnowledgeData, MapNode } from '../api.ts';
+import type { Fact, FlowInfo, Indexed, KnowledgeData, MapNode } from '../api.ts';
 import { eventsOf } from './contracts.ts';
 import { tr } from './i18n.ts';
 
@@ -10,6 +10,13 @@ export type NodeTab = 'contracts' | 'contract' | 'content' | 'links' | 'data' | 
 
 /** The flows whose last run touched this node. */
 export const through = (flows: FlowInfo[], id: string) => flows.filter((f) => f.last?.nodes.includes(id));
+
+/** The piece at the other end of a link of `node`: the service of an endpoint, else the node itself. */
+export function linkEnd(g: Indexed, node: MapNode, f: Fact): string {
+  const self = (id: string) => id === node.id || g.nodes.get(id)?.service === node.id;
+  const id = self(f.s) ? f.o : f.s, n = g.nodes.get(id);
+  return n?.type === 'endpoint' && n.service ? n.service : id;
+}
 
 export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: FlowInfo[]) {
   const svc = node.type === 'service';
@@ -34,8 +41,9 @@ export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: 
     ...(svc ? [{ key: 'contracts' as const, label: tr('Contratos'), n: endpoints.length + events.size }] : []),
     ...(node.type === 'external' ? [{ key: 'contract' as const, label: tr('Contrato') }] : []),
     ...(node.type === 'datastore' ? [{ key: 'content' as const, label: tr('Contenido'), n: held.length }] : []),
-    { key: 'links', label: tr('Conexiones'), n: links.length },
-    ...(svc ? [{ key: 'data' as const, label: tr('Datos'), n: tables.size }, { key: 'vars' as const, label: tr('Variables'), n: vars.length }, ...(flags.length ? [{ key: 'flags' as const, label: tr('Feature flags'), n: new Set(flags.map((f) => f.o)).size }] : []), { key: 'libs' as const, label: tr('Librerías'), n: libs.length }] : []),
+    // what each panel lists: the pieces it talks to, the variables by name (not every place that reads one)
+    { key: 'links', label: tr('Conexiones'), n: new Set(links.map((f) => linkEnd(g, node, f))).size },
+    ...(svc ? [{ key: 'data' as const, label: tr('Datos'), n: tables.size }, { key: 'vars' as const, label: tr('Variables'), n: new Set(vars.map((f) => f.o)).size }, ...(flags.length ? [{ key: 'flags' as const, label: tr('Feature flags'), n: new Set(flags.map((f) => f.o)).size }] : []), { key: 'libs' as const, label: tr('Librerías'), n: libs.length }] : []),
     ...(svc ? [{ key: 'tests' as const, label: tr('Pruebas'), n: Object.values(tests).reduce((a, b) => a + b, 0) }] : []),
     { key: 'flows', label: tr('Flujos'), n: flows ? mine.length : undefined },
     { key: 'docs', label: tr('Documentación') },
