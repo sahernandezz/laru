@@ -1068,10 +1068,11 @@ const CI_SKIP: Record<string, string> = {
   'act-missing': tr('Para ejecutar un workflow en local, instala act (brew install act): corre cada job en Docker.'),
   'act-unconfigured': tr('act aún no ha elegido su imagen: ejecuta act -l una vez en una terminal y elige una.'),
   'gitlab-ci-local-missing': tr('Para ejecutar el pipeline en local, instala gitlab-ci-local (npm install -g gitlab-ci-local).'),
+  deploys: tr('Este pipeline despliega, y Laru nunca despliega desde tu máquina: ejecuta en local uno de sus otros jobs.'),
 };
 
 /** A pipeline's last run on its forge (when asked for), and its run on this machine: «Ejecutar en local», its output as it goes and how it ended. */
-function PipelineCi({ p, last, run, skipped, onLocal }: { p: Pipeline; last?: NonNullable<RepoCi['pipelines'][number]['last']>; run?: TestRun; skipped?: CiSkip; onLocal: () => Promise<unknown> }) {
+function PipelineCi({ p, last, run, skipped, onLocal }: { p: Pipeline; last?: NonNullable<RepoCi['pipelines'][number]['last']>; run?: TestRun; skipped?: CiSkip; onLocal: (job?: string) => Promise<unknown> }) {
   const local = p.tool === 'github' || p.tool === 'gitlab', going = run && run.code === undefined;
   if (!last && !local) return null;
   return (
@@ -1079,9 +1080,11 @@ function PipelineCi({ p, last, run, skipped, onLocal }: { p: Pipeline; last?: No
       <span className="chips-inline">
         {last && <span className={`chip ${CI_STATE[last.state]?.[1] ?? ''}`}>{CI_STATE[last.state]?.[0] ?? last.state} · {last.branch} · {ago(last.at)}</span>}
         {last?.url && <a className="rowlink" href={last.url} target="_blank" rel="noreferrer">{tr('Ver el run')}<span className="sr-only"> {tr('(se abre en otra pestaña)')}</span></a>}
-        {local && <ActionButton sm icon={Play} disabled={Boolean(going)} title={tr('Corre este pipeline en esta máquina antes de hacer push, con act o gitlab-ci-local')} run={onLocal}>{going ? tr('Ejecutando…') : tr('Ejecutar en local')}</ActionButton>}
+        {local && <ActionButton sm icon={Play} disabled={Boolean(going)} title={tr('Corre este pipeline en esta máquina antes de hacer push, con act o gitlab-ci-local')} run={() => onLocal()}>{going ? tr('Ejecutando…') : tr('Ejecutar en local')}</ActionButton>}
       </span>
-      {skipped && <div className="notice warn"><CircleAlert /><div>{CI_SKIP[skipped.key] ?? skipped.why}</div></div>}
+      {skipped && <div className="notice warn"><CircleAlert /><div>{CI_SKIP[skipped.key] ?? skipped.why}{skipped.key === 'deploys' && (skipped.jobs?.length
+        ? <span className="chips-inline">{skipped.jobs.map((j) => <ActionButton key={j} sm icon={Play} disabled={Boolean(going)} run={() => onLocal(j)}>{tr('Ejecutar {job}', { job: j })}</ActionButton>)}</span>
+        : <> {tr('No tiene otro job que se pueda ejecutar aquí.')}</>)}</div></div>}
       {run && (going ? <div className="notice info"><CircleDashed /><div><b>{tr('Ejecutando {name} con {tool}…', { name: run.name, tool: run.tool })}</b>{run.tail.length > 0 && <pre className="trun-tail">{run.tail.slice(-12).join('\n')}</pre>}</div></div>
         : run.code === 0 ? <div className="notice info"><CircleCheck /><div>{tr('En local pasó, {when}.', { when: ago(run.endedAt ?? run.startedAt) })}</div></div>
         : <div className="notice warn"><CircleX /><div><b>{tr('En local terminó con {code}', { code: run.code ?? '' })}</b><pre className="trun-tail">{(run.errors.length ? run.errors : run.tail.slice(-14)).join('\n')}</pre></div></div>)}
@@ -1100,7 +1103,7 @@ function InfraLive() {
   const runs = useApi<TestRun[]>('/api/tests/runs');
   const ciRuns = (runs.data ?? []).filter((r) => r.ci), going = ciRuns.some((r) => r.code === undefined);
   useEffect(() => { if (!going) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [going, runs.reload]);
-  const local = (p: Pipeline) => api<{ skipped?: CiSkip }>('/api/ci/local', { method: 'POST', body: { repo: p.repo, file: p.file } }).then((r) => {
+  const local = (p: Pipeline, job?: string) => api<{ skipped?: CiSkip }>('/api/ci/local', { method: 'POST', body: { repo: p.repo, file: p.file, ...(job ? { job } : {}) } }).then((r) => {
     setSkipped((s) => ({ ...s, [`${p.repo}:${p.file}`]: r.skipped }));
     runs.reload();
   });
@@ -1117,7 +1120,7 @@ function InfraLive() {
             <li key={`${p.repo}:${p.file}`} className="feed-2 piece-row">
               <span className="piece-row-h"><span className="main mono">{p.repo}:{p.file}</span><span className="faint">{CI_TOOL[p.tool]}{p.triggers.length ? ` · ${p.triggers.join(', ')}` : ''}</span></span>
               <span className="piece-row-d chips-inline">{p.jobs.map((j) => <span key={j.name} className={`chip${j.environment ? ' accent' : ''}`} title={j.needs.length ? tr('Después de {jobs}', { jobs: j.needs.join(', ') }) : undefined}>{j.name}{j.does.length ? ` · ${j.does.map((d) => DOES[d] ?? d).join(', ')}` : ''}{j.environment ? ` → ${j.environment}` : ''}</span>)}</span>
-              <PipelineCi p={p} last={status?.find((r) => r.repo === p.repo)?.pipelines.find((x) => x.file === p.file)?.last} run={ciRuns.filter((r) => r.ci === `${p.repo}:${p.file}`).at(-1)} skipped={skipped[`${p.repo}:${p.file}`]} onLocal={() => local(p)} />
+              <PipelineCi p={p} last={status?.find((r) => r.repo === p.repo)?.pipelines.find((x) => x.file === p.file)?.last} run={ciRuns.filter((r) => r.ci === `${p.repo}:${p.file}`).at(-1)} skipped={skipped[`${p.repo}:${p.file}`]} onLocal={(job) => local(p, job)} />
             </li>
           ))}</ul>
         </>

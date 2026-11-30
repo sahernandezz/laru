@@ -35,33 +35,45 @@ test("gh's and glab's runs read the same: state, branch, when and a link that is
 });
 
 test("each pipeline gets its last run from the person's own CLI in its checkout; a CLI missing or not logged in says how", async () => {
-  const api = dir(), web = dir(), old = dir(), mob = dir(), lib = dir(), noci = dir();
-  put(api, { '.github/workflows/ci.yml': `name: CI\non: [push]\n${JOB}`, '.github/workflows/nightly.yml': `on: { schedule: [{ cron: '0 3 * * *' }] }\n${JOB}`, '.github/workflows/release.yml': `name: Release\non: [workflow_dispatch]\n${JOB}` });
+  const api = dir(), web = dir(), old = dir(), mob = dir(), lib = dir(), noci = dir(), gone = dir();
+  put(api, {
+    '.github/workflows/ci.yml': `name: CI\non: [push]\n${JOB}`, '.github/workflows/ci-windows.yml': `name: CI\non: [push]\n${JOB}`,
+    '.github/workflows/nightly.yml': `on: { schedule: [{ cron: '0 3 * * *' }] }\n${JOB}`, '.github/workflows/release.yml': `name: Release\non: [workflow_dispatch]\n${JOB}`, '.github/workflows/new.yml': `on: [push]\n${JOB}`,
+  });
+  put(gone, { '.github/workflows/ci.yml': `on: [push]\n${JOB}` });
   put(web, { '.gitlab-ci.yml': 'unit:\n  script: [npm test]\n' });
   put(old, { Jenkinsfile: "pipeline { stages { stage('Build') { steps { sh 'mvn package' } } } }" });
   put(mob, { '.github/workflows/ci.yml': `on: [push]\n${JOB}` });
   put(lib, { '.gitlab-ci.yml': 'unit:\n  script: [npm test]\n' });
-  const calls: string[] = [];
+  const calls: string[] = [], raw = JSON.parse(GH_RUNS) as object[];
+  // gh answers each workflow by its file, whatever its `name:`: ci-windows shares ci's and has its own runs
+  const BY: Record<string, object[]> = { 'ci.yml': [raw[0], raw[1]], 'ci-windows.yml': [{ ...raw[1], headBranch: 'win', createdAt: '2026-11-25T10:00:00Z' }], 'nightly.yml': [raw[2]], 'release.yml': [] };
   const fake: CiExec = async (cmd, args, cwd) => {
-    calls.push(`${cwd === api ? 'api' : cwd === web ? 'web' : cwd === mob ? 'mob' : cwd === lib ? 'lib' : '?'}: ${cmd} ${args.join(' ')}`);
-    if (cwd === api) return { code: 0, out: GH_RUNS, err: '' };
+    calls.push(`${cwd === api ? 'api' : cwd === web ? 'web' : cwd === mob ? 'mob' : cwd === lib ? 'lib' : cwd === gone ? 'gone' : '?'}: ${cmd} ${args.join(' ')}`);
+    const w = args[args.indexOf('--workflow') + 1];
+    if (cwd === api) return w in BY ? { code: 0, out: JSON.stringify(BY[w]), err: '' } : { code: 1, out: '', err: `could not find any workflows named ${w}` };
+    if (cwd === gone) return { code: 1, out: '', err: `could not find any workflows named ${w}` };
     if (cwd === web) return { code: 0, out: GLAB, err: '' };
     if (cwd === mob) return { code: 4, out: '', err: 'To get started with GitHub CLI, please run:  gh auth login' };
     return { code: 127, out: '', err: 'spawn glab ENOENT' };
   };
   const ws = {
-    repos: [repo('api', 'git@github.com:shop/api.git'), repo('web', 'https://git.acme.test/shop/web.git'), repo('old', 'https://bitbucket.org/shop/old.git'), repo('mob', 'https://github.com/shop/mob'), repo('lib', 'https://gitlab.com/shop/lib'), repo('noci', 'https://github.com/shop/noci')],
-    checkouts: { api, web, old, mob, lib, noci },
+    repos: [repo('api', 'git@github.com:shop/api.git'), repo('web', 'https://git.acme.test/shop/web.git'), repo('old', 'https://bitbucket.org/shop/old.git'), repo('mob', 'https://github.com/shop/mob'), repo('lib', 'https://gitlab.com/shop/lib'), repo('noci', 'https://github.com/shop/noci'), repo('gone', 'https://github.com/shop/gone')],
+    checkouts: { api, web, old, mob, lib, noci, gone },
   };
   const out = await ciStatus(ws, fake);
+  const ask = (w: string) => `gh run list --workflow ${w} --limit 1 --json name,status,conclusion,headBranch,createdAt,url,workflowName`;
   assert.deepEqual(calls.sort(), [
-    'api: gh run list --limit 100 --json name,status,conclusion,headBranch,createdAt,url,workflowName',
-    'lib: glab ci list -F json -P 50', 'mob: gh run list --limit 100 --json name,status,conclusion,headBranch,createdAt,url,workflowName', 'web: glab ci list -F json -P 50',
-  ], 'only the repos on a forge with its pipelines ask; one without pipelines is not asked about');
+    ...['ci-windows.yml', 'ci.yml', 'new.yml', 'nightly.yml', 'release.yml'].map((w) => `api: ${ask(w)}`), `gone: ${ask('ci.yml')}`,
+    'lib: glab ci list -F json -P 50', `mob: ${ask('ci.yml')}`, 'web: glab ci list -F json -P 50',
+  ], 'each GitHub workflow by its file, so one busy workflow never hides another; only the repos on a forge with its pipelines ask');
   const by = Object.fromEntries(out.map((r) => [r.repo, r]));
   assert.deepEqual(by.api.pipelines.map((p) => [p.file, p.last?.state, p.last?.branch]), [
-    ['.github/workflows/ci.yml', 'running', 'refunds'], ['.github/workflows/nightly.yml', 'passed', 'main'], ['.github/workflows/release.yml', undefined, undefined],
-  ], 'by its name, or its path when it has none; the newest run; a workflow Laru did not read (pages) is not shown');
+    ['.github/workflows/ci-windows.yml', 'failed', 'win'], ['.github/workflows/ci.yml', 'running', 'refunds'], ['.github/workflows/new.yml', undefined, undefined],
+    ['.github/workflows/nightly.yml', 'passed', 'main'], ['.github/workflows/release.yml', undefined, undefined],
+  ], 'two workflows named CI keep their own runs; the newest one; one with no run, or that GitHub does not know yet (new), has none; a workflow Laru did not read (pages) is not shown');
+  assert.equal(by.api.skipped, undefined);
+  assert.deepEqual([by.gone.skipped?.key, by.gone.skipped?.why], ['ci-failed', 'gh: could not find any workflows named ci.yml'], 'no workflow known: gh does not reach this repo');
   assert.deepEqual(by.web.pipelines.map((p) => [p.file, p.last?.state, p.last?.url]), [['.gitlab-ci.yml', 'passed', 'https://git.acme.test/shop/web/-/pipelines/9']]);
   assert.deepEqual([by.old.skipped?.key, by.mob.skipped?.key, by.lib.skipped?.key, by.noci], ['unsupported', 'gh-auth', 'glab-missing', undefined]);
   assert.match(by.mob.skipped!.why, /gh auth login/);
@@ -95,4 +107,29 @@ test('a pipeline runs here with act or gitlab-ci-local when this machine has the
   assert.throws(() => ciLocalPlan(ws, 'web', { job: '--privileged' }), /not a flag/);
   assert.throws(() => ciLocalPlan(ws, 'gone'), /not cloned/);
   assert.throws(() => ciLocalPlan(ws, 'nope'), /no such project/);
+});
+
+test('a pipeline that deploys never runs here whole: only its other jobs, and never one that needs a deploy (act runs what a job needs)', (t) => {
+  const bin = dir(), home = dir(), api = dir(), web = dir();
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  t.after(() => { for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  Object.assign(process.env, { PATH: bin, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') });
+  put(bin, { act: '', 'gitlab-ci-local': '' });
+  put(home, { 'xdg/act/actrc': '-P ubuntu-latest=catthehacker/ubuntu:act-latest\n' });
+  put(api, { '.github/workflows/ci.yml': 'on: [push]\njobs:\n  unit:\n    name: Unit tests\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n  ship:\n    needs: unit\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: kubectl apply -f k8s/\n  smoke:\n    needs: ship\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run smoke\n' });
+  put(web, { '.gitlab-ci.yml': 'unit:\n  script: [npm test]\ninfra:\n  script: [terraform apply -auto-approve]\nsmoke:\n  needs: [infra]\n  script: [npm run smoke]\n' });
+  const ws = { repos: [repo('api', 'https://github.com/shop/api'), repo('web', 'https://gitlab.com/shop/web')], checkouts: { api, web } };
+  const steps = (r: ReturnType<typeof ciLocalPlan>) => r.plan?.steps.map((s) => [s.cmd, ...s.args].join(' '));
+
+  const whole = ciLocalPlan(ws, 'api');
+  assert.deepEqual([whole.plan, whole.skipped?.key, whole.skipped?.jobs], [undefined, 'deploys', ['unit']], 'smoke needs ship, which act would run too');
+  assert.match(whole.skipped!.why, /^\.github\/workflows\/ci\.yml would deploy \(ship → production\), and Laru never deploys from this machine; run one of its other jobs with --job: unit$/);
+  assert.deepEqual(steps(ciLocalPlan(ws, 'api', { job: 'unit' })), ['act -W .github/workflows/ci.yml -j unit'], 'by its id, not its name');
+  assert.match(ciLocalPlan(ws, 'api', { job: 'smoke' }).skipped!.why, /^smoke of \.github\/workflows\/ci\.yml would deploy \(ship → production\)/);
+  assert.equal(ciLocalPlan(ws, 'api', { job: 'ship' }).skipped?.key, 'deploys');
+  assert.throws(() => ciLocalPlan(ws, 'api', { job: 'Unit tests' }), /no job Unit tests in \.github\/workflows\/ci\.yml; its jobs: unit, ship, smoke/);
+
+  assert.deepEqual(ciLocalPlan(ws, 'web').skipped?.jobs, ['unit', 'smoke'], 'gitlab-ci-local runs a named job alone');
+  assert.deepEqual(steps(ciLocalPlan(ws, 'web', { job: 'smoke' })), ['gitlab-ci-local smoke']);
+  assert.equal(ciLocalPlan(ws, 'web', { job: 'infra' }).skipped?.key, 'deploys');
 });

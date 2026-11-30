@@ -102,6 +102,7 @@ export const SERVICE_ES: Record<string, string> = {
   'no such project': 'no hay ningún proyecto así',
   'no pipeline {0} in {1}': 'no hay ningún pipeline {0} en {1}',
   'a job is named by its id, not a flag': 'un job se nombra por su id, no es una opción',
+  'no job {0} in {1}; its jobs: {2}': 'no hay ningún job {0} en {1}; sus jobs: {2}',
   '{0} has no GitHub Actions workflow or .gitlab-ci.yml Laru can run here': '{0} no tiene ningún workflow de GitHub Actions ni .gitlab-ci.yml que Laru pueda ejecutar aquí',
   '{0} has several pipelines; say which with its file: {1}': '{0} tiene varios pipelines: di cuál con su fichero: {1}',
   'no such test plan': 'no hay ningún plan de pruebas así',

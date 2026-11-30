@@ -66,7 +66,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru ci status [--json]              the last run of each pipeline on GitHub or GitLab, read with your own gh or glab (installed and logged in); exits 1 when one failed
-  laru ci local <repo> [--file <pipeline file>] [--job <id>]   run a pipeline on this machine before pushing: act for GitHub Actions, gitlab-ci-local for GitLab CI (when installed); its output as it goes
+  laru ci local <repo> [--file <pipeline file>] [--job <id>]   run a pipeline on this machine before pushing: act for GitHub Actions, gitlab-ci-local for GitLab CI (when installed); its output as it goes; a job that deploys never runs here
   laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
   laru findings [--json] | findings accept <key> --reason "…" [--until YYYY-MM-DD]
@@ -227,14 +227,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       }
       case 'ci': {
         if (args[0] === 'status') {
-          const out = await ciStatus(ws());
-          if (o.json) { io.log(JSON.stringify(out, null, 2)); return 0; }
+          const out = await ciStatus(ws()), failed = out.some((r) => r.pipelines.some((p) => p.last?.state === 'failed'));
+          if (o.json) { io.log(JSON.stringify(out, null, 2)); return failed ? 1 : 0; }
           if (!out.length) io.log('No repo has a pipeline Laru reads');
           for (const r of out) {
             io.log(`${r.repo}${r.forge ? ` (${r.forge === 'github' ? 'GitHub' : 'GitLab'})` : ''}${r.skipped ? `: ${r.skipped.why}` : ''}`);
             for (const p of r.pipelines) io.log(`- ${p.name === p.file ? p.file : `${p.name} (${p.file})`}: ${p.last ? `${p.last.state} on ${p.last.branch}, ${p.last.at}${p.last.url ? `  ${p.last.url}` : ''}` : 'no run yet'}`);
           }
-          return out.some((r) => r.pipelines.some((p) => p.last?.state === 'failed')) ? 1 : 0;
+          return failed ? 1 : 0;
         }
         if (args[0] === 'local' && args[1]) {
           const { plan, skipped } = ciLocalPlan(ws(), args[1], { ...(typeof o.file === 'string' ? { file: o.file } : {}), ...(typeof o.job === 'string' ? { job: o.job } : {}) });

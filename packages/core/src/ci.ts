@@ -5,17 +5,17 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { onPath, type TestPlan } from './codetests.ts';
 import { normalizeUrl } from './git.ts';
-import { pipelinesOf, type Pipeline } from './pipelines.ts';
+import { pipelinesOf, type Pipeline, type PipelineJob } from './pipelines.ts';
 import { WorkspaceError, type Workspace } from './workspace.ts';
 
 export type Forge = 'github' | 'gitlab';
 export type CiState = 'passed' | 'failed' | 'running' | 'queued' | 'canceled' | 'skipped';
 export interface CiRun { workflow: string; state: CiState; branch: string; at: string; url: string }
-/** Why Laru could not read a repo's CI, or run a pipeline here, by a code the pages say in their language. */
-export interface CiSkip { key: string; why: string }
+/** Why Laru could not read a repo's CI, or run a pipeline here, by a code the pages say in their language; `jobs`, the ones it can run instead. */
+export interface CiSkip { key: string; why: string; jobs?: string[] }
 export interface RepoCi { repo: string; forge?: Forge; pipelines: Array<{ file: string; name: string; last?: CiRun }>; skipped?: CiSkip }
 export type CiExec = (cmd: string, args: string[], cwd: string) => Promise<{ code: number; out: string; err: string }>;
 
@@ -29,7 +29,7 @@ export function forgeOf(url: string, files: string[]): Forge | undefined {
 
 const link = (u: unknown) => (typeof u === 'string' && /^https?:\/\//.test(u) ? u : '');
 const GH: Record<string, CiState> = { success: 'passed', failure: 'failed', timed_out: 'failed', startup_failure: 'failed', cancelled: 'canceled', skipped: 'skipped', neutral: 'skipped', stale: 'skipped', action_required: 'queued' };
-/** `gh run list --json …`: each run with its workflow's name (its `name:`, or its path when it has none). */
+/** `gh run list --json …`: each run with its workflow's name (its `name:`, or its path when it has none), which two workflows may share. */
 export function parseGhRuns(text: string): CiRun[] {
   const runs = JSON.parse(text) as Array<{ workflowName?: string; status?: string; conclusion?: string; headBranch?: string; createdAt?: string; url?: string }>;
   return runs.map((r) => ({
@@ -45,13 +45,7 @@ export function parseGlabPipelines(text: string): CiRun[] {
   return runs.map((r) => ({ workflow: '.gitlab-ci.yml', state: GL[r.status ?? ''] ?? 'queued', branch: r.ref ?? '', at: r.created_at ?? '', url: link(r.web_url) }));
 }
 
-/** Each pipeline Laru read of a forge with its newest run: a workflow by the name GitHub gives it, which is pipelinesOf's (its `name:` or its file). */
-export function lastRuns(pipelines: Pipeline[], runs: CiRun[], forge: Forge): RepoCi['pipelines'] {
-  return pipelines.filter((p) => p.tool === forge).map((p) => {
-    const last = runs.filter((r) => forge === 'gitlab' || r.workflow === p.name || r.workflow === p.file).reduce<CiRun | undefined>((a, r) => (!a || Date.parse(r.at) > Date.parse(a.at) ? r : a), undefined);
-    return { file: p.file, name: p.name, ...(last ? { last } : {}) };
-  });
-}
+const newest = (runs: CiRun[]) => runs.reduce<CiRun | undefined>((a, r) => (!a || Date.parse(r.at) > Date.parse(a.at) ? r : a), undefined);
 
 const exec: CiExec = (cmd, args, cwd) => new Promise((done) => {
   execFile(cmd, args, { cwd, timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', GH_PROMPT_DISABLED: '1', NO_PROMPT: '1' } }, (e, out, err) => {
@@ -61,10 +55,11 @@ const exec: CiExec = (cmd, args, cwd) => new Promise((done) => {
 });
 
 const GH_FIELDS = 'name,status,conclusion,headBranch,createdAt,url,workflowName';
-const HOW: Record<Forge, { cli: string; product: string; args: string[] }> = {
-  github: { cli: 'gh', product: 'GitHub CLI', args: ['run', 'list', '--limit', '100', '--json', GH_FIELDS] },
-  gitlab: { cli: 'glab', product: 'GitLab CLI', args: ['ci', 'list', '-F', 'json', '-P', '50'] },
-};
+const HOW: Record<Forge, { cli: string; product: string }> = { github: { cli: 'gh', product: 'GitHub CLI' }, gitlab: { cli: 'glab', product: 'GitLab CLI' } };
+/** A GitHub workflow is asked for by its file: two may share a `name:`, and a busy one fills any page of the repo's runs. GitLab has one pipeline per project. */
+const ask = (p: Pipeline) => (p.tool === 'github' ? ['run', 'list', '--workflow', basename(p.file), '--limit', '1', '--json', GH_FIELDS] : ['ci', 'list', '-F', 'json', '-P', '50']);
+/** gh's answer for a workflow file GitHub does not know: one not on its default branch yet. */
+const unknownFlow = /could not find any workflows/i;
 
 /**
  * The last run of each pipeline of every repo on GitHub or GitLab, read with the person's own CLI in its checkout (its
@@ -75,14 +70,18 @@ export async function ciStatus(ws: Pick<Workspace, 'repos' | 'checkouts'>, run: 
   const all = pipelinesOf(ws);
   return Promise.all(ws.repos.filter((r) => all.some((p) => p.repo === r.name)).map(async (r): Promise<RepoCi> => {
     const own = all.filter((p) => p.repo === r.name), forge = forgeOf(r.url, own.map((p) => p.file));
-    const none = lastRuns(own, [], forge ?? 'github');
-    if (!forge || !none.length) return { repo: r.name, ...(forge ? { forge } : {}), pipelines: [], skipped: { key: 'unsupported', why: `Laru reads the CI status of GitHub Actions on GitHub and of GitLab CI on GitLab; ${r.name} has ${own.map((p) => p.file).join(', ')}` } };
-    const { cli, product, args } = HOW[forge], res = await run(cli, args, ws.checkouts[r.name]);
+    const mine = own.filter((p) => p.tool === forge), none = mine.map((p) => ({ file: p.file, name: p.name }));
+    if (!forge || !mine.length) return { repo: r.name, ...(forge ? { forge } : {}), pipelines: [], skipped: { key: 'unsupported', why: `Laru reads the CI status of GitHub Actions on GitHub and of GitLab CI on GitLab; ${r.name} has ${own.map((p) => p.file).join(', ')}` } };
+    const { cli, product } = HOW[forge], res = await Promise.all(mine.map((p) => run(cli, ask(p), ws.checkouts[r.name])));
     const skipped = (key: string, why: string): RepoCi => ({ repo: r.name, forge, pipelines: none, skipped: { key, why } });
-    if (res.code === 127) return skipped(`${cli}-missing`, `${product} (${cli}) is not installed: install it and run \`${cli} auth login\``);
-    if (res.code === 4 || (res.code && /auth login|GH_TOKEN|GITLAB_TOKEN|\b401\b|unauthori[sz]ed|not logged/i.test(res.err))) return skipped(`${cli}-auth`, `${product} is not logged in: run \`${cli} auth login\``);
-    if (res.code) return skipped('ci-failed', `${cli}: ${res.err.trim().split('\n')[0] || `it ended with ${res.code}`}`);
-    try { return { repo: r.name, forge, pipelines: lastRuns(own, forge === 'github' ? parseGhRuns(res.out) : parseGlabPipelines(res.out), forge) }; } catch { return skipped('ci-failed', `${cli} answered something Laru cannot read`); }
+    if (res.some((x) => x.code === 127)) return skipped(`${cli}-missing`, `${product} (${cli}) is not installed: install it and run \`${cli} auth login\``);
+    if (res.some((x) => x.code === 4 || (x.code && /auth login|GH_TOKEN|GITLAB_TOKEN|\b401\b|unauthori[sz]ed|not logged/i.test(x.err)))) return skipped(`${cli}-auth`, `${product} is not logged in: run \`${cli} auth login\``);
+    // a workflow GitHub does not know has no run yet; all of them unknown, gh does not reach this repo
+    const bad = res.find((x) => x.code && !unknownFlow.test(x.err)) ?? (res.every((x) => x.code) ? res[0] : undefined);
+    if (bad) return skipped('ci-failed', `${cli}: ${bad.err.trim().split('\n')[0] || `it ended with ${bad.code}`}`);
+    try {
+      return { repo: r.name, forge, pipelines: none.map((p, i) => { const last = res[i].code ? undefined : newest(forge === 'github' ? parseGhRuns(res[i].out) : parseGlabPipelines(res[i].out)); return { ...p, ...(last ? { last } : {}) }; }) };
+    } catch { return skipped('ci-failed', `${cli} answered something Laru cannot read`); }
   }));
 }
 
@@ -92,10 +91,15 @@ const actrc = (project: string) => [
   join(homedir(), '.actrc'), join(project, '.actrc'),
 ].some((f) => existsSync(f));
 
+/** A job that deploys or changes infrastructure: here it would do it with this person's own credentials, and Laru never deploys (ADR 0006). */
+const deploys = (j: PipelineJob) => Boolean(j.environment) || j.does.includes('deploy') || j.does.includes('infra');
+const idOf = (j: PipelineJob) => j.id ?? j.name;
+
 /**
  * How to run a repo's pipeline on this machine before pushing: a GitHub Actions workflow with act (its jobs in Docker,
  * for the event it runs on), GitLab CI with gitlab-ci-local; a job alone when one is named. A plan as test runs have,
- * so it streams the same way. What this machine lacks to run it is said, not tried.
+ * so it streams the same way. What this machine lacks to run it is said, not tried. A pipeline that deploys runs only
+ * by one of its other jobs, which act runs with the jobs it needs and gitlab-ci-local alone.
  */
 export function ciLocalPlan(ws: Pick<Workspace, 'repos' | 'checkouts'>, repo: string, o: { file?: string; job?: string } = {}): { plan?: TestPlan; skipped?: CiSkip } {
   const root = ws.checkouts?.[repo];
@@ -108,6 +112,15 @@ export function ciLocalPlan(ws: Pick<Workspace, 'repos' | 'checkouts'>, repo: st
   if (!p && !runnable.length) throw new WorkspaceError(`${repo} has no GitHub Actions workflow or .gitlab-ci.yml Laru can run here`, 'repo');
   if (!p) throw new WorkspaceError(`${repo} has several pipelines; say which with its file: ${runnable.map((x) => x.file).join(', ')}`, 'file');
   if (p.tool !== 'github' && p.tool !== 'gitlab') return { skipped: { key: 'not-local', why: `Laru runs GitHub Actions (with act) and GitLab CI (with gitlab-ci-local) here; ${p.file} is ${p.tool}` } };
+  const job = o.job === undefined ? undefined : p.jobs.find((j) => idOf(j) === o.job);
+  if (o.job !== undefined && !job) throw new WorkspaceError(`no job ${o.job} in ${p.file}; its jobs: ${p.jobs.map(idOf).join(', ')}`, 'job');
+  const byId = new Map(p.jobs.map((j) => [idOf(j), j]));
+  const runs = (j: PipelineJob) => { const all = new Set([j]); if (p.tool === 'github') for (const x of all) for (const n of x.needs) { const d = byId.get(n); if (d) all.add(d); } return [...all]; };
+  const would = (job ? runs(job) : p.jobs).filter(deploys);
+  if (would.length) {
+    const jobs = p.jobs.filter((j) => !runs(j).some(deploys)).map(idOf);
+    return { skipped: { key: 'deploys', jobs, why: `${job ? `${o.job} of ${p.file}` : p.file} would deploy (${would.map((j) => `${idOf(j)}${j.environment ? ` → ${j.environment}` : ''}`).join(', ')}), and Laru never deploys from this machine; ${jobs.length ? `run one of its other jobs with --job: ${jobs.join(', ')}` : 'it has no other job to run here'}` } };
+  }
   const base = { project: root, name: `${repo}:${p.file}`, files: [] as string[] };
   if (p.tool === 'gitlab') {
     if (!onPath('gitlab-ci-local')) return { skipped: { key: 'gitlab-ci-local-missing', why: 'gitlab-ci-local is not installed: npm install -g gitlab-ci-local' } };
