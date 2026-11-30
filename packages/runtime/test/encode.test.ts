@@ -1,7 +1,7 @@
 /** A recorded video as Laru keeps it: H.264, smaller, every frame at its instant; the recorded one stays when it cannot be. */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -44,15 +44,20 @@ test('a recorded WebM becomes an MP4 a fraction of its size with every frame at 
 });
 
 test('a run encodes its videos before it keeps its evidence: its events name each .mp4, so every name is written once', async () => {
-  const out = join(dir(), 'out'), home = join(out, 'results', 'a');
+  const d = dir(), out = join(d, 'out'), home = join(out, 'results', 'a');
   mkdirSync(home, { recursive: true });
   recorded(join(home, 'video.webm'));
   copyFileSync(join(home, 'video.webm'), join(home, 'video-1.webm'));
+  // out/ is the runner's: a link it left where the encode writes its .part is not written through
+  writeFileSync(join(d, 'precious.txt'), 'not the run\'s');
+  symlinkSync('../../../precious.txt', join(home, `video.mp4.${process.pid}.part.mp4`));
   const ev = [{ e: 'test-end', t: 0, test: 'historia', status: 'passed', durationMs: 0, video: '/ks/out/results/a/video.webm', screens: [{ name: 'luis', video: '/ks/out/results/a/video-1.webm' }, { name: 'ana', video: '/ks/out/results/a/nada.webm' }] }] as RunnerEvent[];
   await encodeRecorded(out, ev);
   const end = ev[0] as Extract<RunnerEvent, { e: 'test-end' }>;
   assert.deepEqual([end.video, end.screens?.map((s) => s.video)], ['/ks/out/results/a/video.mp4', ['/ks/out/results/a/video-1.mp4', '/ks/out/results/a/nada.webm']], 'one the runner did not leave names what it named');
   assert.deepEqual(readdirSync(home).sort(), ['video-1.mp4', 'video.mp4']);
+  assert.equal(readFileSync(join(d, 'precious.txt'), 'utf8'), 'not the run\'s');
+  assert.ok(lstatSync(join(home, 'video.mp4')).isFile(), 'the video is the encoded file, not the link');
 });
 
 test('the recorded video stays as it was when it cannot be kept smaller: no ffmpeg, not a video, an encode that fails or would weigh more', async () => {
@@ -111,7 +116,7 @@ test('a video put again at its path while it is encoded keeps the new one: its o
   assert.deepEqual(readdirSync(d), ['video-luis.mp4']);
 });
 
-test('a .part an encode left when its process was killed is swept; one of a process still going is not; an exit takes its ffmpeg and .part with it', async () => {
+test('a .part an encode left when its process was killed is swept; one of a process still going is not; an exit or a SIGTERM takes its ffmpeg and .part with it', async () => {
   const d = dir(), webm = join(d, 'video.webm');
   recorded(webm);
   const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
@@ -119,13 +124,13 @@ test('a .part an encode left when its process was killed is swept; one of a proc
   writeFileSync(join(d, `other.mp4.${process.pid}.part.mp4`), 'still being written');
   assert.equal((await optimizeVideo(FFMPEG, webm, { dryRun: true })).kept, 'dry-run');
   assert.deepEqual(readdirSync(d).sort(), [`other.mp4.${process.pid}.part.mp4`, 'video.webm']);
-  // a process that exits mid-encode (`laru serve --stop`, a Ctrl-C of `laru videos optimize`)
+  // a process sent SIGTERM mid-encode (cancelRun's to a run's `laru test`): an exit, as `laru serve --stop` or a Ctrl-C of `laru videos optimize` is
   const script = `import { readdirSync } from 'node:fs';
 import { optimizeVideo } from ${JSON.stringify(new URL('../src/encode.ts', import.meta.url).pathname)};
 void optimizeVideo(${JSON.stringify(FFMPEG)}, ${JSON.stringify(webm)}, { crf: 26 });
-setInterval(() => { if (readdirSync(${JSON.stringify(d)}).some((n) => n.startsWith('video.mp4.'))) process.exit(0); }, 5);`;
+setInterval(() => { if (readdirSync(${JSON.stringify(d)}).some((n) => n.startsWith('video.mp4.'))) process.kill(process.pid, 'SIGTERM'); }, 5);`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: process.env, timeout: 60_000 });
-  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.status, 143, child.stderr);
   await new Promise((r) => setTimeout(r, 500)); // an ffmpeg left running would write its .part again by now
   assert.deepEqual(readdirSync(d).sort(), [`other.mp4.${process.pid}.part.mp4`, 'video.webm']);
 });

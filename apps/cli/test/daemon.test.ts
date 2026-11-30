@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { appHome, idOf, initWorkspace, laruHome, knowledgeWrite, loadRegistry, loadWorkspace, resolveId, unregister } from '@laru/core';
@@ -64,7 +64,15 @@ test('the local service started with --token: token once, cookie after, localhos
     // the run had encoded luis's screen already: the upload is what its names say now, and the old one goes
     writeFileSync(join(runDir, 'flows', 'x', 'trace.json'), JSON.stringify({ video: 'video.webm', screens: [{ name: 'luis', video: 'video-luis.mp4' }] }));
     writeFileSync(join(runDir, 'flows', 'x', 'video-luis.mp4'), 'the old one');
-    const kept = await send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip);
+    // put in place as an encode puts its video: while another process holds encode.lock, the upload waits for it
+    const lock = join(laruHome(), 'locks', 'encode.lock');
+    mkdirSync(join(laruHome(), 'locks'), { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, what: 'another process putting its video in place' }));
+    const going = send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([existsSync(join(runDir, 'flows', 'x', 'video-luis.webm')), existsSync(join(runDir, 'flows', 'x', 'video-luis.mp4'))], [false, true], 'nothing moved while the lock is held');
+    rmSync(lock);
+    const kept = await going;
     assert.equal(kept.status, 200, kept.body);
     assert.deepEqual(readFileSync(join(runDir, 'flows', 'x', 'video-luis.webm')), clip);
     assert.ok(!existsSync(join(runDir, 'flows', 'x', 'video-luis.mp4')));

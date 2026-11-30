@@ -16,7 +16,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { CLEANUP_EVERY_MS, FFMPEG, optimizeVideo, optimizeVideos, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
+import { CLEANUP_EVERY_MS, FFMPEG, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
 import { mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, hookAnswer, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
@@ -473,15 +473,19 @@ let testRunIds = 0;
       req.pipe(out);
       out.on('finish', () => {
         if (over || !size) { rmSync(tmp, { force: true }); return json(res, over ? 413 : 400, { error: over ? 'a video over 1 GiB is not kept' : 'no video in the request' }); }
-        renameSync(tmp, file);
-        // the screen's video Laru had encoded before (video-<screen>.mp4) is this one now: its names follow the upload, then it goes
-        const old = join(dir, `video-${screen}.mp4`);
-        if (existsSync(old)) { renamedInFlow(dir, basename(old), basename(file)); rmSync(old, { force: true }); }
-        // kept as each video is (H.264 beside it, the names that change rewritten), then shared: the evidence copies the one that stands
-        void (readConfig().videoOptimize ? optimizeVideo(FFMPEG, file, { renamed: (to) => renamedInFlow(dir, basename(file), basename(to)) }) : Promise.resolve({ file })).then((kept) => {
-          try { shareRunEvidence(w, id, flow); } catch { /* the video is kept all the same */ }
-          json(res, 200, { ok: true, bytes: size, video: basename(kept.file) });
-        });
+        // put in place as an encode puts its own: another process's encode of this screen's earlier upload never interleaves
+        void putInPlace(() => {
+          renameSync(tmp, file);
+          // the screen's video Laru had encoded before (video-<screen>.mp4) is this one now: its names follow the upload, then it goes
+          const old = join(dir, `video-${screen}.mp4`);
+          if (existsSync(old)) { renamedInFlow(dir, basename(old), basename(file)); rmSync(old, { force: true }); }
+        })
+          // kept as each video is (H.264 beside it, the names that change rewritten), then shared: the evidence copies the one that stands
+          .then(() => (readConfig().videoOptimize ? optimizeVideo(FFMPEG, file, { renamed: (to) => renamedInFlow(dir, basename(file), basename(to)) }) : { file }))
+          .then((kept) => {
+            try { shareRunEvidence(w, id, flow); } catch { /* the video is kept all the same */ }
+            json(res, 200, { ok: true, bytes: size, video: basename(kept.file) });
+          }, () => { rmSync(tmp, { force: true }); json(res, 500, { error: 'could not keep the video' }); });
       });
       out.on('error', () => { rmSync(tmp, { force: true }); if (!res.headersSent) json(res, 500, { error: 'could not keep the video' }); });
     },

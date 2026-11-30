@@ -198,7 +198,8 @@ La web llama a lo mismo con `POST /api/w/<id>/env/up`: `up()` corre dentro del p
    - `optimizeVideo()` (`runtime/src/encode.ts`) vuelve a codificar cada vídeo en H.264 (MP4), cada fotograma en su
      instante; se queda el grabado cuando el nuevo no pesa menos, no se decodifica, mueve algún fotograma o el fichero cambió
      mientras tanto. Uno a la vez en cada proceso, sin esperar a los de otro; solo el instante en que el nuevo ocupa su
-     sitio y cambia de nombre es uno a la vez en la máquina (`locks/encode.lock`). El run codifica los suyos aquí
+     sitio y cambia de nombre es uno a la vez en la máquina (`locks/encode.lock`, `putInPlace()`, que también toma la
+     subida del vídeo de una pantalla). El run codifica los suyos aquí
      (`encodeRecorded()`), tras leer sus marcadores y antes de `keepEvidence()`: sus eventos ya nombran el fichero que
      queda, así que `trace.json`, `variants.json`, `run.json` y la evidencia compartida lo nombran una sola vez. Son unos
      segundos más dentro del bloqueo del entorno.
