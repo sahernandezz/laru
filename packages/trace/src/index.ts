@@ -11,3 +11,4 @@ export { classify, codesOf, PROVIDER_HOSTS, smsSegments, textLinks, tokensOf, ty
 export { addresses, decodeWords, htmlLinks, parseMime, remoteResources, type Parsed } from './mime.ts';
 export * from './runner-defaults.ts';
 export * from './hits.ts';
+export * from './otel.ts';

@@ -275,6 +275,7 @@ export const EXAMPLE_ES: Record<string, Example> = {
       topology: '```mermaid\n---\ntitle: Topología de producción\n---\nflowchart LR\n  subgraph region[\"Región eu-west-1\"]\n    k8s@{ icon: \"logos:kubernetes\", form: \"square\", label: \"Clúster\", pos: \"b\" }\n    db@{ icon: \"logos:postgresql\", form: \"square\", label: \"PostgreSQL gestionado\", pos: \"b\" }\n  end\n  k8s -->|JDBC| db\n```',
       network: 'Solo el ingress es público; los servicios se hablan por la red del clúster.\n\n```mermaid\n---\ntitle: Zonas de la tienda\n---\nflowchart LR\n  internet((Internet))\n  subgraph public["Zona pública"]\n    ingress[Ingress]\n  end\n  subgraph cluster["Red del clúster"]\n    api[shop-api]\n    db[(postgres)]\n  end\n  internet -->|HTTPS 443| ingress\n  ingress -->|HTTP| api\n  api -->|JDBC 5432| db\n```',
       observability: 'Logs a Loki, métricas a Prometheus, alertas a la guardia de plataforma.',
+      slo: [{ target: 'svc:shop-api', p95: '300', p99: '800', errors: '1', availability: '99.9' }],
     },
   },
   secrets: {

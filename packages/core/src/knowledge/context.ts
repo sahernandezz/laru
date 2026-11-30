@@ -17,6 +17,7 @@ import { changeText, openApiChanges, pieceChanges, type ContractChange } from '.
 import { normalizePath } from '@laru/detect';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
 import { loadContrast, loadLine } from './loadplan.ts';
+import { sloContrast, sloLine } from './slo.ts';
 import { pct } from '../codecoverage.ts';
 import { lastTraces, runIndex } from '../findings.ts';
 import { budgetLine, webBudget, webQualityLines } from '../webquality.ts';
@@ -90,6 +91,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   ])(flagsOf(g, k)) : [];
   // the threats the map suggests the threat model consider, each marked when a row of «Modelo de amenazas» already does
   const threats = p.type === 'architecture' ? threatsToConsider(k, g).map((t) => `- ${t.element} · ${t.stride}${t.modeled ? ' (in the model)' : ''}: ${t.text}`) : [];
+  // each SLO against what the last runs measured through the tap
+  const slo = p.type === 'infrastructure' ? sloContrast(ws, k, g, p).map(sloLine) : [];
   // a test plan against what proves it; a module's or a process's code, how much of it its tests run
   const proven = p.type === 'test-plan' ? testPlanContrast(ws, k, g, p).map((r) => `- ${r.target}${r.unknown ? ' (not a piece)' : ''}: asks ${r.levels.join(', ') || 'no level'}; has ${r.found.unit} unit, ${r.found.integration} integration, ${r.found.contract} contract cases and ${r.found.e2e} e2e (flows and tests)${r.missing.length ? `; MISSING ${r.missing.join(', ')}` : ''}${r.coverage ? `; coverage ${pct(r.coverage)}% of ${r.coverage.total} lines${r.minimum ? ` (minimum ${r.minimum}%${r.below ? ', UNDER IT' : ''})` : ''}` : r.minimum ? `; no coverage report for its code (minimum ${r.minimum}%)` : ''}`) : [];
   // its load rows, each with its last result against its budgets
@@ -134,6 +137,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Changes since its last version (a breaking one asks for a major)', lines: changed },
       { title: 'Feature flags in the code, against «Feature flags»', lines: flagged },
+      { title: 'SLO, against what the last runs measured', lines: slo },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
       { title: 'Under load, against its budgets (laru test load <env> runs it with k6)', lines: loaded },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },

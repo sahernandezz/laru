@@ -9,7 +9,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -434,7 +434,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <><ContractCheck p={p} envs={envs} /><ContractReference k={k} g={g} p={p} seen={seen} focus={op} /></>
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'architecture' && <ThreatsLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive id={p.id} />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'architecture' && <ThreatsLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -1130,8 +1130,45 @@ function PipelineCi({ p, last, run, skipped, onLocal }: { p: Pipeline; last?: No
   );
 }
 
-/** What the code says of the infrastructure, beside what its piece says: the deployment its Terraform declares, and how its pipelines deliver. */
-function InfraLive() {
+const SLO_ASPECTS: Array<['p95' | 'p99' | 'errors' | 'availability', string]> = [['p95', ' ms'], ['p99', ' ms'], ['errors', ' %'], ['availability', ' %']];
+/** Each SLO of the piece against what the last runs measured through the tap: what it asks, what they saw and what it breaks. */
+function SloLive({ id }: { id: string }) {
+  const rows = useApi<SloResult[]>(`/api/slo?id=${encodeURIComponent(id)}`).data;
+  if (rows && !rows.length) return null;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="slo-h">
+      <header><h3 id="slo-h">{tr('SLO frente a lo medido')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <p className="api-note">{tr('Cada objetivo frente a las peticiones que el tap vio llegarle en los últimos runs, sin las ejecuciones con un fallo inyectado, los mocks ni los ficheros estáticos. La tasa de errores cuenta las respuestas 5xx; la disponibilidad, las respondidas sin un 5xx.')}{rows?.some((r) => r.load) && <> {tr('Bajo carga, el último resultado de cada fila de «Carga» de los planes de pruebas sobre esa operación o ese servicio: se compara su p95, porque sus peticiones fallidas cuentan también los 4xx.')}</>}</p>
+      {!rows ? <div className="body"><Skeleton lines={2} /></div> : (
+        <div className="scroll-x"><table className="t">
+          <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Latencia p95')}</th><th>{tr('Latencia p99')}</th><th>{tr('Tasa de errores')}</th><th>{tr('Disponibilidad')}</th><th>{tr('Peticiones')}</th>{rows.some((r) => r.load) && <th>{tr('Bajo carga')}</th>}</tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.target}>
+              <td className="two"><span className="mono">{r.target}</span>{r.service && <span className="sub mono">{r.service}</span>}{r.unknown && <span className="sub">{tr('Ni un servicio del mapa ni una operación de un contrato')}</span>}</td>
+              {SLO_ASPECTS.map(([a, unit]) => (
+                <td key={a} className="two num">{r.want[a] === undefined ? '—' : <>
+                  {r.got?.[a] !== undefined ? `${r.got[a]}${unit}` : '—'}
+                  <span className="sub">{a === 'availability' ? '≥' : '≤'} {r.want[a]}{unit}</span>
+                  {r.breached.includes(a) && <span className="chip err">{tr('No se cumple')}</span>}
+                </>}</td>
+              ))}
+              <td className="two num">{r.got ? tr('{n} en {runs} runs', { n: r.got.requests, runs: r.got.runs }) : <span className="faint">{tr('Ningún run le llegó')}</span>}</td>
+              {rows.some((x) => x.load) && <td className="two">{(r.load ?? []).map((l) => (
+                <span key={l.target} className="sub">
+                  <span className="mono">{l.target}</span> {tr('p95 {ms} ms, {pct} % fallidas', { ms: l.p95 ?? '—', pct: l.errorRate ?? '—' })} · {ago(l.at)}
+                  {l.breached.length > 0 && <span className="chip err">{tr('No se cumple')}</span>}
+                </span>
+              ))}</td>}
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+/** What the code says of the infrastructure, beside what its piece says: its SLOs against the runs, the deployment its Terraform declares, and how its pipelines deliver. */
+function InfraLive({ id }: { id: string }) {
   const list = useApi<Array<{ id: string }>>('/api/diagrams');
   const ci = useApi<{ pipelines: Pipeline[]; undocumented: string[]; undeployed: string[] }>('/api/delivery').data;
   const has = list.data?.some((d) => d.id === 'deployment');
@@ -1147,6 +1184,7 @@ function InfraLive() {
   });
   return (
     <>
+    <SloLive id={id} />
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ci-h">
       <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" />{ci && ci.pipelines.length > 0 && <ActionButton sm icon={RefreshCw} title={tr('Lee el último run de cada pipeline con tu gh o glab, si los tienes y has entrado')} run={() => api<RepoCi[]>('/api/ci/status', { method: 'POST' }).then(setStatus)}>{tr('Ver el estado del CI')}</ActionButton>}</div></header>
       {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (

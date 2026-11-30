@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages } from '@laru/runtime';
@@ -688,6 +688,8 @@ let testRunIds = 0;
     },
     // the threats the map suggests the Architecture's threat model consider, each marked when a row already does
     'GET /api/threats': async () => { const w = ws(); return threatsToConsider(loadKnowledge(w), graph(w)); },
+    // each SLO of an infrastructure piece against what the last runs measured through the tap
+    'GET /api/slo': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'infrastructure') throw new WorkspaceError('no such infrastructure piece', 'id'); return sloContrast(w, k, graph(w), p); },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {

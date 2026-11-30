@@ -76,7 +76,7 @@ export function Mocks({ parts, g }: { parts: string[]; g: Indexed | null }) {
   if (!d) return <div className="page wide">{head}<div className="mocks"><Skeleton lines={6} /><Skeleton lines={8} /></div></div>;
 
   const unsaved = canon(d.rules.faults) !== canon(d.spec.faults);
-  const peers = [...new Set(Object.values(d.rules.peers))].filter((p) => p !== 'ks-tap').sort();
+  const peers = [...new Set(Object.values(d.rules.peers))].filter((p) => p !== 'ks-tap' && p !== 'ks-otel').sort();
 
   return (
     <div className="page wide">

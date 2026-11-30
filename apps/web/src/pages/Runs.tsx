@@ -11,7 +11,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import { endpointMatcher } from '@laru/trace/assemble';
 import { chain as chainOf, type Cause } from '@laru/trace/chain';
 import { hopWhat } from '@laru/trace/summarize';
-import { api, apiUrl, useApi, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Step, type Trace } from '../api.ts';
+import { api, apiUrl, useApi, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Span, type Step, type Trace } from '../api.ts';
 import { ExchangeContract } from '../components/Contract.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
@@ -497,7 +497,7 @@ function useClock(video: HTMLVideoElement | null, duration: number) {
   return { now, playing, toggle, play, pause, seek, speed, setSpeed, duration };
 }
 
-type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'behavior' | 'visual' | 'files';
+type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'spans' | 'behavior' | 'visual' | 'files';
 type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
@@ -889,6 +889,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             { key: 'net', label: tr('Red'), n: trace.exchanges.filter((e) => e.kind !== 'sql').length },
             { key: 'logs', label: tr('Logs'), n: trace.logs.length },
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
+            ...(trace.spans?.length ? [{ key: 'spans' as const, label: tr('Spans'), n: trace.spans.length }] : []),
             ...(story && run.kind !== 'session' ? [{ key: 'behavior' as const, label: tr('Comportamiento'), n: run.results[slug]?.drift }] : []),
             ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
             { key: 'files', label: tr('Evidencias') },
@@ -901,6 +902,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             {side === 'net' && <NetTab exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
             {side === 'logs' && <LogsTab logs={trace.logs} seek={logAt} approximate={trace.concurrent} />}
             {side === 'data' && <DataTab run={run} exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
+            {side === 'spans' && <SpansTab spans={trace.spans ?? []} />}
             {side === 'behavior' && <BehaviorTab run={run.id} flow={slug} complete={trace.steps.length >= stepsTotal} />}
             {side === 'visual' && <VisualTab run={run.id} flow={slug} steps={trace.steps} complete={trace.steps.length >= stepsTotal} />}
             {side === 'files' && <FilesTab id={run.id} detail={'retention' in run ? (run as RunDetail) : undefined} />}
@@ -1394,6 +1396,34 @@ function DataTab({ run, exchanges, sel, pick }: { run: RunInfo; exchanges: Excha
             <div className="sql-h"><span className="faint num">{clock(e.t0)}</span><span className="mono">{e.from} → {e.to}</span><button className="ex-go mono" onClick={() => pick(e.id)}><Code text={e.label} lang="sql" /></button>{!e.ok && <Status state="err">{tr('Error')}</Status>}</div>
             {e.req?.text && <CodeBlock className="sql-text" text={e.req.text} lang="sql" format label={tr('Sentencia de {clock}', { clock: clock(e.t0) })} />}
             {e.error && <p className="why mono"><Code text={e.error} lang="log" /></p>}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/**
+ * «Spans»: what the services' own OpenTelemetry instrumentation said inside the test (an env with `otel: true`): per
+ * service how many, how many failed and their p95, then the failed ones and the slowest.
+ */
+function SpansTab({ spans }: { spans: Span[] }) {
+  const by = [...Map.groupBy(spans, (s) => s.service)].map(([service, ss]) => {
+    const ms = ss.map((s) => s.ms).sort((a, b) => a - b);
+    return { service, n: ss.length, errors: ss.filter((s) => s.error).length, p95: ms[Math.max(0, Math.ceil(ms.length * 0.95) - 1)] };
+  });
+  const shown = [...spans].sort((a, b) => Number(Boolean(b.error)) - Number(Boolean(a.error)) || b.ms - a.ms).slice(0, 50);
+  return (
+    <>
+      <div className="scroll-x"><table className="t">
+        <thead><tr><th>{tr('Servicio')}</th><th>{tr('Spans')}</th><th>{tr('Con error')}</th><th>p95</th></tr></thead>
+        <tbody>{by.map((b) => <tr key={b.service}><td className="mono">{b.service}</td><td className="num">{b.n}</td><td className="num">{b.errors ? <Status state="err">{b.errors}</Status> : 0}</td><td className="num">{b.p95} ms</td></tr>)}</tbody>
+      </table></div>
+      <ul className="sql-list" aria-label={tr('Los spans con error y los más lentos')}>
+        {shown.map((s) => (
+          <li key={s.id} className={s.error ? 'bad' : ''}>
+            <div className="sql-h"><span className="faint num">{clock(s.t0)}</span><span className="mono">{s.service}</span><span className="mono">{s.name}</span><span className="num">{s.ms} ms</span>{s.error && <Status state="err">{tr('Error')}</Status>}</div>
+            {s.error && <p className="why mono"><Code text={s.error} lang="log" /></p>}
           </li>
         ))}
       </ul>

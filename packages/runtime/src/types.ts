@@ -12,6 +12,8 @@ export interface EnvSpec {
   egress?: 'open' | 'closed';
   /** managed services of a cloud run inside the env (LocalStack, the Pub/Sub and Firestore emulators, Azurite), its users pointed at them */
   emulators?: Array<'aws' | 'gcp' | 'azure'>;
+  /** `true`: an OpenTelemetry Collector runs in the env and every service is pointed at it (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME); its spans go into each run's evidence. Instrumenting the code is the project's */
+  otel?: boolean;
   /** the repo compose this environment transforms: `<repo>:<path>`; a folder of Kubernetes manifests or a Helm chart is converted into one */
   from?: { repo: string; path: string };
   /** a joint env: the project envs it runs together, as one compose project with a network per project */

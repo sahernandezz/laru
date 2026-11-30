@@ -117,7 +117,7 @@ async function assembleSession(ws: Workspace, r: RunInfo, end0: number, open: bo
   const c = await capture(ws, r.env, undefined, t0 - 1000, end + 2000, masker, dir, { kafka, memo });
   let map = null;
   try { map = loadGraph(ws).map; } catch { /* no map: participants keep their names */ }
-  const { traces, observed } = assemble({ run: r.id, flow: SESSION, env: r.env, events, traffic: c.traffic, sql: c.sql, kafka: c.kafka, logs: c.logs, peers: c.peers, gatewayIp: c.gateways[0], gatewayIps: c.gateways, hybrid: loadEnvSpec(ws, r.env).hybrid, map: map ?? undefined, person: true, phone: Boolean(r.phone) });
+  const { traces, observed } = assemble({ run: r.id, flow: SESSION, env: r.env, events, traffic: c.traffic, sql: c.sql, kafka: c.kafka, logs: c.logs, spans: c.spans, peers: c.peers, gatewayIp: c.gateways[0], gatewayIps: c.gateways, hybrid: loadEnvSpec(ws, r.env).hybrid, map: map ?? undefined, person: true, phone: Boolean(r.phone) });
   return { trace: traces[0], observed, events };
 }
 

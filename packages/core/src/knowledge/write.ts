@@ -24,6 +24,7 @@ import { testPlanContrast } from './testplan.ts';
 import { loadContrast } from './loadplan.ts';
 import { traceability } from './traceability.ts';
 import { authMismatches } from './security.ts';
+import { sloContrast } from './slo.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -378,6 +379,15 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
       else if (f.overdue) { const p = byId(f.documented.piece); out.push({ level: 'warning', at: 'fields.flags', key: 'flag-overdue', message: `the feature flag ${f.name} was to be removed by ${f.documented.removeBy} and ${services} still reads it`, params: { flag: f.name, date: f.documented.removeBy ?? '', services }, path: p.path, id: p.id, block: 'contrast' }); }
     }
     for (const r of gone) { const p = byId(r.piece); out.push({ level: 'warning', at: 'fields.flags', key: 'flag-gone', message: `the feature flag ${r.flag} is in «Feature flags» and no code reads it any more: remove its row`, params: { flag: r.flag }, path: p.path, id: p.id, block: 'contrast' }); }
+  }
+  // Each SLO against what the last runs measured, and its load tests: one warning for each aspect it breaks.
+  for (const p of k.pieces.filter((x) => x.type === 'infrastructure')) for (const r of sloContrast(ws, k, g, p)) {
+    const unit = (a: string) => (a === 'p95' || a === 'p99' ? ' ms' : '%'), most = (a: string) => (a === 'availability' ? 'at least' : 'at most');
+    for (const a of r.breached) out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${r.got![a]}${unit(a)} in the last runs, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got: r.got![a] ?? 0, want: r.want[a] ?? 0 }, path: p.path, id: p.id, block: 'contrast' });
+    for (const l of r.load ?? []) for (const a of l.breached) {
+      const got = l.p95 ?? 0;
+      out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${got}${unit(a)} under the load test of ${l.target}, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got, want: r.want[a] ?? 0, load: l.target }, path: p.path, id: p.id, block: 'contrast' });
+    }
   }
   // Policies, only when the workspace turns them on: a note under the minimum breaks the check.
   const memo = new Map();

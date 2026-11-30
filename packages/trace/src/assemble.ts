@@ -5,7 +5,7 @@
  * consumers) is marked derived. Pure: the caller reads the files and passes them in, already masked.
  */
 import { causes } from './chain.ts';
-import { isBrowser, type Action, type Exchange, type TrafficRecord, type LogLine, type Participant, type ParticipantType, type RunnerEvent, type Step, type Trace } from './trace.ts';
+import { isBrowser, type Action, type Exchange, type TrafficRecord, type LogLine, type Participant, type ParticipantType, type RunnerEvent, type Span, type Step, type Trace } from './trace.ts';
 
 export interface SqlLine { store: string; t1: number; durationMs: number; ip: string; user: string; db: string; statement: string; params?: string; error?: string; /** the backend's pid (`%p`): one connection */ pid?: number }
 export interface KafkaLine { broker: string; topic: string; partition: number; offset: number; t: number; key?: string; value?: string }
@@ -30,6 +30,8 @@ export interface AssembleInput {
   sql?: SqlLine[];
   kafka?: KafkaLine[];
   logs?: ServiceLog[];
+  /** the spans the env's collector kept (`otel: true`), epoch ms */
+  spans?: Span[];
   /** IP → compose service name, from one inspect at run start */
   peers: Record<string, string>;
   /** the runner container's IP: its requests are the browser's or the test's own */
@@ -371,6 +373,8 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
       logs.push({ id: `${l.service}:${n}`, t: rel(l.t), service: l.service, level: l.level ?? levelOf(l.line), line: l.line.slice(0, 2000) });
     }
     logs.sort((x, y) => x.t - y.t);
+    // ponytail: by the window alone, as logs are: with runners playing at once a test may carry another's spans (trace.concurrent says so). Known limit: 2000 spans per test; raw/spans.jsonl keeps the rest
+    const spans: Span[] = (input.spans ?? []).filter((s) => inWin(s.t0) && s.t0 >= lo).slice(0, 2000).map((s) => { const t0 = rel(s.t0), step = stepAt(t0); return { ...s, t0, t1: rel(s.t1), ...(step ? { step } : {}) }; });
 
     const status = end?.status === 'passed' ? 'passed' : end?.status === 'skipped' ? 'skipped' : 'failed';
     // the failure is the first step that failed unexpectedly; one that only failed its known deviations comes after
@@ -384,7 +388,7 @@ export function assemble(input: AssembleInput): { traces: Trace[]; observed: Obs
     } : undefined;
     traces.push({
       v: 1, run: input.run, flow: input.flow, test: b.title, story: b.story, ...(b.variant ? { variant: b.variant } : {}), env: input.env, t0: v0, durationMs: Math.max(0, rel(end?.t ?? b.t)), status, stepsTotal: input.stepsTotal,
-      participants, steps, exchanges: collapsed, logs, failure, ...(foreign ? { foreign } : {}), ...(end?.screens?.length ? { screens: end.screens.map((s) => { const off = input.screenOffsets?.[`${b.test}|${s.name}`]; return { name: s.name, video: s.video, offsetMs: off, startMs: s.t0 !== undefined ? Math.round(s.t0 + (off ?? offset) - v0) : undefined }; }) } : {}), ...(input.concurrent ? { concurrent: true } : {}), video: end?.video, ...(end?.pwTrace ? { pwTrace: end.pwTrace } : {}), ...(actions.length ? { actions } : {}),
+      participants, steps, exchanges: collapsed, logs, ...(spans.length ? { spans } : {}), failure, ...(foreign ? { foreign } : {}), ...(end?.screens?.length ? { screens: end.screens.map((s) => { const off = input.screenOffsets?.[`${b.test}|${s.name}`]; return { name: s.name, video: s.video, offsetMs: off, startMs: s.t0 !== undefined ? Math.round(s.t0 + (off ?? offset) - v0) : undefined }; }) } : {}), ...(input.concurrent ? { concurrent: true } : {}), video: end?.video, ...(end?.pwTrace ? { pwTrace: end.pwTrace } : {}), ...(actions.length ? { actions } : {}),
     });
   });
   return { traces, observed: [...observed.values()] };

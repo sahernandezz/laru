@@ -64,3 +64,39 @@ function readExchanges(ws: Workspace): Map<string, { endpoints: Set<string>; bro
   }
   return out;
 }
+
+/** How many of the newest runs an SLO is measured over. */
+export const SLO_RUNS = 10;
+/** One http request a run saw reach a service: whom, what, how long it took (without the tap's own ms) and how it ended. */
+export interface RunSample { run: string; svc: string; method?: string; path?: string; ms?: number; status?: number }
+/**
+ * Every request the tap saw reach a service in the last SLO_RUNS runs (each flow's story and variants that played), for
+ * its SLO. A mock's answer and a collapsed asset are not the service answering: they are left out. So is a whole play
+ * with an injected fault: what it measured is the fault, on the hop it was put on and on every caller it slowed or failed.
+ */
+export const lastSamples = (ws: Workspace) => byIndex(ws, 'samples', () => readSamples(ws));
+function readSamples(ws: Workspace): RunSample[] {
+  const idx = join(stateDir(ws), 'runs', 'index.jsonl');
+  if (!existsSync(idx)) return [];
+  const played = readFileSync(idx, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { run: string; flow: string; status: string }).filter((x) => x.status === 'passed' || x.status === 'failed');
+  const runs = new Set([...new Set(played.map((x) => x.run))].slice(-SLO_RUNS));
+  const out: RunSample[] = [];
+  for (const { run, flow } of played.filter((x) => runs.has(x.run))) {
+    const dir = join(stateDir(ws), 'runs', run, 'flows', flow);
+    for (const f of ['trace.json', 'variants.json']) {
+      if (!existsSync(join(dir, f))) continue;
+      const v = JSON.parse(readFileSync(join(dir, f), 'utf8')) as TraceLike | TraceLike[];
+      for (const t of Array.isArray(v) ? v : [v]) {
+        if (t.exchanges.some((e) => e.fault)) continue;
+        const node = new Map(t.participants.filter((p) => p.type === 'service').map((p) => [p.id, p.node ?? `svc:${p.id}`]));
+        for (const e of t.exchanges) {
+          const svc = node.get(e.to);
+          if (!svc || e.kind !== 'http' || e.origin !== 'observed' || e.asset || e.mock) continue;
+          out.push({ run, svc, method: e.method, path: e.path, ...(e.t1 !== undefined ? { ms: e.t1 - e.t0 - (e.tap ?? 0) } : {}), ...(e.status !== undefined ? { status: e.status } : {}) });
+        }
+      }
+    }
+  }
+  return out;
+}
+interface TraceLike { participants: Array<{ id: string; type: string; node?: string }>; exchanges: Array<{ to: string; kind: string; origin: string; asset?: number; fault?: string; mock?: string; method?: string; path?: string; t0: number; t1?: number; tap?: number; status?: number }> }

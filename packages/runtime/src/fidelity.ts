@@ -258,7 +258,7 @@ export function fidelity(ws: Workspace, env: string): Fidelity {
     ...ws.repos.filter((r) => r.role === 'infra' && !sources.some((s) => s.startsWith(`${r.name}@`)) && ws.checkouts[r.name]).map((r) => ({ label: r.name, root: ws.checkouts[r.name] }))].filter((r) => existsSync(r.root));
 
   // participants: compose's services by their own name (the tap's and one-shot jobs' too, as they run)
-  const svcs = Object.entries(compose.services).filter(([n]) => n !== 'ks-tap').map(([n, s]) => ({ name: String(s.labels?.[LABEL.service] ?? n.replace(/-real$/, '')), s }));
+  const svcs = Object.entries(compose.services).filter(([n]) => n !== 'ks-tap' && n !== 'ks-otel').map(([n, s]) => ({ name: String(s.labels?.[LABEL.service] ?? n.replace(/-real$/, '')), s }));
   const dirs: Record<string, string> = {};
   for (const { name, s } of svcs) if (s.build?.context) dirs[name] = s.build.context;
   const refs = [...roots.flatMap((r) => prodRefs(r.root, r.label, dirs)), ...declaredRefs(ws)];

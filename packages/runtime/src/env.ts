@@ -10,7 +10,7 @@ import { stateDir, WorkspaceError, type Graph, type Workspace } from '@laru/core
 import { maskerOf, PROVIDER_HOSTS, readLearned, readMaskFile, type Masker } from '@laru/trace';
 import type { EnvSpec } from './types.ts';
 
-export const ENV_KEYS = new Set(['from', 'join', 'url', 'share', 'extends', 'refs', 'persistent', 'services', 'hybrid', 'cache', 'resources', 'health', 'seed', 'mocks', 'faults', 'intercept', 'overlay', 'hosts', 'egress', 'emulators']);
+export const ENV_KEYS = new Set(['from', 'join', 'url', 'share', 'extends', 'refs', 'persistent', 'services', 'hybrid', 'cache', 'resources', 'health', 'seed', 'mocks', 'faults', 'intercept', 'overlay', 'hosts', 'egress', 'emulators', 'otel']);
 /** Env names, everywhere one is written: `envs/<env>.yaml`, the vault's `env.<env>` level. */
 export const ENV_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -113,6 +113,11 @@ export function specFrom(ws: Workspace, env: string, raw: Record<string, any>, s
     if (members) throw new WorkspaceError('not in a joint env: set it in an env of one project', at('emulators'));
     if (clouds.length) spec.emulators = [...new Set(clouds)] as EnvSpec['emulators'];
   }
+  // OpenTelemetry: Laru adds a collector and points every service at it; instrumenting the code is the project's choice
+  if (raw.otel !== undefined) {
+    if (typeof raw.otel !== 'boolean') throw new WorkspaceError('`true` or `false`', at('otel'));
+    if (raw.otel) spec.otel = true;
+  }
   if (raw.egress !== undefined) {
     if (raw.egress !== 'open' && raw.egress !== 'closed') throw new WorkspaceError('`open` or `closed`', at('egress'));
     if (raw.egress === 'closed') {
@@ -194,6 +199,8 @@ export function jointSpec(joint: EnvSpec, keys: string[], members: Array<{ repo:
     mocks: Object.assign({}, ...all('mocks')), faults: Object.assign({}, ...all('faults')),
     intercept: { exclude: members.flatMap((m) => m.spec.intercept.exclude), ports: Object.assign({}, ...members.map((m) => m.spec.intercept.ports)) },
     overlay: { services: Object.assign({}, ...members.map((m) => m.spec.overlay.services ?? {})), volumes: Object.assign({}, ...members.map((m) => Object.fromEntries(Object.entries(m.spec.overlay.volumes ?? {}).map(([v, d]) => [`${m.repo}-${v}`, d])))) },
+    // one collector for the whole env when any of its projects asks for it
+    ...(joint.otel || members.some((m) => m.spec.otel) ? { otel: true } : {}),
   };
   // ponytail: a joint env runs no emulators (each project has its own network); its members' are said, not run
   for (const m of members) if (m.spec.emulators?.length) onDrop?.(`${m.env} levanta los emuladores de ${m.spec.emulators.join(', ')}; ${joint.name}, que es conjunto, no los levanta`);
@@ -310,6 +317,7 @@ export function forgetValues(ws: Workspace, env: string, run?: string, o: { runs
   if (run) return void rmSync(join(runs, run, 'tap'), { recursive: true, force: true });
   for (const f of ['mask.json', 'mask.txt', 'learned.json']) rmSync(join(envDir(ws, env), 'tap', f), { force: true }); // mask.txt: left by older versions
   rmSync(join(envDir(ws, env), 'tap', 'mail'), { recursive: true, force: true }); // a mailbox is the env's, not a run's: it goes with it
+  rmSync(join(envDir(ws, env), 'tap', 'otel'), { recursive: true, force: true }); // the collector's spans, unmasked: what a run needed of them is in its evidence
   // the instances of the env keep their own masks while they run: only a sweep of leftovers asks for them to go
   if (o.runs && existsSync(runs)) for (const r of readdirSync(runs)) rmSync(join(runs, r, 'tap'), { recursive: true, force: true });
 }

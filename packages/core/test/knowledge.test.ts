@@ -315,6 +315,24 @@ test('the documentation model over a real workspace', async (t) => {
     assert.match(context(g, ws, 'tp:pruebas-de-devoluciones'), /- mod:devoluciones: asks unit, integration, contract, e2e; has 0 unit, 2 integration, 0 contract cases and 1 e2e .*MISSING unit, contract; coverage 50% of 2 lines \(minimum 80%, UNDER IT\)/);
     assert.match(context(g, ws, 'mod:devoluciones'), /## Coverage of its code \(1\)\n- 50% of 2 lines its tests run/);
   });
+
+  await t.test('the infrastructure\'s SLOs are measured against what the last runs saw, and check warns of the one breached', async () => {
+    const runs = join(stateDir(ws), 'runs'), flow = join(runs, '8', 'flows', 'devolver-pedido');
+    mkdirSync(flow, { recursive: true });
+    writeFileSync(join(flow, 'trace.json'), readFileSync(join(import.meta.dirname, 'fixtures', 'slo-refund.trace.json'), 'utf8'));
+    writeFileSync(join(runs, 'index.jsonl'), `${readFileSync(join(runs, 'index.jsonl'), 'utf8')}${JSON.stringify({ run: '8', flow: 'devolver-pedido', status: 'passed', at: new Date().toISOString() })}\n`);
+    const r = w({ type: 'infrastructure', in: 'app:comercio', title: 'Producción', summary: 'Dónde corre el cobro en producción.', fields: { envs: [{ env: 'prod', purpose: 'Clientes' }], observability: 'Logs en CloudWatch.', slo: [{ target: 'svc:shop-api', p95: '1000', errors: '1' }, { target: 'svc:payments', p95: '200', errors: '5', availability: '99' }] } });
+    assert.ok(r.ok, JSON.stringify(r.issues));
+    // and a load test of one of its operations (a test plan's «Carga», `laru test load`), over its p95; its 10 % failed
+    // is k6's (a 4xx counts), not set against the SLO's error rate
+    const plan = w({ type: 'test-plan', in: 'mod:devoluciones', title: 'Carga de pagos', summary: 'Cuánto aguanta el reembolso.', fields: { strategy: 'Carga.', environments: 'Local.', criteria: 'Aguanta.', load: [{ target: 'POST /charges/{id}/refund', service: 'svc:payments', load: '5 VU', duration: '10s' }] } });
+    assert.ok(plan.ok, JSON.stringify(plan.issues));
+    mkdirSync(join(stateDir(ws), 'load'), { recursive: true });
+    writeFileSync(join(stateDir(ws), 'load', 'carga-de-pagos.json'), JSON.stringify({ 'POST /charges/{id}/refund|svc:payments|5 VU|10s': { at: '2027-01-15T10:00:00.000Z', env: 'local', p95: 300, errorRate: 10, rps: 20, requests: 200 } }));
+    const warned = (await checkWorkspace(ws, loadGraph(ws))).issues.filter((i) => i.key === 'slo-breached');
+    assert.deepEqual(warned.map((i) => [i.id, i.params?.target, i.params?.aspect, i.params?.got, i.params?.want, i.params?.load, i.block]), [['infra:produccion', 'svc:payments', 'errors', 50, 5, undefined, 'contrast'], ['infra:produccion', 'svc:payments', 'availability', 0, 99, undefined, 'contrast'], ['infra:produccion', 'svc:payments', 'p95', 300, 200, 'POST /charges/{id}/refund', 'contrast']]);
+    assert.match(context(g, ws, 'infra:produccion'), /## SLO, against what the last runs measured \(2\)\n- svc:shop-api: p95 ≤ 1000 ms → 900 ms; errors ≤ 1% → 0% \(3 requests in 1 runs\)\n- svc:payments: p95 ≤ 200 ms → 80 ms; errors ≤ 5% → 50% BREACHED; availability ≥ 99% → 0% BREACHED/);
+  });
 });
 
 test('an application with flows and no front in its map is told to declare the one people open: its map would start at a backend', () => {

@@ -181,6 +181,9 @@ un spec de Playwright los juega de extremo a extremo. Cada run guarda:
 - los pasos;
 - la traza de todo el sistema: cada petición HTTP con su cuerpo, cada consulta SQL con las filas que devolvió,
   cada mensaje de Kafka, los eventos del servidor y los logs de cada servicio;
+- con `otel: true` en el `envs/<env>.yaml`, los spans de OpenTelemetry que mandan los servicios a un Collector que
+  Laru añade al entorno: por servicio, con su duración y sus errores. Instrumentar el código es cosa del proyecto, y un
+  exportador gRPC lo dice con `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`;
 - los datos que dejó al terminar: las tablas, las colecciones, las claves, las colas, los ficheros, los correos
   y las variables. Se ven en las mismas pantallas que en vivo, aunque el entorno esté apagado;
 - la accesibilidad y el rendimiento web de cada paso: lo que axe-core encuentra en la página que el paso cargó o cambió,
@@ -257,6 +260,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
   - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
   - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
   - «Ver el estado del CI» (o `laru ci status`) dice el último run de cada pipeline en GitHub o GitLab, con su rama y su enlace, leído con tu `gh` o `glab` solo cuando lo pides; «Ejecutar en local» (o `laru ci local <repo>`) lo corre en tu máquina antes del push, con `act` o `gitlab-ci-local`; nunca un job que despliega.
+  - Su sección «SLO» (latencia p95 y p99, tasa de errores y disponibilidad de un servicio o de una operación de un contrato) se mide con lo que vio el tap en los últimos runs, y su p95 con la última prueba de carga de sus operaciones; la pieza enseña cada objetivo frente a lo medido y `laru check` avisa del que no se cumple.
 - **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov, Cobertura, `go test`, Clover o SimpleCov), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura en Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust, con la herramienta de cada uno y sin tocar su build. El resumen del aplicativo da la cobertura de todos los proyectos juntos. «Lo que cambiaste» (o `laru tests diff-coverage <repo>`) dice qué parte de tus líneas cambiadas ejecutan las pruebas, frente al mínimo del workspace.
 - **Contrato:** «Verificar contra el entorno» (o `laru test contracts [entorno]`) envía cada operación a su servicio en un entorno levantado, con la ruta y el cuerpo de su columna «Ejemplo», y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato. Lo que falla es un hallazgo `contract-broken`, y lo enviado cuenta como el nivel de contrato de los planes de pruebas.
 - **Mutation testing de lo cambiado:** «Mutar lo cambiado», en la misma pestaña (o `laru tests mutation <repo>`), muta los ficheros de código que cambiaste desde la referencia con la herramienta de cada ecosistema (Stryker, PIT para Maven y Gradle, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting, mutant) y dice cuántos mutantes matan tus pruebas y cuáles sobreviven, con su fichero, su línea y su mutador, frente al mínimo `mutacion` del workspace si lo tiene.

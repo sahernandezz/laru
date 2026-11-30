@@ -255,7 +255,9 @@ export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}):
     const ex = t.exchanges.filter((e) => (!s || e.step === s.n) && (!q.service || e.from === q.service || e.to === q.service));
     const logs = t.logs.filter((l) => (!s || (l.t >= s.t0 && l.t < s.t1)) && (!q.service || l.service === q.service) && l.level !== 'debug');
     const head = s ? `${t.flow} step ${s.n}/${t.stepsTotal ?? t.steps.length} «${s.title}» ${s.status}${s.error ? `: ${s.error}` : ''}${s.expected ? `\nexpected: ${s.expected}` : ''}` : `${t.flow}, service ${q.service}: ${ex.length} exchanges, ${logs.length} log lines`;
-    const parts = [head, ...ex.map(line), ...logs.filter((l) => l.level !== 'info').map((l) => `${l.id} ${l.level} ${l.line.slice(0, 200)}`)];
+    // what the services' own instrumentation said of it (an env with `otel: true`)
+    const spans = (t.spans ?? []).filter((x) => (!s || x.step === s.n) && (!q.service || x.service === q.service)).map((x) => `span ${x.service} ${x.name} ${x.ms} ms${x.error ? ` ✕ ${x.error.slice(0, 160)}` : ''}`);
+    const parts = [head, ...ex.map(line), ...logs.filter((l) => l.level !== 'info').map((l) => `${l.id} ${l.level} ${l.line.slice(0, 200)}`), ...spans];
     return fit(parts, budget, (n) => `… ${n} more left out; drill with exchange=<id> or service=<name>`);
   }
 
@@ -281,6 +283,8 @@ export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}):
     const errs = new Map<string, string[]>();
     for (const l of t.logs) if (l.level === 'error') errs.set(l.service, [...(errs.get(l.service) ?? []), l.id]);
     if (errs.size) parts.push(`  error logs: ${[...errs].map(([svc, ids]) => `${svc} ${ids.length} (${ids.slice(0, 3).join(', ')})`).join('; ')}`);
+    const failing = Map.groupBy((t.spans ?? []).filter((x) => x.error), (x) => x.service);
+    if (failing.size) parts.push(`  spans with errors: ${[...failing].map(([svc, ss]) => `${svc} ${ss.length} (${ss[0].name}: ${ss[0].error!.slice(0, 120)})`).join('; ')}`);
     if (t.foreign) parts.push(`  note: ${t.foreign} requests from the host during the run (someone else used the env)`);
     parts.push(`  next: run_evidence({run:"${run.id}", flow:"${t.flow}", ${t.variant ? `variant:${JSON.stringify(t.variant)}, ` : ''}step:${f?.step ?? 1}})${chain[0]?.e ? ` · run_evidence({run:"${run.id}", exchange:"${shortId(chain[0].e.id)}"})` : ''}`);
     }
