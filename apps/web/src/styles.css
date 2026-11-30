@@ -2016,6 +2016,11 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .behavior-step li.drift.missing code { text-decoration: line-through; }
 .behavior-step li .why { color: var(--run-ink); font-size: var(--t-12); }
 .behavior-step li.drift.missing .why { color: var(--err-ink); }
+.behavior-step h4 .why { font-weight: 500; color: var(--run-ink); }
+.visual-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.visual-shots figure { margin: 0; display: grid; gap: 4px; }
+.visual-shots img { display: block; width: 100%; height: auto; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line-2); }
+.visual-shots figcaption { font-size: var(--t-12); color: var(--ink-3); }
 
 /* ---------- E2: Runs filters, runs in progress, the offline notice ---------- */
 .run-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; margin: 0 0 12px; }

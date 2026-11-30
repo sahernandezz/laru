@@ -100,7 +100,7 @@ export function behaviorOf(trace: Trace, match: EndpointMatch): Behavior {
 export function mergeBehaviors(runs: Behavior[]): Behavior {
   const [first, ...rest] = runs;
   const steps = first.steps.map((a): BehaviorStep => {
-    const mine = [a, ...rest.flatMap((r) => r.steps.filter((b) => b.key === a.key))];
+    const mine = [a, ...rest.flatMap((r) => sameKey(first, r, a) ?? [])];
     const all = [...new Set(mine.flatMap((st) => st.hops))];
     const hops = a.hops.filter((h) => mine.every((st) => st.hops.includes(h)));
     const causes: Record<string, string> = {};
@@ -111,9 +111,14 @@ export function mergeBehaviors(runs: Behavior[]): Behavior {
   return { flow: first.flow, steps };
 }
 
+type Keyed = { key: string; n: number };
+/** The step of `other` with an approved one's key: its k-th of that key for the k-th, so a title the story repeats («Continuar» twice) pairs each with its own. */
+const sameKey = <T extends Keyed>(approved: { steps: Keyed[] }, other: { steps: T[] }, a: Keyed): T | undefined =>
+  other.steps.filter((s) => s.key === a.key)[approved.steps.filter((x) => x.key === a.key && x.n < a.n).length];
+
 /** The step of `now` that stands for an approved one: the same key, else the same place when the story has the same number of steps (a retitled step). */
-function pair(approved: Behavior, now: Behavior, a: BehaviorStep): BehaviorStep | undefined {
-  return now.steps.find((s) => s.key === a.key) ?? (approved.steps.length === now.steps.length ? now.steps.find((s) => s.n === a.n && !approved.steps.some((x) => x.key === s.key)) : undefined);
+export function pairStep<T extends Keyed>(approved: { steps: Keyed[] }, now: { steps: T[] }, a: Keyed): T | undefined {
+  return sameKey(approved, now, a) ?? (approved.steps.length === now.steps.length ? now.steps.find((s) => s.n === a.n && !approved.steps.some((x) => x.key === s.key)) : undefined);
 }
 
 /**
@@ -127,7 +132,7 @@ export function driftOf(approved: Behavior, now: Behavior): Drift[] {
   const reached: Array<[BehaviorStep, BehaviorStep]> = [];
   const maybe = new Set(approved.steps.flatMap((a) => a.sometimes ?? []));
   for (const a of approved.steps) {
-    const b = pair(approved, now, a);
+    const b = pairStep(approved, now, a);
     if (!b) continue; // a step the run did not reach says nothing about the behavior
     reached.push([a, b]);
     // a hop that lands in the step before or after is the boundary's timing (an event the scan sends a moment earlier), not behavior

@@ -206,7 +206,7 @@ export interface RunInfo {
   pid: number;
   error?: string;
   /** flow slug → its result in this run */
-  results: Record<string, { status: 'passed' | 'failed' | 'skipped' | 'cached' | 'error'; ms?: number; steps?: number; failedStep?: number; trace?: string; video?: string; cachedFrom?: string; /** hops that differ from the flow's approved behavior */ drift?: number; /** known deviations it passed with (`// app:`): green, not clean */ known?: number; /** steps and cases whose known deviation stopped failing since the run before */ fixed?: string[]; /** how each of its variants went, when its flow.md has Variantes */ variants?: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; ms: number; failedStep?: number }> }>;
+  results: Record<string, { status: 'passed' | 'failed' | 'skipped' | 'cached' | 'error'; ms?: number; steps?: number; failedStep?: number; trace?: string; video?: string; cachedFrom?: string; /** hops that differ from the flow's approved behavior */ drift?: number; /** steps whose screenshot differs from the approved one over the visual policy */ visual?: number; /** known deviations it passed with (`// app:`): green, not clean */ known?: number; /** steps and cases whose known deviation stopped failing since the run before */ fixed?: string[]; /** how each of its variants went, when its flow.md has Variantes */ variants?: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; ms: number; failedStep?: number }> }>;
   /** the commits (or folder trees) the env ran, `vaultflow@cb83e92` */
   sources?: string[];
   clockSkewMs?: number;

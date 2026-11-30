@@ -29,6 +29,7 @@ import { actName, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import type { WebBudget } from '../api.ts';
+import type { VisualDiff } from '@laru/core';
 
 const fileUrl = (id: string, path: string) => apiUrl(`/api/run-file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
 /** A device's kind from its name: a phone, the test itself, another machine, else a browser. */
@@ -444,7 +445,7 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
   return (
     <>
       {variants}
-      <Player key={`${at}/${device}`} run={run} slug={slug} trace={shown!} story={test.story ?? true} flow={flow} g={g} view={view} onView={onView} k={k}
+      <Player key={`${at}/${device}`} run={run} slug={slug} trace={shown!} story={test.story ?? true} main={at === 0} flow={flow} g={g} view={view} onView={onView} k={k}
         arch={arch} lit={arch?.lits[at]} address={address} stop={!device ? asked : undefined} devices={follow || undefined} studioFirst={studio} only={only} variants={pick || undefined} budget={res.data.budget} />
     </>
   );
@@ -496,12 +497,12 @@ function useClock(video: HTMLVideoElement | null, duration: number) {
   return { now, playing, toggle, play, pause, seek, speed, setSpeed, duration };
 }
 
-type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'behavior' | 'files';
+type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'behavior' | 'visual' | 'files';
 type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
 
-function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants, budget }: Evidence & { /** the workspace's budget for what each step's page measured */ budget?: WebBudget; trace: Trace; story: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
+function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants, budget }: Evidence & { /** the workspace's budget for what each step's page measured */ budget?: WebBudget; trace: Trace; story: boolean; /** the flow's story itself (trace.json), not another of its Variantes: the play its approved screenshots are of */ main?: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
   const layout = useMemo(() => layoutSeq(trace), [trace]);
   const ch = useMemo(() => chainOf(trace), [trace]);
   const ctx = useMemo(() => sayCtx({ trace, rows: layout.rows, chain: ch, map: g?.map, pieces: k?.pieces }), [trace, layout, ch, g, k]);
@@ -889,6 +890,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
             { key: 'logs', label: tr('Logs'), n: trace.logs.length },
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
             ...(story && run.kind !== 'session' ? [{ key: 'behavior' as const, label: tr('Comportamiento'), n: run.results[slug]?.drift }] : []),
+            ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
             { key: 'files', label: tr('Evidencias') },
           ]} />
           <div role="tabpanel" id={`run-${run.id}-${slug}-panel`} aria-labelledby={`run-${run.id}-${slug}-tab-${side}`} className="run-tab">
@@ -900,6 +902,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
             {side === 'logs' && <LogsTab logs={trace.logs} seek={logAt} approximate={trace.concurrent} />}
             {side === 'data' && <DataTab run={run} exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
             {side === 'behavior' && <BehaviorTab run={run.id} flow={slug} complete={trace.steps.length >= stepsTotal} />}
+            {side === 'visual' && <VisualTab run={run.id} flow={slug} steps={trace.steps} complete={trace.steps.length >= stepsTotal} />}
             {side === 'files' && <FilesTab id={run.id} detail={'retention' in run ? (run as RunDetail) : undefined} />}
           </div>
     </>
@@ -1245,7 +1248,7 @@ function StepsTab({ run, slug, steps, total, cur, flow, go, to, budget }: { run:
           </button>
           <span className="faint num">{secs(Math.max(0, s.t1 - s.t0))}</span>
           {s.error && <span className="why">{s.error}</span>}
-          {s.screenshot && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
+          {s.screenshot && s.status === 'failed' && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
           {(s.a11y || s.vitals) && <StepQuality s={s} budget={budget} />}
         </li>
       ))}
@@ -1432,6 +1435,48 @@ function BehaviorTab({ run, flow, complete }: { run: string; flow: string; compl
               {s.hops.map((h) => { const x = mine.find((y) => y.hop === h && y.kind !== 'missing'); return <li key={h} className={x ? `drift ${x.kind}` : ''}><span className="mark">{x ? DRIFT[x.kind][0] : ''}</span><code>{h}</code>{s.causes[h] && <span className="faint"> ⟵ {s.causes[h]}</span>}{x && <span className="why">{DRIFT[x.kind][1]}{x.kind === 'cause' ? tr(': antes ⟵ {was}', { was: x.was }) : ''}</span>}</li>; })}
               {gone.map((x) => <li key={`-${x.hop}`} className="drift missing"><span className="mark">−</span><code>{x.hop}</code><span className="why">{DRIFT.missing[1]}</span></li>)}
             </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+interface VisualData { approvedRun: string | null; shots: number; diff: VisualDiff | null }
+
+/**
+ * «Regresión visual»: each step's screen at its end against the one approved with the flow's behavior (visual/ beside
+ * behavior.yaml). A step over the workspace's policy shows the approved screen, this run's and the diff. Approving
+ * writes behavior.yaml and makes these screenshots the ones later runs are compared with.
+ */
+function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; steps: Step[]; complete: boolean }) {
+  const d = useApi<VisualData>(`/api/visual?run=${encodeURIComponent(run)}&flow=${encodeURIComponent(flow)}`);
+  if (d.error) return <div className="notice" role="alert"><CircleX />{d.error}</div>;
+  if (!d.data) return <Skeleton lines={6} />;
+  const { approvedRun, diff } = d.data;
+  const off = diff?.steps.filter((x) => x.drift) ?? [];
+  const approve = () => api<{ run: string; shots: number }>('/api/behavior/approve', { method: 'POST', body: { flow, run } }).then(() => d.reload());
+  const img = (path: string, alt: string) => <a href={fileUrl(run, `flows/${flow}/${path}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run, `flows/${flow}/${path}`)} alt={alt} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>;
+  return (
+    <div className="behavior">
+      <div className="behavior-head">
+        {diff ? <span><Dot state={off.length ? 'err' : 'ok'} />{off.length ? tr('{plural} de las capturas aprobadas en el run {run}: más del {threshold} % de sus píxeles', { plural: plural(off.length, tr('paso se ve distinto'), tr('pasos se ven distintos')), run: diff.approvedRun, threshold: diff.threshold }) : tr('Se ve como las capturas aprobadas en el run {run}', { run: diff.approvedRun })}</span>
+          : approvedRun ? <span className="faint">{tr('Este run no se comparó con las capturas aprobadas en el run {run}.', { run: approvedRun })}</span>
+          : <span className="faint">{tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.')}</span>}
+        <span className="grow" />
+        {approvedRun !== run && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>}
+      </div>
+      {steps.map((s) => {
+        const v = diff?.steps.find((x) => x.n === s.n);
+        return (
+          <section key={s.n} className="behavior-step">
+            <h4>{s.n}. {s.title}{v && <span className={v.drift ? 'why' : 'faint'}>{' · '}{v.skip === 'failed' ? tr('no se compara: falló') : v.skip === 'no-shot' ? tr('no se compara: no dejó captura') : v.skip === 'unreadable' ? tr('no se compara: su captura no se pudo leer') : v.size ? tr('cambió el tamaño de la pantalla') : tr('{pct} % de los píxeles distintos', { pct: v.pct })}</span>}</h4>
+            <div className="visual-shots">
+              {v?.was && <figure>{img(v.was, tr('Paso {n}, aprobado', { n: s.n }))}<figcaption>{tr('Aprobada')}</figcaption></figure>}
+              {s.screenshot && <figure>{img(s.screenshot, tr('Paso {n} en este run', { n: s.n }))}<figcaption>{v?.was ? tr('Este run') : tr('Al acabar el paso')}</figcaption></figure>}
+              {v?.diff && <figure>{img(v.diff, tr('Paso {n}: en rojo, los píxeles que cambiaron', { n: s.n }))}<figcaption>{tr('Diferencia, en rojo')}</figcaption></figure>}
+              {!s.screenshot && !v?.was && <p className="faint">{tr('Sin captura.')}</p>}
+            </div>
           </section>
         );
       })}

@@ -72,7 +72,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru findings [--json] | findings accept <key> --reason "…" [--until YYYY-MM-DD]
   laru hook pre-edit|post-edit|pre-bash|stop   Claude Code hooks (JSON on stdin)
   laru calibrate [--runs 3]             measure the video clock against the trace clock (ffmpeg)
-  laru behavior show|diff|approve <flow> [--run id | --runs a,b | --last n]   a flow's approved behavior (behavior.yaml), a run's drift from it, or approve a run's
+  laru behavior show|diff|approve <flow> [--run id | --runs a,b | --last n]   a flow's approved behavior (behavior.yaml), a run's drift from it and from its approved screenshots (visual/), or approve a run's
   laru fidelity [env]                   how much the env looks like production: each participant against what the repos say production runs
   laru scenario [list] | apply <scn:x> [--env e] [--yes] | provision <scn:x> [--env e] [--yes]   named states of the system: applied in seconds from snapshots, or by playing their setup again (a persistent env says what it would delete and needs --yes)
   laru session start [--env e] [--title t] [--scenario scn:x [--yes]] [--browser | --phone ios|android|<name>] | mark <id> "<what you do>" | show <id> [--since ms] | stop <id>   use the app yourself while the whole system's trace is read live; stop keeps it as a run

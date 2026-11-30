@@ -51,6 +51,8 @@ test('findings read in Spanish from their key and message shapes', () => {
     'pagar, paso 1 «Abrir la tienda»: incumple color-contrast (crítico), Elements must meet minimum color contrast ratio thresholds; 4 elementos, el primero .pay; también en los pasos 3.');
   assert.equal(f('web-vital-over-budget', 'flow:pagar', 'lcp', 'flow:pagar, step 1 «Abrir la tienda»: LCP 3100 ms, over the budget of 2500 ms (policies.lcp)'), 'pagar, paso 1 «Abrir la tienda»: LCP de 3100 ms, por encima del presupuesto de 2500 ms (policies.lcp).');
   assert.equal(f('web-vital-over-budget', 'flow:pagar', 'cls', 'flow:pagar, step 2 «Elegir»: CLS 0.3, over the budget of 0.1 (policies.cls); also in steps 4'), 'pagar, paso 2 «Elegir»: CLS de 0.3, por encima del presupuesto de 0.1 (policies.cls); también en los pasos 4.');
+  assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 2 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: 1.25% of its pixels'), 'pedir: 2 pasos se ven distintos de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: el 1.25 % de sus píxeles.');
+  assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 1 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: another screen size'), 'pedir: 1 paso se ve distinto de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: otro tamaño de pantalla.');
   assert.equal(f('something-new', 's', '', 'english stays'), 'english stays');
 });
 

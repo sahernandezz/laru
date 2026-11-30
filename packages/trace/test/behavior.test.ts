@@ -1,7 +1,7 @@
 /** The approved behavior: a story's hops per step, stable run after run, and what counts as a change. */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { behaviorOf, driftOf, matters, mergeBehaviors, stepKey } from '../src/behavior.ts';
+import { behaviorOf, driftOf, matters, mergeBehaviors, pairStep, stepKey, type Behavior } from '../src/behavior.ts';
 import type { Exchange, Trace } from '../src/trace.ts';
 
 const ex = (id: string, from: string, to: string, t0: number, step: number, x: Partial<Exchange> = {}): Exchange => ({ id, kind: 'http', from, to, t0, t1: t0 + 5, step, label: `${x.method ?? 'GET'} ${x.path ?? '/'}`, ok: true, origin: 'observed', status: 200, method: 'GET', path: '/', ...x });
@@ -52,6 +52,15 @@ test('a step is found again by its key, or by its place when the story keeps its
   const shorter = story(true);
   shorter.steps = [shorter.steps[0]];
   assert.deepEqual(driftOf(approved, behaviorOf(shorter, match)), [], 'a step the run did not reach says nothing');
+});
+
+test('a title the story repeats pairs each of its steps with its own: the second «Continuar» with the second', () => {
+  const st = (n: number, step: string, hops: string[]) => ({ key: stepKey(step), n, step, hops, causes: {} });
+  const b: Behavior = { flow: 'pedir', steps: [st(1, 'Abrir', []), st(2, 'Continuar', ['web → api POST /carts 2xx']), st(3, 'Pagar', []), st(4, 'Continuar', ['web → api POST /orders 2xx'])] };
+  assert.equal(pairStep(b, b, b.steps[3]), b.steps[3]);
+  assert.deepEqual(driftOf(b, b), []);
+  assert.deepEqual(mergeBehaviors([b, b]).steps.map((s) => s.hops.length), [0, 1, 0, 1], 'each run\'s own second «Continuar», not both mixed');
+  assert.equal(pairStep(b, { steps: b.steps.slice(0, 3) }, b.steps[3]), undefined, 'a second one the run did not reach');
 });
 
 test('a read that appears or disappears from the story is a drift, in whichever step it falls', () => {

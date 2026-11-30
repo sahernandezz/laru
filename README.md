@@ -194,6 +194,7 @@ Cada flujo elige el tamaño de su pantalla (`screen: 1920x1080` o `390x844` para
 Con `device: ios` o `device: android`, Maestro lo juega en un simulador de iOS o un emulador de Android de tu máquina, con su vídeo, sus pasos y la traza de lo que pidió el teléfono.
 Sus «Variantes» juegan la misma historia entera otra vez, con otros datos o desde otro escenario, cada una con su vídeo y su resultado.
 `laru test --affected` corre solo los flujos que toca tu cambio. Si un flujo se comporta distinto del comportamiento aprobado, Laru te lo dice.
+Lo mismo con lo que se ve (regresión visual): al aprobar el comportamiento, las capturas de cada paso quedan junto a él como referencia, y Laru marca el paso cuya pantalla cambia más del 0,5 % de sus píxeles (`policies.visual`), con la diferencia en rojo.
 
 ### El estudio: un run como en un editor de vídeo
 

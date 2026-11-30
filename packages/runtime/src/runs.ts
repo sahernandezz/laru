@@ -22,7 +22,7 @@ import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, ins
 import { envDir, envMasker, envProjects, envUrl, flowProjects, forgetValues, isInstance, loadEnvSpec, projectName, readState } from './env.ts';
 import { appendRunnerFile, linuxPath, readRunnerFile, RESULTS, runnerFile, runnerFiles } from './runner-file.ts';
 import { applyPlan, applyScenario, isExclusive, ScenarioConfirm, seedScenario } from './scenarios.ts';
-import { behaviorDrift } from './behavior.ts';
+import { behaviorDrift, visualDrift } from './behavior.ts';
 import { entranceOf, status, up } from './up.ts';
 import { deviceFor, install, playOnPhone, reachHost } from './mobile.ts';
 import { flowsVars, injection } from './vault.ts';
@@ -792,6 +792,8 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         keepEvidence(dir, f.slug, traces, story);
         // the story against the flow's approved behavior, when it has one
         const drift = story ? (() => { try { return behaviorDrift(ws, id, f.slug); } catch { return null; } })() : null;
+        // and its step screenshots against the approved ones
+        const visual = story ? (() => { try { return visualDrift(ws, id, f.slug); } catch { return null; } })() : null;
         const fixed = fixedOf(lastTraces(ws, f.slug), traces);
         // «verde»: every test played and only its known deviations (`// app:`) failed; that counts as passed, with how many it carries
         const known = traces.reduce((n, t) => n + (t.status === 'failed' ? (t.failure?.known ?? 0) : 0), 0);
@@ -799,7 +801,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         const msg = (story?.exchanges ?? []).filter((x) => x.msg && !x.msg.cb).length;
         // a flow with Variantes passes when every one of them does; each says how it went
         const played = traces.filter((t) => t.variant).map((t) => ({ name: t.variant!, status: isGreen(t) ? 'passed' as const : t.status, ms: t.durationMs, ...(t.failure ? { failedStep: t.failure.step } : {}) }));
-        run.results[f.slug] = { status: !traces.length ? 'error' : traces.every(isGreen) ? 'passed' : 'failed', ...(played.length ? { variants: played } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}), ms: traces.reduce((s, t) => s + t.durationMs, 0), steps: story?.steps.length, failedStep: story?.failure?.step, trace: story ? `flows/${f.slug}/trace.json` : undefined, video: story?.video ? `flows/${f.slug}/${story.video}` : undefined, ...(drift ? { drift: drift.drifts.length } : {}) };
+        run.results[f.slug] = { status: !traces.length ? 'error' : traces.every(isGreen) ? 'passed' : 'failed', ...(played.length ? { variants: played } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}), ms: traces.reduce((s, t) => s + t.durationMs, 0), steps: story?.steps.length, failedStep: story?.failure?.step, trace: story ? `flows/${f.slug}/trace.json` : undefined, video: story?.video ? `flows/${f.slug}/${story.video}` : undefined, ...(drift ? { drift: drift.drifts.length } : {}), ...(visual ? { visual: visual.steps.filter((x) => x.drift).length } : {}) };
         appendFileSync(join(runsDir(ws), 'index.jsonl'), JSON.stringify({ run: id, flow: f.slug, status: run.results[f.slug].status, ms: run.results[f.slug].ms, at: run.startedAt, key: keys[f.slug], env: o.env, ...(msg ? { msg } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}) }) + '\n');
       }
       recordObserved(ws, id, observed);

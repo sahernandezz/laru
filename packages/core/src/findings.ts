@@ -14,9 +14,10 @@ import { scanSecrets } from './secretscan.ts';
 import { unstableTests } from './codetests.ts';
 import { contractReports } from './contracttests.ts';
 import { webBudget, webIssueLine, worstWebIssues, type QualityStep } from './webquality.ts';
+import { lastVisual } from './visual.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap';
 
 export interface Finding {
   key: string;
@@ -218,6 +219,13 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
     if (!d.drifts.length) continue;
     const first = d.drifts[0];
     add({ type: 'behavior-drift', subject: p.id, severity: 'warning', evidence: last.run, message: `${p.id}: ${d.drifts.length} hop(s) differ from the behavior approved in run ${d.approvedRun}, in run ${last.run}; first, step «${first.step}»: ${first.kind} ${first.hop}` });
+  }
+
+  // A story whose newest run does not look like its approved screenshots, against the ones approved now.
+  for (const p of k.pieces.filter((x) => x.type === 'flow')) {
+    const d = lastVisual(ws, p.dir, p.id.replace(/^flow:/, '')), off = d?.steps.filter((s) => s.drift) ?? [];
+    if (!d || !off.length) continue;
+    add({ type: 'visual-drift', subject: p.id, severity: 'warning', evidence: d.run, message: `${p.id}: ${off.length} step(s) look different from the screenshots approved in run ${d.approvedRun}, in run ${d.run}; first, step «${off[0].step}»: ${off[0].size ? 'another screen size' : `${off[0].pct}% of its pixels`}` });
   }
 
   // A known deviation that stopped failing while the flow still says «hoy …» about it: the text is what is out of date.
