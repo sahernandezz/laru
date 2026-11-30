@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { deliveryOf, pipelinesOf } from '../src/index.ts';
+import { deliveryOf, pipelinesOf, runsOnPush } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -30,8 +30,46 @@ test('each tool\'s pipeline reads the same: what starts it, its jobs in order, w
     'az:azure-pipelines.yml [push] Web(deploy)→prod',
     'bb:bitbucket-pipelines.yml [default,branches] Test(test) Ship(deploy)→production',
   ], 'a file that does not parse is no pipeline; a hidden GitLab job (.base) is a template, not a job');
+  assert.deepEqual(ps.map((p) => p.jobs.map((j) => j.pushes)), [[['main'], ['main']], [[], []], [[], [], []], [undefined, undefined], [['main']], [['*', '!main'], ['main']]],
+    'the pushes that run each job: Jenkins does not say');
 
   const k = { pieces: [{ type: 'infrastructure', fields: { envs: [{ env: 'prod' }, { env: 'dr' }] } }] } as unknown as Parameters<typeof deliveryOf>[1];
   const d = deliveryOf({ checkouts: { api, web, old } }, k);
   assert.deepEqual([d.undocumented, d.undeployed], [['staging', 'qa'], ['dr']], 'production is prod; staging and qa are deployed and not documented; dr is documented and no pipeline deploys it');
+});
+
+test('which pushes run a deploy: not one filtered to tags, by hand, on another branch or only on some paths', () => {
+  const gh = mkdtempSync(join(tmpdir(), 'laru-ci-')), gl = mkdtempSync(join(tmpdir(), 'laru-ci-')), az = mkdtempSync(join(tmpdir(), 'laru-ci-'));
+  const flow = (on: string, job = '') => `on:\n${on}\njobs:\n  deploy:\n${job}    steps:\n      - run: ./deploy.sh\n`;
+  put(gh, {
+    '.github/workflows/a-tags.yml': flow("  push:\n    tags: ['v*']"),
+    '.github/workflows/b-ignore.yml': flow('  push:\n    branches-ignore: [wip]'),
+    '.github/workflows/c-if.yml': flow('  - push', "    if: startsWith(github.ref, 'refs/tags/')\n"),
+    '.github/workflows/d-paths.yml': flow('  push:\n    paths: [web/**]'),
+    '.github/workflows/e-release.yml': flow("  push:\n    branches: ['release/**']"),
+    '.github/workflows/f-develop.yml': flow('  - push\n  - pull_request', "    if: github.ref == 'refs/heads/develop'\n"),
+    '.github/workflows/g-not-tag.yml': flow('  - push', "    if: \"!startsWith(github.ref, 'refs/tags/')\"\n"),
+  });
+  const job = (name: string, extra: string) => `${name}:\n  script: ./deploy.sh\n${extra}`;
+  put(gl, { '.gitlab-ci.yml': [
+    job('manual', '  when: manual\n'), job('tags', '  only:\n    - tags\n'), job('main', '  only:\n    - main\n'), job('tagrule', '  rules:\n    - if: $CI_COMMIT_TAG\n'),
+    job('trunk', '  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n'), job('handmain', '  rules:\n    - if: $CI_COMMIT_BRANCH == "main"\n      when: manual\n    - when: on_success\n'),
+    job('changes', '  rules:\n    - changes: [web/**]\n'), job('any', ''),
+    job('mrpush', '  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n      when: never\n    - if: $DEPLOY == "yes"\n'),
+    job('pushmain', '  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"\n'),
+    job('vars', '  only:\n    variables:\n      - $DEPLOY\n'),
+  ].join('') });
+  put(az, { 'azure-pipelines.yml': 'trigger:\n  tags:\n    include: [v*]\nsteps:\n  - script: ./deploy.sh\n' });
+  put(join(az, 'b'), { 'azure-pipelines.yml': 'trigger:\n  branches:\n    include: [refs/heads/main]\nsteps:\n  - script: ./deploy.sh\n' });
+
+  const pushes = pipelinesOf({ checkouts: { gh, gl, az, az2: join(az, 'b') } }).flatMap((p) => p.jobs.map((j) => [p.tool === 'github' ? p.file.slice(18) : j.name, j.pushes, runsOnPush(j, 'main')]));
+  assert.deepEqual(pushes, [
+    ['a-tags.yml', [], false], ['b-ignore.yml', ['*', '!wip'], true], ['c-if.yml', [], false], ['d-paths.yml', undefined, false], ['e-release.yml', ['release/**'], false], ['f-develop.yml', ['develop'], false], ['g-not-tag.yml', ['*'], true],
+    ['manual', [], false], ['tags', [], false], ['main', ['main'], true], ['tagrule', [], false], ['trunk', ['$CI_DEFAULT_BRANCH'], true], ['handmain', ['!main', '*'], false],
+    ['changes', undefined, false], ['any', ['*'], true], ['mrpush', undefined, false], ['pushmain', ['main'], true], ['vars', undefined, false],
+    ['build', [], false], ['build', ['main'], true],
+  ]);
+  assert.equal(runsOnPush({ pushes: ['release/**'] }, 'release/2026/11'), true, 'a glob');
+  assert.equal(runsOnPush({ pushes: ['/^release-.*$/', '!release-old'] }, 'release-1'), true, 'a GitLab regex');
+  assert.equal(runsOnPush({ pushes: ['/(/'] }, 'main'), false, 'one JavaScript does not read runs nothing');
 });

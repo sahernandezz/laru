@@ -60,3 +60,17 @@ test('DORA from tags: how often, how long from commit to release, how many neede
   assert.match(text, /- Change failure rate: 33\.3 % \(1 of 3 releases followed by a fix or a revert\)/);
   assert.match(text, /- Time to restore: n\/a \(no postmortem/);
 });
+
+test('DORA: a fix fails only the release before it; a pipeline that deploys only tags counts no push', async () => {
+  const fx = makeFixture(), now = Date.now();
+  const shop = remote(fx.tmp, 'shop', now, { 'README.md': 'shop\n' }, [['feat: a', 6], ['tag:v1.0.0', 5], ['feat: b', 4], ['tag:v1.1.0', 3], ['fix: one bug', 2]]);
+  const web = remote(fx.tmp, 'web', now, { 'README.md': 'web\n', '.github/workflows/deploy.yml': "on:\n  push:\n    tags: ['v*']\njobs:\n  deploy:\n    steps:\n      - run: kubectl apply -f k8s/\n" }, [['feat: banner', 3]]);
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda' });
+  await addRepo(ws, shop);
+  await addRepo(ws, web);
+  await refreshMap(ws);
+
+  const d = await dora(ws, { pieces: [] }, { now });
+  assert.deepEqual(d.repos.map((r) => [r.repo, r.source, r.deployments, r.failed]), [['shop', 'tags', 2, 1], ['web', 'none', 0, 0]]);
+  assert.deepEqual([d.failed, d.releases, d.changeFailureRate], [1, 2, 50], 'v1.1.0 needed the fix, not v1.0.0 too');
+});

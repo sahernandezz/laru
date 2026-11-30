@@ -13,7 +13,11 @@ import type { Knowledge } from './knowledge/store.ts';
 import type { Workspace } from './workspace.ts';
 
 export type PipelineTool = 'github' | 'gitlab' | 'jenkins' | 'azure' | 'bitbucket';
-export interface PipelineJob { name: string; needs: string[]; environment?: string; does: string[] }
+export interface PipelineJob {
+  name: string; needs: string[]; environment?: string; does: string[];
+  /** the branches a push to which runs it (globs, `!` for all but): [] when no push does; absent when Laru cannot tell */
+  pushes?: string[];
+}
 export interface Pipeline { repo: string; file: string; tool: PipelineTool; name: string; triggers: string[]; jobs: PipelineJob[] }
 
 /** What a step does, by its command or the action it uses. */
@@ -29,6 +33,18 @@ const DOES: Array<[string, RegExp]> = [
 ];
 const doesOf = (text: string) => DOES.filter(([, re]) => re.test(text)).map(([k]) => k);
 
+const glob = (p: string) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*?/g, (x) => (x === '**' ? '.*' : '[^/]*'))}$`);
+/** Whether a push to `branch` (the reference one Laru reads, the project's default) runs the job. */
+export function runsOnPush(j: Pick<PipelineJob, 'pushes'>, branch: string): boolean {
+  const is = (p: string) => {
+    if (p === '$CI_DEFAULT_BRANCH') return true;
+    try { return (/^\/.+\/$/.test(p) ? new RegExp(p.slice(1, -1)) : glob(p)).test(branch); } catch { return false; /* a GitLab regex JavaScript does not read */ }
+  };
+  const ps = j.pushes ?? [];
+  return ps.some((p) => !p.startsWith('!') && is(p)) && !ps.some((p) => p.startsWith('!') && is(p.slice(1)));
+}
+const pushesWith = (pushes: string[] | undefined) => (pushes ? { pushes } : {});
+
 type Y = Record<string, unknown>;
 const obj = (v: unknown): Y => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Y) : {});
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? [v] : []);
@@ -39,46 +55,86 @@ const stepText = (s: unknown): string => (typeof s === 'string' ? s : [obj(s).na
 function github(y: Y): Omit<Pipeline, 'repo' | 'file' | 'tool'> {
   const on = y.on ?? y[true as unknown as string]; // YAML 1.1 reads a bare `on:` as true
   const triggers = typeof on === 'string' ? [on] : Array.isArray(on) ? on.map(String) : Object.keys(obj(on));
+  // a push filtered to tags runs on no branch push; one filtered by paths, only on some
+  const push = obj(obj(on).push);
+  const pushes = !triggers.includes('push') ? [] : push.paths || push['paths-ignore'] ? undefined
+    : push.branches ? list(push.branches) : push['branches-ignore'] ? ['*', ...list(push['branches-ignore']).map((b) => `!${b}`)] : push.tags || push['tags-ignore'] ? [] : ['*'];
   const jobs = Object.entries(obj(y.jobs)).map(([id, j]): PipelineJob => {
     const job = obj(j), steps = Array.isArray(job.steps) ? job.steps : [];
     const text = [id, job.name, ...steps.map(stepText), typeof job.uses === 'string' ? job.uses : ''].join('\n');
-    return { name: String(job.name ?? id), needs: list(job.needs), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf(text) };
+    // its `if`: only on tags or on another event, or only on one branch
+    const cond = typeof job.if === 'string' ? job.if : '', head = /github\.ref\s*==\s*'refs\/heads\/([^']+)'/.exec(cond)?.[1];
+    const mine = /(?<!!)startsWith\(\s*github\.ref\s*,\s*'refs\/tags\/|github\.ref_type\s*==\s*'tag'|github\.event_name\s*==\s*'(?!push')/.test(cond) ? [] : head && pushes ? (runsOnPush({ pushes }, head) ? [head] : []) : pushes;
+    return { name: String(job.name ?? id), needs: list(job.needs), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf(text), ...pushesWith(mine) };
   });
   return { name: String(y.name ?? ''), triggers, jobs };
 }
 
 const GITLAB_KEYS = new Set(['stages', 'variables', 'default', 'include', 'workflow', 'image', 'services', 'before_script', 'after_script', 'cache', 'pages']);
+const GITLAB_NOT_BRANCH = new Set(['tags', 'merge_requests', 'schedules', 'web', 'api', 'triggers', 'pipelines', 'external', 'external_pull_requests', 'chat']);
+/** The branches a push to which runs a GitLab job: by its `rules` (each `if` on the branch or the tag), else its `only` and `except`. */
+function gitlabPushes(job: Y): string[] | undefined {
+  if (job.when === 'manual') return [];
+  if (Array.isArray(job.rules)) {
+    const out: string[] = [];
+    for (const r of job.rules.map(obj)) {
+      if (r.changes || r.exists) return undefined;
+      const off = r.when === 'never' || r.when === 'manual';
+      const cond = (typeof r.if === 'string' ? r.if : '').replace(/\s*&&\s*\$CI_PIPELINE_SOURCE\s*==\s*["']push["']|\$CI_PIPELINE_SOURCE\s*==\s*["']push["']\s*(&&\s*)?/g, '').trim();
+      if (!cond) return off ? out : [...out, '*'];
+      // a tag, or a pipeline no push starts
+      if (/^\$CI_COMMIT_TAG(\s*(=~\s*\/.*\/|!=\s*(null|""|'')))?$|^\$CI_PIPELINE_SOURCE\s*==\s*["']\w+["']$/.test(cond)) continue;
+      const m = /^\$CI_COMMIT_(?:BRANCH|REF_NAME)(?:\s*==\s*(?:"([^"]+)"|'([^']+)'|(\$CI_DEFAULT_BRANCH)))?$/.exec(cond);
+      if (!m) return undefined; // a condition Laru does not read
+      out.push(`${off ? '!' : ''}${m[1] ?? m[2] ?? m[3] ?? '*'}`);
+    }
+    return out;
+  }
+  // only or except on some variables or changes: some pushes, Laru cannot tell which
+  if ([job.only, job.except].some((v) => Object.keys(obj(v)).some((k) => k !== 'refs'))) return undefined;
+  const refs = (v: unknown) => (Array.isArray(v) || typeof v === 'string' ? list(v) : list(obj(v).refs));
+  const branches = (xs: string[]) => xs.filter((x) => !GITLAB_NOT_BRANCH.has(x)).map((x) => (x === 'branches' || x === 'pushes' ? '*' : x));
+  const only = refs(job.only);
+  return [...(only.length ? branches(only) : ['*']), ...branches(refs(job.except)).map((b) => `!${b}`)];
+}
 function gitlab(y: Y): Omit<Pipeline, 'repo' | 'file' | 'tool'> {
+  const rules = Array.isArray(obj(y.workflow).rules) ? (obj(y.workflow).rules as unknown[]) : [];
+  const triggers = [...new Set(rules.map((r) => String(obj(r).if ?? '')).flatMap((c) => [...c.matchAll(/CI_PIPELINE_SOURCE\s*==\s*"(\w+)"/g)].map((m) => m[1])))];
+  const onPush = !triggers.length || triggers.includes('push');
   const jobs = Object.entries(y).filter(([k, v]) => !GITLAB_KEYS.has(k) && !k.startsWith('.') && v && typeof v === 'object').map(([id, j]): PipelineJob => {
     const job = obj(j);
     const text = [id, job.stage, ...list(job.script), ...list(job.before_script), typeof job.image === 'string' ? job.image : ''].join('\n');
-    return { name: id, needs: (Array.isArray(job.needs) ? job.needs : []).map((n) => (typeof n === 'string' ? n : String(obj(n).job ?? ''))).filter(Boolean), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf(text) };
+    return { name: id, needs: (Array.isArray(job.needs) ? job.needs : []).map((n) => (typeof n === 'string' ? n : String(obj(n).job ?? ''))).filter(Boolean), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf(text), ...pushesWith(onPush ? gitlabPushes(job) : []) };
   });
-  const rules = Array.isArray(obj(y.workflow).rules) ? (obj(y.workflow).rules as unknown[]) : [];
-  const triggers = [...new Set(rules.map((r) => String(obj(r).if ?? '')).flatMap((c) => [...c.matchAll(/CI_PIPELINE_SOURCE\s*==\s*"(\w+)"/g)].map((m) => m[1])))];
   return { name: '', triggers: triggers.length ? triggers : ['push'], jobs };
 }
 
 function azure(y: Y): Omit<Pipeline, 'repo' | 'file' | 'tool'> {
+  // no trigger: every branch; `none`: no push; its branches, or only its tags; filtered by paths, only some pushes
+  const t = y.trigger, b = obj(obj(t).branches);
+  const pushes = t === undefined ? ['*'] : t === 'none' ? [] : typeof t === 'string' || Array.isArray(t) ? list(t) : obj(t).paths ? undefined
+    : b.include || b.exclude ? [...(b.include ? list(b.include) : ['*']), ...list(b.exclude).map((x) => `!${x}`)].map((x) => x.replace(/^(!?)refs\/heads\//, '$1')) : obj(t).tags ? [] : ['*'];
   const stages = Array.isArray(y.stages) ? y.stages : [{ jobs: y.jobs ?? [{ job: 'build', steps: y.steps }] }];
   const jobs = stages.flatMap((s) => (Array.isArray(obj(s).jobs) ? (obj(s).jobs as unknown[]) : [])).map((j): PipelineJob => {
     const job = obj(j), steps = Array.isArray(job.steps) ? job.steps : Array.isArray(obj(obj(obj(job.strategy).runOnce).deploy).steps) ? (obj(obj(obj(job.strategy).runOnce).deploy).steps as unknown[]) : [];
     const name = String(job.job ?? job.deployment ?? job.displayName ?? 'job');
-    return { name, needs: list(job.dependsOn), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf([name, job.displayName, ...steps.map(stepText)].join('\n')) };
+    return { name, needs: list(job.dependsOn), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf([name, job.displayName, ...steps.map(stepText)].join('\n')), ...pushesWith(pushes) };
   });
   return { name: String(y.name ?? ''), triggers: y.pr === undefined && y.trigger === undefined ? ['push', 'pr'] : [...(y.trigger !== 'none' ? ['push'] : []), ...(y.pr !== undefined && y.pr !== 'none' ? ['pr'] : [])], jobs };
 }
 
 function bitbucket(y: Y): Omit<Pipeline, 'repo' | 'file' | 'tool'> {
   const p = obj(y.pipelines), jobs: PipelineJob[] = [];
-  const walk = (items: unknown, where: string) => {
+  // `default` runs on a push to any branch `branches` does not name; `branches` on its own; tags, pull requests and custom, on none
+  const named = Object.keys(obj(p.branches));
+  const walk = (items: unknown, where: string, pushes: string[]) => {
     for (const it of Array.isArray(items) ? items : []) {
       const step = obj(obj(it).step);
-      if (Object.keys(step).length) jobs.push({ name: String(step.name ?? where), needs: [], ...(typeof step.deployment === 'string' ? { environment: step.deployment } : {}), does: doesOf([step.name, ...list(step.script)].join('\n')) });
-      if (obj(it).parallel) walk(Array.isArray(obj(it).parallel) ? obj(it).parallel : obj(obj(it).parallel).steps, where);
+      if (Object.keys(step).length) jobs.push({ name: String(step.name ?? where), needs: [], ...(typeof step.deployment === 'string' ? { environment: step.deployment } : {}), does: doesOf([step.name, ...list(step.script)].join('\n')), pushes: step.trigger === 'manual' ? [] : pushes });
+      if (obj(it).parallel) walk(Array.isArray(obj(it).parallel) ? obj(it).parallel : obj(obj(it).parallel).steps, where, pushes);
     }
   };
-  for (const [k, v] of Object.entries(p)) Array.isArray(v) ? walk(v, k) : Object.entries(obj(v)).forEach(([b, s]) => walk(s, `${k} ${b}`));
+  for (const [k, v] of Object.entries(p)) Array.isArray(v) ? walk(v, k, k === 'default' ? ['*', ...named.map((b) => `!${b}`)] : []) : Object.entries(obj(v)).forEach(([b, s]) => walk(s, `${k} ${b}`, k === 'branches' ? [b] : []));
   return { name: '', triggers: Object.keys(p), jobs };
 }
 

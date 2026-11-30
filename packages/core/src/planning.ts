@@ -50,13 +50,15 @@ export function specRepo(ws: Workspace, k: Knowledge, p: Loaded, repo?: string):
   return git.length === 1 ? git[0].name : undefined;
 }
 
-/** A Spec's ticket, with `#12` read against its project's GitHub remote (or the workspace's only GitHub one). */
+/**
+ * A Spec's ticket, with `#12` read against its project's GitHub remote; only when its project cannot be told, against
+ * the workspace's only GitHub one. A project that is not on GitHub leaves `#12` a key.
+ */
 export function specTicket(ws: Workspace, k: Knowledge, p: Loaded): Ticket | undefined {
   const ref = p.meta?.ticket;
   if (typeof ref !== 'string' || !ref.trim()) return undefined;
-  const own = githubOf(ws.repos.find((r) => r.name === specRepo(ws, k, p))?.url);
-  const all = [...new Set(ws.repos.map((r) => githubOf(r.url)).filter(Boolean))];
-  return ticketOf(ref, own ?? (all.length === 1 ? all[0] : undefined));
+  const own = specRepo(ws, k, p), all = [...new Set(ws.repos.map((r) => githubOf(r.url)).filter(Boolean))];
+  return ticketOf(ref, own ? githubOf(ws.repos.find((r) => r.name === own)?.url) : all.length === 1 ? all[0] : undefined);
 }
 
 /** The person's own `gh`, run without a prompt: tests hand their own. */

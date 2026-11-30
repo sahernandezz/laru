@@ -11,7 +11,7 @@ import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { api, useApi, type IssueState, type PrBody, type Ticket, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
-import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
@@ -1023,7 +1023,7 @@ function SpecWork({ id }: { id: string }) {
         )}
         <div className="act-row">
           {ticket?.kind === 'github' && <ActionButton sm icon={RefreshCw} title={tr('Lo lee tu gh')} run={async () => setIssue((await api<{ issue: IssueState }>(`/api/spec-ticket?id=${q}&state=1`)).issue)}>{tr('Ver su estado en GitHub')}</ActionButton>}
-          <ActionButton sm icon={Copy} run={async () => copy((await api<PrBody>(`/api/pr-body?id=${q}`)).body, tr('Descripción del PR copiada'))}>{tr('Copiar la descripción del PR')}</ActionButton>
+          <ActionButton sm icon={Copy} run={() => copyLater(api<PrBody>(`/api/pr-body?id=${q}`).then((b) => b.body), tr('Descripción del PR copiada'))}>{tr('Copiar la descripción del PR')}</ActionButton>
         </div>
         <p className="api-note">{tr('La descripción sale de la Spec: su objetivo, sus cambios, sus criterios con sus flujos y sus últimos resultados, el impacto de los cambios actuales, su diff coverage y la evidencia. Abrir el PR o cerrar el issue lo hace tu gh, cuando lo pides:')} <code>laru pr open {id} --yes</code> · <code>laru spec close {id} --yes</code></p>
       </div>

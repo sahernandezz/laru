@@ -19,6 +19,15 @@ test('a ticket as a Spec writes it: a GitHub issue by URL, org/name#n or #n with
   assert.deepEqual(['git@github.com:Acme/Shop.git', 'https://github.com/acme/shop', 'https://gitlab.com/acme/shop.git', undefined].map(githubOf), ['acme/shop', 'acme/shop', undefined, undefined]);
 });
 
+test('#n is an issue of the Spec\'s own project: a project not on GitHub leaves it a key, even beside a GitHub one', () => {
+  const ws = { repos: [{ name: 'billing', source: 'git', url: 'git@gitlab.com:acme/billing.git' }, { name: 'portal', source: 'git', url: 'git@github.com:acme/portal.git' }] } as never;
+  const k = (anchor: string) => ({ byId: new Map([['mod:x', { anchors: [anchor] }]]) }) as never;
+  const sp = { meta: { ticket: '#12' }, fields: {}, parent: 'mod:x' } as never;
+  assert.deepEqual(specTicket(ws, k('billing:api/**'), sp), { ref: '#12', kind: 'key' }, 'never #12 of portal');
+  assert.equal(specTicket(ws, k('portal:web/**'), sp)?.url, 'https://github.com/acme/portal/issues/12');
+  assert.equal(specTicket(ws, { byId: new Map() } as never, sp)?.url, 'https://github.com/acme/portal/issues/12', 'its project cannot be told: the only GitHub one');
+});
+
 test('a Spec\'s issue is read and closed with gh only once it is done and with a yes; its pull request is written from it', async () => {
   const fx = makeFixture();
   const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda', docsLanguage: 'es' });

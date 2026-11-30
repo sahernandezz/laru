@@ -9,7 +9,7 @@ import { loadExtraction } from './extract.ts';
 import { gitOf } from './folder.ts';
 import { tryGit } from './git.ts';
 import type { Loaded } from './knowledge/store.ts';
-import { pipelinesOf } from './pipelines.ts';
+import { pipelinesOf, runsOnPush } from './pipelines.ts';
 import { commitKind } from './releasenotes.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -59,23 +59,24 @@ export async function dora(ws: Workspace, k: { pieces: Array<Pick<Loaded, 'type'
     let cwd: string;
     try { cwd = gitOf(ws, r.name).cwd; } catch { continue; /* not cloned here */ }
     if (!to) continue;
-    const deploys = pipelines.filter((p) => p.repo === r.name).flatMap((p) => p.jobs.filter((j) => j.does.includes('deploy')).map((j) => ({ label: `${p.file}: ${j.name}${j.environment ? ` → ${j.environment}` : ''}`, onPush: p.triggers.includes('push') })));
+    const deploys = pipelines.filter((p) => p.repo === r.name).flatMap((p) => p.jobs.filter((j) => j.does.includes('deploy')).map((j) => ({ label: `${p.file}: ${j.name}${j.environment ? ` → ${j.environment}` : ''}`, onPush: runsOnPush(j, r.branch) })));
     const tags = lines(await tryGit(cwd, ['tag', '--merged', to, '--sort=creatordate', '--format=%(refname:short)%09%(creatordate:iso-strict)'])).map((l) => { const [name, at] = l.split('\t'); return { name, at: Date.parse(at) }; });
     const released = tags.map((t, i) => ({ ...t, prev: tags[i - 1]?.name })).filter((t) => t.at >= from && t.at <= now);
     // the fixes and reverts after the window opened: a release followed by one within `failWithin` days needed it
     const fixes = lines(await tryGit(cwd, ['log', '--no-merges', `--since=${new Date(from).toISOString()}`, '--format=%cI%x09%s', to])).map((l) => { const [at, ...s] = l.split('\t'); return { at: Date.parse(at), subject: s.join('\t') }; }).filter((c) => isFix(c.subject));
     // what each release brought: ponytail: a project's first tag counts only the commits of the window, not its whole history
     const brought = await Promise.all(released.map((t) => tryGit(cwd, ['log', '--no-merges', '--format=%cI', ...(t.prev ? [`${t.prev}..${t.name}`] : [`--since=${new Date(from).toISOString()}`, t.name])])));
-    const mine: number[] = [];
-    let failed = 0;
+    // each fix is blamed on the last release before it, as an incident is: one fix fails one release, not every recent one
+    const blamed = new Set<number>();
+    for (const c of fixes) { const i = released.findLastIndex((t) => t.at < c.at); if (i >= 0 && c.at - released[i].at <= within) blamed.add(i); }
+    const mine: number[] = [], failed = blamed.size;
     released.forEach((t, i) => {
       for (const c of lines(brought[i])) mine.push(Math.max(0, t.at - Date.parse(c)));
-      const bad = fixes.some((c) => c.at > t.at && c.at - t.at <= within);
-      if (bad) failed++;
-      deployments.push({ at: t.at, tag: true, failed: bad });
+      deployments.push({ at: t.at, tag: true, failed: blamed.has(i) });
     });
     let source: DeploySource = released.length ? 'tags' : 'none', count = released.length;
-    // no release tagged, and a pipeline deploys on every push: each change that reached the reference branch is a deployment
+    // no release tagged, and a pipeline deploys on every push to the reference branch (not on tags, by hand or on another
+    // branch): each change that reached it is a deployment
     if (!released.length && deploys.some((d) => d.onPush)) {
       const pushes = lines(await tryGit(cwd, ['log', '--first-parent', `--since=${new Date(from).toISOString()}`, '--format=%cI', to])).map(Date.parse).filter((at) => at <= now);
       for (const at of pushes) deployments.push({ at, tag: false, failed: false });
@@ -115,7 +116,7 @@ export function doraLines(d: Dora): string[] {
   return [
     `DORA, the last ${d.days} days (since ${d.from.slice(0, 10)})`,
     `- Deployment frequency: ${d.deployments} (${d.perWeek} a week)`,
-    ...d.repos.map((r) => `  - ${r.repo}: ${r.deployments} ${r.source === 'tags' ? 'tags' : r.source === 'pushes' ? 'pushes a pipeline deploys' : 'deployments: no tag in the window and no pipeline that deploys on push'}${r.pipelines.length ? `; deploys with ${r.pipelines.join(', ')}` : ''}`),
+    ...d.repos.map((r) => `  - ${r.repo}: ${r.deployments} ${r.source === 'tags' ? 'tags' : r.source === 'pushes' ? 'pushes a pipeline deploys' : 'deployments: no tag in the window and no pipeline that deploys on each push to its branch'}${r.pipelines.length ? `; deploys with ${r.pipelines.join(', ')}` : ''}`),
     `- Lead time for changes: ${span(d.leadTimeHours)}${d.leadTimeHours === undefined ? ' (no tag in the window: commit → first tag)' : ' (median, commit → first tag that contains it)'}`,
     `- Change failure rate: ${d.changeFailureRate === undefined ? 'n/a' : `${d.changeFailureRate} % (${d.failed} of ${d.releases} releases`}${d.changeFailureRate === undefined ? (d.failureSource === 'postmortems' ? ' (no deployment)' : ' (no tagged release)') : d.failureSource === 'postmortems' ? ' followed by a postmortem)' : ' followed by a fix or a revert)'}`,
     `- Time to restore: ${span(d.restoreHours)}${d.restoreHours === undefined ? ' (no postmortem with when it started and was restored)' : ` (median of ${d.incidents} incidents)`}`,
