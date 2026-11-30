@@ -4,15 +4,17 @@
  * from osv-vulnerabilities.storage.googleapis.com) and is matched here: nothing of the workspace leaves it, not even a
  * library's name. A version is the one its lockfile resolved (package-lock, pnpm-lock, yarn.lock, poetry.lock, uv.lock,
  * Pipfile.lock, go.mod, packages.lock.json, Gemfile.lock, composer.lock, Cargo.lock), so what a dependency of a
- * dependency brings counts too; Maven's is the one its pom says.
+ * dependency brings counts too; Maven's and Gradle's the one their build says, or, once Laru had their own tool resolve
+ * the whole tree (on demand), every one the tree holds.
  */
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { inflateRawSync } from 'node:zlib';
 import { parse as parseYaml } from 'yaml';
+import { runPlan, treePlan } from './codetests.ts';
 import { declaredOf, type Graph } from './graph.ts';
 import { laruHome, stateDir, type Workspace } from './workspace.ts';
 
@@ -21,8 +23,11 @@ export type Ecosystem = 'npm' | 'Maven' | 'PyPI' | 'Go' | 'NuGet' | 'RubyGems' |
 export const OSV_ECOSYSTEM: Record<string, Ecosystem> = { npm: 'npm', maven: 'Maven', pypi: 'PyPI', go: 'Go', nuget: 'NuGet', rubygems: 'RubyGems', packagist: 'Packagist', cargo: 'crates.io' };
 export interface Vuln { id: string; summary: string; severity: string; aliases?: string[]; fixed?: string }
 export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[] }
-/** One service: its vulnerable packages, how many were checked, and the libraries whose version is not known here. */
-export interface ServiceAudit { packages: PackageVulns[]; checked: number; unresolved: string[] }
+/**
+ * One service: its vulnerable packages, how many were checked, and the libraries whose version is not known here;
+ * `tree`: when its Maven or Gradle resolved the tree its versions came from; `treeFailed`: how resolving it went wrong.
+ */
+export interface ServiceAudit { packages: PackageVulns[]; checked: number; unresolved: string[]; tree?: string; treeFailed?: { tool: 'maven' | 'gradle'; code: number; said?: string } }
 export interface Audit { at: string; db: Partial<Record<Ecosystem, string>>; services: Record<string, ServiceAudit> }
 
 /* ------------------------------------------------------------------ zip */
@@ -173,11 +178,53 @@ const LOCKS: Partial<Record<Ecosystem, [string[], (file: string, text: string) =
   Packagist: [['composer.lock'], (_f, t) => { const l = JSON.parse(t) as { packages?: Array<{ name: string; version: string }>; 'packages-dev'?: Array<{ name: string; version: string }> }; return [...(l.packages ?? []).map((x) => ({ name: x.name, version: x.version })), ...(l['packages-dev'] ?? []).map((x) => ({ name: x.name, version: x.version, dev: true as const }))]; }],
   'crates.io': [['Cargo.lock'], (_f, t) => tomlPackages(t)],
 };
-/** What a service's lockfile resolved in an ecosystem, from its folder up to its checkout; null when it has none. */
-export function lockedOf(eco: Ecosystem, dir: string, stop: string): Locked | null {
+/** A JVM build's resolved tree as Laru keeps it: Maven's dependency:tree (`+- g:a:jar:1.0:compile`; its first line, the project, has no scope) or :list, or Gradle's dependencies (`+--- g:a:1.0 -> 1.1`). */
+export function jvmTree(text: string): Locked {
+  const out = new Map<string, { name: string; version: string }>();
+  for (const l of text.split('\n')) {
+    const mvn = /^[\s|+\\-]*([\w.-]+):([\w.-]+):[\w-]+(?::[\w.-]+)?:([\w.+-]+):(?:compile|runtime|provided|test|system)\b/.exec(l);
+    // Gradle: the version it took (`-> 1.1`) over the one asked; a constraint (c) or what it did not resolve (n) is none
+    const gr = mvn ? null : /^[|\s]*[+\\]--- ([\w.-]+):([\w.-]+)(?::([\w.+-]+))?(.*)$/.exec(l);
+    const version = mvn?.[3] ?? (gr && !/\((c|n)\)|FAILED/.test(gr[4]) ? (/ -> ([\w.+-]+)/.exec(gr[4])?.[1] ?? gr[3]) : undefined);
+    const m = mvn ?? gr;
+    if (m && version) out.set(`${m[1]}:${m[2]}@${version}`, { name: `${m[1]}:${m[2]}`, version });
+  }
+  return [...out.values()];
+}
+/** Where Laru keeps the tree a service's Maven or Gradle resolved: its state, out of the code. */
+export const treeFile = (ws: Pick<Workspace, 'root'>, repo: string, dir: string) => join(stateDir(ws), 'dependency-trees', repo, `${(dir.replace(/^\.$/, '') || '_').replace(/[\\/]/g, '~')}.txt`);
+const JVM_BUILDS = ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle.properties'];
+// and Gradle's version catalogs (gradle/libs.versions.toml), where a modern build keeps its versions
+const buildsIn = (d: string) => [...JVM_BUILDS, ...(existsSync(join(d, 'gradle')) && statSync(join(d, 'gradle')).isDirectory() ? readdirSync(join(d, 'gradle')).filter((f) => f.endsWith('.versions.toml')).map((f) => join('gradle', f)) : [])];
+/** Whether a tree was resolved after every build file from the service's folder up to its checkout last changed. */
+function fresh(tree: string, dir: string, stop: string): boolean {
+  if (!existsSync(tree)) return false;
+  const at = statSync(tree).mtimeMs;
+  for (let d = dir; ; d = dirname(d)) {
+    if (buildsIn(d).some((b) => existsSync(join(d, b)) && statSync(join(d, b)).mtimeMs > at)) return false;
+    if (d === stop || dirname(d) === d || !d.startsWith(stop)) return true;
+  }
+}
+/** What a service's lockfile resolved in an ecosystem, from its folder up to its checkout (Maven's: the tree its build resolved, while newer than its build); null when it has none. */
+export function lockedOf(eco: Ecosystem, dir: string, stop: string, tree?: string): Locked | null {
   if (eco === 'npm') return lockPackages(dir, stop);
+  if (eco === 'Maven') return tree && fresh(tree, dir, stop) ? jvmTree(readFileSync(tree, 'utf8')) : null;
   const l = LOCKS[eco];
   return l ? upwards(dir, stop, l[0], l[1]) : null;
+}
+
+/** A service's whole tree, resolved by its own Maven or Gradle into `to`; how it went wrong when it did. */
+async function resolveTree(repo: string, checkout: string, project: string, to: string): Promise<ServiceAudit['treeFailed']> {
+  const part = `${to}.part`, plan = treePlan(repo, checkout, project, part);
+  if (!plan) return undefined;
+  mkdirSync(dirname(to), { recursive: true });
+  const said: string[] = [];
+  const code = await runPlan(plan, (l) => { if (l !== plan.note && !l.startsWith('$ ')) said.push(l); });
+  if (!code && existsSync(part)) { renameSync(part, to); return undefined; }
+  rmSync(part, { force: true });
+  // Gradle says why after «What went wrong», Maven on its first [ERROR]
+  const wrong = said.findIndex((l) => /What went wrong/.test(l)), why = (wrong >= 0 ? said[wrong + 1] : undefined) ?? said.find((l) => l.includes('[ERROR]')) ?? said.at(-1);
+  return { tool: plan.tool === 'gradle' ? 'gradle' : 'maven', code, ...(why ? { said: why.trim().slice(0, 300) } : {}) };
 }
 
 /* -------------------------------------------------------------- the audit */
@@ -206,7 +253,7 @@ const worst = (p: PackageVulns) => Math.min(...p.vulns.map((v) => (SEVERITIES.in
 /** The audit in lines, for the CLI and the agent: each service with its vulnerable packages, the worst first. */
 export function auditLines(a: Audit, only?: string): string[] {
   return Object.entries(a.services).filter(([s]) => !only || s === only).flatMap(([s, x]) => [
-    ...(only ? [] : [`${s}: ${x.packages.length ? `${x.packages.length} vulnerable of ${x.checked} checked` : `none of ${x.checked} checked is vulnerable`}${x.unresolved.length ? `; ${x.unresolved.length} with no version written here (${x.unresolved.map((d) => d.replace(/^dep:[^:]+:/, '')).join(', ')})` : ''}`]),
+    ...(only ? [] : [`${s}: ${x.packages.length ? `${x.packages.length} vulnerable of ${x.checked} checked` : `none of ${x.checked} checked is vulnerable`}${x.unresolved.length ? `; ${x.unresolved.length} with no version written here (${x.unresolved.map((d) => d.replace(/^dep:[^:]+:/, '')).join(', ')})` : ''}${x.tree ? `; versions from the tree its build resolved ${x.tree.slice(0, 16).replace('T', ' ')}` : ''}${x.treeFailed ? `; its ${x.treeFailed.tool === 'gradle' ? 'Gradle' : 'Maven'} could not resolve its tree (exit ${x.treeFailed.code}${x.treeFailed.said ? `: ${x.treeFailed.said}` : ''})` : ''}`]),
     ...[...x.packages].sort((p, q) => worst(p) - worst(q)).map((p) => `- ${p.name} ${p.version}${p.direct ? '' : ' (transitive)'}: ${p.vulns.map((v) => `${v.id} ${v.severity}${v.fixed ? `, fixed in ${v.fixed}` : ''}`).join('; ')}`),
   ]);
 }
@@ -229,11 +276,12 @@ export function lastAudit(ws: Pick<Workspace, 'root'>): Audit | null {
 }
 
 /**
- * Every service's libraries against OSV: npm's as its lockfile resolved them (its dependencies' own too), Maven's as
- * its pom.xml says them. A library whose version is not written (a range with no lockfile, a property or a BOM that
- * fixes it) is said, not guessed.
+ * Every service's libraries against OSV: npm's as its lockfile resolved them (its dependencies' own too), Maven's and
+ * Gradle's as their build says them, or as the tree their own tool resolved: `resolve` (every service, or these) has it
+ * resolve that tree first, into Laru's state. A library whose version is not written (a range with no lockfile, a
+ * property or a BOM that fixes it) is said, not guessed.
  */
-export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: string; get?: Download; now?: number } = {}): Promise<Audit> {
+export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: string; get?: Download; now?: number; resolve?: true | string[] } = {}): Promise<Audit> {
   const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean }> = [];
   const services: Record<string, ServiceAudit> = {};
   for (const s of g.ofType('service')) {
@@ -243,10 +291,15 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
     for (const eco of [...new Set(deps.map((d) => OSV_ECOSYSTEM[d.kind!]))]) {
       const mine = deps.filter((d) => OSV_ECOSYSTEM[d.kind!] === eco), direct = new Set(mine.map((d) => normName(eco, d.name)));
-      // ponytail: Maven's are its pom's direct dependencies; their own need the dependency tree resolved
-      const lock = checkout ? lockedOf(eco, join(checkout, String(s.attrs?.dir ?? '')), checkout) : null;
-      if (lock?.length) { for (const p of lock) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) }); continue; }
-      for (const d of mine) {
+      const dir = String(s.attrs?.dir ?? ''), tree = checkout && eco === 'Maven' ? treeFile(ws, s.repo!, dir) : undefined;
+      if (tree && (opts.resolve === true || opts.resolve?.includes(s.id))) { const failed = await resolveTree(s.repo!, checkout!, join(checkout!, dir), tree); if (failed) a.treeFailed = failed; }
+      const lock = checkout ? lockedOf(eco, join(checkout, dir), checkout, tree) : null;
+      if (tree && lock?.length) a.tree = new Date(statSync(tree).mtimeMs).toISOString();
+      for (const p of lock ?? []) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) });
+      // a lockfile holds them all; a JVM tree (Gradle's runtime classpath) may lack what only its tests use, read as its build writes it
+      if (lock?.length && eco !== 'Maven') continue;
+      const held = new Set(lock?.map((p) => normName(eco, p.name)));
+      for (const d of mine.filter((x) => !held.has(normName(eco, x.name)))) {
         const v = exact(eco, String(d.attrs?.version ?? '').trim());
         if (v) wanted.push({ service: s.id, eco, name: normName(eco, d.name), version: v, direct: true });
         else a.unresolved.push(d.id);

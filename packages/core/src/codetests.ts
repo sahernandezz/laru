@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join, relative, sep } from 'node:path';
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { loadExtraction } from './extract.ts';
 import type { LiveTest } from './knowledge/live.ts';
 import { stateDir, type Workspace } from './workspace.ts';
@@ -250,7 +250,7 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
 export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo' | 'act' | 'gitlab-ci-local' | MutationTool;
   /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`) */
   parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string;
-  /** what it prints, kept as it is in this file: the report of a mutation tool that writes none (`mutant`, `go-mutesting`) */
+  /** what it prints, kept as it is in this file: the report of a mutation tool that writes none (`mutant`, `go-mutesting`), Gradle's dependency tree */
   print?: string;
   /** a mutation run of what changed in a project since `base`: its tool, the files it mutates (from the checkout) and where its report lands (a file, or the build's folder its tool writes in), when it started */
   mutation?: { repo: string; tool: MutationTool; base: string; files: string[]; report: string; since: number } }
@@ -372,6 +372,40 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
     if (deps.jest) return { ...base, tool: 'jest', steps: [...install, { cmd: 'npx', args: ['jest', '--ci', '--json', `--outputFile=${report}.json`, ...rels] }], reports };
     throw new Error(`${base.name} uses neither Vitest nor Jest: Laru cannot run its tests yet`);
   });
+}
+
+/** The reactor a Maven module is built in: up from it while the pom above lists it among its modules. */
+function reactorOf(project: string, checkout: string): string {
+  let root = project;
+  for (let d = dirname(project); (d === checkout || d.startsWith(checkout + sep)) && existsSync(join(d, 'pom.xml')); d = dirname(d)) {
+    const pom = readFileSync(join(d, 'pom.xml'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    if (![...pom.matchAll(/<module>\s*([^<]+?)\s*<\/module>/g)].some((m) => resolve(d, m[1]) === root)) break;
+    root = d;
+  }
+  return root;
+}
+
+/**
+ * How to resolve a JVM build's whole dependency tree with its own tool, into `to` (Laru's state, out of the code): Maven's
+ * dependency:tree, which needs no artifact built (a sibling module of its reactor is not installed: it is resolved from
+ * the reactor root, `-pl` the module `-am`, whose tree is written last), Gradle's dependencies of the classpath it runs
+ * with (what it prints). Null when the folder is neither.
+ */
+export function treePlan(repo: string, checkout: string, project: string, to: string): TestPlan | null {
+  const base = { project, name: `${repo}:${posix(relative(checkout, project)) || '.'}`, files: [] as string[], ...javaEnv(project) };
+  if (existsSync(join(project, 'pom.xml'))) {
+    const root = reactorOf(project, checkout), wrapper = upward(project, checkout, 'mvnw');
+    const args = ['-B', '-q', ...(root === project ? [] : ['-f', join(root, 'pom.xml'), '-pl', posix(relative(root, project)), '-am']), 'dependency:tree', `-DoutputFile=${to}`];
+    return { ...base, tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] };
+  }
+  const build = ['build.gradle', 'build.gradle.kts'].map((f) => join(project, f)).find((f) => existsSync(f));
+  if (!build) return null;
+  // Android's runs per variant and Kotlin Multiplatform's per target: no `runtimeClasspath` of the java plugin
+  // ponytail: release and the `jvm` target; a flavored variant (freeRelease) or another target's name fails, and says so
+  const text = readFileSync(build, 'utf8');
+  const conf = /com\.android\.(?:application|library)|android[-.](?:application|library)\b/.test(text) ? 'releaseRuntimeClasspath' : /multiplatform/i.test(text) ? 'jvmRuntimeClasspath' : 'runtimeClasspath';
+  const wrapper = upward(project, checkout, 'gradlew'), args = ['-q', 'dependencies', '--configuration', conf];
+  return { ...base, tool: 'gradle', print: to, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] };
 }
 
 /** Where Laru keeps the coverage report of a build whose tests it ran with coverage, when its tool does not leave it in the build's own folder: beside its test reports, out of its code. */

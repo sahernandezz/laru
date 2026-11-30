@@ -87,6 +87,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
   laru images audit [env] [--service svc:x]   the known vulnerabilities of the images Laru built for the envs (every env without one), by Trivy in a container of Laru's: its public database comes in, nothing of the image goes out; exits 1 when one has a critical one or could not be scanned
   laru sbom <svc:x|repo:x> [--out file]   the SBOM of a service or a project in CycloneDX 1.5 JSON: its libraries at the version their lockfile resolved, in every language, and its base image
+  laru deps audit --resolve            first has each Maven and Gradle service's own tool resolve its whole tree (into Laru's state), so what its libraries bring is checked too
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed since the reference, with each ecosystem's own tool (Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, mutant): the score and each mutant your tests let live; exits 1 under the minimum (policies.mutacion)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
@@ -225,8 +226,8 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         return c.failed.length ? 1 : 0;
       }
       case 'deps': {
-        if (args[0] !== 'audit') { io.err('usage: laru deps audit   the known vulnerabilities of every service\'s libraries'); return 2; }
-        const w = ws(), a = await auditWorkspace(w, loadGraph(w));
+        if (args[0] !== 'audit') { io.err('usage: laru deps audit [--resolve]   the known vulnerabilities of every service\'s libraries'); return 2; }
+        const w = ws(), a = await auditWorkspace(w, loadGraph(w), o.resolve ? { resolve: true } : {});
         io.log(`OSV, as of ${Object.entries(a.db).map(([e, d]) => `${e} ${d.slice(0, 10)}`).join(', ') || 'nothing to check'}`);
         for (const l of auditLines(a)) io.log(l);
         return Object.values(a.services).some((x) => x.packages.length) ? 1 : 0;

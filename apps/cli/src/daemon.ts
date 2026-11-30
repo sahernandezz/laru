@@ -626,13 +626,15 @@ let testRunIds = 0;
     // the known vulnerabilities of every service's libraries: the last audit, and a new one (OSV's database, matched here)
     // in the background: the first time it downloads OSV's databases (npm's is a couple of hundred MB); the page asks how it goes
     'GET /api/vulnerabilities': async () => { const w = ws(); return { last: lastAudit(w), running: audits.get(w.root)?.running ?? false, error: audits.get(w.root)?.error }; },
-    'POST /api/vulnerabilities': async () => {
+    // `resolve`: true, or the services whose Maven or Gradle resolves its whole tree first (their own tool, on this machine)
+    'POST /api/vulnerabilities': async (_req, _url, b: { resolve?: unknown }) => {
       const w = ws(), g = graph(w);
       if (!g) throw new WorkspaceError('there is no map yet: read the code first', 'map');
+      const resolve = b.resolve === true ? true : Array.isArray(b.resolve) ? b.resolve.filter((x): x is string => typeof x === 'string') : undefined;
       if (!audits.get(w.root)?.running) {
         const job: { running: boolean; error?: string } = { running: true };
         audits.set(w.root, job);
-        auditWorkspace(w, g).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
+        auditWorkspace(w, g, resolve ? { resolve } : {}).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
       }
       return { running: true };
     },

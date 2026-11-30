@@ -49,6 +49,29 @@ function pyAuth(text: string): Auth | undefined {
   return authOfNames([...decorators, ...[...text.matchAll(/\b(?:Depends|Security)\(/g)].map((m) => enclosed(text, m.index + m[0].length - 1).inner)]);
 }
 
+/** Where a span that starts at `from` ends: at the bracket that closes one opened before it, or at `stop` outside any; strings (and `//`, `/* *\/` comments) skipped. */
+function spanEnd(src: string, from: number, quotes: string, stop?: string, comments = true): number {
+  let depth = 0;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (quotes.includes(c)) { for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++; }
+    else if (comments && c === '/' && (src[i + 1] === '/' || src[i + 1] === '*')) i = src[i + 1] === '/' ? (src.indexOf('\n', i) + 1 || src.length) - 1 : (src.indexOf('*/', i + 2) + 1 || src.length);
+    else if (c === stop && !depth) return i;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c) && --depth < 0) return i;
+  }
+  return src.length;
+}
+/** A part of a file whose routes are served under a prefix (a Chi `Route`, a Laravel group, a router Axum nests), and where that is said. */
+interface Span { from: number; to: number; prefix: string; at: number }
+/** The prefixes a place of a file is served under: its innermost span's, after the ones of where that span is said. */
+function prefixesAt(spans: Span[], i: number, depth = 0): string[] {
+  const inside = spans.filter((s) => s.from <= i && i < s.to);
+  if (!inside.length || depth > 8) return [''];
+  const inner = Math.max(...inside.map((s) => s.from));
+  return inside.filter((s) => s.from === inner).flatMap((s) => prefixesAt(spans, s.at, depth + 1).map((p) => join(p, s.prefix)));
+}
+
 export function detectPython(path: string, src: string): Finding[] {
   if (TEST.test(path)) return [];
   const o = start(src);
@@ -56,12 +79,13 @@ export function detectPython(path: string, src: string): Finding[] {
   const routers = [...src.matchAll(/^(\w+)\s*=\s*(?:Blueprint|APIRouter)\(([^)]*)\)/gm)];
   const prefix = new Map(routers.map((m) => [m[1], /(?:url_prefix|prefix)\s*=\s*["']([^"']*)["']/.exec(m[2])?.[1] ?? '']));
   const shared = new Map(routers.map((m) => [m[1], pyAuth(m[2])]));
+  const apiRouters = new Set([...src.matchAll(/^(\w+)\s*=\s*APIRouter\(/gm)].map((m) => m[1]));
   for (const m of src.matchAll(/^[ \t]*@(\w+)\.(route|api_route|get|post|put|patch|delete)\(\s*["']([^"']*)["']([^)]*)\)[^\n]*\n(?:[ \t]*@[^\n]*\n)*[ \t]*(?:async\s+)?def\s+(\w+)/gm)) {
     const [, obj, verb, p, rest, fn] = m;
     const listed = [.../methods\s*=\s*\[([^\]]*)\]/.exec(rest)?.[1].matchAll(/["'](\w+)["']/g) ?? []].map((x) => x[1].toUpperCase());
     const open = src.indexOf('(', m.index + m[0].length);
     const auth = pyAuth(`${above(src, m.index)}\n${m[0]}${open >= 0 ? enclosed(src, open).inner : ''}`) ?? shared.get(obj);
-    for (const method of verb === 'route' || verb === 'api_route' ? (listed.length ? listed : ['GET']) : [verb.toUpperCase()]) o.out.push({ kind: 'endpoint', method, path: params(join(prefix.get(obj), p)), line: o.at(m.index), symbol: fn, source: 'code', ...(auth ? { auth } : {}) });
+    for (const method of verb === 'route' || verb === 'api_route' ? (listed.length ? listed : ['GET']) : [verb.toUpperCase()]) o.out.push({ kind: 'endpoint', method, path: params(join(prefix.get(obj), p)), line: o.at(m.index), symbol: fn, source: 'code', ...(auth ? { auth } : {}), ...(apiRouters.has(obj) ? { router: obj } : {}) });
   }
   // Django's views, which urls.py routes from another file: what each function or class asks, by its name
   for (const m of src.matchAll(/^(?:async\s+)?def\s+(\w+)/gm)) {
@@ -73,6 +97,20 @@ export function detectPython(path: string, src: string): Finding[] {
     const auth = perms ? drfAuth(perms) : /\bPermissionRequiredMixin\b/.test(c.bases) && needs ? { need: 'roles' as const, roles: strings(needs), via: 'PermissionRequiredMixin' }
       : /\bLoginRequiredMixin\b/.test(c.bases) ? { need: 'required' as const, via: 'LoginRequiredMixin' } : pyAuth(above(src, c.index));
     if (auth) o.out.push({ kind: 'guard', symbol: c.name, auth, line: o.at(c.index) });
+  }
+  // FastAPI's include_router: the router it mounts, by its variable and the file its import names, under the prefix it gives
+  // (and the one of the router it is mounted on); the core adds it to that file's routes
+  const dir = path.split('/').slice(0, -1);
+  const mod = (ref: string) => { const dots = /^\.*/.exec(ref)![0].length, rest = ref.slice(dots).split('.').filter(Boolean); return (dots ? [...dir.slice(0, dir.length - dots + 1), ...rest] : rest).join('/'); };
+  const bound = new Map<string, string>(); // a name imported here → the file it is (`a/b`), or the file it is a name of (`a/b#x`)
+  for (const m of src.matchAll(/^from\s+(\.*[\w.]*)\s+import\s+\(?([^)\n]+)/gm)) for (const part of m[2].split(',')) { const [name, alias] = part.trim().split(/\s+as\s+/); if (/^\w+$/.test(name)) bound.set(alias ?? name, `${mod(m[1])}#${name}`); }
+  for (const m of src.matchAll(/^import\s+([\w.]+)(?:\s+as\s+(\w+))?/gm)) bound.set(m[2] ?? m[1].split('.')[0], m[2] ? mod(m[1]) : m[1].split('.')[0]);
+  for (const m of src.matchAll(/\b(\w+)\.include_router\(\s*(?:router\s*=\s*)?([\w.]+)/g)) {
+    const parts = m[2].split('.'), last = parts.pop()!, b = bound.get(parts[0] ?? last);
+    // `refunds.router`: a name of the file its first part is; `orders_router` alone: the name it was imported as, or one of this file
+    const [module, router]: [string | undefined, string] = parts.length ? [[b?.replace('#', '/') ?? parts[0], ...parts.slice(1)].join('/').replace(/^\/+/, ''), last] : b?.includes('#') ? (b.split('#') as [string, string]) : [undefined, last];
+    const args = src.slice(m.index + m[0].length, spanEnd(src, m.index + m[0].length, `"'`, undefined, false));
+    o.out.push({ kind: 'mount', prefix: join(prefix.get(m[1]), /\bprefix\s*=\s*["']([^"']*)["']/.exec(args)?.[1]), router, ...(module !== undefined ? { module } : {}), on: m[1], line: o.at(m.index) });
   }
   // Django's urls.py: each path to a view (an include is another urls.py)
   if (/(^|\/)urls\.py$/.test(path)) for (const m of src.matchAll(/\b(?:re_)?path\(\s*r?["']([^"']*)["']\s*,\s*([\w.]+)/g)) {
@@ -95,6 +133,9 @@ export function detectPython(path: string, src: string): Finding[] {
 export function detectGo(path: string, src: string): Finding[] {
   if (/_test\.go$/.test(path)) return [];
   const o = start(src);
+  // a main that serves with net/http alone is a service too: the core makes its module (its go.mod's folder) the root
+  const serves = /^package\s+main\b/m.test(src) && !/(^|\/)(_?examples?|testdata)\//.test(path) ? /\.ListenAndServe(?:TLS)?\(/.exec(src) : null;
+  if (serves) o.out.push({ kind: 'service-root', tech: 'go', line: o.at(serves.index) });
   // a group's prefix, after the one it was made from (`v1 := api.Group("/v1")`), and the middlewares that ask for a caller: a
   // group's own and its parent's (`e.Group("/admin", middleware.JWT(key))`), and what `.Use` adds to what a router serves after it
   // a `.Use` in a closure (Chi's `r.Group(func(r chi.Router) {…})`, `r.Route("/x", …)`) rules only the routes inside it
@@ -107,6 +148,8 @@ export function detectGo(path: string, src: string): Finding[] {
     const block = opener(src, m.index, '{');
     if (auth) guards.push({ recv: m[1] ?? m[4], at: m.index, end: block < 0 ? src.length : enclosed(src, block).end, auth });
   }
+  // Chi's r.Route("/x", func(r chi.Router) { … }): what its function routes is under /x, and under the Route it is in
+  const spans = [...src.matchAll(/\.Route\(\s*"([^"]*)"\s*,\s*func\s*\([^)]*\)\s*\{/g)].map((m) => ({ from: m.index + m[0].length, to: spanEnd(src, m.index + m[0].length, '"`'), prefix: m[1], at: m.index }));
   // Echo takes the handler first and its middlewares after it; Gin, Chi and net/http, the handler last
   const echo = /labstack\/echo/.test(src);
   for (const m of src.matchAll(/\b(\w+)(?:\.With\(((?:[^()]|\([^()]*\))*)\))?\.(GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"([^"]*)"\s*,/g)) {
@@ -119,7 +162,7 @@ export function detectGo(path: string, src: string): Finding[] {
     const handler = (echo ? args[0] : args.at(-1)) ?? '', symbol = /([\w.]+)\s*\)*$/.exec(handler)?.[1].split('.').pop();
     // a middleware wraps the handler in net/http: `requireAuth(http.HandlerFunc(getRefund))`; Chi's `r.With(auth).Get(…)`
     const auth = authOfNames([...(echo ? args.slice(1) : args.slice(0, -1)), ...(withs ? topLevel(withs) : []), /^([\w.]+)\(/.exec(handler)?.[1] ?? '']) ?? guardOf(obj, m.index);
-    o.out.push({ kind: 'endpoint', method, path: params(join(prefix.get(obj), own ? own[2] : raw)), line: o.at(m.index), ...(symbol ? { symbol } : {}), source: 'code', ...(auth ? { auth } : {}) });
+    for (const under of prefixesAt(spans, m.index)) o.out.push({ kind: 'endpoint', method, path: params(join(under, prefix.get(obj), own ? own[2] : raw)), line: o.at(m.index), ...(symbol ? { symbol } : {}), source: 'code', ...(auth ? { auth } : {}) });
   }
   for (const m of src.matchAll(/func\s*\(\s*(?:\w+\s+)?\*?(\w+)\s*\)\s*TableName\(\)\s*string\s*\{\s*return\s+"([^"]+)"/g)) o.out.push({ kind: 'table', name: m[2], op: 'maps', line: o.at(m.index), symbol: m[1] });
   env(o, src, /os\.(?:Getenv|LookupEnv)\(\s*"([^"]+)"/g);
@@ -298,13 +341,16 @@ export function detectPhp(path: string, src: string): Finding[] {
       if ([...rest.matchAll(/->withoutMiddleware\(([^)]*)\)/g)].some((x) => laravelAuth(strings(x[1])))) return { need: 'none' as const, via: 'withoutMiddleware' };
       return groups.findLast((g) => g.from < at && at < g.to)?.auth;
     };
+    // a group's prefix: Route::prefix('x')->…->group(function () { … }) and Route::group(['prefix' => 'x'], function () { … })
+    const spans = [...src.matchAll(/Route::(?:\w+\((?:[^()]|\([^()]*\))*\)->)*?prefix\(\s*['"]([^'"]*)['"]\s*\)(?:->\w+\((?:[^()]|\([^()]*\))*\))*?->group\(\s*function\s*\([^)]*\)\s*(?:use\s*\([^)]*\)\s*)?\{|Route::group\(\s*\[(?:[^[\]]|\[[^\]]*\])*?['"]prefix['"]\s*=>\s*['"]([^'"]*)['"](?:[^[\]]|\[[^\]]*\])*\]\s*,\s*function\s*\([^)]*\)\s*(?:use\s*\([^)]*\)\s*)?\{/g)]
+      .map((m) => ({ from: m.index + m[0].length, to: spanEnd(src, m.index + m[0].length, `'"`), prefix: m[1] ?? m[2], at: m.index }));
     for (const m of src.matchAll(/Route::(get|post|put|patch|delete|any)\(\s*['"]([^'"]*)['"](?:\s*,\s*\[\s*([\w\\]+)::class\s*,\s*['"](\w+)['"]\s*\])?/g)) {
       const auth = authAt(m.index, m.index + m[0].indexOf('('));
-      o.out.push({ kind: 'endpoint', method: m[1] === 'any' ? 'ANY' : m[1].toUpperCase(), path: join(base, m[2]), line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${m[4]}` } : {}), source: 'code', ...(auth ? { auth } : {}) });
+      for (const under of prefixesAt(spans, m.index)) o.out.push({ kind: 'endpoint', method: m[1] === 'any' ? 'ANY' : m[1].toUpperCase(), path: join(base, under, m[2]), line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${m[4]}` } : {}), source: 'code', ...(auth ? { auth } : {}) });
     }
     for (const m of src.matchAll(/Route::(api)?[Rr]esource\(\s*['"]([^'"]+)['"](?:\s*,\s*([\w\\]+)::class)?/g)) {
       const auth = authAt(m.index, m.index + m[0].indexOf('('));
-      for (const [method, p, action] of laravelResources(m[2], !!m[1], base)) o.out.push({ kind: 'endpoint', method, path: p, line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${action}` } : {}), source: 'code', ...(auth ? { auth } : {}) });
+      for (const under of prefixesAt(spans, m.index)) for (const [method, p, action] of laravelResources(m[2], !!m[1], join(base, under))) o.out.push({ kind: 'endpoint', method, path: p, line: o.at(m.index), ...(m[3] ? { symbol: `${m[3].split('\\').pop()}@${action}` } : {}), source: 'code', ...(auth ? { auth } : {}) });
     }
   }
   // Symfony: the class's #[Route] prefixes its methods', and its #[IsGranted] rules those that say nothing of their own
@@ -360,11 +406,19 @@ export function detectRust(path: string, src: string): Finding[] {
     const auth = authOfNames(strings(/\bwrap\s*=\s*("[^"]*")/.exec(m[3])?.[1] ?? '')) ?? rustAuth(enclosed(src, src.indexOf('(', m.index + m[0].length)).inner);
     o.out.push({ kind: 'endpoint', method: m[1].toUpperCase(), path: params(m[2]), line: o.at(m.index), symbol: m[4], source: 'code', ...(auth ? { auth } : {}) });
   }
+  // Axum's .nest("/x", router): the routes of a router built in this file (right there, by a fn or in a let) are under /x
+  const spans: Span[] = [], after = (x: RegExpExecArray | null) => (x ? x.index + x[0].length : -1);
+  for (const m of src.matchAll(/\.nest\(\s*"([^"]*)"\s*,\s*/g)) {
+    const arg = m.index + m[0].length, rest = src.slice(arg), fn = /^(?:[\w:]+::)?(\w+)\s*\(/.exec(rest)?.[1], name = /^(\w+)\s*[),]/.exec(rest)?.[1];
+    // where that router is built: right there (`Router::new()`, also `axum::Router::…`, up to the nest's `)`), in its fn's body, or after its let's `=` (up to its `;`)
+    const from = /^(?:[\w:]+::)?Router::/.test(rest) ? arg : fn ? after(new RegExp(`\\bfn\\s+${fn}\\b[^{;]*\\{`).exec(src)) : name ? after(new RegExp(`\\blet\\s+(?:mut\\s+)?${name}\\b[^=;]*=`).exec(src)) : -1;
+    if (from >= 0) spans.push({ from, to: spanEnd(src, from, '"', !fn && name ? ';' : undefined), prefix: m[1], at: m.index });
+  }
   // Axum: .route("/x", get(h).post(h2)); Actix: .route("/x", web::get().to(h))
   for (const m of src.matchAll(/\.route\(\s*"([^"]*)"\s*,\s*((?:(?:axum::routing::)?(?:get|post|put|patch|delete|any)\([\w:]*\)\s*\.?\s*)+)\)/g)) {
-    for (const h of m[2].matchAll(/(get|post|put|patch|delete|any)\(([\w:]*)\)/g)) {
+    for (const under of prefixesAt(spans, m.index)) for (const h of m[2].matchAll(/(get|post|put|patch|delete|any)\(([\w:]*)\)/g)) {
       const symbol = h[2] ? h[2].split('::').pop() : undefined, auth = layered(m.index) ?? fnAuth(symbol);
-      o.out.push({ kind: 'endpoint', method: h[1] === 'any' ? 'ANY' : h[1].toUpperCase(), path: params(m[1]), line: o.at(m.index), ...(symbol ? { symbol } : {}), source: 'code', ...(auth ? { auth } : {}) });
+      o.out.push({ kind: 'endpoint', method: h[1] === 'any' ? 'ANY' : h[1].toUpperCase(), path: params(under ? join(under, m[1]) : m[1]), line: o.at(m.index), ...(symbol ? { symbol } : {}), source: 'code', ...(auth ? { auth } : {}) });
     }
   }
   for (const m of src.matchAll(/(?:\.route|web::resource)\(\s*"([^"]*)"\s*(?:,|\)\s*\.route\()\s*web::(get|post|put|patch|delete)\(\)\.to\(([\w:]+)\)/g)) {
