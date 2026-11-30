@@ -11,8 +11,9 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import { endpointMatcher } from '@laru/trace/assemble';
 import { chain as chainOf, type Cause } from '@laru/trace/chain';
 import { hopWhat } from '@laru/trace/summarize';
-import { api, apiUrl, useApi, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Span, type Step, type Trace } from '../api.ts';
+import { api, apiUrl, useApi, type Gap, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Span, type Step, type Trace } from '../api.ts';
 import { ExchangeContract } from '../components/Contract.tsx';
+import { Gaps, Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
 import { ActionButton, PathChip, Code, CodeBlock, copy, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
@@ -30,7 +31,7 @@ import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import type { WebBudget } from '../api.ts';
-import type { VisualDiff } from '@laru/core';
+import type { VisualDiff, VisualStep } from '@laru/core';
 
 const fileUrl = (id: string, path: string) => apiUrl(`/api/run-file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
 /** A device's kind from its name: a phone, the test itself, another machine, else a browser. */
@@ -1249,60 +1250,104 @@ function StepsTab({ run, slug, steps, total, cur, flow, go, to, budget }: { run:
   const missing = Array.from({ length: Math.max(0, total - steps.length) }, (_, i) => steps.length + i + 1);
   if (!steps.length && !missing.length) return <p className="empty">{run.kind === 'session' ? tr('Una sesión no marca pasos: lo que hiciste está en «Recorrido» y «Red».') : <>{tr('Esta prueba no marcó pasos con')}{' '}<code>step()</code>.</>}</p>;
   return (
-    <ol className="steps">
-      {steps.map((s) => (
-        <li key={s.n} className={s.n === cur ? 'cur' : undefined}>
-          <Dot state={STEP_DOT[s.status]} />
-          <button className="step-go" onClick={() => go(s)}>
-            <span>{s.n}. {s.title}<span className="sr-only">, {RUN_STATUS[s.status] ?? s.status}{tr('. Ir a')}{' '}{clock(to(s))}</span></span>
-            {(s.expected ?? flow?.steps[s.n - 1]?.expected) ? <span className="exp">{tr('Se espera:')}{' '}{String(s.expected ?? flow?.steps[s.n - 1]?.expected)}</span> : null}
-          </button>
-          <span className="faint num">{secs(Math.max(0, s.t1 - s.t0))}</span>
-          {s.error && <span className="why">{s.error}</span>}
-          {s.screenshot && s.status === 'failed' && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
-          {(s.a11y || s.vitals) && <StepQuality s={s} budget={budget} />}
-        </li>
-      ))}
-      {missing.map((n) => (
-        <li key={n} className="unreached">
-          <Dot state="idle" />
-          <span>{n}. {flow?.steps[n - 1]?.step ?? tr('Paso sin título')}<span className="exp">{tr('No llegó a correr: la prueba se detuvo antes.')}</span></span>
-          <span className="faint">—</span>
-        </li>
-      ))}
-    </ol>
+    <>
+      {run.kind !== 'session' && steps.length > 0 && <WebSummary steps={steps} budget={budget} going={run.status === 'running' && !run.results[slug]} />}
+      <ol className="steps">
+        {steps.map((s) => (
+          <li key={s.n} className={s.n === cur ? 'cur' : undefined}>
+            <Dot state={STEP_DOT[s.status]} />
+            <button className="step-go" onClick={() => go(s)}>
+              <span>{s.n}. {s.title}<span className="sr-only">, {RUN_STATUS[s.status] ?? s.status}{tr('. Ir a')}{' '}{clock(to(s))}</span></span>
+              {(s.expected ?? flow?.steps[s.n - 1]?.expected) ? <span className="exp">{tr('Se espera:')}{' '}{String(s.expected ?? flow?.steps[s.n - 1]?.expected)}</span> : null}
+            </button>
+            <span className="faint num">{secs(Math.max(0, s.t1 - s.t0))}</span>
+            {s.error && <span className="why">{s.error}</span>}
+            {s.screenshot && s.status === 'failed' && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
+            {(s.a11y || s.vitals) && <StepQuality s={s} budget={budget} />}
+          </li>
+        ))}
+        {missing.map((n) => (
+          <li key={n} className="unreached">
+            <Dot state="idle" />
+            <span>{n}. {flow?.steps[n - 1]?.step ?? tr('Paso sin título')}<span className="exp">{tr('No llegó a correr: la prueba se detuvo antes.')}</span></span>
+            <span className="faint">—</span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
 const IMPACTS = ['minor', 'moderate', 'serious', 'critical'];
 const IMPACT: Record<string, string> = { minor: tr('menor'), moderate: tr('moderado'), serious: tr('grave'), critical: tr('crítico') };
 const VITALS = ['lcp', 'cls', 'inp'] as const;
-const vital = (k: (typeof VITALS)[number], v: number) => (k === 'cls' ? v.toLocaleString(LOCALE, { maximumFractionDigits: 3 }) : secs(v));
+type VitalKey = (typeof VITALS)[number];
+const vital = (k: VitalKey, v: number) => (k === 'cls' ? v.toLocaleString(LOCALE, { maximumFractionDigits: 3 }) : secs(v));
+/** Past the workspace's budget: a violation of an impact above the one it allows, a vital over its mark. */
+const overA11y = (impact: string, b?: WebBudget) => b !== undefined && IMPACTS.indexOf(impact) > (b.a11y === 'none' ? -1 : IMPACTS.indexOf(b.a11y));
+const overVital = (k: VitalKey, v: number | undefined, b?: WebBudget) => b !== undefined && v !== undefined && v > b[k];
+const accessibility = (rules: number, worse: number) => tr('Accesibilidad: {plural}', { plural: plural(rules, tr('regla incumplida'), tr('reglas incumplidas')) }) + (worse ? tr(', {worse} por encima del presupuesto', { worse }) : '');
+/** How a step's page did: past the budget, with rules broken that it allows, clean, or not measured. */
+function stepTone(s: Step, b?: WebBudget): Tone {
+  const v = s.vitals ?? {}, rules = s.a11y ?? [];
+  if (!s.a11y && VITALS.every((k) => v[k] === undefined)) return 'idle';
+  if (VITALS.some((k) => overVital(k, v[k], b)) || rules.some((x) => overA11y(x.impact, b))) return 'err';
+  return rules.length ? 'warn' : 'ok';
+}
+const unmeasuredWeb = (g: Gap) => g.key === 'gate' && ['no-axe', 'no-vital'].includes(String(g.params.unmeasured));
 
 /**
- * What a step's page measured: its Web Vitals, and axe-core's violations when the step loaded or changed the page. What
- * goes past the workspace's budget (laru.yaml) says the mark it passed, in words as well as colour.
+ * How the pages of a play's steps did against the workspace's budget, as the tests' summary says its cases: a ring of
+ * its steps (within it, with rules broken that it allows, past it, not measured) that turns while the play goes, the
+ * worst of each Web Vital against its mark, and the rules axe-core found. With nothing measured, why, and how to measure it.
+ */
+function WebSummary({ steps, budget, going }: { steps: Step[]; budget?: WebBudget; going: boolean }) {
+  const tones = steps.map((s) => stepTone(s, budget)), n = (t: Tone) => tones.filter((x) => x === t).length;
+  const measured = steps.length - n('idle'), over = n('err');
+  const parts: Part[] = [
+    { tone: 'ok', n: n('ok'), label: tr('dentro del presupuesto') }, { tone: 'warn', n: n('warn'), label: tr('con avisos de accesibilidad') },
+    { tone: 'err', n: over, label: tr('por encima del presupuesto') }, { tone: 'idle', n: n('idle'), label: tr('sin medir') },
+  ];
+  // each rule once, at its worst impact
+  const rules = new Map<string, string>();
+  for (const x of steps.flatMap((s) => s.a11y ?? [])) if (IMPACTS.indexOf(x.impact) > IMPACTS.indexOf(rules.get(x.id) ?? '')) rules.set(x.id, x.impact);
+  const worst = (k: VitalKey) => Math.max(-1, ...steps.map((s) => s.vitals?.[k] ?? -1));
+  const shown = budget ? VITALS.filter((k) => worst(k) >= 0) : [];
+  const gaps = useApi<Gap[]>(measured || going ? null : '/api/gaps').data?.some(unmeasuredWeb);
+  const headline = !measured ? (going ? tr('Midiendo la página de cada paso…') : tr('Ningún paso midió su página'))
+    : over ? tr('Por encima del presupuesto en {n} de {all} pasos', { n: over, all: steps.length }) : tr('Dentro del presupuesto en {n} de {all} pasos', { n: measured, all: steps.length });
+  const sub = !measured ? (going ? undefined : tr('Sus pasos no dejaron medidas de su página: el run es de antes de que Laru las tomara, o la página no respondió a tiempo. Al volver a ejecutarlo se miden.'))
+    : steps.some((s) => s.a11y) ? (rules.size ? accessibility(rules.size, [...rules.values()].filter((i) => overA11y(i, budget)).length) : tr('Accesibilidad: sin incumplimientos')) : undefined;
+  return (
+    <div style={{ borderBottom: '1px solid var(--line-1)' }}>
+      <SummaryHead parts={parts} total={steps.length} headline={headline} sub={sub} running={going} />
+      {shown.length > 0 && <p className="lv-chips" style={{ margin: 0, padding: '0 16px 12px', columnGap: 18 }}><span className="faint">{tr('Lo peor de sus páginas:')}</span>
+        {shown.map((k) => <Meter key={k} label={k.toUpperCase()} value={worst(k)} target={budget![k]} better="lower" format={(x) => vital(k, x)} />)}</p>}
+      {gaps && <div style={{ padding: '0 16px 12px' }}><Gaps of={unmeasuredWeb} /></div>}
+    </div>
+  );
+}
+
+/**
+ * What a step's page measured: its Web Vitals against the workspace's budget (laru.yaml), each a meter with its mark,
+ * and axe-core's violations when the step loaded or changed the page, its count in the colour of how it stands.
  */
 function StepQuality({ s, budget }: { s: Step; budget?: WebBudget }) {
   const v = s.vitals ?? {};
-  const over = (k: (typeof VITALS)[number]) => budget !== undefined && v[k] !== undefined && v[k] > budget[k];
-  const bad = (impact: string) => budget !== undefined && IMPACTS.indexOf(impact) > (budget.a11y === 'none' ? -1 : IMPACTS.indexOf(budget.a11y));
-  const worse = (s.a11y ?? []).filter((x) => bad(x.impact)).length;
+  const worse = (s.a11y ?? []).filter((x) => overA11y(x.impact, budget)).length;
   return (
-    <div className="step-q">
-      {VITALS.filter((k) => v[k] !== undefined).map((k) => (
-        <span key={k} className={`chip${over(k) ? ' err' : ''}`} title={over(k) ? tr('Por encima del presupuesto del workspace: {budget}', { budget: vital(k, budget![k]) }) : undefined}>
-          {k.toUpperCase()} {vital(k, v[k]!)}{over(k) ? ` > ${vital(k, budget![k])}` : ''}
-        </span>
-      ))}
+    <div className="step-q" style={{ columnGap: 14 }}>
+      {VITALS.filter((k) => v[k] !== undefined).map((k) => budget
+        ? <span key={k} title={overVital(k, v[k], budget) ? tr('Por encima del presupuesto del workspace: {budget}', { budget: vital(k, budget[k]) }) : undefined}><Meter label={k.toUpperCase()} value={v[k]!} target={budget[k]} better="lower" format={(x) => vital(k, x)} /></span>
+        : <span key={k} className="chip">{k.toUpperCase()} {vital(k, v[k]!)}</span>)}
       {s.a11y && !s.a11y.length && <span className="chip ok">{tr('Accesibilidad: sin incumplimientos')}</span>}
       {s.a11y && s.a11y.length > 0 && (
         <details className="q-a11y">
-          <summary>{tr('Accesibilidad: {plural}', { plural: plural(s.a11y.length, tr('regla incumplida'), tr('reglas incumplidas')) })}{worse ? tr(', {worse} por encima del presupuesto', { worse }) : ''}</summary>
+          <summary><span className={`chip ${worse ? 'err' : 'warn'}`}>{accessibility(s.a11y.length, worse)}</span></summary>
           <ul>
             {s.a11y.map((x) => (
               <li key={x.id}>
-                <span className={`chip${bad(x.impact) ? ' err' : ''}`}>{IMPACT[x.impact] ?? x.impact}</span>{' '}
+                <span className={`chip${overA11y(x.impact, budget) ? ' err' : ''}`}>{IMPACT[x.impact] ?? x.impact}</span>{' '}
                 {x.url ? <a className="rowlink mono" href={x.url} target="_blank" rel="noreferrer">{x.id}<span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a> : <code>{x.id}</code>}{' '}
                 <span>{x.help}</span>{' '}
                 <span className="faint">{plural(x.nodes, tr('elemento'), tr('elementos'))}{x.targets.length ? ': ' : ''}</span>{x.targets.map((t, i) => <Fragment key={i}>{i ? ', ' : ''}<code>{t}</code></Fragment>)}
@@ -1485,11 +1530,19 @@ function BehaviorTab({ run, flow, complete }: { run: string; flow: string; compl
 }
 
 interface VisualData { approvedRun: string | null; shots: number; diff: VisualDiff | null }
+/** A step against its approved screen: within the policy, past it, not compared (it failed, left no capture), or with no approved one. */
+type Look = 'same' | 'off' | 'skip' | 'none';
+const lookOf = (v?: VisualStep): Look => (!v ? 'none' : v.drift ? 'off' : v.skip ? 'skip' : 'same');
+const SKIPPED: Record<NonNullable<VisualStep['skip']>, string> = { failed: tr('no se compara: falló'), 'no-shot': tr('no se compara: no dejó captura'), unreadable: tr('no se compara: su captura no se pudo leer') };
+const pctOf = (n: number) => `${n.toLocaleString(LOCALE, { maximumFractionDigits: 2 })} %`;
+const noVisual = (g: Gap) => g.key === 'gate' && g.params.unmeasured === 'no-visual';
 
 /**
  * «Regresión visual»: each step's screen at its end against the one approved with the flow's behavior (visual/ beside
- * behavior.yaml). A step over the workspace's policy shows the approved screen, this run's and the diff. Approving
- * writes behavior.yaml and makes these screenshots the ones later runs are compared with.
+ * behavior.yaml), as the tests' summary says its cases: a ring of its steps that look the same, look different (over the
+ * workspace's policy), were not compared or have no approved screen; each step its share of changed pixels against the
+ * policy. A step over it shows the approved screen, this run's and the diff. Approving writes behavior.yaml and makes
+ * these screenshots the ones later runs are compared with.
  */
 function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; steps: Step[]; complete: boolean }) {
   const d = useApi<VisualData>(`/api/visual?run=${encodeURIComponent(run)}&flow=${encodeURIComponent(flow)}`);
@@ -1501,31 +1554,46 @@ function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; 
   const shot = steps.filter((s) => s.screenshot).length, partial = !diff && shot < steps.length;
   const approve = () => api<{ run: string; shots: number }>('/api/behavior/approve', { method: 'POST', body: { flow, run } }).then(() => d.reload());
   const img = (path: string, alt: string) => <a href={fileUrl(run, `flows/${flow}/${path}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run, `flows/${flow}/${path}`)} alt={alt} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>;
+  const vOf = (s: Step) => diff?.steps.find((x) => x.n === s.n);
+  const verdict = (v: VisualStep) => <span className={`chip ${v.drift ? 'err' : 'ok'}`}>{v.drift ? tr('distinto') : tr('igual')}</span>;
+  // not compared at all: with screens approved, each step is «sin comparar»; with none, «sin referencia»
+  const looks = steps.map((s) => (diff ? lookOf(vOf(s)) : approvedRun ? 'skip' : 'none')), n = (l: Look) => looks.filter((x) => x === l).length;
+  const parts: Part[] = [
+    { tone: 'ok', n: n('same'), label: tr('iguales') }, { tone: 'err', n: n('off'), label: tr('distintos') },
+    { tone: 'idle', n: n('skip'), label: tr('sin comparar') }, { tone: 'idle', n: n('none'), label: tr('sin referencia') },
+  ];
+  const headline = diff ? (off.length ? tr('{plural} de las capturas aprobadas en el run {run}: más del {threshold} % de sus píxeles', { plural: plural(off.length, tr('paso se ve distinto'), tr('pasos se ven distintos')), run: diff.approvedRun, threshold: diff.threshold.toLocaleString(LOCALE) }) : tr('Se ve como las capturas aprobadas en el run {run}', { run: diff.approvedRun }))
+    : approvedRun ? tr('Este run no se comparó con las capturas aprobadas en el run {run}.', { run: approvedRun })
+    : partial ? tr('Este flujo no tiene capturas aprobadas.') : tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.');
   return (
-    <div className="behavior">
-      <div className="behavior-head">
-        {diff ? <span><Dot state={off.length ? 'err' : 'ok'} />{off.length ? tr('{plural} de las capturas aprobadas en el run {run}: más del {threshold} % de sus píxeles', { plural: plural(off.length, tr('paso se ve distinto'), tr('pasos se ven distintos')), run: diff.approvedRun, threshold: diff.threshold }) : tr('Se ve como las capturas aprobadas en el run {run}', { run: diff.approvedRun })}</span>
-          : approvedRun ? <span className="faint">{tr('Este run no se comparó con las capturas aprobadas en el run {run}.', { run: approvedRun })}</span>
-          : <span className="faint">{partial ? tr('Este flujo no tiene capturas aprobadas.') : tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.')}</span>}
-        <span className="grow" />
-        {approvedRun !== run && !partial && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>}
+    <>
+      <SummaryHead parts={parts} total={steps.length} headline={headline}
+        action={approvedRun !== run && !partial && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>} />
+      <div className="behavior" style={{ borderTop: '1px solid var(--line-1)' }}>
+        {partial && <p className="faint" style={{ margin: 0 }}>{shot ? tr('Solo {shot} de {n} pasos dejaron captura (un run de antes de las capturas por paso, o uno que falló): vuelve a ejecutar el flujo para tener una referencia completa.', { shot, n: steps.length })
+          : tr('Este run no dejó capturas de sus pasos: es de antes de las capturas por paso, o falló antes de la primera. Vuelve a ejecutar el flujo y las del nuevo run se podrán aprobar.')}</p>}
+        {!diff && <Gaps of={noVisual} />}
+        {steps.filter((s) => s.screenshot || vOf(s)).map((s) => {
+          const v = vOf(s);
+          return (
+            <section key={s.n} className="behavior-step">
+              <h4>{s.n}. {s.title}</h4>
+              {diff && <p className="lv-chips" style={{ margin: '0 0 6px', columnGap: 10 }}>
+                {!v ? <span className="chip">{tr('sin referencia')}</span>
+                  : v.skip ? <span className="chip">{SKIPPED[v.skip]}</span>
+                  : v.pct !== undefined && !v.size ? <span title={tr('{pct} % de los píxeles distintos', { pct: v.pct.toLocaleString(LOCALE) })}><Meter label={verdict(v)} value={v.pct} target={diff.threshold} better="lower" format={pctOf} /></span>
+                  : <>{verdict(v)}{v.size && <span className="faint">{tr('cambió el tamaño de la pantalla')}</span>}</>}
+              </p>}
+              <div className="visual-shots">
+                {v?.was && <figure>{img(v.was, tr('Paso {n}, aprobado', { n: s.n }))}<figcaption>{tr('Aprobada')}</figcaption></figure>}
+                {s.screenshot && <figure>{img(s.screenshot, tr('Paso {n} en este run', { n: s.n }))}<figcaption>{s.status === 'failed' ? tr('Al fallar') : v?.was ? tr('Este run') : tr('Al acabar el paso')}</figcaption></figure>}
+                {v?.diff && <figure>{img(v.diff, tr('Paso {n}: en rojo, los píxeles que cambiaron', { n: s.n }))}<figcaption>{tr('Diferencia, en rojo')}</figcaption></figure>}
+              </div>
+            </section>
+          );
+        })}
       </div>
-      {partial && <p className="faint">{shot ? tr('Solo {shot} de {n} pasos dejaron captura (un run de antes de las capturas por paso, o uno que falló): vuelve a ejecutar el flujo para tener una referencia completa.', { shot, n: steps.length })
-        : tr('Este run no dejó capturas de sus pasos: es de antes de las capturas por paso, o falló antes de la primera. Vuelve a ejecutar el flujo y las del nuevo run se podrán aprobar.')}</p>}
-      {steps.filter((s) => s.screenshot || diff?.steps.some((x) => x.n === s.n)).map((s) => {
-        const v = diff?.steps.find((x) => x.n === s.n);
-        return (
-          <section key={s.n} className="behavior-step">
-            <h4>{s.n}. {s.title}{v && <span className={v.drift ? 'why' : 'faint'}>{' · '}{v.skip === 'failed' ? tr('no se compara: falló') : v.skip === 'no-shot' ? tr('no se compara: no dejó captura') : v.skip === 'unreadable' ? tr('no se compara: su captura no se pudo leer') : v.size ? tr('cambió el tamaño de la pantalla') : tr('{pct} % de los píxeles distintos', { pct: v.pct?.toLocaleString(LOCALE) ?? '—' })}</span>}</h4>
-            <div className="visual-shots">
-              {v?.was && <figure>{img(v.was, tr('Paso {n}, aprobado', { n: s.n }))}<figcaption>{tr('Aprobada')}</figcaption></figure>}
-              {s.screenshot && <figure>{img(s.screenshot, tr('Paso {n} en este run', { n: s.n }))}<figcaption>{s.status === 'failed' ? tr('Al fallar') : v?.was ? tr('Este run') : tr('Al acabar el paso')}</figcaption></figure>}
-              {v?.diff && <figure>{img(v.diff, tr('Paso {n}: en rojo, los píxeles que cambiaron', { n: s.n }))}<figcaption>{tr('Diferencia, en rojo')}</figcaption></figure>}
-            </div>
-          </section>
-        );
-      })}
-    </div>
+    </>
   );
 }
 

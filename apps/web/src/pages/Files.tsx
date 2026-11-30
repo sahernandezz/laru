@@ -3,15 +3,19 @@
  * what retention removes. Every path can be shown in Finder or copied; nothing leaves the machine.
  */
 import { Eraser, Film, RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { api, useApi, type DiskReport, type PruneReport } from '../api.ts';
+import { Count, jobSpec, LiveAction, phaseText, useJob } from '../components/Live.tsx';
 import { ActionButton, Dialog, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, RUN_DOT, RUN_STATUS, size } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
-import { tr, LOCALE } from '../lib/i18n.ts';
+import { tr, trx, LOCALE } from '../lib/i18n.ts';
 
 const KIND: Record<string, string> = { commit: 'commit', folder: tr('carpeta'), worktree: tr('copia de trabajo') };
 const STORE: Record<string, string> = { keychain: tr('llavero de macOS'), 'secret-tool': tr('secret-tool (Linux)'), file: tr('un fichero 0600 en tu carpeta personal') };
+/** What «Reducir los vídeos» did, so far while it goes: the videos it encoded again, their bytes before and after. */
+type Shrunk = { videos: number; before: number; after: number };
+const saved = (r?: Shrunk) => (r ? Math.max(0, r.before - r.after) : 0);
 const day = (iso: string) => new Date(iso).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export function Files() {
@@ -20,11 +24,8 @@ export function Files() {
   const [all, setAll] = useState(false);
   const [vols, setVols] = useState<{ volumes: Array<{ name: string; bytes: number }>; imagesBytes: number } | 'loading' | null>(null);
   const [pruning, setPruning] = useState(false);
-  // «Reducir los vídeos»: in the background, asked how it goes while it goes; the sizes are read again when it ends
-  const shrink = useApi<{ running: boolean; videos: number; before: number; after: number; error?: string }>('/api/videos/optimize');
-  const shrinking = shrink.data?.running ?? false, was = useRef(false), reloadDisk = disk.reload;
-  useEffect(() => { if (!shrinking) return; const t = setTimeout(shrink.reload, 2000); return () => clearTimeout(t); }, [shrinking, shrink.data, shrink.reload]);
-  useEffect(() => { if (was.current && !shrinking) reloadDisk(); was.current = shrinking; }, [shrinking, reloadDisk]);
+  // «Reducir los vídeos»: in the background, followed while it goes (videos done of all, bytes saved so far); the sizes are read again when it ends
+  const shrink = useJob<Shrunk>(jobSpec('videos'), disk.reload);
   const d = disk.data;
 
   const head = (
@@ -78,15 +79,23 @@ export function Files() {
       </section>
 
       <section className="panel block" aria-labelledby="f-runs">
-        <header><h3 id="f-runs">{tr('Ejecuciones')}</h3><div className="meta">{plural(d.runs.count, 'run', 'runs')}
-          {/* beside what it acts on, and saying how much */}
-          {d.runs.videoBytes > 0 && <ActionButton sm icon={Film} disabled={shrinking} title={tr('Vuelve a codificar en H.264 los vídeos de los runs y de la evidencia: pesan unas cinco veces menos, se ven igual de nítidos y cada fotograma sigue en su instante')} run={() => api('/api/videos/optimize', { method: 'POST' }).then(shrink.reload)}>{shrinking ? tr('Reduciendo los vídeos…') : tr('Reducir {size} de vídeo', { size: size(d.runs.videoBytes) })}</ActionButton>}</div></header>
+        <header><h3 id="f-runs">{tr('Ejecuciones')}</h3><div className="meta">{plural(d.runs.count, 'run', 'runs')}</div></header>
         <dl className="places">
           <Place label="Runs" path={d.runs.path} reveal={{ what: 'runs' }} bytes={d.runs.bytes} what={tr('{size} de vídeo{p1}.', { size: size(d.runs.videoBytes), p1: d.runs.rawBytes ? tr(', {size} repetidos en out/ (la salida en bruto del runner, que nunca se sirve): se borran al liberar espacio', { size: size(d.runs.rawBytes) }) : '' })} />
         </dl>
+        {/* beside what it acts on, and saying how much: as it goes, the videos done of all and the bytes saved so far; then what it saved */}
+        {(d.runs.videoBytes > 0 || shrink.state !== 'idle') && <div className="retention">
+          <LiveAction job={shrink} icon={Film} label={tr('Reducir {size} de vídeo', { size: size(d.runs.videoBytes) })} disabled={!d.runs.videoBytes}
+            title={tr('Vuelve a codificar en H.264 los vídeos de los runs y de la evidencia: pesan unas cinco veces menos, se ven igual de nítidos y cada fotograma sigue en su instante')}
+            phase={(j) => <>{phaseText(j.phase)}{saved(j.result) > 0 && <>{' · '}<b>{trx('{size} menos', { size: <Count n={saved(j.result)} format={size} /> })}</b></>}</>}
+            result={(r, fresh) => (r.videos ? trx('{plural}: de {before} a {after}{p1}.', {
+              plural: <><Count n={r.videos} from={fresh ? 0 : undefined} /> {r.videos === 1 ? tr('vídeo reducido') : tr('vídeos reducidos')}</>, before: size(r.before), after: size(r.after),
+              p1: <>{' · '}<b>{trx('{size} menos', { size: <Count n={saved(r)} from={fresh ? 0 : undefined} format={size} /> })}</b></>,
+            }) : tr('Ningún vídeo que reducir: ya estaban todos en H.264.'))} />
+        </div>}
         <p className="retention">{tr('Retención: de cada flujo se guardan sus últimos')}{' '}{p.keepRuns}{' '}{tr('runs y, siempre, su último run verde, que no se borra nunca (ni su vídeo); los anteriores se borran. Vídeos de los demás')}{' '}{p.videoDays}{' '}{tr('días · máximo')}{' '}{p.maxGB}{' '}{tr('GB. Se aplica tras cada run.')}{last ? tr(' Última limpieza: {ago}, {plural} y {plural2} ({size}).', { ago: ago(last.at), plural: plural(last.removed.media, tr('run aligerado'), tr('runs aligerados')), plural2: plural(last.removed.runs, tr('run borrado'), tr('runs borrados')), size: size(last.removed.bytes) }) : ''}
           {' '}{tr('Se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(retention).')}</p>
-        <p className="retention" aria-live="polite">{shrink.data?.error ? tr('No se pudieron reducir los vídeos: {error}', { error: shrink.data.error }) : shrink.data?.videos ? tr('{plural}: de {before} a {after}{p1}.', { plural: plural(shrink.data.videos, tr('vídeo reducido'), tr('vídeos reducidos')), before: size(shrink.data.before), after: size(shrink.data.after), p1: shrinking ? tr(', y sigue') : '' }) : shrinking ? tr('Reduciendo los vídeos…') : tr('Cada vídeo se guarda en H.264 al grabarse, unas cinco veces más ligero que como lo graba el navegador; «Reducir» hace lo mismo con los de antes.')}
+        <p className="retention">{tr('Cada vídeo se guarda en H.264 al grabarse, unas cinco veces más ligero que como lo graba el navegador; «Reducir» hace lo mismo con los de antes.')}
           {' '}{tr('La calidad se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(videoCrf; videoOptimize: false los deja como se grabaron).')}</p>
         {runs.length > 0 && <>
           <div style={{ padding: '10px 16px 0' }}><Segmented label={tr('Orden de los runs')} value={order} onChange={setOrder} options={[{ key: 'recent', label: tr('Más recientes') }, { key: 'size', label: tr('Más grandes') }]} /></div>
@@ -100,7 +109,7 @@ export function Files() {
                     <td>{day(r.startedAt)}</td>
                     <td className="mono">{r.env}</td>
                     <td><Status state={RUN_DOT[r.status] ?? 'idle'}>{RUN_STATUS[r.status] ?? r.status}</Status></td>
-                    <td className="r num">{r.pruned ? <span className="faint">{tr('borrado por retención')}</span> : r.videoBytes ? size(r.videoBytes) : '—'}{r.rawBytes ? <div className="faint" style={{ fontSize: 11.5 }}>+{size(r.rawBytes)}{' '}{tr('en out/')}</div> : null}</td>
+                    <td className="r num">{r.pruned ? <span className="faint">{tr('borrado por retención')}</span> : r.videoBytes ? size(r.videoBytes) : <span className="faint">{tr('sin vídeo')}</span>}{r.rawBytes ? <div className="faint" style={{ fontSize: 11.5 }}>+{size(r.rawBytes)}{' '}{tr('en out/')}</div> : null}</td>
                     <td className="r num">{size(r.bytes)}</td>
                     <td className="r"><PathChip path={r.path} reveal={{ what: 'run', id: r.id }} hide /></td>
                   </tr>
