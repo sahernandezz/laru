@@ -30,6 +30,9 @@ export class Graph {
   ofType = (type: MapNode['type']) => this.map.nodes.filter((n) => n.type === type);
 }
 
+/** How a service declares a library (its version, scope, property, the BOM that fixes it): its `depends-on` fact's, or on a map written before facts said it, the library node's. */
+export const declaredOf = (g: Graph, f: Fact): Record<string, unknown> => f.attrs ?? g.nodes.get(f.o)?.attrs ?? {};
+
 export const observedFile = (ws: Workspace) => join(stateDir(ws), 'observed.json');
 export const OBSERVED_DAYS = 30;
 

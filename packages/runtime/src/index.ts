@@ -39,3 +39,4 @@ export * from './disk.ts';
 export * from './mount.ts';
 export * from './contracts.ts';
 export * from './load.ts';
+export * from './images.ts';

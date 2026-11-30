@@ -24,6 +24,8 @@ import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idO
 import { drawModel } from '@laru/diagrams';
 import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
+import { lastImageAudit, sbom } from '@laru/core';
+import { auditImages } from '@laru/runtime';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 /**
@@ -274,6 +276,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
 const audits = new Map<string, { running: boolean; error?: string }>();
 /** The infracost run going on in each workspace, and how the last one ended. */
 const costs = new Map<string, { running: boolean; error?: string }>();
+  /** The image scan going on in each workspace (Trivy, in its own container), and how the last one ended. */
+  const imageScans = new Map<string, { running: boolean; error?: string }>();
 let testRunIds = 0;
   const shownRun = ({ root: _root, project: _project, ...r }: TestRun) => r;
   /** The newest `max` bytes of an env's interceptor journal as whole lines (none when it has none), and whether it holds more. */
@@ -630,6 +634,20 @@ let testRunIds = 0;
       }
       return { running: true };
     },
+    // the known vulnerabilities of the images Laru built for the envs, and a new scan (of one service's, from its page): Trivy
+    // in a container of Laru's, in the background, since a first one downloads its database
+    'GET /api/images': async () => { const w = ws(); return { last: lastImageAudit(w), running: imageScans.get(w.root)?.running ?? false, error: imageScans.get(w.root)?.error }; },
+    'POST /api/images': async (_req, _url, body) => {
+      const w = ws(), b = (body ?? {}) as { env?: unknown; service?: unknown };
+      if (!imageScans.get(w.root)?.running) {
+        const job: { running: boolean; error?: string } = { running: true };
+        imageScans.set(w.root, job);
+        auditImages(w, { env: typeof b.env === 'string' ? b.env : undefined, service: typeof b.service === 'string' ? b.service : undefined }).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
+      }
+      return { running: true };
+    },
+    // a service's or a project's SBOM (CycloneDX 1.5), which its page downloads
+    'GET /api/sbom': async (_req, url) => { const w = ws(), g = graph(w); if (!g) throw new WorkspaceError('there is no map yet: read the code first', 'map'); return sbom(w, g, url.searchParams.get('id') ?? '', { tool: VERSION }); },
     // how a change reaches each environment, by the repos' pipelines, beside what the infrastructure piece names
     // a test plan against what proves it, and how much of a piece's code its tests run
     'GET /api/testplan': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return testPlanContrast(w, k, graph(w), p); },

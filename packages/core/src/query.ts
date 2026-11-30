@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { loadExtraction } from './extract.ts';
-import type { Graph } from './graph.ts';
+import { declaredOf, type Graph } from './graph.ts';
 import { lastExchanges, lastParticipants } from './lastruns.ts';
 import { anchorText, type Anchor, type Fact, type MapNode } from './model.ts';
 import type { Workspace } from './workspace.ts';
@@ -16,7 +16,7 @@ import { coverage } from './knowledge/coverage.ts';
 import { coverageLines, repoCoverage } from './codecoverage.ts';
 import { mutationLines, repoMutation } from './mutation.ts';
 import { coverageDir } from './codetests.ts';
-import { auditLines, lastAudit } from './vulns.ts';
+import { auditLines, imageAuditLines, lastAudit, lastImageAudit } from './vulns.ts';
 import { isContainer } from './knowledge/standard.ts';
 import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
 import { conventionsFor, undocumented } from './knowledge/coverage.ts';
@@ -231,6 +231,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   if (n.type === 'service') {
     const deps = outs.filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:'));
     const audit = ws ? lastAudit(ws) : null;
+    const images = ws ? lastImageAudit(ws) : null;
     const exposed = outs.filter((f) => f.p === 'exposes');
     // What changing it needs first: its endpoints (one line each, with who calls them), its data and what it calls;
     // then who calls it, the flows that go through it, and what it is built on.
@@ -245,8 +246,10 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
       { title: 'Environment variables', lines: group(outs, 'out', ['reads-var']), more: 'context var:<NAME>' },
       { title: 'Feature flags', lines: group(outs, 'out', ['reads-flag']), more: 'context flag:<name>' },
       { title: 'Depends on repositories', lines: group(outs.filter((f) => f.o.startsWith('repo:')), 'out', ['depends-on']) },
-      { title: 'Libraries', lines: deps.map((f) => `- ${g.nodes.get(f.o)?.name}${g.nodes.get(f.o)?.attrs?.version ? ` ${g.nodes.get(f.o)!.attrs!.version}` : ''}`) },
+      { title: 'Libraries', lines: deps.map((f) => `- ${g.nodes.get(f.o)?.name}${declaredOf(g, f).version ? ` ${declaredOf(g, f).version}` : ''}`) },
       { title: `Known vulnerabilities of its libraries (OSV${audit ? `, checked ${audit.at.slice(0, 16).replace('T', ' ')}` : ''})`, lines: !deps.length ? [] : !audit?.services[n.id] ? ['- Not checked yet: `laru deps audit` matches its libraries against OSV on this machine.'] : auditLines(audit, n.id).length ? auditLines(audit, n.id) : [`- None of the ${audit.services[n.id].checked} checked has one.`] },
+      // the images Laru built for its envs, as Trivy last read them: `laru images audit`
+      { title: 'Known vulnerabilities of its image (Trivy, by env)', lines: images ? imageAuditLines(images, n.id) : [] },
     ], budget);
   }
   if (n.type === 'endpoint') {

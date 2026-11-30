@@ -12,7 +12,8 @@ import { tr } from '../lib/i18n.ts';
 
 export interface DiagramData { id: string; kind: string; title: string; svg: string; mermaid: string; viewBox: [number, number, number, number]; ms: number; pieces: number; links: number }
 
-const download = (name: string, text: string, type: string) => {
+/** Saves a text the page holds as a file, where the browser keeps downloads. */
+export const download = (name: string, text: string, type: string) => {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();

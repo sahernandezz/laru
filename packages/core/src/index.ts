@@ -56,6 +56,8 @@ export { CLOUD_SDK, cloudNeeds, managedStores, standsFor, withManagedStores, typ
 export { infraCost, lastCost, parseInfracost, type CostResource, type InfraCost } from './infracost.ts';
 export { k8sCompose, k8sIn, k8sOf, parseK8s, renderHelm, serviceOf, WORKLOADS, type K8sContainer, type K8sKind, type K8sObject } from './k8s.ts';
 export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
+export { imageAuditFile, imageAuditLines, lastImageAudit, type ImageAudit, type ImageScan, type ImageVuln } from './vulns.ts';
+export { imagePurl, purl, sbom, type Sbom, type SbomComponent } from './sbom.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { changeText, contractChanges, openApiChanges, pieceChanges, type ChangeKind, type ContractChange, type ContractDiff } from './breaking.ts';

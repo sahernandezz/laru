@@ -54,6 +54,29 @@ test('the CLI from init to context, with exit codes', async () => {
   assert.match(bad.err.at(-1)!, /not inside a Laru workspace/);
 });
 
+test('laru sbom gives a service\'s or a project\'s CycloneDX, to stdout or to --out; a target that is neither is an error', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws-sbom');
+  const c = capture();
+  assert.equal(await run(['init', root, '--app', 'comercio'], c.io), 0);
+  assert.equal(await run(['repo', 'add', fx.billingUrl], c.io, root), 0);
+  assert.equal(await run(['repo', 'add', fx.portalUrl, '--role', 'frontend'], c.io, root), 0);
+  assert.equal(await run(['map'], c.io, root), 0);
+  const out = capture();
+  assert.equal(await run(['sbom', 'svc:billing-api'], out.io, root), 0);
+  const bom = JSON.parse(out.out.join('\n')) as { specVersion: string; metadata: { component: { 'bom-ref': string } }; components: Array<{ purl: string; type: string }> };
+  assert.deepEqual([bom.specVersion, bom.metadata.component['bom-ref']], ['1.5', 'svc:billing-api']);
+  assert.deepEqual(bom.components.map((x) => [x.type, x.purl]), [['container', 'pkg:docker/eclipse-temurin@21'], ['library', 'pkg:maven/acme/shared-model']], 'its base image, and a library its pom gives no version, listed without one');
+  const file = join(fx.tmp, 'portal.cdx.json');
+  assert.equal(await run(['sbom', 'repo:portal', '--out', file], out.io, root), 0);
+  assert.match(out.out.at(-1)!, /portal\.cdx\.json: CycloneDX 1\.5 of repo:portal, 2 components$/);
+  assert.ok((JSON.parse(readFileSync(file, 'utf8')) as typeof bom).components.some((x) => x.purl === 'pkg:npm/shared-model@1.0.0'));
+  const bad = capture();
+  assert.equal(await run(['sbom'], bad.io, root), 2);
+  assert.equal(await run(['sbom', 'ep:nope'], bad.io, root), 1);
+  assert.match(bad.err.at(-1)!, /"ep:nope" is not a service or a project of the map/);
+});
+
 test('the MCP server answers through the real SDK client', async () => {
   const fx = makeFixture();
   const root = join(fx.tmp, 'ws');

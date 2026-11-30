@@ -11,6 +11,9 @@ import {
 } from '@laru/core';
 import { runtimeCommand } from './env-cli.ts';
 import { ciCommand } from './ci.ts';
+import { sbom } from '@laru/core';
+import { writeFileSync } from 'node:fs';
+import { VERSION } from './version.ts';
 
 const HELP = `laru — a workspace around your application's repositories
 
@@ -76,6 +79,8 @@ const HELP = `laru — a workspace around your application's repositories
   laru test contracts [env] [--contract ctr:x]   each operation of the contracts sent to its service in the env (its path and body from its example): the status, content type and fields it answers against what the contract declares; one lacking data is skipped with why. Kept as JUnit (the contract level of test plans); exits 1 when one breaks its contract
   laru infra cost                      what the repos' Terraform costs a month, per resource, by your own infracost (it sends infracost's pricing API each resource's type, size and region, not your code); the infrastructure piece shows it
   laru deps audit                      the known vulnerabilities of every service's libraries: OSV's database, downloaded and matched on this machine (nothing of yours leaves it); exits 1 when one has any
+  laru images audit [env] [--service svc:x]   the known vulnerabilities of the images Laru built for the envs (every env without one), by Trivy in a container of Laru's: its public database comes in, nothing of the image goes out; exits 1 when one has a critical one or could not be scanned
+  laru sbom <svc:x|repo:x> [--out file]   the SBOM of a service or a project in CycloneDX 1.5 JSON: its libraries at the version their lockfile resolved, in every language, and its base image
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
   laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed since the reference, with each ecosystem's own tool (Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, mutant): the score and each mutant your tests let live; exits 1 under the minimum (policies.mutacion)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
@@ -129,6 +134,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       for: { type: 'string' }, since: { type: 'string' }, base: { type: 'string' }, junit: { type: 'string' }, summary: { type: 'string' }, evidence: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, contract: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
       plan: { type: 'string' },
       file: { type: 'string' }, job: { type: 'string' },
+      out: { type: 'string' },
     },
   });
   const rootOf = () => resolveRoot({ dir: o.workspace ? String(o.workspace) : undefined, ws: o.ws as string | undefined, env: envOf('WORKSPACE'), cwd });
@@ -216,6 +222,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         io.log(`OSV, as of ${Object.entries(a.db).map(([e, d]) => `${e} ${d.slice(0, 10)}`).join(', ') || 'nothing to check'}`);
         for (const l of auditLines(a)) io.log(l);
         return Object.values(a.services).some((x) => x.packages.length) ? 1 : 0;
+      }
+      case 'sbom': {
+        if (!args[0]) { io.err('usage: laru sbom <svc:x|repo:x> [--out file]   the CycloneDX 1.5 SBOM of a service or a project'); return 2; }
+        const w = ws(), bom = sbom(w, loadGraph(w), args[0], { tool: VERSION }), text = JSON.stringify(bom, null, 2);
+        if (typeof o.out !== 'string') { io.log(text); return 0; }
+        writeFileSync(resolve(cwd, o.out), `${text}\n`);
+        io.log(`${o.out}: CycloneDX 1.5 of ${args[0]}, ${bom.components.length} components`);
+        return 0;
       }
       case 'tests': {
         if (args[0] === 'diff-coverage') {

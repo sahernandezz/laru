@@ -271,6 +271,8 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
   - La pestaña «Librerías» de cada servicio marca las que tienen vulnerabilidades conocidas, con su gravedad y la versión que las corrige.
   - Se revisan en npm, Maven, PyPI, Go, NuGet, RubyGems, Packagist y crates.io; con lockfile entran también las dependencias de las dependencias.
   - Laru descarga la base pública de OSV y la cruza en tu máquina (`laru deps audit` también lo hace).
+- **Vulnerabilidades de las imágenes:** «Revisar la imagen», en la misma pestaña (o `laru images audit [entorno]`), pasa Trivy por la imagen que Laru construye para cada entorno: cuántas tiene de cada gravedad, sus críticas y altas, y el digest de la imagen revisada.
+- **SBOM:** «Descargar el SBOM» en esa pestaña (o `laru sbom <svc:x|repo:x> --out fichero`) da el de un servicio o un proyecto en CycloneDX 1.5: sus librerías de cualquier lenguaje con la versión que resolvió su lockfile y su purl, y su imagen base.
 
 El agente lee todo esto en su `context`.
 
@@ -457,6 +459,7 @@ Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/ar
   En tu propia pantalla ves lo que pasó, tal cual, salvo que actives `mask: true` en `~/.laru/config.yaml`. Los vídeos y las capturas no se pueden enmascarar.
 - **Correos y SMS:** los que envía tu aplicativo en un entorno se quedan en ese entorno.
 - **Vulnerabilidades:** Laru descarga la base pública de OSV y la cruza con tus librerías en tu máquina. Ningún nombre de tus librerías sale de ella.
+  Trivy corre en un contenedor de Laru (fijado por su digest) y descarga solo su base pública: lee la imagen del Docker de tu máquina, nunca la busca en un registro, y nada de ella sale.
 
 ## Desarrollar Laru
 

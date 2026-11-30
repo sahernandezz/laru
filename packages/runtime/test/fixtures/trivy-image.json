@@ -1,0 +1,46 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-11-29T10:00:00.000000000Z",
+  "ArtifactName": "ks-shop/api:k1",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "Size": 214958080,
+    "OS": { "Family": "debian", "Name": "12.8" },
+    "ImageID": "sha256:4f1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef",
+    "DiffIDs": ["sha256:1111111111111111111111111111111111111111111111111111111111111111"],
+    "RepoTags": ["ks-shop/api:k1"],
+    "RepoDigests": [],
+    "ImageConfig": { "architecture": "arm64", "os": "linux" }
+  },
+  "Results": [
+    {
+      "Target": "ks-shop/api:k1 (debian 12.8)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        { "VulnerabilityID": "CVE-2026-1001", "PkgName": "libssl3", "InstalledVersion": "3.0.15-1~deb12u1", "FixedVersion": "3.0.16-1~deb12u1", "Severity": "HIGH", "Title": "openssl: a crafted certificate crashes the server", "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-1001" },
+        { "VulnerabilityID": "CVE-2026-1002", "PkgName": "zlib1g", "InstalledVersion": "1:1.2.13.dfsg-1", "Severity": "CRITICAL", "Title": "zlib: a heap overflow when inflating", "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-1002" },
+        { "VulnerabilityID": "CVE-2026-1003", "PkgName": "libc6", "InstalledVersion": "2.36-9+deb12u9", "Severity": "LOW", "Title": "glibc: an out of bounds read" },
+        { "VulnerabilityID": "CVE-2026-1004", "PkgName": "tar", "InstalledVersion": "1.34+dfsg-1.2", "Severity": "NEGLIGIBLE" }
+      ]
+    },
+    {
+      "Target": "app/app.jar",
+      "Class": "lang-pkgs",
+      "Type": "jar",
+      "Vulnerabilities": [
+        { "VulnerabilityID": "GHSA-aaaa-bbbb-cccc", "PkgName": "com.fasterxml.jackson.core:jackson-databind", "InstalledVersion": "2.13.4", "FixedVersion": "2.13.4.2", "Severity": "MEDIUM", "Title": "jackson-databind: deep nesting exhausts the stack" },
+        { "VulnerabilityID": "CVE-2026-1005", "PkgName": "org.yaml:snakeyaml", "InstalledVersion": "1.33", "FixedVersion": "2.0", "Severity": "CRITICAL", "Title": "snakeyaml: a constructor runs code from the document" }
+      ]
+    },
+    {
+      "Target": "app/lib/app-all.jar",
+      "Class": "lang-pkgs",
+      "Type": "jar",
+      "Vulnerabilities": [
+        { "VulnerabilityID": "CVE-2026-1005", "PkgName": "org.yaml:snakeyaml", "InstalledVersion": "1.33", "FixedVersion": "2.0", "Severity": "CRITICAL", "Title": "snakeyaml: a constructor runs code from the document" }
+      ]
+    },
+    { "Target": "app/package-lock.json", "Class": "lang-pkgs", "Type": "npm" }
+  ]
+}
