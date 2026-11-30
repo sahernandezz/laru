@@ -131,6 +131,88 @@ test('Laravel and Rails: a routes file another one includes or draws takes the p
   assert.deepEqual(endpoints(m, 'svc:store'), ['GET /admin/users', 'GET /health']);
 });
 
+test('Go: a method is mounted by its receiver\'s type, never every same-named method of the package; a group\'s prefix is its function\'s', () => {
+  const m = buildSystemMap(ws, [ex({
+    // go-chi's todos-resource: two types of one package, each with its Routes
+    'todos/go.mod': 'module example.test/todos\n\nrequire github.com/go-chi/chi/v5 v5.0.12\n',
+    'todos/main.go': 'package main\n\nfunc main() {\n\tr := chi.NewRouter()\n\tr.Mount("/users", usersResource{}.Routes())\n\tr.Mount("/todos", todosResource{}.Routes())\n\thttp.ListenAndServe(":3333", r)\n}\n',
+    'todos/users.go': 'package main\n\ntype usersResource struct{}\n\nfunc (rs usersResource) Routes() chi.Router {\n\tr := chi.NewRouter()\n\tr.Get("/", rs.List)\n\treturn r\n}\n',
+    'todos/todos.go': 'package main\n\ntype todosResource struct{}\n\nfunc (rs todosResource) Routes() chi.Router {\n\tr := chi.NewRouter()\n\tr.Post("/", rs.Create)\n\treturn r\n}\n',
+    // a handlers package: a receiver made by its constructor or a literal, the enclosing method's own, and one whose type nobody can tell
+    'pay/go.mod': 'module example.test/pay\n\nrequire github.com/go-chi/chi/v5 v5.0.12\n',
+    'pay/main.go': [
+      'package main', '', 'import "example.test/pay/handlers"', '',
+      'func (s *Server) routes() {', '\tref := handlers.NewRefunds(s.db)', '\tord := &handlers.Orders{}', '\ts.r.Mount("/refunds", ref.Routes())', '\ts.r.Mount("/orders", ord.Routes())',
+      '\ts.r.Mount("/admin", s.adminRoutes())', '\ts.r.Mount("/misc", s.deps.misc.Routes())', '}', '',
+      'func (s *Server) adminRoutes() chi.Router {', '\tr := chi.NewRouter()', '\tr.Get("/stats", s.stats)', '\treturn r', '}', '',
+      'func main() { http.ListenAndServe(":1", nil) }',
+    ].join('\n'),
+    'pay/handlers/refunds.go': 'package handlers\n\nfunc NewRefunds(db *DB) *Refunds { return &Refunds{db} }\n\nfunc (h *Refunds) Routes() chi.Router {\n\tr := chi.NewRouter()\n\tr.Get("/{id}", h.get)\n\treturn r\n}\n',
+    'pay/handlers/orders.go': 'package handlers\n\nfunc (h *Orders) Routes() chi.Router {\n\tr := chi.NewRouter()\n\tr.Post("/", h.create)\n\treturn r\n}\n',
+    'pay/handlers/misc.go': 'package handlers\n\nfunc (h *Misc) Routes() chi.Router {\n\tr := chi.NewRouter()\n\tr.Get("/m", h.m)\n\treturn r\n}\n',
+    // a function's parameter named as the caller's group is not that group: its prefix comes from the call, once
+    'gin/go.mod': 'module example.test/gin\n\nrequire github.com/gin-gonic/gin v1.9.1\n',
+    'gin/main.go': 'package main\n\nfunc main() {\n\tr := gin.Default()\n\tapi := r.Group("/api")\n\tsetup(api)\n\tr.Run()\n}\n\nfunc setup(api *gin.RouterGroup) {\n\tapi.GET("/x", h)\n\tv := api.Group("/v")\n\tv.GET("/y", h)\n}\n',
+  })]);
+  assert.deepEqual(endpoints(m, 'svc:todos'), ['GET /users', 'POST /todos']);
+  assert.deepEqual(endpoints(m, 'svc:pay'), ['GET /admin/stats', 'GET /m', 'GET /refunds/{id}', 'POST /orders'], 'a receiver of an unknown type mounts nothing');
+  assert.deepEqual(endpoints(m, 'svc:gin'), ['GET /api/v/y', 'GET /api/x']);
+});
+
+test('Rust: a module path is the declaring file\'s (sibling modules of one name stay apart); an Actix configure mounts the handlers it serves', () => {
+  const m = buildSystemMap(ws, [ex({
+    'api/Cargo.toml': '[package]\nname = "api"\n\n[dependencies]\naxum = "0.7"\n',
+    'api/src/main.rs': 'mod v1;\nmod v2;\nmod shared;\n\nfn app() -> Router {\n    Router::new().nest("/v1", v1::router()).nest("/v2", v2::router())\n}\n',
+    'api/src/v1/mod.rs': 'mod refunds;\n\npub fn router() -> Router {\n    Router::new().nest("/refunds", refunds::router()).nest("/shared", super::shared::router())\n}\n',
+    'api/src/v2/mod.rs': 'mod refunds;\n\npub fn router() -> Router {\n    Router::new().nest("/refunds", self::refunds::router())\n}\n',
+    'api/src/v1/refunds.rs': 'pub fn router() -> Router {\n    Router::new().route("/:id", get(show))\n}\n',
+    'api/src/v2/refunds.rs': 'pub fn router() -> Router {\n    Router::new().route("/", get(list))\n}\n',
+    'api/src/shared.rs': 'pub fn router() -> Router {\n    Router::new().route("/ping", get(ping))\n}\n',
+    'shop/Cargo.toml': '[package]\nname = "shop"\n\n[dependencies]\nactix-web = "4"\n',
+    'shop/src/main.rs': 'mod handlers;\n\nasync fn main() {\n  HttpServer::new(|| App::new().service(web::scope("/api").configure(handlers::refunds::config)))\n}\n',
+    'shop/src/handlers/refunds.rs': '#[get("/{id}")]\nasync fn get_refund() -> impl Responder {}\n#[post("")]\nasync fn create() -> impl Responder {}\npub fn config(cfg: &mut web::ServiceConfig) {\n    cfg.service(web::scope("/refunds").service(get_refund).service(create));\n}\n',
+  })]);
+  assert.deepEqual(endpoints(m, 'svc:api'), ['GET /v1/refunds/:id', 'GET /v1/shared/ping', 'GET /v2/refunds']);
+  assert.deepEqual(endpoints(m, 'svc:shop'), ['GET /api/refunds/{id}', 'POST /api/refunds']);
+});
+
+test('Flask: a nested blueprint loses its parent\'s own url_prefix when the parent\'s registration replaces it; converters and a factory\'s imports', () => {
+  const m = buildSystemMap(ws, [ex({
+    'nest/requirements.txt': 'flask==3.0.0\n',
+    'nest/app/__init__.py': 'from .admin import admin\napp = Flask(__name__)\napp.register_blueprint(admin, url_prefix="/admin")\n',
+    'nest/app/admin.py': 'from .users import users\nadmin = Blueprint("admin", __name__, url_prefix="/adm")\nadmin.register_blueprint(users, url_prefix="/users")\n',
+    'nest/app/users.py': 'users = Blueprint("users", __name__)\n\n@users.get("/<int:id>")\ndef user(id):\n    pass\n',
+    'conv/requirements.txt': 'flask==3.0.0\n',
+    'conv/app/__init__.py': 'from .items import bp\nfrom .other import ob\napp = Flask(__name__)\napp.register_blueprint(bp, url_prefix="/shops/<int:shop_id>")\napp.register_blueprint(ob, url_prefix="/v1/shops/<int:shop_id>/items")\n',
+    'conv/app/items.py': 'bp = Blueprint("items", __name__)\n\n@bp.get("/items/<int:id>")\ndef item(id):\n    pass\n',
+    'conv/app/other.py': 'ob = Blueprint("o", __name__, url_prefix="/shops/<int:shop_id>/items")\n\n@ob.get("/<int:id>")\ndef item(id):\n    pass\n',
+    // the application factory imports each blueprint right before it registers it, both as `bp`
+    'factory/requirements.txt': 'flask==3.0.0\n',
+    'factory/app/__init__.py': 'def create_app():\n    app = Flask(__name__)\n    from .refunds import bp\n    app.register_blueprint(bp, url_prefix="/api/refunds")\n    from .orders import bp\n    app.register_blueprint(bp, url_prefix="/api/orders")\n    return app\n',
+    'factory/app/refunds.py': 'bp = Blueprint("refunds", __name__)\n\n@bp.get("/<int:id>")\ndef get(id):\n    pass\n',
+    'factory/app/orders.py': 'bp = Blueprint("orders", __name__)\n\n@bp.post("/")\ndef create():\n    pass\n',
+  })]);
+  assert.deepEqual(endpoints(m, 'svc:nest'), ['GET /admin/users/{id}']);
+  assert.deepEqual(endpoints(m, 'svc:conv'), ['GET /shops/{shop_id}/items/{id}', 'GET /v1/shops/{shop_id}/items/{id}']);
+  assert.deepEqual(endpoints(m, 'svc:factory'), ['GET /api/refunds/{id}', 'POST /api/orders']);
+});
+
+test('Fastify and Express: a plugin or a factory declared first and exported after, and two factories of one file that name their router alike', () => {
+  const m = buildSystemMap(ws, [ex({
+    'pay/package.json': '{"name":"pay","dependencies":{"fastify":"4"}}',
+    'pay/src/server.js': "const app = fastify();\napp.register(require('./routes'), { prefix: '/v1' });\napp.register(require('./root'), { prefix: '/r' });\napp.register(require('./anon'), { prefix: '/a' });\napp.listen({ port: 3000 });\n",
+    'pay/src/routes.js': "async function routes (fastify, options) {\n  fastify.get('/x', async () => ({}));\n}\nmodule.exports = routes\n",
+    'pay/src/root.ts': "const root: FastifyPluginAsync = async (fastify, opts): Promise<void> => {\n  fastify.get('/y', async () => ({}));\n};\nexport default root;\n",
+    'pay/src/anon.ts': "export default async (fastify) => {\n  fastify.get('/z', async () => ({}));\n};\n",
+    'shop/package.json': '{"name":"shop","dependencies":{"express":"4"}}',
+    'shop/src/app.ts': "import makeRefunds from './refunds';\nimport { refundsRouter, orders } from './routes';\nconst app = express();\napp.use('/refunds', makeRefunds(db));\napp.use('/r2', refundsRouter());\napp.use('/orders', orders());\napp.listen(3000);\n",
+    'shop/src/refunds.js': "function makeRefunds(db) {\n  const r = express.Router();\n  r.get('/:id', (req, res) => res.end());\n  return r;\n}\nmodule.exports = makeRefunds;\n",
+    'shop/src/routes.ts': "export function refundsRouter() {\n  const router = Router();\n  router.get('/:id', (req, res) => res.end());\n  return router;\n}\nfunction ordersRouter() {\n  const router = Router();\n  router.post('/', (req, res) => res.end());\n  return router;\n}\nexport { ordersRouter as orders };\n",
+  })]);
+  assert.deepEqual(endpoints(m, 'svc:pay'), ['GET /a/z', 'GET /r/y', 'GET /v1/x']);
+  assert.deepEqual(endpoints(m, 'svc:shop'), ['GET /r2/:id', 'GET /refunds/:id', 'POST /orders']);
+});
+
 test('a Go module whose main serves with net/http alone is a service, rooted at its go.mod; a framework or a Dockerfile there makes no second one', () => {
   const m = buildSystemMap(ws, [ex({
     'refunds/go.mod': 'module github.com/acme/refunds\n\ngo 1.22\n',

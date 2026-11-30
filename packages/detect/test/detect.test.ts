@@ -116,6 +116,7 @@ test('a router of another file is said for the core: Express use, Hono route, Fa
   assert.deepEqual(said('api/src/server.ts', "const app = Fastify();\napp.register(import('./routes/refunds'), { prefix: '/refunds' });\napp.register(require('./routes/health'));\napp.register(cors, { origin: true });\n"),
     ['app ⟵ api/src/routes/refunds#default at /refunds', 'app ⟵ api/src/routes/health#default at /']);
   assert.deepEqual(said('api/src/routes/refunds.ts', "export default async function (fastify: FastifyInstance) {\n  fastify.get('/:id', async () => ({}));\n}\n"), ['GET /:id on default'], 'a plugin names the routes on its parameter');
+  assert.deepEqual(said('api/src/routes/health.js', "async function routes (fastify, options) {\n  fastify.get('/health', h);\n}\nmodule.exports = routes\n"), ['GET /health on default'], 'one declared first and exported after too');
   assert.deepEqual(said('books/src/index.ts', "import books from './books';\nconst app = new Hono();\napp.route('/books', books);\n"), ['app ⟵ books/src/books#default at /books']);
 });
 

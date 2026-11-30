@@ -27,9 +27,10 @@ export type Finding =
    * A router mounted under a prefix (FastAPI's include_router, Flask's register_blueprint, Express's use, Django's include, Axum's
    * nest, Chi's Mount, a Gin group passed to a function, Actix's configure, Rocket's mount, a Laravel or Rails routes file): `router`
    * as its endpoints name it, in `module` (the file its import names, `app/routers/refunds`; a Go package's import path or folder;
-   * none when it is this file), `on` what it is mounted on here; `replaces`: its prefix replaces the router's own (Flask's url_prefix)
+   * none when it is this file), `on` what it is mounted on here; `replaces`: its prefix replaces the router's own (Flask's url_prefix);
+   * `base`: the part of `prefix` that `on`'s own prefix gives (a parent Blueprint's url_prefix), which a mount of `on` that replaces it takes off
    */
-  | { kind: 'mount'; prefix: string; router: string; module?: string; on: string; line: number; replaces?: boolean }
+  | { kind: 'mount'; prefix: string; router: string; module?: string; on: string; line: number; replaces?: boolean; base?: string }
   | { kind: 'env-var'; name: string; line: number; via: 'placeholder' | 'getenv' | 'process.env' | 'config-mapping' | 'env-file' | 'dockerfile' | 'compose'; configKey?: string; hasDefault?: boolean }
   | { kind: 'config'; key: string; value: string; line: number; profile?: string }
   | { kind: 'outbound'; line: number; method?: string; path?: string; configKey?: string; envVar?: string; url?: string; relative?: boolean; symbol?: string }

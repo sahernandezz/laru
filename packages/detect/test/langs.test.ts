@@ -175,27 +175,30 @@ test('a router mounted from another file is said for the core in every language:
     '\tapi := refunds.NewHandler(db).Routes()', '\tr.Mount("/api", api)', '\tr.Route("/admin", adminRoutes)', '\tr.Route("/v2", func(r chi.Router) {', '\t\trefunds.Register(r)', '\t})', '\treturn r', '}', '',
     'func registerHealth(r *gin.Engine, db *DB) {', '\tr.GET("/health", health)', '}',
   ].join('\n')), [
-    'chiApp ⟵ github.com/acme/shop/internal/refunds#Routes at /refunds', 'chiApp ⟵ github.com/acme/shop/internal/refunds#Routes at /api', 'chiApp ⟵ cmd/server#adminRoutes at /admin',
-    'main ⟵ github.com/acme/shop/internal/refunds#Register at /v1', 'main ⟵ github.com/acme/shop/internal/refunds#Admin at /admin', 'main ⟵ cmd/server#registerHealth at /',
+    'chiApp ⟵ github.com/acme/shop/internal/refunds#Routes at /refunds', 'chiApp ⟵ github.com/acme/shop/internal/refunds#Handler.Routes at /api', 'chiApp ⟵ cmd/server#adminRoutes at /admin',
+    'main ⟵ github.com/acme/shop/internal/refunds#Register at /v1', 'main ⟵ github.com/acme/shop/internal/refunds#Handler.Admin at /admin', 'main ⟵ cmd/server#registerHealth at /',
     'chiApp ⟵ github.com/acme/shop/internal/refunds#Register at /v2', 'GET /sub/ping on chiApp', 'GET /health on registerHealth',
   ], 'a method is in the package of what made its receiver; a declaration is no call');
   assert.deepEqual(said('internal/refunds/routes.go', 'package refunds\n\nfunc Register(rg *gin.RouterGroup) {\n\tg := rg.Group("/refunds")\n\tg.GET("/:id", get)\n}\n'), ['GET /refunds/:id on Register']);
+  assert.deepEqual(said('todos/users.go', 'package main\n\nfunc (rs *usersResource) Routes() chi.Router {\n\tr := chi.NewRouter()\n\tr.Get("/", rs.List)\n\treturn r\n}\n'), ['GET / on usersResource.Routes'], 'a method is its receiver\'s type\'s');
+  // a nested blueprint says the part of its prefix its parent's own url_prefix gives, converters as {name}
+  assert.deepEqual(detectFile('svc/admin.py', 'from .users import users\nadmin = Blueprint("admin", __name__, url_prefix="/adm/<int:org>")\nadmin.register_blueprint(users, url_prefix="/users")\n').flatMap((f) => (f.kind === 'mount' ? [`${f.prefix} base ${f.base}`] : [])), ['/adm/{org}/users base /adm/{org}']);
   // Rust: Axum's nest of a router another module builds (also through a let and a use alias); a fn of this file stays in-file
   assert.deepEqual(said('api/src/main.rs', [
     'use crate::routes::{refunds, orders::router as orders_router};', '', 'fn app() -> Router {', '    let admin = routes::admin::router();', '    Router::new()',
     '        .nest("/api/refunds", refunds::router())', '        .nest("/orders", orders_router())', '        .nest("/admin", admin)', '        .nest("/v2", crate::routes::v2::router(state))', '        .nest("/local", local())', '}',
     'fn local() -> Router { Router::new().route("/x", get(x)) }', 'fn router() -> Router { Router::new().route("/own", get(own)) }',
-  ].join('\n')), ['app ⟵ routes/refunds#router at /api/refunds', 'app ⟵ routes/orders#router at /orders', 'app ⟵ routes/admin#router at /admin', 'app ⟵ routes/v2#router at /v2', 'GET /local/x on local', 'GET /own on router'],
+  ].join('\n')), ['app ⟵ api/src/routes/refunds#router at /api/refunds', 'app ⟵ api/src/routes/orders#router at /orders', 'app ⟵ api/src/routes/admin#router at /admin', 'app ⟵ api/src/routes/v2#router at /v2', 'GET /local/x on local', 'GET /own on router'],
   'a qualified `refunds::router()` is never this file\'s own `router`');
   // Actix: web::scope prefixes its chain; a configure fn or a handler of another module is said, one of this file is prefixed here
   assert.deepEqual(said('shop/src/main.rs', [
     'use crate::handlers::refunds;', '', 'async fn main() {', '  HttpServer::new(|| App::new()', '    .service(health)', '    .service(web::scope("/api")', '      .configure(refunds::config)', '      .service(refunds::get_refund)',
     '      .service(web::scope("/v1").route("/ping", web::get().to(ping)).service(web::resource("/r/{id}").route(web::get().to(r))).service(local))', '      .configure(local_cfg))', '  )', '}',
     '#[get("/health")]', 'async fn health() -> impl Responder {}', '#[get("/local")]', 'async fn local() -> impl Responder {}', 'fn local_cfg(cfg: &mut web::ServiceConfig) { cfg.route("/cfg", web::get().to(cfg_h)); }',
-  ].join('\n')), ['main ⟵ handlers/refunds#config at /api', 'main ⟵ handlers/refunds#get_refund at /api', 'GET /health on health', 'GET /api/v1/local on local', 'GET /api/v1/ping on main', 'GET /api/v1/r/{id} on main', 'GET /api/cfg on local_cfg']);
+  ].join('\n')), ['main ⟵ shop/src/handlers/refunds#config at /api', 'main ⟵ shop/src/handlers/refunds#get_refund at /api', 'GET /health on main', 'GET /api/v1/local on main', 'GET /api/v1/ping on main', 'GET /api/v1/r/{id} on main', 'GET /api/cfg on local_cfg']);
   // Rocket: .mount("/x", routes![…])
   assert.deepEqual(said('blog/src/main.rs', 'mod posts;\n#[get("/health")]\nfn health() {}\n\n#[launch]\nfn rocket() -> _ {\n    rocket::build().mount("/", routes![health]).mount("/api", routes![posts::list, posts::show])\n}\n'),
-    ['rocket ⟵ posts#list at /api', 'rocket ⟵ posts#show at /api', 'GET /health on health']);
+    ['rocket ⟵ blog/src/posts#list at /api', 'rocket ⟵ blog/src/posts#show at /api', 'GET /health on rocket']);
   // Laravel: a routes file a group, a require or a provider mounts (never routes/api.php or web.php, which the framework mounts)
   assert.deepEqual(said('backend/routes/api.php', "<?php\nRoute::get('/health', [HealthController::class, 'show']);\nRoute::prefix('v1')->middleware('auth')->group(base_path('routes/api/v1.php'));\nRoute::group(['prefix' => 'admin'], __DIR__.'/admin.php');\nRoute::prefix('shop')->group(function () {\n    require __DIR__ . '/shop.php';\n});\nrequire_once __DIR__.'/../routes/misc.php';\n"),
     ['* ⟵ routes/api/v1#* at /api/v1', '* ⟵ backend/routes/admin#* at /api/admin', '* ⟵ backend/routes/shop#* at /api/shop', '* ⟵ backend/routes/misc#* at /api', 'GET /api/health on *']);

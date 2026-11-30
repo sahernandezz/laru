@@ -155,15 +155,28 @@ export function detectJs(path: string, raw: string): Finding[] {
   const under = (r: string, depth = 0): string => (parent.has(r) && depth < 8 ? `${under(parent.get(r)!, depth + 1)}/${prefix.get(r)}` : prefix.get(r) ?? '');
   // what another file mounts a router of this one by (a router mounted here, as what its parent is): the function this file exports
   // that makes it or takes it (a factory, `export function refundsRouter() { const r = Router(); … }`; a Fastify plugin,
-  // `export default async function (fastify) {…}`), `default` when it is the file's default export (`module.exports = router`), else its name
+  // `export default async function (fastify) {…}`, also one declared first and exported after: `module.exports = routes`,
+  // `export { routes as refunds }`), `default` when it is the file's default export (`module.exports = router`), else its name
   const defaultExport = /^\s*(?:export\s+default|module\.exports\s*=)\s*(\w+)\s*;?\s*$/m.exec(src)?.[1];
-  const exported = [...src.matchAll(/\bexport\s+(default\s+)?(?:async\s+)?function\b\s*\*?\s*(\w*)\s*\(|\bexport\s+const\s+(\w+)\s*=\s*(?:async\s+)?(?:\(|(?=\w+\s*=>))|\bmodule\.exports\s*=\s*(?:async\s+)?(?:function\b[^(]*\(|\(|(?=\w+\s*=>))/g)].flatMap((m) => {
+  const exportedAs = new Map<string, string>(); // a local name → what an export list names it: `export { a as b }`, `module.exports = { b: a }`, `exports.b = a`
+  for (const m of src.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from)|\bmodule\.exports\s*=\s*\{([^}]*)\}/g)) for (const part of (m[1] ?? m[2]).split(',')) {
+    const [x, y = x] = part.split(m[1] !== undefined ? /\s+as\s+/ : ':').map((s) => s.trim()), [local, name] = m[1] !== undefined ? [x, y] : [y, x];
+    if (/^\w+$/.test(local) && /^\w+$/.test(name)) exportedAs.set(local, name);
+  }
+  for (const m of src.matchAll(/\b(?:module\.)?exports\.(\w+)\s*=\s*(\w+)\s*;?\s*$/gm)) exportedAs.set(m[2], m[1]);
+  const named = (local: string) => (local === defaultExport ? 'default' : exportedAs.get(local));
+  // the functions this file exports, with their bodies: inline (`export function`, `export const f = (`, `export default (`,
+  // `module.exports = function`) or by their name (`function routes(`, `const root: Plugin = async (`)
+  const exported = [...src.matchAll(/\b(export\s+(default\s+)?)?(?:async\s+)?function\b\s*\*?\s*(\w*)\s*\(|\b(export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=\s*(?:async\s+)?(?:function\b[^(]*\(|\(|(?=\w+\s*=>))|\b(?:export\s+default|module\.exports\s*=)\s*(?:async\s+)?(?:function\b[^(]*\(|\(|(?=\w+\s*=>))/g)].flatMap((m) => {
+    const name = m[2] || (!m[3] && !m[5]) ? 'default' : m[1] || m[4] ? m[3] || m[5] : named(m[3] || m[5]);
     let i = m.index + m[0].length;
     if (src[i - 1] === '(') i = enclosed(src, i - 1).end + 1;
-    const body = /^\s*(?:\w+\s*)?(?::[^{=]*)?(?:=>\s*)?\{/.exec(src.slice(i));
-    return body ? [{ name: m[1] || (!m[2] && !m[3]) ? 'default' : m[2] || m[3], from: m.index, to: enclosed(src, i + body[0].length - 1).end }] : [];
+    const body = name ? /^\s*(?:\w+\s*)?(?::[^{=]*)?(?:=>\s*)?\{/.exec(src.slice(i)) : null;
+    return body ? [{ name, from: m.index, to: enclosed(src, i + body[0].length - 1).end }] : [];
   });
-  const tagOf = (r: string, at: number) => { const recv = top(r), where = made.get(recv) ?? at; return exported.findLast((f) => f.from <= where && where < f.to)?.name ?? (recv === defaultExport ? 'default' : recv); };
+  // the exported function a place is in (each factory of a file makes its own `router`), else the one its router was made in
+  const owner = (i: number) => exported.findLast((f) => f.from <= i && i < f.to)?.name;
+  const tagOf = (r: string, at: number) => { const recv = top(r), where = made.get(recv); return owner(at) ?? (where !== undefined ? owner(where) : undefined) ?? named(recv) ?? recv; };
   // a router of another file, by what imports it (`import refunds from './refunds'`, `{ a as b }`, `* as ns`, require) or requires it right there
   const dir = path.split('/').slice(0, -1).join('/'), file = (spec: string) => (/^\.\.?\//.test(spec) ? relativeTo(dir, spec).replace(/\.[cm]?[jt]sx?$/, '') : undefined);
   const imported = new Map<string, { module: string; name?: string }>();

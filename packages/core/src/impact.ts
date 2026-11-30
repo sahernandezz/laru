@@ -6,7 +6,8 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { detectFile, isRelevant } from '@laru/detect';
+import { detectFile, isRelevant, type Finding } from '@laru/detect';
+import { servedAt } from './build.ts';
 import { loadExtraction } from './extract.ts';
 import { gitOf, treeNow } from './folder.ts';
 import { git } from './git.ts';
@@ -96,10 +97,17 @@ export function impact(ws: Workspace, g: Graph, k: Knowledge, changes: Change[],
   const withEndpoints = new Set<string>();
   for (const c of changes) {
     if (!isRelevant(c.path)) continue;
-    const before = loadExtraction(ws, c.repo)?.files[c.path]?.findings ?? [];
+    const ex = loadExtraction(ws, c.repo), before = ex?.files[c.path]?.findings ?? [];
     const after = c.content !== undefined ? detectFile(c.path, c.content) : [];
-    const svc = ownerOf(c.repo, c.path)?.name ?? c.repo;
-    const eps = (fs: typeof before) => new Set(fs.flatMap((f) => (f.kind === 'endpoint' ? [`${f.method} ${f.path}`] : [])));
+    const owner = ownerOf(c.repo, c.path), svc = owner?.name ?? c.repo;
+    // where the map serves each: under the prefixes of what mounts its router, from this file (as it was, or is now) or another of its service
+    const mountsIn = (fs: Finding[], file: string) => fs.flatMap((f) => (f.kind === 'mount' ? [{ ...f, file }] : []));
+    const others = owner && [...before, ...after].some((f) => f.kind === 'endpoint' && f.router)
+      ? Object.entries(ex?.files ?? {}).flatMap(([p, x]) => (p !== c.path && ownerOf(c.repo, p) === owner ? mountsIn(x.findings, p) : [])) : [];
+    const eps = (fs: Finding[]) => {
+      const served = servedAt([...others, ...mountsIn(fs, c.path)], String(owner?.attrs?.dir ?? '').replace(/^\.$/, ''));
+      return new Set(fs.flatMap((f) => (f.kind === 'endpoint' ? served({ ...f, file: c.path }).map((p) => `${f.method} ${p}`) : [])));
+    };
     const [b, a] = [eps(before), eps(after)];
     if (b.size || a.size) withEndpoints.add(`${c.repo}:${c.path}`);
     for (const e of a) if (!b.has(e)) endpoints.set(`ep:${svc}:${e}`, 'added');
