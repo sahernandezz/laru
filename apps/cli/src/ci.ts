@@ -5,7 +5,7 @@ import {
   auditWorkspace, changesFromWorktrees, ciFlows, ciJunit, ciPassed, ciPipeline, ciSummary, gates, git, impact, loadGraph, loadKnowledge, planEnv, refreshMap, syncRepos, workspaceChanges, WorkspaceError,
   type CiReport, type Gate, type Graph, type Workspace,
 } from '@laru/core';
-import { listEnvs, listFlows, runFlows, ScenarioConfirm } from '@laru/runtime';
+import { exportRunEvidence, listEnvs, listFlows, runFlows, ScenarioConfirm } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
 type Opts = Record<string, string | boolean | undefined>;
@@ -26,10 +26,10 @@ export async function ciCommand(cmd: string, args: string[], o: Opts, ws: () => 
   if (cmd === 'gate') {
     const r = await gates(w, graphOf(w));
     if (o.json) io.log(JSON.stringify(r, null, 2)); else for (const c of r) print(io, c);
-    return r.every((c) => c.ok) ? 0 : 1;
+    return r.every((c) => c.ok || c.skipped) ? 0 : 1;
   }
   if (args[0] === 'init') return init(w, o, io);
-  if (args.length) { io.err('usage: laru ci [--env <env> [--yes] [--base <commit>]] [--junit <file>] [--summary <file>] | ci init --github|--gitlab [--force]'); return 2; }
+  if (args.length) { io.err('usage: laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>] | ci init --github|--gitlab [--force]'); return 2; }
 
   const report: CiReport = { title: w.title, steps: [], gates: [], flows: [], ...(o.env ? { env: String(o.env) } : {}) };
   const step = async (name: string, fn: () => Promise<string | Pick<Gate, 'summary' | 'failures'>>) => {
@@ -60,7 +60,13 @@ export async function ciCommand(cmd: string, args: string[], o: Opts, ws: () => 
     else await step('flows', async () => {
       const r = await runFlows(w, { env, flows, worktree: changes.length > 0, confirm: Boolean(o.yes) })
         .catch((e) => { throw e instanceof ScenarioConfirm ? new Error(`${e.message}\nTo go ahead: laru ci --yes`) : e; });
-      report.flows = ciFlows(r);
+      // the run stays on this machine: a CI job keeps a masked copy of each failure for its artifact
+      const saved: Record<string, string> = {};
+      if (typeof o.evidence === 'string') for (const [flow, x] of Object.entries(r.results)) {
+        const dir = x.status === 'failed' || x.status === 'error' ? exportRunEvidence(w, r.id, flow, resolve(cwd, o.evidence)) : undefined;
+        if (dir) saved[flow] = relative(cwd, dir).split(sep).join('/');
+      }
+      report.flows = ciFlows(r, saved);
       for (const c of report.flows) print(io, c);
       return { summary: `${flows.length} flows on ${env}, run ${r.id}: ${r.status}`, failures: r.status === 'error' ? [r.error ?? 'the run ended in an error'] : [] };
     });

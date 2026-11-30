@@ -3,9 +3,9 @@
  * failed with what fails it. What a CI job holds a change to (`laru gate`, and `laru ci` around it), with its JUnit
  * report, its Markdown summary and the workspace's own pipeline file that runs it.
  */
-import { diffCoverage, pct } from './codecoverage.ts';
-import { junitXml } from './codetests.ts';
-import { computeFindings } from './findings.ts';
+import { diffCoverage, laruCoverage, pct, repoCoverage } from './codecoverage.ts';
+import { junitXml, readHistory } from './codetests.ts';
+import { computeFindings, runIndex } from './findings.ts';
 import type { Graph } from './graph.ts';
 import { loadKnowledge, type Knowledge } from './knowledge/store.ts';
 import { checkWorkspace, type CheckResult } from './knowledge/write.ts';
@@ -18,10 +18,18 @@ export interface Gate { name: string; ok: boolean; summary: string; failures: st
 /** A vulnerability's severity against the levels a policy allows; one OSV gives no severity for counts as high. */
 const RANK: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3, UNKNOWN: 3, CRITICAL: 4, MALICIOUS: 5 };
 
+/** Whether a flow or a test file has the 3 results that 2 changes of result take: a fresh CI machine has none to tell. */
+const enoughHistory = (ws: Workspace) => {
+  const n = new Map<string, number>(), third = (k: string) => n.set(k, (n.get(k) ?? 0) + 1).get(k)! >= 3;
+  return runIndex(ws).some((r) => (r.status === 'passed' || r.status === 'failed') && third(`flow ${r.flow}`)) || readHistory(ws).some((r) => third(`${r.file} ${r.hash}`));
+};
+
 /** The check's errors, then every policy the workspace declares, measured now (the vulnerabilities from the last audit). */
 export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
   const p = ws.policies ?? {}, out: Gate[] = [];
   const add = (name: string, failures: string[], pass: string, fail: string) => out.push({ name, ok: !failures.length, summary: failures.length ? fail : pass, failures });
+  // A declared policy with nothing to measure here is said so, not passed: a CI job has no coverage report nor run history.
+  const unmeasured = (name: string, why: string) => out.push({ name, ok: true, skipped: true, summary: `not measured: ${why}`, failures: [] });
   const check = await checkWorkspace(ws, g);
   const said = (i: CheckResult['issues'][number]) => `${i.id ?? i.path} ${i.at}: ${i.message}`;
   const errors = check.issues.filter((i) => i.level === 'error' && i.block !== 'policy').map(said);
@@ -32,8 +40,8 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
     add(name, under, `every ${what}'s note is ${p[name]} or more`, `${under.length} ${what}s under ${p[name]}`);
   }
   if (p.cobertura !== undefined) {
-    const failures: string[] = [], bad: string[] = [], run: string[] = [];
-    for (const r of ws.repos.filter((x) => x.source === 'git')) {
+    const failures: string[] = [], bad: string[] = [], run: string[] = [], repos = ws.repos.filter((x) => x.source === 'git');
+    for (const r of repos) {
       try {
         const d = await diffCoverage(ws, r.name);
         if (d.lines.total) run.push(`${r.name} ${pct(d.lines)}%`);
@@ -42,7 +50,9 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
         failures.push(`${r.name}: its tests run ${pct(d.lines)}% of the ${d.lines.total} changed lines`, ...d.files.filter((f) => f.uncovered.length).map((f) => `${r.name}/${f.file}: lines ${f.uncovered.join(', ')} did not run`));
       } catch (e) { bad.push(r.name); failures.push(`${r.name}: ${(e as Error).message}`); }
     }
-    add('cobertura', failures, run.length ? `changed lines run: ${run.join(', ')} (minimum ${p.cobertura}%)` : 'no changed line a coverage report counts', `${bad.join(', ')} under ${p.cobertura}% of the changed lines`);
+    const reports = () => repos.some((r) => ws.checkouts[r.name] && repoCoverage(r.name, ws.checkouts[r.name], laruCoverage(ws, r.name)).reports.length);
+    if (!failures.length && !run.length) unmeasured('cobertura', reports() ? 'no changed line a coverage report counts' : 'no coverage report (the projects\' tests have not run here: laru tests coverage <repo>)');
+    else add('cobertura', failures, `changed lines run: ${run.join(', ')} (minimum ${p.cobertura}%)`, `${bad.join(', ')} under ${p.cobertura}% of the changed lines`);
   }
   if (p.vulnerabilidades !== undefined) {
     const a = lastAudit(ws), allowed = VULN_LEVELS.indexOf(p.vulnerabilidades);
@@ -56,7 +66,11 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
     const open = (await computeFindings(ws, g, loadKnowledge(ws))).filter((f) => !f.accepted);
     const of = (...types: string[]) => open.filter((f) => types.includes(f.type)).map((f) => `${f.message} (${f.key})`);
     if (p.secretos) { const s = of('secret-in-code'); add('secretos', s, 'no secret written in the code', `${s.length} secrets written in the code`); }
-    if (p.inestables) { const u = of('test-unstable', 'flow-unstable'); add('inestables', u, 'no unstable test or flow', `${u.length} unstable tests or flows`); }
+    if (p.inestables) {
+      const u = of('test-unstable', 'flow-unstable');
+      if (!u.length && !enoughHistory(ws)) unmeasured('inestables', 'no flow or test has run here the 3 times that tell one that flips');
+      else add('inestables', u, 'no unstable test or flow', `${u.length} unstable tests or flows`);
+    }
   }
   return out;
 }
@@ -66,11 +80,14 @@ export interface CiReport { title: string; steps: Gate[]; gates: Gate[]; flows: 
 export const ciPassed = (r: CiReport) => [...r.steps, ...r.gates, ...r.flows].every((c) => c.ok || c.skipped);
 
 type FlowResult = { status: string; ms?: number; steps?: number; failedStep?: number; cachedFrom?: string };
-/** Each flow a run played as a case: one that passed before with the same inputs passes; a failure says where to look. */
-export const ciFlows = (run: { id: string; results: Record<string, FlowResult> }): Gate[] => Object.entries(run.results).map(([flow, x]) => ({
+/**
+ * Each flow a run played as a case: one that passed before with the same inputs passes; a failure says where to look,
+ * the masked copy `saved` names (a CI job's artifact) or else the run on this machine.
+ */
+export const ciFlows = (run: { id: string; results: Record<string, FlowResult> }, saved: Record<string, string> = {}): Gate[] => Object.entries(run.results).map(([flow, x]) => ({
   name: flow, ok: x.status === 'passed' || x.status === 'cached', ...(x.status === 'skipped' ? { skipped: true } : {}), ...(x.ms !== undefined ? { ms: x.ms } : {}),
   summary: x.status === 'cached' ? `passed before with the same inputs (run ${x.cachedFrom})` : `${x.status}${x.failedStep ? ` at step ${x.failedStep} of ${x.steps}` : ''}`,
-  failures: x.status === 'failed' || x.status === 'error' ? [`its evidence: laru runs show ${run.id} --flow ${flow}`] : [],
+  failures: x.status === 'failed' || x.status === 'error' ? [saved[flow] ? `its evidence, masked: ${saved[flow]}` : `its evidence: laru runs show ${run.id} --flow ${flow}`] : [],
 }));
 
 const MAX = 50;
@@ -104,6 +121,10 @@ export type CiTool = 'github' | 'gitlab';
 const LARU_GIT = 'https://github.com/sahernandezz/laru.git';
 const PRIVATE = (how: string) => `The projects are cloned by \`laru sync\`; a private one needs git to have a token, e.g.\n${how}`;
 const comment = (text: string, indent: string) => text.split('\n').map((l) => `${indent}# ${l}`.trimEnd()).join('\n');
+/** An env reads the vault's secrets: the CI machine gets the key from a CI secret, kept in a file (a runner has no keychain). */
+const VAULT = (secret: string) => `The env reads the secrets of vault/secrets.enc: ${secret} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`;
+/** Where a failed flow's evidence goes, masked, for the job's artifact: the run itself stays on the job's machine. */
+const EVIDENCE = 'laru-evidence';
 
 /**
  * The workspace's own pipeline (never a project's): Node 24, Laru installed as its README says, and `laru ci`, with the
@@ -112,9 +133,10 @@ const comment = (text: string, indent: string) => text.split('\n').map((l) => `$
  */
 export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir: string }): { file: string; text: string } {
   const at = o.dir ? ` -C "${o.dir}"` : '';
+  const key = `if [ -f "${o.dir ? `${o.dir}/` : ''}vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | laru${at} vault key import; fi`;
   const head = (flag: string) => comment(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\`: the documentation checked and the quality gates\nof laru.yaml (policies)${o.env ? `, and the flows a change affects played on the env ${o.env}` : ''}. It is yours to change.`, '');
   if (o.tool === 'github') {
-    const play = o.env ? ` --env ${o.env} --yes --base "\${{ github.event.pull_request.base.sha || github.event.before }}"` : '';
+    const play = o.env ? ` --env ${o.env} --yes --base "\${{ github.event.pull_request.base.sha || github.event.before }}" --evidence ${EVIDENCE}` : '';
     return {
       file: '.github/workflows/laru.yml',
       text: `${head('github')}
@@ -135,7 +157,7 @@ concurrency:
 jobs:
   laru:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 60${o.env ? '\n    env:\n      LARU_VAULT_KEYSTORE: file' : ''}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -152,25 +174,36 @@ jobs:
           cd "$RUNNER_TEMP/laru"
           pnpm install --frozen-lockfile
           pnpm --dir apps/cli link --global${o.env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
-${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"'), '      ')}
+${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"'), '      ')}${o.env ? `
+${comment(VAULT('the repository\'s secret'), '      ')}
+      - name: the vault key
+        env:
+          LARU_VAULT_KEY: \${{ secrets.LARU_VAULT_KEY }}
+        run: ${key}` : ''}
       - name: laru ci
         run: laru${at} ci${play} --junit laru-junit.xml --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: laru-junit
-          path: laru-junit.xml
+          path: laru-junit.xml${o.env ? `
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${EVIDENCE}
+          path: ${EVIDENCE}/
+          if-no-files-found: ignore` : ''}
 `,
     };
   }
-  const play = o.env ? ` --env ${o.env} --yes --base "\${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"` : '';
+  const play = o.env ? ` --env ${o.env} --yes --base "\${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}" --evidence ${EVIDENCE}` : '';
   return {
     file: '.gitlab-ci.yml',
     text: `${head('gitlab')}
 laru:
 ${o.env ? comment('The env runs in Docker on the machine of the job and Laru reaches it on localhost, which a docker:dind service does\nnot give: a shell runner with Node 24, pnpm 10, Docker and Chromium\'s libraries runs this job.', '  ') : '  image: node:24'}
   variables:
-    GIT_DEPTH: "0"
+    GIT_DEPTH: "0"${o.env ? '\n    LARU_VAULT_KEYSTORE: file' : ''}
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -178,11 +211,13 @@ ${o.env ? comment('The env runs in Docker on the machine of the job and Laru rea
     - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${o.env ? '' : '\n    - corepack enable'}
     - LARU_SRC="$(mktemp -d)/laru" && git clone --depth 1 ${LARU_GIT} "$LARU_SRC"
     - (cd "$LARU_SRC" && pnpm install --frozen-lockfile && pnpm --dir apps/cli link --global${o.env ? ' && pnpm exec playwright install chromium' : ''})
-${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"'), '    ')}
+${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"'), '    ')}${o.env ? `
+${comment(VAULT('a masked CI/CD variable'), '    ')}
+    - ${key}` : ''}
     - laru${at} ci${play} --junit laru-junit.xml --summary laru-summary.md
   artifacts:
     when: always
-    paths: [laru-summary.md]
+    paths: [laru-summary.md${o.env ? `, ${EVIDENCE}/` : ''}]
     reports:
       junit: laru-junit.xml
 `,

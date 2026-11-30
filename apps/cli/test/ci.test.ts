@@ -18,6 +18,9 @@ test('laru gate and laru ci exit 1 on a failing gate, say what fails it, and wri
   assert.equal(await run(['init', root, '--app', 'comercio', '--title', 'Comercio'], capture().io), 0);
   assert.equal(await run(['repo', 'add', fx.billingUrl], capture().io, root), 0);
   appendFileSync(join(root, 'laru.yaml'), 'policies:\n  inestables: true\n');
+  const fresh = capture();
+  assert.equal(await run(['gate'], fresh.io, root), 0, 'nothing to measure fails nothing');
+  assert.match(fresh.out.join('\n'), /· inestables {8}not measured: no flow or test has run here/, 'and is not said passed');
   const sd = stateDir({ root });
   mkdirSync(join(sd, 'runs'), { recursive: true });
   writeFileSync(join(sd, 'runs', 'index.jsonl'), ['passed', 'failed', 'passed'].map((s, i) => JSON.stringify({ run: String(i + 1), flow: 'pagar', status: s, at: '2026-11-01' })).join('\n') + '\n');

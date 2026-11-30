@@ -280,6 +280,8 @@ policies:
 - `laru gate` dice cuáles pasan, con los errores de `laru check` primero, y sale con 1 si una falla.
 - `laru ci` es el job de CI en un solo comando: sincroniza, lee el código, comprueba y evalúa los gates. Con `--env <entorno>` juega además los flujos que afecta el cambio. Escribe un informe JUnit (`--junit`) y un resumen en Markdown (`--summary`).
 - `laru ci init --github` (o `--gitlab`) escribe el pipeline del workspace, nunca en los repos de los proyectos. Instala Node 24 y Laru, y corre `laru ci` con el entorno que nombran tus planes de prueba.
+- Si el entorno lee secretos del vault, guarda la salida de `laru vault key export` en el secreto `LARU_VAULT_KEY` del CI (en GitLab, una variable enmascarada). Cuando un flujo falla, su evidencia enmascarada queda en el artefacto `laru-evidence`.
+- `cobertura` e `inestables` necesitan informes de cobertura e historial de runs. En un job de CI recién creado no hay ninguno, así que salen como no medidos (`·`), no como pasados. Mídelos con `laru gate` en tu máquina.
 
 ## Y además
 
