@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { addRepo, initWorkspace, knowledgeWrite, laruHome, loadGraph, refreshMap, type WriteInput } from '@laru/core';
-import { makeFixture } from '../../../packages/core/test/fixture.ts';
+import { makeFixture } from '@laru/core/test/fixture';
 import { hookAnswer } from '../src/env-cli.ts';
 import { sessionSecret, startDaemon, writeDaemonFile } from '../src/daemon.ts';
 import { VERSION } from '../src/version.ts';
