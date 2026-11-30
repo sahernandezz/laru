@@ -601,11 +601,11 @@ let testRunIds = 0;
     'POST /api/mutation/run': async (_req, _url, b: { repo?: unknown }) => {
       const w = ws(), repo = typeof b.repo === 'string' ? b.repo : '';
       if (!w.repos.some((r) => r.name === repo)) throw new WorkspaceError('no such project', 'repo');
-      const { plans, skipped, base } = await planMutation(w, repo);
-      if (!plans.length && !skipped.length) throw new WorkspaceError(`no code of ${repo} changed since ${base.slice(0, 7)}: nothing to mutate`, 'repo');
+      const { plans, skipped, unplanned, base } = await planMutation(w, repo);
+      if (!plans.length && !skipped.length) throw new WorkspaceError(unplanned.length ? `no build of ${repo} in a language Laru mutates holds what changed: ${unplanned.join(', ')}` : `no code of ${repo} changed since ${base.slice(0, 7)}: nothing to mutate`, 'repo');
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
       if (going) throw new Error(`the tests of ${going.name} are running already`);
-      return { runs: plans.map((p) => startTestRun(w, p)), skipped };
+      return { runs: plans.map((p) => startTestRun(w, p)), skipped, unplanned };
     },
     'GET /api/mutation': async (_req, url) => repoMutation(ws(), url.searchParams.get('repo') ?? ''),
     'GET /api/tests/runs': async () => { const w = ws(); return testRuns.filter((r) => r.root === w.root).map(shownRun); },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -258,4 +258,18 @@ test('`laru tests mutation` mutates what changed since the map read it, and says
   writeFileSync(join(loadWorkspace(root).checkouts.portal, 'src/server.ts'), 'export {};\n');
   assert.equal(await run(['tests', 'mutation', 'portal'], t.io, root), 1, 'a build Laru cannot mutate fails the command');
   assert.match(t.err.at(-1)!, /^portal:\.: Stryker mutates JavaScript and TypeScript, and the project does not have @stryker-mutator\/core/);
+  // another build mutated by its tool (here a gremlins that writes its report) does not make up for it
+  const bin = join(fx.tmp, 'bin'), path = process.env.PATH;
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'gremlins'), `#!/bin/sh\nfor a; do case "$a" in --output=*) out="\${a#--output=}";; esac; done\nprintf '%s' '{"files":[{"file_name":"price.go","mutations":[{"type":"ARITHMETIC_BASE","status":"KILLED","line":3}]}]}' > "$out"\n`, { mode: 0o755 });
+  const checkout = loadWorkspace(root).checkouts.portal;
+  mkdirSync(join(checkout, 'svc'));
+  writeFileSync(join(checkout, 'svc/go.mod'), 'module acme.example/svc\n');
+  writeFileSync(join(checkout, 'svc/price.go'), 'package svc\n');
+  writeFileSync(join(checkout, 'tool.py'), 'x = 1\n');
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  const m = capture();
+  try { assert.equal(await run(['tests', 'mutation', 'portal'], m.io, root), 1, 'the skipped build still fails it'); } finally { process.env.PATH = path; }
+  assert.match(m.out.join('\n'), /^100% of 1 mutants killed\n- svc: 100% of 1 mutants killed \(gremlins, /);
+  assert.ok(m.err.includes('Not mutated: tool.py: no build of portal in a language Laru mutates holds it'), m.err.join('\n'));
 });

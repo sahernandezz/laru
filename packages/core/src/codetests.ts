@@ -155,10 +155,10 @@ function projectOf(checkout: string, file: string, builds: string[]): string | u
   }
   return undefined;
 }
-/** The first of `name` from a folder up to the checkout: a build tool's wrapper (`mvnw`, `gradlew`). */
-function upward(from: string, checkout: string, name: string): string | undefined {
+/** The first of `name` from a folder up to the checkout (a build tool's wrapper: `mvnw`, `gradlew`), or the first folder `name` says yes to. */
+function upward(from: string, checkout: string, name: string | ((dir: string) => boolean)): string | undefined {
   for (let d = from; d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
-    if (existsSync(join(d, name))) return join(d, name);
+    if (typeof name === 'string' ? existsSync(join(d, name)) : name(d)) return typeof name === 'string' ? join(d, name) : d;
     if (d === checkout) break;
   }
   return undefined;
@@ -384,12 +384,12 @@ const GRADLE_JACOCO = [
 
 /** Why Laru could not measure a build, by a code the pages say in their language. */
 export type CoverageSkip = { name: string; key: string; why: string };
-/** A command on this machine's PATH, or in the folder its tool installs to (`~/.cargo/bin`). */
-const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin'), join(homedir(), 'go', 'bin'), join(homedir(), '.dotnet', 'tools')].some((d) => d && existsSync(join(d, cmd)));
+/** Where a command is on this machine: on its PATH, or in the folder its tool installs to (`~/.cargo/bin`, `~/go/bin`, `~/.dotnet/tools`), which an app opened from the desktop may not have on its PATH. */
+const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin'), join(homedir(), 'go', 'bin'), join(homedir(), '.dotnet', 'tools')].filter(Boolean).map((d) => join(d, cmd)).find((f) => existsSync(f));
 const read = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
 
 /** Folders a build's walk never enters: dependencies, outputs, environments and hidden ones. */
-const NOT_BUILD = /^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|venv|mutants|\.\w+)$/;
+const NOT_BUILD = /^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|venv|mutants|\.[\w.-]+)$/;
 /** Each build of a checkout by its ecosystem, by the files that make a folder one; one inside another of the same is its module (npm's are each their own). */
 function ecosystemBuilds(checkout: string): Array<{ dir: string; eco: string }> {
   const MARK: Array<[string, (names: string[]) => boolean]> = [
@@ -487,6 +487,15 @@ const MUTATES: Record<string, RegExp> = {
   maven: /(?:^|\/)src\/main\/(?:java|kotlin)\/.+\.(?:java|kt)$/, gradle: /(?:^|\/)src\/main\/(?:java|kotlin)\/.+\.(?:java|kt)$/, npm: /\.[cm]?[jt]sx?$/,
   go: /\.go$/, dotnet: /\.cs$/, python: /\.py$/, ruby: /\.rb$/, php: /\.php$/, rust: /\.rs$/,
 };
+/** Code no test runs, never mutated: a build's or a tool's config, a Python project's setup and fixtures, migrations. */
+const TOOLING = /(^|\/)[^/]*\.config\.[cm]?[jt]s$|(^|\/)\.[\w-]+rc\.[cm]?js$|(^|\/)(conftest|setup|manage)\.py$|(^|\/)(migrations|migrate)\//i;
+/** A path as a glob that matches only itself: Stryker reads `mutate` as globs (`app/[id]/page.tsx`). */
+const literalGlob = (p: string) => p.replace(/[[\]{}()*?!+@#]/g, '\\$&');
+/** Whether a folder's package.json declares Stryker, or its node_modules has it. */
+const hasStryker = (dir: string) => {
+  if (existsSync(join(dir, 'node_modules', '@stryker-mutator', 'core'))) return true;
+  try { const p = JSON.parse(read(join(dir, 'package.json'))) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }; return Boolean({ ...p.dependencies, ...p.devDependencies }['@stryker-mutator/core']); } catch { return false; }
+};
 const STRYKER_CONFIGS = ['stryker', '.stryker'].flatMap((p) => ['.conf', '.config'].flatMap((x) => ['json', 'js', 'mjs', 'cjs'].map((e) => `${p}${x}.${e}`)));
 /** The files under a build named like `name`, out of what a build's walk never enters. */
 export function filesIn(dir: string, name: RegExp, depth = 0): string[] {
@@ -501,15 +510,17 @@ export function filesIn(dir: string, name: RegExp, depth = 0): string[] {
  * JavaScript and TypeScript (its own config, with what changed and a JSON report in Laru's state), PIT for Maven (by
  * its coordinates, or the project's own) and Gradle (an init script that applies its plugin), Stryker.NET, mutmut,
  * Infection, cargo-mutants, gremlins or go-mutesting for Go, and mutant for Ruby. Nothing is installed in the project;
- * what a build lacks is said by a key the pages say in their language.
+ * what a build lacks is said by a key the pages say in their language, and changed code no build of its language holds
+ * (`unplanned`) by its name. A build's outputs, a tool's copies and its config are no code to mutate.
  */
-export function mutationPlan(ws: Workspace, repo: string, changed: string[], base: string): { plans: TestPlan[]; skipped: CoverageSkip[] } {
+export function mutationPlan(ws: Workspace, repo: string, changed: string[], base: string): { plans: TestPlan[]; skipped: CoverageSkip[]; unplanned: string[] } {
   const checkout = ws.checkouts?.[repo];
   if (!checkout || !existsSync(checkout)) throw new Error(`${repo} is not cloned on this machine`);
-  const builds = ecosystemBuilds(checkout), mine = new Map<{ dir: string; eco: string }, string[]>();
+  const builds = ecosystemBuilds(checkout), mine = new Map<{ dir: string; eco: string }, string[]>(), unplanned: string[] = [];
   for (const f of changed) {
+    if (TOOLING.test(f) || f.split('/').slice(0, -1).some((d) => NOT_BUILD.test(d))) continue;
     const abs = join(checkout, f), b = builds.filter((x) => MUTATES[x.eco].test(f) && abs.startsWith(x.dir + sep)).sort((x, y) => y.dir.length - x.dir.length)[0];
-    if (b) mine.set(b, [...(mine.get(b) ?? []), f]);
+    if (b) mine.set(b, [...(mine.get(b) ?? []), f]); else unplanned.push(f);
   }
   const plans: TestPlan[] = [], skipped: CoverageSkip[] = [];
   for (const [{ dir: project, eco }, files] of mine) {
@@ -539,18 +550,20 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
         plans.push({ ...base_, ...javaEnv(project), tool: 'pit', write: { path: script, text }, mutation: mutation('pit', project), steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
       }
     } else if (eco === 'npm') {
-      let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-      try { pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')); } catch { continue; }
-      if (!{ ...pkg.dependencies, ...pkg.devDependencies }['@stryker-mutator/core']) { skip('stryker-missing', 'Stryker mutates JavaScript and TypeScript, and the project does not have @stryker-mutator/core: add it, with the runner of its tests, to its devDependencies'); continue; }
+      // its own, or its workspace's above it (a monorepo declares it once, at its root), declared or installed
+      if (!upward(project, checkout, hasStryker)) { skip('stryker-missing', 'Stryker mutates JavaScript and TypeScript, and the project does not have @stryker-mutator/core: add it, with the runner of its tests, to its devDependencies'); continue; }
       // the project's own config, with only what changed and a JSON report where Laru reads it; its sandbox goes even when it fails
       const own = STRYKER_CONFIGS.find((f) => existsSync(join(project, f))), config = join(project, '.laru-stryker.config.mjs'), report = join(out, 'mutation.json');
       const text = ['// Written by Laru to mutate what changed with a JSON report, and removed when it ends.',
         ...(!own ? ['const b = {};'] : own.endsWith('.json') ? ["import { readFileSync } from 'node:fs';", `const b = JSON.parse(readFileSync(new URL(${JSON.stringify(`./${own}`)}, import.meta.url), 'utf8'));`] : [`const b = (await import(${JSON.stringify(`./${own}`)})).default;`]),
-        `export default { ...b, mutate: ${JSON.stringify(rels)}, reporters: ['clear-text', 'json'], jsonReporter: { fileName: ${JSON.stringify(report)} }, incremental: false, cleanTempDir: 'always' };`, ''].join('\n');
+        `export default { ...b, mutate: ${JSON.stringify(rels.map(literalGlob))}, reporters: ['clear-text', 'json'], jsonReporter: { fileName: ${JSON.stringify(report)} }, incremental: false, cleanTempDir: 'always' };`, ''].join('\n');
       plans.push({ ...base_, tool: 'stryker', reports: out, write: { path: config, text }, mutation: mutation('stryker', report), steps: [...installSteps(project), { cmd: 'npx', args: ['stryker', 'run', config] }] });
     } else if (eco === 'dotnet') {
-      if (!/dotnet-stryker/.test(read(upward(project, checkout, join('.config', 'dotnet-tools.json')) ?? '')) && !onPath('dotnet-stryker')) { skip('dotnet-no-stryker', 'Stryker.NET mutates .NET code, and neither the project\'s tools (.config/dotnet-tools.json) nor this machine have dotnet-stryker: dotnet tool install dotnet-stryker'); continue; }
-      plans.push({ ...base_, tool: 'stryker-net', reports: out, mutation: mutation('stryker-net', join(out, 'reports', 'mutation-report.json')), steps: [{ cmd: 'dotnet', args: ['stryker', ...rels.flatMap((r) => ['--mutate', `**/${r.split('/').pop()}`]), '--reporter', 'json', '--reporter', 'progress', '--output', out] }] });
+      // the project's own (its tool manifest, restored first: a fresh clone has none), else this machine's, by its path
+      const own = /dotnet-stryker/.test(read(upward(project, checkout, join('.config', 'dotnet-tools.json')) ?? '')), installed = own ? undefined : onPath('dotnet-stryker');
+      if (!own && !installed) { skip('dotnet-no-stryker', 'Stryker.NET mutates .NET code, and neither the project\'s tools (.config/dotnet-tools.json) nor this machine have dotnet-stryker: dotnet tool install dotnet-stryker'); continue; }
+      const args = [...rels.flatMap((r) => ['--mutate', `**/${r.split('/').pop()}`]), '--reporter', 'json', '--reporter', 'progress', '--output', out];
+      plans.push({ ...base_, tool: 'stryker-net', reports: out, mutation: mutation('stryker-net', join(out, 'reports', 'mutation-report.json')), steps: installed ? [{ cmd: installed, args }] : [{ cmd: 'dotnet', args: ['tool', 'restore'] }, { cmd: 'dotnet', args: ['stryker', ...args] }] });
     } else if (eco === 'python') {
       const declared = ['pyproject.toml', 'setup.cfg', 'setup.py', ...readdirSync(project).filter((f) => /^requirements[\w.-]*\.txt$/.test(f))].map((f) => read(join(project, f))).join('\n').toLowerCase();
       const venv = ['.venv/bin', 'venv/bin', '.venv/Scripts'].map((p) => join(project, p)).find((p) => existsSync(p));
@@ -568,12 +581,14 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
       if (!onPath('cargo-mutants')) { skip('rust-no-mutants', 'Rust mutates with cargo-mutants, and this machine does not have it: cargo install cargo-mutants'); continue; }
       plans.push({ ...base_, tool: 'cargo-mutants', reports: out, mutation: mutation('cargo-mutants', join(out, 'mutants.out', 'outcomes.json')), steps: [{ cmd: 'cargo', args: ['mutants', ...rels.flatMap((r) => ['--file', r]), '--output', out] }] });
     } else if (eco === 'go') {
-      if (onPath('gremlins')) {
+      // by the path it was found at: ~/go/bin is often on no PATH
+      const gremlins = onPath('gremlins'), mutesting = gremlins ? undefined : onPath('go-mutesting');
+      if (gremlins) {
         const report = join(out, 'gremlins.json');
-        plans.push({ ...base_, tool: 'gremlins', reports: out, mutation: mutation('gremlins', report), steps: [{ cmd: 'gremlins', args: ['unleash', `--diff=${base}`, `--output=${report}`, '.'] }] });
-      } else if (onPath('go-mutesting')) {
+        plans.push({ ...base_, tool: 'gremlins', reports: out, mutation: mutation('gremlins', report), steps: [{ cmd: gremlins, args: ['unleash', `--diff=${base}`, `--output=${report}`, '.'] }] });
+      } else if (mutesting) {
         const print = join(out, 'go-mutesting.txt');
-        plans.push({ ...base_, tool: 'go-mutesting', reports: out, print, mutation: mutation('go-mutesting', print), steps: [{ cmd: 'go-mutesting', args: rels.map((r) => `./${r}`) }] });
+        plans.push({ ...base_, tool: 'go-mutesting', reports: out, print, mutation: mutation('go-mutesting', print), steps: [{ cmd: mutesting, args: rels.map((r) => `./${r}`) }] });
       } else skip('go-no-mutation', 'Go mutates with gremlins or go-mutesting, and this machine has neither: go install github.com/go-gremlins/gremlins/cmd/gremlins@latest');
     } else if (eco === 'ruby') {
       if (!/\bgem\s+['"]mutant/.test(read(join(project, 'Gemfile')))) { skip('ruby-no-mutant', 'Ruby mutates with mutant, and the Gemfile does not have it: add gem \'mutant\' and its integration (mutant-rspec or mutant-minitest)'); continue; }
@@ -584,7 +599,7 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
       plans.push({ ...base_, tool: 'mutant', reports: out, print, mutation: mutation('mutant', print), steps: [{ cmd: 'bundle', args: ['exec', 'mutant', 'run', '--since', base, '--', ...subjects] }] });
     }
   }
-  return { plans, skipped };
+  return { plans, skipped, unplanned };
 }
 
 /**
@@ -619,6 +634,8 @@ function otherPlan(ws: Workspace, repo: string, lang: TestLang, project: string,
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+/** A mutation tool runs the tests once per mutant: hours, where a run of them takes minutes. */
+const MUTATION_TIMEOUT = 6 * 60 * 60_000;
 
 /**
  * The first lines of a run's output that say why it failed, as they come: a build's last lines are its help (Maven's
@@ -644,7 +661,7 @@ export function firstErrors(max = 12) {
  * Runs a plan's commands in order in its project, each line of their output to `line`; the exit code of the first that
  * fails, else 0. Its config is removed when it ends, and its project keeps its newest reports only.
  */
-export async function runPlan(plan: TestPlan, line: (text: string) => void, timeoutMs = 30 * 60_000): Promise<number> {
+export async function runPlan(plan: TestPlan, line: (text: string) => void, timeoutMs = plan.mutation ? MUTATION_TIMEOUT : 30 * 60_000): Promise<number> {
   if (plan.reports) mkdirSync(plan.reports, { recursive: true });
   if (plan.write) writeFileSync(plan.write.path, plan.write.text);
   if (plan.note) line(plan.note);
@@ -660,7 +677,8 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
         let rest = '';
         // without colors, and its paths from the project (as given or as the tool sees it, links resolved): `src/main/…` says as much
         const say = (l: string) => { if (plan.parse || plan.print) printed.push(l.replace(ANSI, '')); line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, ''))); };
-        const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); };
+        // what it prints is kept whole, blank lines too (a diff's blank context line counts); what it says, without them
+        const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); else if (plan.print) printed.push(l); };
         p.stdout.on('data', feed);
         p.stderr.on('data', feed);
         p.on('error', (e) => { clearTimeout(slow); line(e.message); done(127); });

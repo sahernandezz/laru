@@ -261,17 +261,19 @@ function MutationPanel({ repo }: { repo: string }) {
   const mine = (runs.data ?? []).filter((r) => r.mutation === repo), going = mine.filter((r) => r.code === undefined);
   const failed = [...new Map(mine.filter((r) => r.code !== undefined).map((r) => [r.name, r])).values()].filter((r) => r.code !== 0 && !going.some((g) => g.name === r.name));
   const [skipped, setSkipped] = useState<Array<{ name: string; key: string; why: string }>>([]);
+  const [unplanned, setUnplanned] = useState<string[]>([]);
   const busy = going.length > 0;
   useEffect(() => { if (!busy) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [busy, runs.reload]);
   const ended = mine.length - going.length, seen = useRef(ended);
   useEffect(() => { if (ended > seen.current) reload(); seen.current = ended; }, [ended, reload]);
-  const run = () => api<{ skipped: Array<{ name: string; key: string; why: string }> }>('/api/mutation/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); runs.reload(); });
+  const run = () => api<{ skipped: Array<{ name: string; key: string; why: string }>; unplanned: string[] }>('/api/mutation/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); setUnplanned(r.unplanned); runs.reload(); });
   return (
     <section className="panel" aria-labelledby="mut-h">
       <header><h3 id="mut-h">{tr('Mutation testing de lo cambiado')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Bug} disabled={busy} run={run}>{tr('Mutar lo cambiado')}</ActionButton></div></header>
       <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting y mutant. Cada mutante que sobrevive es una prueba por escribir.')}</p>
       {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Mutando {name} con {tool}…', { name: r.name, tool: MUTATION_TOOL[r.tool] ?? r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {MUTATION_SKIPPED[s.key] ?? s.why}</div></div>)}
+      {unplanned.length > 0 && <div className="notice info"><TriangleAlert /><div>{tr('Sin mutar, porque ningún build de un lenguaje que Laru muta lo tiene:')}{' '}<span className="mono">{unplanned.join(', ')}</span></div></div>}
       {failed.map((r) => <div key={r.id} className="notice warn"><CircleX /><div><b>{tr('La mutación de {name} terminó con {code} sin dejar informe', { name: r.name, code: r.code ?? '' })}</b><pre className="trun-tail">{(r.errors.length ? r.errors : r.tail.slice(-14)).join('\n')}</pre></div></div>)}
       {!m ? <div className="body"><Skeleton lines={2} /></div>
         : !m.reports.length ? <div className="empty">{tr('Todavía no se ha mutado lo que cambió en este proyecto. «Mutar lo cambiado» lo hace con la herramienta de su lenguaje.')}</div>

@@ -3817,6 +3817,7 @@ export const EN: Record<string, string> = {
   'mutant lee su integración, sus requires y su uso de .mutant.yml y el proyecto no lo tiene: añádelo.': 'mutant reads its integration, its requires and its usage from .mutant.yml, and the project has none: add it.',
   'Mutation testing de lo cambiado': 'Mutation testing of what changed',
   'Mutar lo cambiado': 'Mutate what changed',
+  'Sin mutar, porque ningún build de un lenguaje que Laru muta lo tiene:': 'Not mutated, because no build of a language Laru mutates holds it:',
   'Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting y mutant. Cada mutante que sobrevive es una prueba por escribir.': "How many of the mutants each language's tool makes of the code you changed since the reference its tests kill: Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, and mutant. Each mutant that survives is a test to write.",
   'Mutando {name} con {tool}…': 'Mutating {name} with {tool}…',
   'La mutación de {name} terminó con {code} sin dejar informe': 'The mutation run of {name} ended with {code} and left no report',

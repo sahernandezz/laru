@@ -207,8 +207,10 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           if (!args[1]) { io.err('usage: laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed'); return 2; }
           const w = ws(), m = await planMutation(w, args[1], typeof o.base === 'string' ? o.base : undefined);
           for (const s of m.skipped) io.err(`${s.name}: ${s.why}`);
-          if (!m.plans.length) { if (!m.skipped.length) io.log(`No code of ${args[1]} changed since ${m.base.slice(0, 7)}: nothing to mutate`); return m.skipped.length ? 1 : 0; }
-          let ok = true;
+          if (m.unplanned.length) io.err(`Not mutated: ${m.unplanned.join(', ')}: no build of ${args[1]} in a language Laru mutates holds ${m.unplanned.length > 1 ? 'them' : 'it'}`);
+          if (!m.plans.length) { if (!m.skipped.length && !m.unplanned.length) io.log(`No code of ${args[1]} changed since ${m.base.slice(0, 7)}: nothing to mutate`); return m.skipped.length ? 1 : 0; }
+          // a build Laru could not mutate fails it, as one that left no report
+          let ok = !m.skipped.length;
           for (const p of m.plans) {
             const errors = firstErrors();
             const code = await runPlan(p, (l) => { errors.push(l); if (o.verbose) io.log(l); });

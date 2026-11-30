@@ -4,7 +4,7 @@
  * PIT's mutations.xml, mutmut's meta files, Infection's JSON log, cargo-mutants' outcomes.json, gremlins' JSON, and what
  * go-mutesting and mutant print), kept in Laru's state with each surviving mutant: a test still to write.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { changedSince, isCode, repoPath } from './codecoverage.ts';
 import { filesIn, mutationPlan, unxml, type MutationTool, type TestPlan } from './codetests.ts';
@@ -143,9 +143,9 @@ function reported(plan: TestPlan, root: string): Array<{ dir: string; mutants: M
     return found.length ? found.map((x) => ({ dir: x.dir, mutants: parsePitXml(readOr(x.f) ?? '') })) : undefined;
   }
   if (m.tool === 'mutmut') {
-    // mutmut keeps every file it ever ran: these files' meta, whenever it was written
-    const metas = existsSync(m.report) ? readdirSync(m.report, { recursive: true }).map(String).filter((f) => f.endsWith('.meta')) : [];
-    return metas.length ? [{ dir: plan.project, mutants: metas.flatMap((f) => { try { return parseMutmutMeta(f.slice(0, -'.meta'.length).split('\\').join('/'), readOr(join(m.report, f)) ?? ''); } catch { return []; } }) }] : undefined;
+    // mutmut keeps every file it ever ran, each beside its copy: these files' meta, written by this run
+    const metas = m.files.map((f) => relative(plan.project, join(root, f)).split('\\').join('/')).filter((f) => newer(join(m.report, `${f}.meta`), m.since));
+    return metas.length ? [{ dir: plan.project, mutants: metas.flatMap((f) => { try { return parseMutmutMeta(f, readOr(join(m.report, `${f}.meta`)) ?? ''); } catch { return []; } }) }] : undefined;
   }
   if (m.tool === 'go-mutesting') return one((t) => parseGoMutesting(t, m.files.map((f) => relative(plan.project, join(root, f)).split('\\').join('/'))));
   const parse: Record<Exclude<MutationTool, 'pit' | 'mutmut' | 'go-mutesting'>, (text: string) => Mutant[]> = { stryker: parseStrykerJson, 'stryker-net': parseStrykerJson, infection: parseInfectionJson, 'cargo-mutants': parseCargoMutants, gremlins: parseGremlinsJson, mutant: parseMutantOutput };
@@ -193,10 +193,16 @@ export function repoMutation(ws: Pick<Workspace, 'root'> & Partial<Pick<Workspac
   return { repo, reports, counts, ...(score !== undefined ? { score } : {}), ...(minimum !== undefined ? { minimum } : {}), below: minimum !== undefined && score !== undefined && score < minimum };
 }
 
-/** The mutation runs of what changed in a project since the reference the map read (or `base`): one per build with changed code. */
-export async function planMutation(ws: Workspace, repo: string, base?: string): Promise<ReturnType<typeof mutationPlan> & { base: string; changed: number }> {
-  const { base: from, changed } = await changedSince(ws, repo, base), code = [...changed.keys()].filter(isCode);
-  return { base: from, changed: code.length, ...mutationPlan(ws, repo, code, from) };
+/**
+ * The mutation runs of what changed in a project since the reference the map read (or `base`): one per build with
+ * changed code. A run starts here: what Laru kept of another reference, or of a build with nothing to mutate now (its
+ * changes undone), says nothing of what changed, and goes.
+ */
+export async function planMutation(ws: Workspace, repo: string, base?: string): Promise<ReturnType<typeof mutationPlan> & { base: string }> {
+  const { root, base: from, changed } = await changedSince(ws, repo, base), plan = mutationPlan(ws, repo, [...changed.keys()].filter(isCode), from);
+  const now = new Set(plan.plans.map((p) => relative(root, p.project).split('\\').join('/'))), kept = recorded(ws, repo), still = kept.filter((r) => r.base === from && now.has(r.project));
+  if (still.length < kept.length) writeFileSync(recordFile(ws, repo), JSON.stringify({ reports: still }));
+  return { base: from, ...plan };
 }
 
 const TOOL: Record<MutationTool, string> = { stryker: 'Stryker', 'stryker-net': 'Stryker.NET', pit: 'PIT', mutmut: 'mutmut', infection: 'Infection', 'cargo-mutants': 'cargo-mutants', gremlins: 'gremlins', 'go-mutesting': 'go-mutesting', mutant: 'mutant' };
