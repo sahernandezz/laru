@@ -86,6 +86,14 @@ test('where two services hold the same name, an import reaches the importer\'s o
     'go.mod': 'module api\n', 'internal/db/db.go': 'package db', 'cmd/main.go': 'package main\nimport (\n\t"api/internal/db"\n)\n',
   };
   assert.deepEqual(edgesIn({ shop: twin, billing: twin }), ['shop', 'billing'].flatMap((r) => [`${r}:api/src/main.rs:1 → ${r}:common/src/money.rs`, `${r}:apps/web/page.tsx:1 → ${r}:packages/ui/button.tsx`, `${r}:cmd/main.go:3 → ${r}:internal/db/db.go`]).sort());
+  // and two in one project: the importer's own Go module or package.json (its build's folder itself), the crate of its own workspace
+  assert.deepEqual(edges({
+    'services/orders/go.mod': 'module app\n', 'services/orders/internal/db/db.go': 'package db', 'services/orders/cmd/main.go': 'package main\nimport (\n\t"app/internal/db"\n)\n',
+    'services/billing/go.mod': 'module app\n', 'services/billing/internal/db/db.go': 'package db',
+    'a/package.json': '{"name": "@repo/ui"}', 'a/src/index.ts': '', 'a/src/app.ts': "import { B } from '@repo/ui';\n", 'b/package.json': '{"name": "@repo/ui"}', 'b/src/index.ts': '',
+    'svc-a/Cargo.toml': '[workspace]\n', 'svc-a/common/Cargo.toml': '[package]\nname = "common"\n', 'svc-a/common/src/money.rs': '', 'svc-a/api/Cargo.toml': '[package]\nname = "api"\n', 'svc-a/api/src/main.rs': 'use common::money::Money;\n',
+    'svc-b/Cargo.toml': '[workspace]\n', 'svc-b/common/Cargo.toml': '[package]\nname = "common"\n', 'svc-b/common/src/money.rs': '',
+  }), ['a/src/app.ts:1 → a/src/index.ts', 'services/orders/cmd/main.go:3 → services/orders/internal/db/db.go', 'svc-a/api/src/main.rs:1 → svc-a/common/src/money.rs']);
 });
 
 test('what the importer\'s project does not hold reaches another project\'s, as its language finds it there', () => {
@@ -103,6 +111,14 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
     flask: { 'src/logging/__init__.py': '', 'email/__init__.py': '', 'email/utils.py': '', 'test/__init__.py': '', 'proto/__init__.py': '', 'proto/orders_pb2.py': '', 'src/common/__init__.py': '', 'src/common/money.py': '' },
     flaskc: { 'common/__init__.py': '', 'common/money.py': '' },
   }), ['fastapi:app.py:5 → flask:src/common/money.py, flaskc:common/money.py'], 'the standard library and the modules its own .proto generate are never another project\'s; a package two projects hold is either');
+  assert.deepEqual(edgesIn({
+    web: { 'app/__init__.py': '', 'app/routers/__init__.py': '', 'app/routers/billing.py': 'from billing.client import BillingClient\nfrom billing.v1 import billing_pb2\n', 'protos/billing/v1/billing.proto': '' },
+    mono: { 'services/billing/pyproject.toml': '', 'services/billing/src/billing/__init__.py': '', 'services/billing/src/billing/utils.py': '', 'services/billing/scripts/jobs/run.py': '',
+      'services/orders/pyproject.toml': '', 'services/orders/src/orders/__init__.py': '', 'services/orders/src/orders/api.py': 'from utils.money import Money\nfrom jobs.queue import push\n' },
+    billing: { 'src/billing/__init__.py': '', 'src/billing/client.py': '' },
+    libs: { 'src/utils/__init__.py': '', 'src/utils/money.py': '', 'src/jobs/__init__.py': '', 'src/jobs/queue.py': '' },
+  }), ['mono:services/orders/src/orders/api.py:1 → libs:src/utils/money.py', 'mono:services/orders/src/orders/api.py:2 → libs:src/jobs/queue.py', 'web:app/routers/billing.py:1 → billing:src/billing/client.py'],
+  'a module inside a package, a folder of another build of its project, the folders of a .proto: none is a name it imports from a root');
   // Ruby: a file of the lib/ of another project's gem, its load path; a project with no .gemspec is no gem
   assert.deepEqual(edgesIn({
     shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\nrequire 'redis'\nrequire 'money/core'\n" },

@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { addRepo, Graph, initWorkspace, mapFile, type SystemMap } from '@laru/core';
-import { addEmulators, emulatorsOf, envDir, jointSpec, setVar, specFrom, up, type ComposeDoc, type EnvSpec } from '../src/index.ts';
+import { addEmulators, emulatorsOf, envDir, joinComposes, jointProjects, jointSpec, setVar, specFrom, up, type ComposeDoc, type EnvSpec } from '../src/index.ts';
 
 const FAKE = `#!${process.execPath}
 const a = process.argv.slice(2);
@@ -100,6 +100,20 @@ test('emulators in an env file: the clouds Laru emulates, in an env of one proje
   const all = specFrom(ws, 'all', { join: ['a', 'b'], emulators: ['azure'] }, undefined, { a: { from: 'shop:a.yml' }, b: { from: 'other:b.yml' } });
   const member = (repo: string, emulators?: EnvSpec['emulators']) => ({ repo, env: repo, spec: specFrom(ws, repo, { from: `${repo}:c.yml`, ...(emulators ? { emulators } : {}) }) });
   assert.deepEqual(jointSpec(all, ['join', 'emulators'], [member('shop', ['aws']), member('other', ['aws', 'gcp'])]).emulators, ['azure', 'aws', 'gcp'], 'its own and its members\', once each');
+});
+
+test('a joint env whose share runs another project\'s emulator in place of a project\'s own: that project runs one, and keeps its endpoint', () => {
+  const ws = { root: '/nowhere', repos: [{ name: 'shop' }, { name: 'billing' }] } as unknown as Parameters<typeof specFrom>[0];
+  const localstack = { image: 'localstack/localstack:3' };
+  const members = ([
+    { repo: 'shop', doc: { services: { api: { build: { context: '.' } }, aws: localstack } } },
+    { repo: 'billing', doc: { services: { books: { build: { context: '.' }, environment: { AWS_ENDPOINT_URL: 'http://aws:4566' } }, aws: localstack } } },
+  ] as Array<{ repo: string; doc: ComposeDoc }>).map((m) => ({ ...m, env: `${m.repo}-local`, spec: specFrom(ws, `${m.repo}-local`, { from: `${m.repo}:c.yml`, emulators: ['aws'] }) }));
+  const joined = joinComposes(members, (repo, svc) => (svc === 'aws' ? `${repo}-aws` : svc), { 'billing-aws': 'shop-aws' });
+  const r = addEmulators(joined.doc, ['aws'], null, jointProjects(joined, members));
+  assert.deepEqual([r.added, r.users], [[], {}], 'billing\'s billing-aws is shop-aws: no LocalStack of Laru\'s beside it');
+  assert.deepEqual(r.warnings, ['emulators: aws: the compose already runs shop-aws; Laru adds none for its project', 'emulators: aws: the compose already runs shop-aws; Laru adds none for its project']);
+  assert.equal((joined.doc.services.books.environment as Record<string, string>).AWS_ENDPOINT_URL, 'http://aws:4566', 'books talks to the shared one by the name its compose gives');
 });
 
 test('an env with emulators and an env of Kubernetes manifests, with a fake docker', { timeout: 120_000 }, async (t) => {

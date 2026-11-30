@@ -65,6 +65,8 @@ const dir = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 const join = (...ps: string[]) => { const n = posix.normalize(ps.filter(Boolean).join('/')); return n === '.' ? '' : n; };
 const push = (m: Map<string, string[]>, k: string, v: string) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+// how near a folder is to a file: one it lies under (the deepest), then the one sharing most folders with it
+const near = (root: string, from: string) => { const a = root ? root.split('/') : [], b = from.split('/'); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n === a.length ? 100 + n : n; };
 const FAMILY: Partial<Record<CodeLang, string>> = { java: 'jvm', kotlin: 'jvm', csharp: 'cs', php: 'php' };
 const JS_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte'];
 /** Python's standard library, which Python finds before any project: sys.stdlib_module_names of 3.10 to 3.14, and its `test`. */
@@ -76,22 +78,23 @@ const PY_STDLIB = new Set(('abc aifc annotationlib antigravity argparse array as
  * source roots; Ruby's `require_relative` and load path; PHP's `require`), by module (Go's `go.mod`) and by crate and
  * module file (Rust). `trees` holds every file of each project, so an import of a file that is no code (`.vue`) resolves too.
  * Where two services hold the same name (`acme.config.Security`, `app/db.py`), the importer's own wins: its build's
- * folder, then its project, then the others (Java, Kotlin, C#, PHP, a package.json's name, a Go module, a Rust crate); the
- * source root nearest it (Python, Ruby). What its project does not hold is another project's (each, when several hold
- * it): by package or namespace, by Go module or Rust crate, a Python package at that project's root or src/ (none of the
- * standard library's), a Ruby file of its gem's lib/.
+ * folder, then its project, then the others (Java, Kotlin, C#, PHP); its project's package.json name, Go module or Rust
+ * crate nearest it; the source root nearest it (Python, Ruby). What its project does not hold is another project's (each,
+ * when several hold it): by package or namespace, by Go module or Rust crate, a Python package at that project's root or
+ * src/ (none of the standard library's), a Ruby file of its gem's lib/.
  */
 export function importEdges(files: CodeFile[], trees: Record<string, string[]>): ImportEdge[] {
   const has = new Set(Object.entries(trees).flatMap(([r, ps]) => ps.map((p) => `${r}:${p}`)));
-  const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>(), pyNames = new Set<string>();
+  // pyMods by `repo|module name`, the paths of the modules of that name
+  const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>(), pyNames = new Set<string>(), pyGen = new Set<string>();
   // by Go module, package.json name and crate, the `repo:folder` of each that bears it (the crate's src/)
   const goMods = new Map<string, string[]>(), jsPkgs = new Map<string, string[]>(), crates = new Map<string, string[]>();
   const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>(), gemDirs = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) {
     push(byDir, `${r}:${dir(p)}`, `${r}:${p}`);
-    if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, base(mod), `${r}:${mod}`); if (!TEST_CODE.test(p)) for (const s of mod.split('/')) pyNames.add(`${r}:${s}`); }
-    // the folders a .proto generates its modules into (`proto/orders_pb2.py`, not committed)
-    if (p.endsWith('.proto') && !TEST_CODE.test(p)) for (const s of dir(p).split('/')) pyNames.add(`${r}:${s}`);
+    if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, `${r}|${base(mod)}`, mod); }
+    // the modules a .proto generates (`orders_pb2`, not committed)
+    if (p.endsWith('.proto') && !TEST_CODE.test(p)) { const m = base(p).slice(0, -6).replace(/-/g, '_'); pyGen.add(`${r}:${m}_pb2`); pyGen.add(`${r}:${m}_pb2_grpc`); }
     if (p.endsWith('.rb')) push(rbFiles, base(p), `${r}:${p}`);
     if (p.endsWith('.gemspec')) gemDirs.add(`${r}:${dir(p)}`);
     if (base(p) === 'Cargo.toml') cargoDirs.add(`${r}:${dir(p)}`);
@@ -109,27 +112,38 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
   const nearest = (dirs: Set<string>, repo: string, path: string) => { for (let d = dir(path); ; d = dir(d)) { if (dirs.has(`${repo}:${d}`)) return d; if (!d) return undefined; } };
   const jsAt = (repo: string, at: string) => first(repo, [at, ...JS_EXT.map((e) => at + e), ...JS_EXT.map((e) => `${at}/index${e}`), at.replace(/\.[cm]?js$/, '.ts'), at.replace(/\.[cm]?js$/, '.tsx')]);
   // of the paths ending in `want`, the one whose source root (what is before `want`) is nearest `from`: a root it lies under (the deepest), then the one sharing most folders with it, then the shortest
-  const nearestRoot = (paths: string[], want: string, from: string, keep?: (root: string) => boolean) => {
-    const near = (root: string) => { const a = root ? root.split('/') : [], b = from.split('/'); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n === a.length ? 100 + n : n; };
-    return paths.flatMap((p) => { const root = p.slice(0, p.length - want.length).replace(/\/$/, ''); return (p === want || p.endsWith('/' + want)) && (!keep || keep(root)) ? [{ p, n: near(root) }] : []; })
+  const nearestRoot = (paths: string[], want: string, from: string, keep?: (root: string) => boolean) =>
+    paths.flatMap((p) => { if (p !== want && !p.endsWith('/' + want)) return []; const root = p.slice(0, p.length - want.length).replace(/\/$/, ''); return !keep || keep(root) ? [{ p, n: near(root, from) }] : []; })
       .sort((a, b) => b.n - a.n || a.p.length - b.p.length)[0]?.p;
-  };
   // the importer's own of what declares a name: those in its build's folder, else in its project, else all
   const own = (f: CodeFile, hits: string[]) => {
     const home = nearest(buildDirs, f.repo, f.path);
     return [`${f.repo}:`, home ? `${f.repo}:${home}/` : ''].reduce((cs, at) => { const kept = cs.filter((k) => k.startsWith(at)); return kept.length ? kept : cs; }, hits);
   };
+  // of the folders of the package.json names, Go modules or crates that bear a name, the importer's own: its project's nearest it, else all
+  const ownUnit = (f: CodeFile, units: string[]) => {
+    const mine = units.filter((k) => split(k).repo === f.repo);
+    if (!mine.length) return units;
+    const at = (k: string) => near(split(k).path, f.path), best = Math.max(...mine.map(at));
+    return mine.filter((k) => at(k) === best);
+  };
   const pyAt = (repo: string, at: string, segs: string[]) => { for (let n = segs.length; n >= 0; n--) { const p = join(at, ...segs.slice(0, n)); const hit = first(repo, n ? [`${p}.py`, join(p, '__init__.py')] : [join(p, '__init__.py')]); if (hit.length) return hit; } return []; };
   // an absolute import is read from a source root of `repo`: a folder that is no package itself (`src/`, the project's root)
   const pyIn = (repo: string, segs: string[], from: string, keep: (root: string) => boolean = () => true) => {
     for (let n = segs.length; n > 0; n--) {
-      const mods = (pyMods.get(segs[n - 1]) ?? []).map(split).filter((x) => x.repo === repo).map((x) => x.path);
-      const hit = nearestRoot(mods, segs.slice(0, n).join('/'), from, (root) => (!root || !has.has(`${repo}:${join(root, '__init__.py')}`)) && keep(root));
+      const hit = nearestRoot(pyMods.get(`${repo}|${segs[n - 1]}`) ?? [], segs.slice(0, n).join('/'), from, (root) => (!root || !has.has(`${repo}:${join(root, '__init__.py')}`)) && keep(root));
       if (hit) return first(repo, [`${hit}.py`, join(hit, '__init__.py')]);
     }
     return [];
   };
   const others = (repo: string) => Object.keys(trees).filter((r) => r !== repo);
+  // the names its project holds where pyIn takes no root (a package inside another, a namespace folder): the folders of
+  // Python code, by the build folder they lie under (`repo:home|name`); a module inside a package is imported by its package
+  const pyHome = (repo: string, path: string) => nearest(buildDirs, repo, path) ?? '';
+  for (const [r, ps] of Object.entries(trees)) for (const p of ps) if (p.endsWith('.py') && !TEST_CODE.test(p)) {
+    const home = pyHome(r, p);
+    for (const s of dir(home ? p.slice(home.length + 1) : p).split('/')) if (s) pyNames.add(`${r}:${home}|${s}`);
+  }
 
   const resolve = (f: CodeFile, lang: CodeLang, spec: string): string[] => {
     const d = dir(f.path);
@@ -140,22 +154,23 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         const name = [...jsPkgs.keys()].filter((n) => spec === n || spec.startsWith(n + '/')).sort((a, b) => b.length - a.length)[0];
         if (!name) return [];
         const rest = spec.slice(name.length + 1);
-        return own(f, jsPkgs.get(name)!).map(split).flatMap(({ repo, path: at }) => (rest ? [...jsAt(repo, join(at, rest)), ...jsAt(repo, join(at, 'src', rest))] : [...jsAt(repo, join(at, 'src', 'index')), ...jsAt(repo, join(at, 'index'))]).slice(0, 1));
+        return ownUnit(f, jsPkgs.get(name)!).map(split).flatMap(({ repo, path: at }) => (rest ? [...jsAt(repo, join(at, rest)), ...jsAt(repo, join(at, 'src', rest))] : [...jsAt(repo, join(at, 'src', 'index')), ...jsAt(repo, join(at, 'index'))]).slice(0, 1));
       }
       case 'python': {
         const dots = /^\.*/.exec(spec)![0].length, segs = spec.slice(dots).split('.').filter(Boolean);
         if (dots) { let at = d; for (let i = 1; i < dots; i++) at = dir(at); return pyAt(f.repo, at, segs); }
         const mine = pyIn(f.repo, segs, f.path);
         if (mine.length) return mine;
-        // a name its project holds under any root (a package inside another, a namespace folder) is its own, found or not; the standard library's comes first
-        if (pyNames.has(`${f.repo}:${segs[0]}`) || PY_STDLIB.has(segs[0])) return [];
+        // the standard library's comes first; a name of its build's code or a module its .proto files generate is its own, found or not
+        if (PY_STDLIB.has(segs[0]) || pyNames.has(`${f.repo}:${pyHome(f.repo, f.path)}|${segs[0]}`) || segs.some((s) => pyGen.has(`${f.repo}:${s}`))) return [];
         // another project's package, at its root or in its src/, as installing that project puts it on the path; of several, each
-        return others(f.repo).flatMap((r) => pyIn(r, segs, f.path, (root) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`)));
+        const top = (r: string, root: string) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`);
+        return others(f.repo).filter((r) => top(r, '') || top(r, 'src')).flatMap((r) => pyIn(r, segs, f.path, (root) => top(r, root)));
       }
       case 'go': {
         const mod = [...goMods.keys()].filter((m) => spec === m || spec.startsWith(m + '/')).sort((a, b) => b.length - a.length)[0];
         if (!mod) return [];
-        return own(f, goMods.get(mod)!).map(split).flatMap(({ repo, path: at }) => (byDir.get(`${repo}:${join(at, spec.slice(mod.length + 1))}`) ?? []).filter((x) => x.endsWith('.go') && !x.endsWith('_test.go')));
+        return ownUnit(f, goMods.get(mod)!).map(split).flatMap(({ repo, path: at }) => (byDir.get(`${repo}:${join(at, spec.slice(mod.length + 1))}`) ?? []).filter((x) => x.endsWith('.go') && !x.endsWith('_test.go')));
       }
       case 'ruby': {
         if (spec.startsWith('.')) { const p = join(d, spec); return first(f.repo, [p.endsWith('.rb') ? p : `${p}.rb`]); }
@@ -172,7 +187,7 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         if (segs[0] === 'crate') { const c = nearest(cargoDirs, f.repo, f.path); if (c !== undefined) roots = [`${f.repo}:${join(c, 'src')}`]; }
         else if (segs[0] === 'self') roots = [`${f.repo}:${modDir}`];
         else if (segs[0] === 'super') { let at = modDir; for (i = 0; segs[i] === 'super'; i++) at = dir(at); roots = [`${f.repo}:${at}`]; }
-        else roots = own(f, crates.get(segs[0]) ?? []);
+        else roots = ownUnit(f, crates.get(segs[0]) ?? []);
         const rest = segs.slice(i);
         return roots.map(split).flatMap(({ repo, path: at }) => { for (let n = rest.length; n > 0; n--) { const p = join(at, ...rest.slice(0, n)); const hit = first(repo, [`${p}.rs`, join(p, 'mod.rs')]); if (hit.length) return hit; } return []; });
       }

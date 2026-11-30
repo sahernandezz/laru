@@ -11,7 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { parse } from 'yaml';
 import { IMAGE_KINDS, k8sCompose, k8sIn, loadExtraction, loadGraph, WorkspaceError, type Graph, type Workspace } from '@laru/core';
 import { writeMaskFile } from '@laru/trace';
-import { addEmulators, emulatorsOf } from './emulators.ts';
+import { addEmulators, emulatorsOf, jointProjects } from './emulators.ts';
 import { closure, composeFiles, importCompose, interpolations, leftOut, OTEL, OTEL_CONFIG, renderCompose, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
 import { readConfig } from './config.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
@@ -403,7 +403,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       if (opts.run) spec.persistent = false;
       // A joint env: one emulator of each cloud for every project that asks for it (or all, when the joint file does);
       // it sits on the network of the first project that uses it, and the others reach it by its name through the tap.
-      const projects = joint ? members.map((m) => ({ repo: m.repo, env: m.env, services: Object.keys(normalized.services).filter((u) => joined.repoOf[u] === m.repo), clouds: [...(base.emulators ?? []), ...(m.spec.emulators ?? [])] })) : undefined;
+      const projects = joint ? jointProjects(joined, members, base.emulators) : undefined;
       const emulated = addEmulators(normalized, spec.emulators ?? [], g, projects);
       if (projects) for (const cloud of spec.emulators ?? []) {
         const home = projects.find((p) => p.services.includes(emulated.users[cloud]?.[0] ?? '')) ?? projects.find((p) => p.clouds.includes(cloud))!;
