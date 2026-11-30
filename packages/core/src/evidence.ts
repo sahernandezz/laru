@@ -26,10 +26,10 @@ const keyOf = (slug: string, at: string) => `${slug}@${at}`;
 export type EvidenceMask = (name: string, text: string) => string;
 const TEXT = /\.(json|jsonl|md|txt|log)$/;
 const readJson = <T>(f: string | undefined): T | undefined => { if (!f) return undefined; try { return JSON.parse(readFileSync(f, 'utf8')) as T; } catch { return undefined; } };
-/** The plain files, with plain names, of a folder with no link on its way from `base`. */
+/** The plain files, with plain names, of a folder with no link on its way from `base`; one still being written (`<name>.part`, an encode's `.part.mp4`) is none. */
 const plainFiles = (base: string, ...parts: string[]) => {
   const dir = inside(base, ...parts);
-  return dir ? readdirSync(dir).filter((n) => FILE.test(n) && lstatSync(join(dir, n)).isFile()).map((n) => join(dir, n)) : [];
+  return dir ? readdirSync(dir).filter((n) => FILE.test(n) && !/\.part(\.\w+)?$/.test(n) && lstatSync(join(dir, n)).isFile()).map((n) => join(dir, n)) : [];
 };
 const seen = (ws: Pick<Workspace, 'root'>) => readJson<Record<string, string>>(seenFile(ws)) ?? {};
 const remember = (ws: Pick<Workspace, 'root'>, key: string, id: string) => { mkdirSync(runsOf(ws), { recursive: true }); writeFileSync(seenFile(ws), JSON.stringify({ ...seen(ws), [key]: id }, null, 2)); };

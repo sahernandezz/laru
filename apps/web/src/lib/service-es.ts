@@ -52,7 +52,7 @@ export const SERVICE_ES: Record<string, string> = {
   'a regular expression of the paths that send': 'una expresión regular de las rutas que envían',
   'a row is updated by its primary key; this table has none': 'una fila se actualiza por su clave primaria, y esta tabla no tiene',
   'a screen is \'pc\', \'phone\' or \'tablet\' (or a size of its own): {0}': 'una pantalla es \'pc\', \'phone\' o \'tablet\' (o un tamaño propio): {0}',
-  'a screen\'s name is letters, digits, _ and - (up to 32): {0}': 'el nombre de una pantalla lleva letras, dígitos, _ y - (hasta 32): {0}',
+  'a screen\'s name is letters, digits, _ and - (up to 32), never all: {0}': 'el nombre de una pantalla lleva letras, dígitos, _ y - (hasta 32), nunca all: {0}',
   'a sink keeps what it receives and sends nothing: it has no `real`': 'un buzón (sink) guarda lo que recibe y no envía nada: no tiene `real`',
   'a topic name is letters, digits, . _ -': 'el nombre de un tema lleva letras, dígitos, . _ -',
   'a variable name is letters, digits and _': 'el nombre de una variable lleva letras, dígitos y _',

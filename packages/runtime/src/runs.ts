@@ -16,7 +16,7 @@ import { interpolations } from './compose.ts';
 import { ksVar, type TrafficRecord } from './types.ts';
 import { assemble, isGreen, MASK_KEYS, parseKafkaDump, parsePgLog, type Exchange, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type SqlLine, type Trace } from '@laru/trace';
 import { readConfig } from './config.ts';
-import { optimizeVideo } from './encode.ts';
+import { optimizeFlow } from './encode.ts';
 import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
 import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, inspectEnv, keepEngineOn, LABEL, stats, withLock, workspaceKey, type ContainerState } from './docker.ts';
@@ -777,12 +777,6 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
           if (frame) screenOffsets[`${e.test}|${s.name}`] = Math.round(s.marker - s.t0 - frame);
         }
       }
-      // Each video as Laru keeps it (encode.ts), now that its markers were read from what was recorded: the events name
-      // the file that stands, so the evidence moves and names that one.
-      if (readConfig().videoOptimize) await Promise.all(ev.flatMap((e) => (e.e === 'test-end' ? [e, ...(e.screens ?? [])] : [])).map(async (x) => {
-        const v = x.video, raw = v && runnerFile(out, relative('/ks/out', v));
-        if (v && raw) x.video = v.replace(/[^/]+$/, basename((await optimizeVideo(FFMPEG, raw)).file));
-      }));
       const observed: Array<{ s: string; p: string; o: string }> = [];
       for (const f of toRun) {
         const mine = new Set(ev.filter((b) => b.e === 'test-begin' && b.file.endsWith(`/${basename(f.spec)}`)).map((b) => (b as { test: string }).test));
@@ -824,6 +818,9 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
     run.endedAt = new Date().toISOString();
     save();
   }
+  // Each video as Laru keeps it (encode.ts), with the env free and its runners gone: its markers were read from what was
+  // recorded, and a name that changes is rewritten in its traces and run.json while both files are there (the run here too).
+  if (readConfig().videoOptimize) await Promise.all(Object.keys(run.results).map((slug) => optimizeFlow(FFMPEG, join(dir, 'flows', slug), { renamed: (from, to) => { const r = run.results[slug]; if (r.video === `flows/${slug}/${from}`) r.video = `flows/${slug}/${to}`; } })));
   // Each flow that passed becomes its shared evidence (evidence/<flow>/), the one git carries to the team.
   for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareRunEvidence(ws, id, slug, share); } catch { /* the run stands without it */ }
   // Retention runs after every run (this one is the newest of its flows, so it stays); Docker is cleaned in a process of
@@ -838,7 +835,7 @@ const kind = (video?: string) => (video?.endsWith('.mp4') ? 'mp4' : 'webm');
  * A flow's evidence in flows/<slug>/: each play's video, Playwright trace and step screenshots moved, not copied, out of
  * the runner's results (the evidence keeps the one copy), then the traces naming them: the story's (its first variant's)
  * in trace.json, the other variants' in variants.json, each one's files under a prefix of its own (`v2-video.webm`).
- * A video keeps its kind: .mp4 once Laru encoded it (encode.ts) or as a phone recorded it, else .webm.
+ * A video keeps its kind: .mp4 as a phone recorded it, else .webm (runFlows encodes them once the run is done).
  */
 export function keepEvidence(dir: string, slug: string, traces: Trace[], story: Trace | undefined): void {
   const out = join(dir, 'flows', slug), from = join(dir, 'out');

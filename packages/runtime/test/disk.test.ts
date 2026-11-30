@@ -180,6 +180,8 @@ test('retention counts the raw media the runner left, in out/results and out/res
   assert.deepEqual(runRows(ws)[0].raw.map((x) => x.path).sort(), ['out/results-1/case/video.webm', 'out/results-2/s.png', 'out/results-900/case/video.mp4'], 'the parallel runners\' folders, and not the folder behind the link');
   const report = (await diskReport(ws)).runs, block = runRows(ws)[0].media[0].bytes;
   assert.deepEqual([report.rows[0].videoBytes, report.videoBytes], [block, 3 * block], 'the run\'s own video; the runs\', with the raw ones');
+  put(join(run, 'flows', 'a', 'video.mp4.4242.part.mp4'));
+  assert.deepEqual(runRows(ws)[0].media.map((m) => m.path).sort(), ['flows/a/video.mp4', 'flows/a/video.mp4.4242.part.mp4'], 'the .part an encode left when its process was killed goes with the media');
   await prune(ws, { what: ['runs'] });
   assert.ok(existsSync(join(home, 'photo.png')), 'what the link pointed at is untouched, and the prune did not stop for it');
   assert.ok(!existsSync(join(run, 'out', 'results-1', 'case', 'video.webm')) && !existsSync(join(run, 'out', 'results-2', 's.png')) && !existsSync(join(run, 'out', 'results-900', 'case', 'video.mp4')), 'the real raw media went');

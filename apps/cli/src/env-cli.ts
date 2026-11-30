@@ -982,8 +982,11 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'videos': {
       if (args[0] !== 'optimize') { io.err('usage: laru videos optimize [--dry-run]'); return 2; }
       const w = ws(), dry = Boolean(o['dry-run']);
-      const WHY = { ours: 'encoded by Laru already', unreadable: 'not a video ffmpeg reads', failed: 'ffmpeg could not encode it; kept as recorded', bigger: 'not smaller; kept as recorded', retimed: 'its frames would move; kept as recorded', 'dry-run': 'would be encoded' };
-      const all = await optimizeVideos(w, { dryRun: dry, each: (v) => io.log(`${human(v.before).padStart(9)}${v.kept ? '         ' : ` → ${human(v.after).padStart(7)}`}  ${relative(w.root, v.file)}${v.kept ? `  (${WHY[v.kept]})` : ''}`) });
+      const WHY = { ours: 'encoded by Laru already', unreadable: 'not a video ffmpeg reads', failed: 'ffmpeg could not encode it; kept as recorded', bigger: 'not smaller; kept as recorded', retimed: 'its frames would move; kept as recorded', changed: 'put again or encoded elsewhere meanwhile; left as it is', 'dry-run': 'would be encoded' };
+      // Ctrl-C ends it as an exit: the encode going on and its .part go with it (encode.ts)
+      const bye = () => process.exit(130);
+      process.once('SIGINT', bye);
+      const all = await optimizeVideos(w, { dryRun: dry, each: (v) => io.log(`${human(v.before).padStart(9)}${v.kept ? '         ' : ` → ${human(v.after).padStart(7)}`}  ${relative(w.root, v.file)}${v.kept ? `  (${WHY[v.kept]})` : ''}`) }).finally(() => process.off('SIGINT', bye));
       const made = all.filter((v) => !v.kept), would = all.filter((v) => v.kept === 'dry-run'), sum = (xs: typeof all, k: 'before' | 'after') => xs.reduce((n, v) => n + v[k], 0);
       io.log(dry ? `${would.length} of ${all.length} videos would be encoded again (${human(sum(would, 'before'))} now). Run it without --dry-run to encode them.`
         : `${made.length} of ${all.length} videos encoded again: ${human(sum(made, 'before'))} → ${human(sum(made, 'after'))}${made.length ? ` (${Math.round(100 - (100 * sum(made, 'after')) / sum(made, 'before'))} % less)` : ''}.`);

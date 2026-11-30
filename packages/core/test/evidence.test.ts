@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -29,10 +29,13 @@ test('the last passing evidence of a flow travels by git and opens as a run of t
   const mine = mkdtempSync(join(tmpdir(), 'laru-ev-'));
   runOn(mine, '7', '2026-10-26T10:00:00.000Z', 'passed');
   symlinkSync('/etc/hosts', join(stateDir({ root: mine }), 'runs', '7', 'flows', 'login', 'hosts'));
+  // what an encode or an upload was still writing, left by a process that was killed
+  for (const n of ['video.mp4.4242.part.mp4', 'video-luis.webm.part']) writeFileSync(join(stateDir({ root: mine }), 'runs', '7', 'flows', 'login', n), 'half');
   assert.ok(shareEvidence(wsAt(mine), '7', 'login'));
   const ev = join(mine, 'evidence', 'login');
   assert.ok(existsSync(join(ev, 'flows', 'login', 'video.webm')));
   assert.ok(!existsSync(join(ev, 'flows', 'login', 'hosts')), 'a link is never shared');
+  assert.deepEqual(readdirSync(join(ev, 'flows', 'login')).filter((n) => n.includes('.part')), [], 'nor a file still being written');
   assert.deepEqual(readFileSync(join(ev, 'out', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).test ?? null), ['a', 'a', null], 'only this flow\'s events');
   assert.deepEqual(importEvidence(wsAt(mine)), [], 'the machine that shared it does not import it again');
 

@@ -61,9 +61,15 @@ test('the local service started with --token: token once, cookie after, localhos
       q.on('error', fail); q.end(body);
     });
     const clip = Buffer.alloc(5000, 3);
+    // the run had encoded luis's screen already: the upload is what its names say now, and the old one goes
+    writeFileSync(join(runDir, 'flows', 'x', 'trace.json'), JSON.stringify({ video: 'video.webm', screens: [{ name: 'luis', video: 'video-luis.mp4' }] }));
+    writeFileSync(join(runDir, 'flows', 'x', 'video-luis.mp4'), 'the old one');
     const kept = await send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip);
     assert.equal(kept.status, 200, kept.body);
     assert.deepEqual(readFileSync(join(runDir, 'flows', 'x', 'video-luis.webm')), clip);
+    assert.ok(!existsSync(join(runDir, 'flows', 'x', 'video-luis.mp4')));
+    assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'flows', 'x', 'trace.json'), 'utf8')).screens, [{ name: 'luis', video: 'video-luis.webm' }]);
+    assert.equal((await send('/run/screen-video?id=7&flow=x&screen=all', 'video/webm', clip)).status, 400, 'all is the joint video\'s name');
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=luis', 'application/octet-stream', clip)).status, 415, 'only video/webm skips the JSON rule');
     assert.equal((await send('/runs/start', 'video/webm', clip)).status, 415, 'and only on that route');
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=a%20b', 'video/webm', clip)).status, 400, 'a screen is a plain name');

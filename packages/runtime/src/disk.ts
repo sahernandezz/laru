@@ -71,7 +71,7 @@ export interface RunRow {
   slugs: string[];
   /** out/results/**.webm|mp4|png|zip, relative to the run's folder: the runner's own copies, never served */
   raw: Array<{ path: string; bytes: number }>;
-  /** flows/<slug>/video.webm (.mp4 once Laru encoded it, or from a phone) and s<n>.png: the evidence's video and screenshots */
+  /** flows/<slug>/video.webm (.mp4 once Laru encoded it, or from a phone) and s<n>.png: the evidence's video and screenshots, and an encode's .part.mp4 its process left */
   media: Array<{ path: string; bytes: number }>;
   results: Record<string, { status: string; cachedFrom?: string }>;
   pruned?: { at: string; what: string };
@@ -87,7 +87,7 @@ export function runRows(ws: Pick<Workspace, 'root'>): RunRow[] {
     try { r = JSON.parse(readFileSync(f, 'utf8')); } catch { return []; }
     return [{
       id, env: r.env, status: r.status, startedAt: r.startedAt, flows: (r.flows ?? []).length, slugs: r.flows ?? [], running: r.status === 'running' && alive(r.pid), bytes: dirBytes(join(dir, id)),
-      raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^(video\.(webm|mp4)|s\d+\.png|trace(-\d+)?\.zip)$/),
+      raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^(video\.(webm|mp4)|s\d+\.png|trace(-\d+)?\.zip|[\w.-]+\.part\.mp4)$/),
       results: r.results ?? {}, ...(r.pruned ? { pruned: r.pruned } : {}),
     }];
   });

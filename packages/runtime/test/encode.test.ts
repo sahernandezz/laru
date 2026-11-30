@@ -1,14 +1,17 @@
 /** A recorded video as Laru keeps it: H.264, smaller, every frame at its instant; the recorded one stays when it cannot be. */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { FFMPEG } from '../src/runs.ts';
-import { instants, optimizeVideo, renamedInFlow, sameInstants } from '../src/encode.ts';
+import { encodeSlot, instants, optimizeVideo, renamedInFlow, sameInstants } from '../src/encode.ts';
+import { optimizeVideos } from '../src/video.ts';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'laru-encode-'));
+// the machine's encode lock and config.yaml of a Laru home of the tests' own
+process.env.LARU_HOME = dir();
 /** 4 s of a moving test card as Playwright records it (VP9 WebM, 1 ms time base), each frame at an uneven instant and 16 dropped */
 const recorded = (file: string) => execFileSync(FFMPEG, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=25:d=4',
   '-vf', 'settb=1/1000,setpts=N*33+mod(N\\,3)*7,select=not(between(n\\,30\\,45))', '-fps_mode', 'passthrough', '-enc_time_base', '1:1000',
@@ -77,4 +80,70 @@ test('a new name is written where the flow names it, whole names only, and never
   renamedInFlow(join(ev, 'flows', 'f'), 'video.webm', 'video.mp4');
   assert.match(readFileSync(join(ev, 'evidence.json'), 'utf8'), /"flows\/f\/video\.mp4"\n/);
   assert.equal(readFileSync(join(d, 'elsewhere.json'), 'utf8'), '"video.webm"');
+});
+
+test('a video put again at its path while it is encoded keeps the new one: its own encode follows, the first is thrown away', async () => {
+  const d = dir(), webm = join(d, 'video-luis.webm'), b = join(d, 'b.webm');
+  recorded(webm);
+  execFileSync(FFMPEG, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=10:d=6', '-pix_fmt', 'yuv420p', '-c:v', 'libvpx-vp9', '-b:v', '400k', '-deadline', 'realtime', '-cpu-used', '8', b]);
+  const first = optimizeVideo(FFMPEG, webm, { crf: 26 });
+  await new Promise((r) => setTimeout(r, 50));
+  renameSync(b, webm); // as the upload route puts a screen's video again
+  const second = optimizeVideo(FFMPEG, webm, { crf: 26 });
+  assert.notEqual(first, second, 'another file at the same path is not the same encode');
+  assert.equal((await first).kept, 'changed');
+  const r = await second;
+  assert.equal(r.kept, undefined);
+  assert.equal((await instants(FFMPEG, r.file))!.ms.length, 60, 'the mp4 holds what was put last');
+  assert.deepEqual(readdirSync(d), ['video-luis.mp4']);
+});
+
+test('a .part an encode left when its process was killed is swept; one of a process still going is not; an exit takes its ffmpeg and .part with it', async () => {
+  const d = dir(), webm = join(d, 'video.webm');
+  recorded(webm);
+  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  writeFileSync(join(d, `video.mp4.${gone}.part.mp4`), 'killed mid-encode');
+  writeFileSync(join(d, `other.mp4.${process.pid}.part.mp4`), 'still being written');
+  assert.equal((await optimizeVideo(FFMPEG, webm, { dryRun: true })).kept, 'dry-run');
+  assert.deepEqual(readdirSync(d).sort(), [`other.mp4.${process.pid}.part.mp4`, 'video.webm']);
+  // a process that exits mid-encode (`laru serve --stop`, a Ctrl-C of `laru videos optimize`)
+  const script = `import { readdirSync } from 'node:fs';
+import { optimizeVideo } from ${JSON.stringify(new URL('../src/encode.ts', import.meta.url).pathname)};
+void optimizeVideo(${JSON.stringify(FFMPEG)}, ${JSON.stringify(webm)}, { crf: 26 });
+setInterval(() => { if (readdirSync(${JSON.stringify(d)}).some((n) => n.startsWith('video.mp4.'))) process.exit(0); }, 5);`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: process.env, timeout: 60_000 });
+  assert.equal(child.status, 0, child.stderr);
+  await new Promise((r) => setTimeout(r, 500)); // an ffmpeg left running would write its .part again by now
+  assert.deepEqual(readdirSync(d).sort(), [`other.mp4.${process.pid}.part.mp4`, 'video.webm']);
+});
+
+test('one encode at a time on the machine: one asked while another process holds the lock waits for it', async () => {
+  const lock = join(process.env.LARU_HOME!, 'locks', 'encode.lock');
+  mkdirSync(join(process.env.LARU_HOME!, 'locks'), { recursive: true });
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, what: 'another encode' })); // a holder that is alive
+  let ran = false;
+  const going = encodeSlot(async () => { ran = true; });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(ran, false, 'it waits');
+  writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, what: 'gone' })); // its holder is gone: taken over
+  await going;
+  assert.equal(ran, true);
+  assert.ok(!existsSync(lock), 'and released');
+});
+
+test('`laru videos optimize` never follows a link on its way: a flows/ folder of evidence/ that leads elsewhere is not touched', async () => {
+  const d = dir(), root = join(d, 'ws'), elsewhere = join(d, 'elsewhere');
+  mkdirSync(join(elsewhere, 'f'), { recursive: true });
+  mkdirSync(join(root, 'evidence', 'f'), { recursive: true });
+  recorded(join(elsewhere, 'f', 'video.webm'));
+  writeFileSync(join(elsewhere, 'f', 'trace.json'), JSON.stringify({ video: 'video.webm' }));
+  symlinkSync(elsewhere, join(root, 'evidence', 'f', 'flows'));
+  assert.deepEqual(await optimizeVideos({ root, app: 'x' } as never), []);
+  assert.deepEqual(readdirSync(join(elsewhere, 'f')).sort(), ['trace.json', 'video.webm']);
+  // the same folder, plain: encoded
+  copyFileSync(join(elsewhere, 'f', 'video.webm'), join(d, 'v.webm'));
+  const plain = join(root, 'evidence', 'g', 'flows', 'g');
+  mkdirSync(plain, { recursive: true });
+  renameSync(join(d, 'v.webm'), join(plain, 'video.webm'));
+  assert.deepEqual((await optimizeVideos({ root, app: 'x' } as never)).map((v) => v.file.slice(-'evidence/g/flows/g/video.mp4'.length)), ['evidence/g/flows/g/video.mp4']);
 });

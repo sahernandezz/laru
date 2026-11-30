@@ -464,7 +464,7 @@ let testRunIds = 0;
     'POST /api/run/screen-video': (req, url, res) => {
       const w = ws(), id = url.searchParams.get('id') ?? '', flow = url.searchParams.get('flow') ?? '', screen = url.searchParams.get('screen') ?? '';
       const fail = (code: number, error: string) => { req.resume(); json(res, code, { error }); };
-      if (!/^\d+$/.test(id) || !/^[a-z0-9][a-z0-9-]*$/.test(flow) || !/^[\w-]{1,32}$/.test(screen)) return fail(400, 'id, flow and screen are plain names');
+      if (!/^\d+$/.test(id) || !/^[a-z0-9][a-z0-9-]*$/.test(flow) || !/^[\w-]{1,32}$/.test(screen) || screen === 'all') return fail(400, 'id, flow and screen are plain names, and a screen is never all (the joint video\'s name)');
       const r = readRun(w, id), dir = join(runsDir(w), id, 'flows', flow);
       if (!r || r.phase !== 'done' || !existsSync(dir)) return fail(409, `run ${id} has no finished evidence of ${flow}`);
       const file = join(dir, `video-${screen}.webm`), tmp = `${file}.part`, out = createWriteStream(tmp);
@@ -474,6 +474,9 @@ let testRunIds = 0;
       out.on('finish', () => {
         if (over || !size) { rmSync(tmp, { force: true }); return json(res, over ? 413 : 400, { error: over ? 'a video over 1 GiB is not kept' : 'no video in the request' }); }
         renameSync(tmp, file);
+        // the screen's video Laru had encoded before (video-<screen>.mp4) is this one now: its names follow the upload, then it goes
+        const old = join(dir, `video-${screen}.mp4`);
+        if (existsSync(old)) { renamedInFlow(dir, basename(old), basename(file)); rmSync(old, { force: true }); }
         // kept as each video is (H.264 beside it, the names that change rewritten), then shared: the evidence copies the one that stands
         void (readConfig().videoOptimize ? optimizeVideo(FFMPEG, file, { renamed: (to) => renamedInFlow(dir, basename(file), basename(to)) }) : Promise.resolve({ file })).then((kept) => {
           try { shareRunEvidence(w, id, flow); } catch { /* the video is kept all the same */ }

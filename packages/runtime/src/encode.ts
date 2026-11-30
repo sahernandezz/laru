@@ -5,10 +5,11 @@
  * of a UI: 2 minutes of 1280x720 go from 7.5 MB to 1.4 MB at SSIM 0.998, the text as sharp, in 4 s on an M3. The new
  * file stands for the recorded one only when it is smaller, decodes and keeps every frame's instant.
  */
-import { spawn } from 'node:child_process';
-import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { lstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import { setPriority } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { laruHome, withLock } from '@laru/core';
 import { readConfig } from './config.ts';
 
 /** what an MP4 of Laru's says of itself: it is never encoded again (each pass would lose a little) */
@@ -16,13 +17,36 @@ const MARK = 'laru';
 /** H.264 at `crf` for a screen's recording: still most of the time, with text that must stay sharp */
 export const x264 = (crf: number) => ['-c:v', 'libx264', '-preset', 'slow', '-tune', 'stillimage', '-crf', String(crf), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-metadata', `comment=${MARK}`];
 
-/** Two encodes at a time in this process: each takes every core already, and a run or the service has more to do. */
-let encoding = 0;
+/**
+ * One encode at a time on this machine, whichever process asks (the service, each run's own, `laru videos optimize`):
+ * each takes every core already. In this process they go in the order asked; between processes, Laru's lock decides
+ * (one whose holder is gone is taken over).
+ */
+let encoding = false;
 const waiting: Array<() => void> = [];
 export async function encodeSlot<T>(f: () => Promise<T>): Promise<T> {
-  if (encoding < 2) encoding++;
-  else await new Promise<void>((go) => waiting.push(go));
-  try { return await f(); } finally { const next = waiting.shift(); if (next) next(); else encoding--; }
+  if (encoding) await new Promise<void>((go) => waiting.push(go));
+  else encoding = true;
+  try { return await withLock('encoding a video', f, undefined, join(laruHome(), 'locks', 'encode.lock')); }
+  finally { const next = waiting.shift(); if (next) next(); else encoding = false; }
+}
+
+/** this process's ffmpegs and the .part files they write: none outlives it when it exits (`laru serve --stop`, a Ctrl-C the command turns into an exit) */
+const children = new Set<ChildProcess>(), parts = new Set<string>();
+process.on('exit', () => {
+  for (const p of children) p.kill('SIGKILL');
+  for (const f of parts) rmSync(f, { force: true });
+});
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+const PART = /\.(\d+)\.part\.mp4$/;
+/** where `out` is written until it is whole: beside it (a rename is atomic within its folder), under this process's pid; `drop` once done */
+export const partOf = (out: string) => { const f = `${out}.${process.pid}.part.mp4`; parts.add(f); return f; };
+export const dropPart = (f: string) => { rmSync(f, { force: true }); parts.delete(f); };
+/** the .part files in `dir` of a process that is gone (killed mid-encode, before it could remove them) */
+export function sweepParts(dir: string): void {
+  let names: string[] = [];
+  try { names = readdirSync(dir); } catch { return; }
+  for (const n of names) { const pid = Number(PART.exec(n)?.[1]); if (pid && !alive(pid)) rmSync(join(dir, n), { force: true }); }
 }
 
 /** ffmpeg (`bin`) with `args`, below the service's priority: its exit code (null: there is no ffmpeg), what it wrote and its errors. */
@@ -30,6 +54,8 @@ export function runFfmpeg(bin: string, args: string[]): Promise<{ code: number |
   return new Promise((done) => {
     const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     if (p.pid) try { setPriority(p.pid, 10); } catch { /* left at the service's own priority */ }
+    children.add(p);
+    p.on('exit', () => children.delete(p));
     let out = '', err = '';
     p.stdout.on('data', (c) => (out += c));
     p.stderr.on('data', (c) => (err += c));
@@ -58,36 +84,46 @@ export interface KeptVideo {
   file: string;
   before: number;
   after: number;
-  /** why it stays as it was: Laru's already, no video ffmpeg reads, ffmpeg failed (or is not there), not smaller, or
-   * not the same frames at the same instants; `dry-run`: it would be encoded */
-  kept?: 'ours' | 'unreadable' | 'failed' | 'bigger' | 'retimed' | 'dry-run';
+  /** why it stays as it was: Laru's already, no video ffmpeg reads, ffmpeg failed (or is not there), not smaller, not
+   * the same frames at the same instants, or put again or gone while it was encoded; `dry-run`: it would be encoded */
+  kept?: 'ours' | 'unreadable' | 'failed' | 'bigger' | 'retimed' | 'changed' | 'dry-run';
 }
 
-/** each video being encoded in this process: a second call for it gets the first one's answer, never a second encode */
-const going = new Map<string, Promise<KeptVideo>>();
+/** each video being encoded in this process, by its path and the file it is (its inode) */
+const going = new Map<string, { ino?: number; p: Promise<KeptVideo> }>();
 
 /**
  * `file` as Laru keeps it: H.264 beside it (<name>.mp4, through a .part file renamed when whole) when that is smaller,
  * decodes and has every frame at the instant it had; otherwise the file stays as it was. A new name goes to `renamed`
- * while both files are there, so what names the video names the new one before the recorded one goes. Never throws.
+ * while both files are there, so what names the video names the new one before the recorded one goes. A second call for
+ * the same file gets the first one's answer; for another file put at the same path (a screen uploaded again), its own
+ * encode, after that one. Never throws.
  */
 export function optimizeVideo(bin: string, file: string, o: { crf?: number; renamed?: (to: string) => void; dryRun?: boolean } = {}): Promise<KeptVideo> {
-  const p = going.get(file) ?? encodeOne(bin, file, o).finally(() => going.delete(file));
-  going.set(file, p);
+  let ino: number | undefined;
+  try { ino = statSync(file).ino; } catch { /* encodeOne says so */ }
+  const was = going.get(file);
+  if (was && was.ino === ino) return was.p;
+  const p: Promise<KeptVideo> = (was?.p ?? Promise.resolve()).then(() => encodeOne(bin, file, o)).finally(() => { if (going.get(file)?.p === p) going.delete(file); });
+  going.set(file, { ino, p });
   return p;
 }
 
-async function encodeOne(bin: string, file: string, o: { crf?: number; renamed?: (to: string) => void; dryRun?: boolean }): Promise<KeptVideo> {
-  let before = 0;
-  try { before = statSync(file).size; } catch { return { file, before, after: before, kept: 'unreadable' }; }
-  const stays = (kept: KeptVideo['kept']): KeptVideo => ({ file, before, after: before, kept });
-  // another process may encode the same video (the service, a `laru videos optimize`): each its own .part
-  const out = file.replace(/\.\w+$/, '.mp4'), tmp = `${out}.${process.pid}.part.mp4`;
+/** `file` is still the very file `was` says (not put again, not gone) */
+const still = (file: string, was: Stats) => { try { const s = statSync(file); return s.ino === was.ino && s.size === was.size && s.mtimeMs === was.mtimeMs; } catch { return false; } };
+
+function encodeOne(bin: string, file: string, o: { crf?: number; renamed?: (to: string) => void; dryRun?: boolean }): Promise<KeptVideo> {
   return encodeSlot(async () => {
+    sweepParts(dirname(file));
+    let was: Stats;
+    try { was = statSync(file); } catch { return { file, before: 0, after: 0, kept: 'unreadable' }; }
+    const before = was.size, stays = (kept: KeptVideo['kept']): KeptVideo => ({ file, before, after: before, kept });
+    // another process may encode the same video (the service, a `laru videos optimize`): each its own .part
+    const out = file.replace(/\.\w+$/, '.mp4'), tmp = partOf(out);
     try {
-      const was = await instants(bin, file);
-      if (!was) return stays('unreadable');
-      if (was.ours) return stays('ours');
+      const had = await instants(bin, file);
+      if (!had) return stays('unreadable');
+      if (had.ours) return stays('ours');
       if (o.dryRun) return stays('dry-run');
       // passthrough with the input's own time base: each frame keeps its instant (mp4 would make it constant-rate, 1/25 s)
       const r = await runFfmpeg(bin, ['-v', 'error', '-y', '-i', file, '-map', '0:v:0', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', ...x264(o.crf ?? readConfig().videoCrf), '-fps_mode', 'passthrough', '-enc_time_base', '-1', tmp]);
@@ -95,7 +131,9 @@ async function encodeOne(bin: string, file: string, o: { crf?: number; renamed?:
       const after = statSync(tmp).size;
       if (after >= before) return stays('bigger');
       const now = await instants(bin, tmp, true);
-      if (!now || !sameInstants(was.ms, now.ms)) return stays('retimed');
+      if (!now || !sameInstants(had.ms, now.ms)) return stays('retimed');
+      // put again meanwhile (its own encode follows) or gone (another process kept it first): what is there stays
+      if (!still(file, was)) return stays('changed');
       renameSync(tmp, out);
       if (out !== file) {
         // a name that could not follow leaves both files: each name still finds its own
@@ -105,8 +143,27 @@ async function encodeOne(bin: string, file: string, o: { crf?: number; renamed?:
       return { file: out, before, after };
     } catch {
       return stays('failed');
-    } finally { rmSync(tmp, { force: true }); }
+    } finally { dropPart(tmp); }
   });
+}
+
+/**
+ * Every video of the flow folder `dir` (flows/<slug>/ of a run or of a shared evidence) as Laru keeps it, one after the
+ * other, each to `each`; a name that changes is rewritten where the flow writes it, and goes to `renamed`. The joint
+ * video (video-all.mp4) is made again from its screens when asked, and a screen recorded as video-all.webm (a name
+ * screens no longer take) is never encoded into its place.
+ */
+export async function optimizeFlow(bin: string, dir: string, o: { dryRun?: boolean; each?: (v: KeptVideo) => void; renamed?: (from: string, to: string) => void } = {}): Promise<KeptVideo[]> {
+  sweepParts(dir);
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter((n) => /^[\w.-]+\.(webm|mp4)$/.test(n) && !n.startsWith('video-all.') && !n.includes('.part.') && lstatSync(join(dir, n)).isFile()); } catch { /* gone meanwhile (retention) */ }
+  const all: KeptVideo[] = [];
+  for (const n of names) {
+    const v = await optimizeVideo(bin, join(dir, n), { dryRun: o.dryRun, renamed: (to) => { renamedInFlow(dir, n, basename(to)); o.renamed?.(n, basename(to)); } });
+    all.push(v);
+    o.each?.(v);
+  }
+  return all;
 }
 
 /**

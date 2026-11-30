@@ -471,7 +471,8 @@ export const test = base.extend<Fixtures>({
   otherScreen: async ({ browser, baseURL, viewport }, use, info) => {
     const made: Array<{ name: string; page: Page; context: BrowserContext; t0: number; marker?: number; flush: () => Promise<unknown> }> = [];
     await use(async (name, kind = 'pc') => {
-      if (!/^[\w-]{1,32}$/.test(name)) throw new Error(`a screen's name is letters, digits, _ and - (up to 32): ${name}`);
+      // `all` is the joint video's name (video-all.mp4): a screen of that name would be lost under it
+      if (!/^[\w-]{1,32}$/.test(name) || name === 'all') throw new Error(`a screen's name is letters, digits, _ and - (up to 32), never all: ${name}`);
       const size = kind === 'pc' ? viewport ?? undefined : typeof kind === 'string' ? SCREENS[kind] : kind;
       if (!size) throw new Error(`a screen is 'pc', 'phone' or 'tablet' (or a size of its own): ${String(kind)}`);
       const had = made.find((m) => m.name === name);
