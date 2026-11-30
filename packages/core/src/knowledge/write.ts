@@ -352,7 +352,7 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
     const unit = (a: string) => (a === 'p95' || a === 'p99' ? ' ms' : '%'), most = (a: string) => (a === 'availability' ? 'at least' : 'at most');
     for (const a of r.breached) out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${r.got![a]}${unit(a)} in the last runs, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got: r.got![a] ?? 0, want: r.want[a] ?? 0 }, path: p.path, id: p.id, block: 'contrast' });
     for (const l of r.load ?? []) for (const a of l.breached) {
-      const got = (a === 'p95' ? l.p95 : l.errorRate) ?? 0;
+      const got = l.p95 ?? 0;
       out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${got}${unit(a)} under the load test of ${l.target}, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got, want: r.want[a] ?? 0, load: l.target }, path: p.path, id: p.id, block: 'contrast' });
     }
   }

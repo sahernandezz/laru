@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { loadExtraction, loadGraph, targetsIn, type Graph, type Workspace } from '@laru/core';
-import { interpolations, type ComposeDoc } from './compose.ts';
+import { interpolations, OTEL, otelEnv, type ComposeDoc } from './compose.ts';
 import { envDir, readState } from './env.ts';
 import { ksVar } from './types.ts';
 import { EnvError, listenPorts } from './up.ts';
@@ -54,6 +54,9 @@ export async function hybridEnv(ws: Workspace, env: string, service: string): Pr
   for (const [k, v] of Object.entries(environment)) if (v !== null) out[k] = String(v);
   for (const k of inj.perService[service] ?? []) if (value(k) !== undefined) out[k] = value(k)!;
   for (const [k, v] of Object.entries(out)) { const r = rewrite(v); if (r !== v && !inj.secrets.includes(v)) rewrites.push({ key: k, from: noUserinfo(v), to: noUserinfo(r) }); out[k] = r; }
+  // OpenTelemetry (`otel: true`): the env's collector, as in its container, through the ports the env publishes for it
+  const otel = state.ports[OTEL];
+  if (otel?.['4318'] && otel['4317']) otelEnv(out, service, '127.0.0.1', { grpc: otel['4317'], http: otel['4318'] });
 
   // JVM: config keys of the active profiles that point at a peer.
   const node = g?.ofType('service').find((n) => n.name === service);

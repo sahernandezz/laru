@@ -3,9 +3,9 @@
  * contract's operation, `GET /orders/{id}`) and what it must hold; Laru measures it over the http requests the tap saw
  * reach it in the last runs. Latency is p95 and p99 in ms; the error rate, the share answered with a 5xx; availability,
  * the share answered without one (a request with no answer counts against it). A load test of it (`laru test load`, a
- * test plan's «Carga»), when one ran, is set against its p95 and error rate too.
+ * test plan's «Carga»), when one ran, is set against its p95 too.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Graph } from '../graph.ts';
 import { lastSamples, SLO_RUNS, type RunSample } from '../lastruns.ts';
@@ -28,9 +28,13 @@ export interface SloResult {
   /** neither a service of the map nor an operation of a contract */
   unknown?: boolean;
   /** the last result of each load row about it (its operation, or one of its service's), and what it breaks */
-  load?: Array<LoadSample & { breached: Array<'p95' | 'errors'> }>;
+  load?: Array<LoadSample & { breached: Array<'p95'> }>;
 }
-/** A load row's last result: its operation and service, p95 in ms, the % of requests that failed (≥ 400 or no answer). */
+/**
+ * A load row's last result: its operation and service, p95 in ms, the % of requests that failed. Failed is k6's: a 4xx or
+ * no answer too, so it is shown, never set against the SLO's error rate (5xx only). ponytail: keep k6's 5xx share in the
+ * load result to set it against `errors`.
+ */
 export interface LoadSample { target: string; service?: string; env: string; at: string; requests: number; p95?: number; errorRate?: number }
 
 const OP = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*)$/i;
@@ -58,7 +62,7 @@ export function evaluateSlo(row: Row, samples: RunSample[], o: { contract?: (met
     const lop = OP.exec(l.target);
     if (!lop) return false;
     return op ? lop[1].toUpperCase() === op[1].toUpperCase() && shape(lop[2]) === shape(op[2]) && (!service || !l.service || l.service === service) : l.service === target;
-  }).map((l) => ({ ...l, breached: [...(want.p95 !== undefined && (l.p95 ?? 0) > want.p95 ? ['p95' as const] : []), ...(want.errors !== undefined && (l.errorRate ?? 0) > want.errors ? ['errors' as const] : [])] }));
+  }).map((l) => ({ ...l, breached: want.p95 !== undefined && (l.p95 ?? 0) > want.p95 ? ['p95' as const] : [] }));
   const base = { target, want, breached: [] as SloAspect[], ...(service ? { service } : {}), ...(unknown && !mine.length && !load.length ? { unknown: true } : {}), ...(load.length ? { load } : {}) };
   if (!mine.length) return base;
   const ms = mine.flatMap((s) => (s.ms === undefined ? [] : [s.ms])).sort((a, b) => a - b);
@@ -76,21 +80,24 @@ export function sloContrast(ws: Workspace, k: Pick<Knowledge, 'pieces' | 'byId'>
   const ops = k.pieces.filter((x) => x.type === 'contract').flatMap((c) => (c.fields.operations ?? []) as Row[]);
   const contract = (method: string, path: string) => ops.find((r) => String(r.method ?? '').toUpperCase() === method && shape(String(r.path ?? '')) === shape(path))?.service;
   const known = (id: string) => Boolean(g?.nodes.has(id) || k.byId.has(id));
-  const samples = lastSamples(ws), loads = loadSamples(ws);
+  const samples = lastSamples(ws), loads = loadSamples(ws, k);
   return rows.map((r) => evaluateSlo(r, samples, { contract, known, loads }));
 }
 
 /**
- * The results `laru test load` keeps, a file per test plan (`.laru/load/<plan>.json`, by row: `target|service|load|duration`),
- * those that measured something. ponytail: read by their file rather than the load plan's module, so an SLO stands without it.
+ * The results `laru test load` keeps of the test plans' current «Carga» rows, those that measured something: a file per
+ * plan (`.laru/load/<plan>.json`), by row (`target|service|load|duration`). A result of a row since edited or deleted, or
+ * of a plan that is gone, is not its row's any more. ponytail: the file and the key as loadplan.ts writes them, so an SLO
+ * stands without that module; read them with its loadSpecs where both are.
  */
-function loadSamples(ws: Workspace): LoadSample[] {
-  const dir = join(stateDir(ws), 'load');
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((f) => {
+function loadSamples(ws: Workspace, k: Pick<Knowledge, 'pieces'>): LoadSample[] {
+  return k.pieces.filter((p) => p.type === 'test-plan').flatMap((plan) => {
+    const keys = new Set(((plan.fields.load ?? []) as Row[]).filter((r) => r.target).map((r) => [r.target.trim(), r.service?.trim() ?? '', r.load?.trim() ?? '', r.duration?.trim() ?? ''].join('|')));
+    if (!keys.size) return [];
     let rows: Record<string, Omit<LoadSample, 'target' | 'service'> & { error?: string }>;
-    try { rows = JSON.parse(readFileSync(join(dir, f), 'utf8')) as typeof rows; } catch { return []; } // a file being written: the next read has it
-    return Object.entries(rows).flatMap(([key, r]) => { const [target, service] = key.split('|'); return r.error || !r.requests ? [] : [{ target, ...(service ? { service } : {}), env: r.env, at: r.at, requests: r.requests, p95: r.p95, errorRate: r.errorRate }]; });
+    // none yet, or a file being written: the next read has it
+    try { rows = JSON.parse(readFileSync(join(stateDir(ws), 'load', `${plan.id.replace(/^tp:/, '').replace(/[^\w.-]/g, '_')}.json`), 'utf8')) as typeof rows; } catch { return []; }
+    return Object.entries(rows).flatMap(([key, r]) => { const [target, service] = key.split('|'); return !keys.has(key) || r.error || !r.requests ? [] : [{ target, ...(service ? { service } : {}), env: r.env, at: r.at, requests: r.requests, p95: r.p95, errorRate: r.errorRate }]; });
   });
 }
 
@@ -99,7 +106,7 @@ export function sloLine(r: SloResult): string {
   const unit = (a: SloAspect) => (a === 'p95' || a === 'p99' ? ' ms' : '%');
   const asks = (['p95', 'p99', 'errors', 'availability'] as const).filter((a) => r.want[a] !== undefined)
     .map((a) => `${a} ${a === 'availability' ? '≥' : '≤'} ${r.want[a]}${unit(a)} → ${r.got?.[a] ?? '?'}${unit(a)}${r.breached.includes(a) ? ' BREACHED' : ''}`);
-  const load = (r.load ?? []).map((l) => `; under load (${l.target}, in ${l.env} at ${l.at.slice(0, 16)}): p95 ${l.p95 ?? '?'} ms${l.breached.includes('p95') ? ' BREACHED' : ''}, errors ${l.errorRate ?? '?'}%${l.breached.includes('errors') ? ' BREACHED' : ''} over ${l.requests} requests`).join('');
+  const load = (r.load ?? []).map((l) => `; under load (${l.target}, in ${l.env} at ${l.at.slice(0, 16)}): p95 ${l.p95 ?? '?'} ms${l.breached.includes('p95') ? ' BREACHED' : ''} over ${l.requests} requests, ${l.errorRate ?? '?'}% failed (a 4xx or no answer counts too: not set against its error rate)`).join('');
   if (r.unknown) return `- ${r.target}: neither a service of the map nor an operation of a contract`;
   if (!r.got) return `- ${r.target}: asks ${asks.map((a) => a.split(' →')[0]).join(', ') || 'nothing'}; not measured: no request of the last ${SLO_RUNS} runs reached it${load}`;
   return `- ${r.target}${r.service ? ` (${r.service})` : ''}: ${asks.join('; ') || 'asks nothing'} (${r.got.requests} requests in ${r.got.runs} runs)${load}`;

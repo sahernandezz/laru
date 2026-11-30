@@ -71,7 +71,8 @@ export const SLO_RUNS = 10;
 export interface RunSample { run: string; svc: string; method?: string; path?: string; ms?: number; status?: number }
 /**
  * Every request the tap saw reach a service in the last SLO_RUNS runs (each flow's story and variants that played), for
- * its SLO. An injected fault, a mock's answer and a collapsed asset are not the service answering: they are left out.
+ * its SLO. A mock's answer and a collapsed asset are not the service answering: they are left out. So is a whole play
+ * with an injected fault: what it measured is the fault, on the hop it was put on and on every caller it slowed or failed.
  */
 export const lastSamples = (ws: Workspace) => byIndex(ws, 'samples', () => readSamples(ws));
 function readSamples(ws: Workspace): RunSample[] {
@@ -86,10 +87,11 @@ function readSamples(ws: Workspace): RunSample[] {
       if (!existsSync(join(dir, f))) continue;
       const v = JSON.parse(readFileSync(join(dir, f), 'utf8')) as TraceLike | TraceLike[];
       for (const t of Array.isArray(v) ? v : [v]) {
+        if (t.exchanges.some((e) => e.fault)) continue;
         const node = new Map(t.participants.filter((p) => p.type === 'service').map((p) => [p.id, p.node ?? `svc:${p.id}`]));
         for (const e of t.exchanges) {
           const svc = node.get(e.to);
-          if (!svc || e.kind !== 'http' || e.origin !== 'observed' || e.asset || e.fault || e.mock) continue;
+          if (!svc || e.kind !== 'http' || e.origin !== 'observed' || e.asset || e.mock) continue;
           out.push({ run, svc, method: e.method, path: e.path, ...(e.t1 !== undefined ? { ms: e.t1 - e.t0 - (e.tap ?? 0) } : {}), ...(e.status !== undefined ? { status: e.status } : {}) });
         }
       }

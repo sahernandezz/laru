@@ -982,7 +982,8 @@ export async function capture(ws: Workspace, env: string, run: string | undefine
  * The tap's journal lines whose request began at `from` or later. A line is written when its exchange ends, so the file is only
  * roughly in order of `t0`: reading goes backwards, a block at a time, until a block starts well before `from` (SLACK). A journal
  * of 100 MB is therefore not read whole every second of a live session, only its recent end. `files` are oldest first; `at` is
- * a line's time when it is not its `t0` (the collector's export of several spans: its newest end).
+ * a line's time when it is not its `t0` (the collector's export of several spans: its newest end). A line that does not parse
+ * is still being written (the collector writes while it exports): the next read has it.
  */
 const SLACK_MS = 120_000, BLOCK = 1 << 20;
 export function trafficSince<T = TrafficRecord>(files: string[], from: number, at: (line: T) => number = (l) => (l as { t0: number }).t0): T[] {
@@ -1010,7 +1011,7 @@ export function trafficSince<T = TrafficRecord>(files: string[], from: number, a
       if (enough) break;
     } finally { closeSync(fd); }
   }
-  return picked.join('\n').split('\n').filter(Boolean).map((l) => JSON.parse(l) as T).filter((r) => at(r) >= from);
+  return picked.join('\n').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as T]; } catch { return []; } }).filter((r) => at(r) >= from);
 }
 
 /** Messages of every non-internal topic, read from the broker's own log segments with one kafka-dump-log. */

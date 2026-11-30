@@ -1064,7 +1064,7 @@ function SloLive({ id }: { id: string }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="slo-h">
       <header><h3 id="slo-h">{tr('SLO frente a lo medido')}</h3><div className="meta"><Origin of="observed" /></div></header>
-      <p className="api-note">{tr('Cada objetivo frente a las peticiones que el tap vio llegarle en los últimos runs, sin los fallos inyectados, los mocks ni los ficheros estáticos. La tasa de errores cuenta las respuestas 5xx; la disponibilidad, las respondidas sin un 5xx.')}{rows?.some((r) => r.load) && <> {tr('Bajo carga, el último resultado de cada fila de «Carga» de los planes de pruebas sobre esa operación o ese servicio.')}</>}</p>
+      <p className="api-note">{tr('Cada objetivo frente a las peticiones que el tap vio llegarle en los últimos runs, sin las ejecuciones con un fallo inyectado, los mocks ni los ficheros estáticos. La tasa de errores cuenta las respuestas 5xx; la disponibilidad, las respondidas sin un 5xx.')}{rows?.some((r) => r.load) && <> {tr('Bajo carga, el último resultado de cada fila de «Carga» de los planes de pruebas sobre esa operación o ese servicio: se compara su p95, porque sus peticiones fallidas cuentan también los 4xx.')}</>}</p>
       {!rows ? <div className="body"><Skeleton lines={2} /></div> : (
         <div className="scroll-x"><table className="t">
           <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Latencia p95')}</th><th>{tr('Latencia p99')}</th><th>{tr('Tasa de errores')}</th><th>{tr('Disponibilidad')}</th><th>{tr('Peticiones')}</th>{rows.some((r) => r.load) && <th>{tr('Bajo carga')}</th>}</tr></thead>
@@ -1081,7 +1081,7 @@ function SloLive({ id }: { id: string }) {
               <td className="two num">{r.got ? tr('{n} en {runs} runs', { n: r.got.requests, runs: r.got.runs }) : <span className="faint">{tr('Ningún run le llegó')}</span>}</td>
               {rows.some((x) => x.load) && <td className="two">{(r.load ?? []).map((l) => (
                 <span key={l.target} className="sub">
-                  <span className="mono">{l.target}</span> {tr('p95 {ms} ms, {pct} % de errores', { ms: l.p95 ?? '—', pct: l.errorRate ?? '—' })} · {ago(l.at)}
+                  <span className="mono">{l.target}</span> {tr('p95 {ms} ms, {pct} % fallidas', { ms: l.p95 ?? '—', pct: l.errorRate ?? '—' })} · {ago(l.at)}
                   {l.breached.length > 0 && <span className="chip err">{tr('No se cumple')}</span>}
                 </span>
               ))}</td>}

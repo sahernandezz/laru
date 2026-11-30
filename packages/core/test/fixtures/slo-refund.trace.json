@@ -120,22 +120,6 @@
    "step": 1
   },
   {
-   "id": "p3",
-   "kind": "http",
-   "from": "shop-api",
-   "to": "payments",
-   "t0": 206,
-   "label": "POST /charges/ch_3/refund",
-   "ok": true,
-   "origin": "observed",
-   "method": "POST",
-   "path": "/charges/ch_3/refund",
-   "t1": 716,
-   "status": 200,
-   "fault": "latencia 500 ms",
-   "step": 1
-  },
-  {
    "id": "s1",
    "kind": "http",
    "from": "payments",

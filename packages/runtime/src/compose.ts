@@ -145,6 +145,22 @@ service:
     metrics: { receivers: [otlp], exporters: [nop] }
     logs: { receivers: [otlp], exporters: [nop] }
 `;
+/**
+ * Points a service's exporter at the env's collector under its own name (the spans then say which service they are),
+ * exporting every half second so a run finds them as it ends. `host` is `ks-otel` in the env, 127.0.0.1 for a hybrid
+ * service (by the ports the env publishes). OTLP/HTTP, unless the service says gRPC (`OTEL_EXPORTER_OTLP_PROTOCOL=grpc`,
+ * as an exporter chosen as gRPC in code must): then the gRPC port. SDKs that default to gRPC read the protocol Laru sets.
+ */
+export function otelEnv(env: Record<string, unknown>, name: string, host: string, ports = { grpc: 4317, http: 4318 }): void {
+  const grpc = (k: string) => String(env[k] ?? '').trim().toLowerCase() === 'grpc';
+  const all = grpc('OTEL_EXPORTER_OTLP_PROTOCOL'), traces = env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL != null ? grpc('OTEL_EXPORTER_OTLP_TRACES_PROTOCOL') : all;
+  Object.assign(env, { OTEL_EXPORTER_OTLP_ENDPOINT: `http://${host}:${all ? ports.grpc : ports.http}`, OTEL_SERVICE_NAME: name });
+  if (!String(env.OTEL_EXPORTER_OTLP_PROTOCOL ?? '').trim()) env.OTEL_EXPORTER_OTLP_PROTOCOL = 'http/protobuf';
+  // a project's own traces endpoint or protocol wins over the generic ones: it points at the env's collector too (over
+  // HTTP a signal's own endpoint is used as written, path included)
+  if (env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT != null || env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL != null) env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = traces ? `http://${host}:${ports.grpc}` : `http://${host}:${ports.http}/v1/traces`;
+  env.OTEL_BSP_SCHEDULE_DELAY ??= '500';
+}
 
 /** `${X:-d}` → `${KS_SVC__X:-d}` in every string of a service: values reach compose only through its own environment. */
 function namespace(value: unknown, svc: string): unknown {
@@ -264,19 +280,6 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     for (const [k, v] of Object.entries(ctx.extraEnv?.[name] ?? {})) {
       if (!s.environment || Array.isArray(s.environment)) s.environment = Object.fromEntries((s.environment ?? []).map((e: string) => { const i = e.indexOf('='); return i < 0 ? [e, null] : [e.slice(0, i), e.slice(i + 1)]; }));
       s.environment[k] = v;
-    }
-
-    // OpenTelemetry: every service but the stores sends to the env's collector over OTLP/HTTP, under its own name (the
-    // spans then say which service they are), and exports every half second so a run finds them as it ends. A gRPC-only
-    // exporter goes to ks-otel:4317. Whether the code is instrumented (an agent, an SDK) is the project's.
-    if (spec.otel && !ctx.stores[name]) {
-      if (!s.environment || Array.isArray(s.environment)) s.environment = Object.fromEntries((s.environment ?? []).map((e: string) => { const i = e.indexOf('='); return i < 0 ? [e, null] : [e.slice(0, i), e.slice(i + 1)]; }));
-      const env = s.environment as Record<string, unknown>;
-      Object.assign(env, { OTEL_EXPORTER_OTLP_ENDPOINT: `http://${OTEL}:4318`, OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_SERVICE_NAME: name });
-      // a project's own traces endpoint would win over the generic one: it points at the env's collector too
-      if (env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT != null) env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `http://${OTEL}:4318/v1/traces`;
-      if (env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL != null) env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL = 'http/protobuf';
-      env.OTEL_BSP_SCHEDULE_DELAY ??= '500';
     }
 
     // depends_on: renamed targets, and every service waits for the tap to be healthy.
@@ -432,12 +435,15 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     };
   }
 
-  // The collector, on every network of the env under its name; nothing waits for it (an SDK retries) and nothing is published.
+  // The collector, on every network of the env under its name; nothing waits for it (an SDK retries). Its ports are
+  // published on 127.0.0.1 only for a hybrid service, which sends from the host.
+  const otelPorts = Object.entries(ctx.hostPorts[OTEL] ?? {});
   if (spec.otel) services[OTEL] = {
     image: OTEL_IMAGE,
     command: ['--config=/ks/otel/config.yaml'],
     user: ctx.user,
     volumes: [`${ctx.tapDir}/otel:/ks/otel`],
+    ...(otelPorts.length ? { ports: otelPorts.map(([c, h]) => `127.0.0.1:${h}:${c}`) } : {}),
     labels: labels(OTEL),
     networks: nets ? Object.fromEntries(nets.map((n) => [n.key, { aliases: [OTEL] }])) : { [NET]: { aliases: [OTEL] } },
     restart: ctx.run ? 'no' : 'on-failure',
@@ -475,6 +481,14 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     const overlay = { services: Object.fromEntries(Object.entries(spec.overlay.services ?? {}).filter(([k]) => !left(k)).map(([k, v]) => [realName(k), v])), volumes: spec.overlay.volumes };
     for (const k of Object.keys(overlay.services)) if (!services[k] && !spec.overlay.services?.[k.replace(/-real$/, '')]?.image) warnings.push(`overlay.services.${k}: adds a service that is not in the compose`);
     doc = merge(doc, overlay) as ComposeDoc;
+  }
+  // OpenTelemetry: every service but the stores is pointed at the env's collector, after the overlay (where the env can say
+  // a service speaks gRPC). Whether the code is instrumented (an agent, an SDK) is the project's.
+  if (spec.otel) for (const name of included) {
+    const s = doc.services[realName(name)];
+    if (!s || hybrid.has(name) || mocked.has(name) || ctx.stores[name]) continue;
+    if (!s.environment || Array.isArray(s.environment)) s.environment = Object.fromEntries((s.environment ?? []).map((e: string) => { const i = e.indexOf('='); return i < 0 ? [e, null] : [e.slice(0, i), e.slice(i + 1)]; }));
+    otelEnv(s.environment, name, OTEL);
   }
   return { doc, yaml: stringify(doc, { lineWidth: 0, sortMapEntries: false }), routes, warnings };
 }
