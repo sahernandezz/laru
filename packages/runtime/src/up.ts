@@ -45,7 +45,8 @@ export interface ServiceStatus {
   memLimit?: number;
 }
 
-export interface Address { service: string; kind: 'http' | 'tcp' | 'store'; url: string }
+/** `port`: the port of the service it stands for (smtp.gmail.com's 587 at 127.0.0.1:10587), when it is not an HTTP entrance */
+export interface Address { service: string; kind: 'http' | 'tcp' | 'store'; url: string; port?: number }
 
 export type EnvEvent =
   | { t: number; kind: 'phase'; phase: string; ms?: number; note?: string }
@@ -327,7 +328,7 @@ export function addressesOf(app: string, cfg: { routes: Array<{ svc: string; por
   for (const r of cfg.routes.filter((x) => !x.kind && (!x.net || x.net === 'ks'))) {
     r.ports.forEach((p, i) => {
       if (r.proto === 'http' && state.entrance) out.push({ service: r.svc, kind: 'http', url: `http://${r.svc}${i ? `-${p}` : ''}.${app}.localhost:${state.entrance}` });
-      else if (state.ports[r.svc]?.[String(p)]) out.push({ service: r.svc, kind: r.proto === 'pg' ? 'store' : 'tcp', url: `127.0.0.1:${state.ports[r.svc][String(p)]}` });
+      else if (state.ports[r.svc]?.[String(p)]) out.push({ service: r.svc, kind: r.proto === 'pg' ? 'store' : 'tcp', url: `127.0.0.1:${state.ports[r.svc][String(p)]}`, port: p });
     });
   }
   return out;
@@ -850,7 +851,7 @@ export async function status(ws: Workspace, env: string, opts: { stats?: boolean
   }
   const healths = services.filter((s) => s.mode !== 'host').map((s) => s.health);
   const overall: EnvStatus['state'] = !cs.length ? 'stopped' : healths.some((h) => FAILED.has(h)) ? 'failed' : healths.every((h) => OK.has(h)) ? 'ready' : 'starting';
-  const stores = Object.entries(state.ports).filter(([svc]) => svc !== OTEL && !routes.routes.some((r) => r.svc === svc)).flatMap(([svc, m]) => Object.values(m).map((p) => ({ service: svc, kind: 'store' as const, url: `127.0.0.1:${p}` })));
+  const stores = Object.entries(state.ports).filter(([svc]) => svc !== OTEL && !routes.routes.some((r) => r.svc === svc)).flatMap(([svc, m]) => Object.entries(m).map(([port, p]) => ({ service: svc, kind: 'store' as const, url: `127.0.0.1:${p}`, port: Number(port) })));
   return { env, project, state: overall, source: state.source, ...(state.sources ? { sources: state.sources } : {}), ...(state.subnets ? { subnets: state.subnets } : {}), lastReadyAt: state.lastReadyAt, services, addresses: [...addressesOf(ws.app, routes, state), ...stores] };
 }
 

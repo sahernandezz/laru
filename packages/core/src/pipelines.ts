@@ -32,7 +32,14 @@ const DOES: Array<[string, RegExp]> = [
   ['security', /\b(trivy|snyk|osv-scanner|gitleaks|semgrep|codeql|dependency-check|npm\s+audit|sonar\w*|zap)\b/i],
   ['lint', /\b(lint|eslint|prettier|checkstyle|spotless|ruff|biome)\b/i],
 ];
-const doesOf = (text: string) => DOES.filter(([, re]) => re.test(text)).map(([k]) => k);
+/** A build told to skip its tests (`gradle build -x test`, `mvn package -DskipTests`): that line runs none. */
+const SKIPS_TESTS = /(?:^|\s)-x\s+test\b|-DskipTests\b|-Dmaven\.test\.skip\b/;
+/** What a job does; `no-tests` when a line of it builds with its tests skipped and no other line runs them. */
+const doesOf = (text: string) => {
+  const lines = text.split('\n'), tested = lines.filter((l) => !SKIPS_TESTS.test(l)).join('\n');
+  const does = DOES.filter(([k, re]) => re.test(k === 'test' ? tested : text)).map(([k]) => k);
+  return lines.some((l) => SKIPS_TESTS.test(l)) && !does.includes('test') ? [...does, 'no-tests'] : does;
+};
 
 const glob = (p: string) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*?/g, (x) => (x === '**' ? '.*' : '[^/]*'))}$`);
 /** Whether a push to `branch` (the reference one Laru reads, the project's default) runs the job. */

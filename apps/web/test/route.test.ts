@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { href, idOf, keyAddress, keyMasked, keyOf, leaveFor, moved, partsOf, SCREENS, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
+import { findingHome, href, idOf, keyAddress, keyMasked, keyOf, leaveFor, moved, partsOf, SCREENS, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
 
 test('the route map: every address written in the web opens a screen App draws, and App draws every screen SCREENS lists', () => {
   const src = new URL('../src/', import.meta.url).pathname;
@@ -124,4 +124,15 @@ test('an address with a stray % (a link written by hand) is read as written, nev
   assert.deepEqual(partsOf('#/docs/%zz'), ['docs', '%zz']);
   assert.deepEqual(partsOf('#/docs/mod%3Apagos'), ['docs', 'mod:pagos']);
   assert.equal(wsOf('/w/%E0%A4%A/'), '%E0%A4%A');
+});
+
+test('a chip of findings opens the sheet that lists them: one service\'s DAST panel or contracts, else the screen of its type', () => {
+  const has = (id: string) => ['svc:frontend', 'svc:backend', 'svc:api'].includes(id);
+  assert.equal(findingHome('dast-csp', ['svc:frontend'], has), href('map', 'svc:frontend'));
+  assert.equal(findingHome('untested-endpoint', ['ep:backend:GET /api/v1/profile', 'ep:backend:PUT /api/v1/profile'], has), href('map', 'svc:backend', 't', 'contracts'));
+  assert.equal(findingHome('contract-drift', ['backend'], has), href('map', 'svc:backend', 't', 'contracts'), 'a bare service name is its service');
+  assert.equal(findingHome('untested-endpoint', ['ep:backend:GET /a', 'ep:api:GET /b'], has), href('map'), 'two services: the map');
+  assert.equal(findingHome('dast-hsts', ['env:qa'], has), href('map'));
+  assert.equal(findingHome('fidelity-gap', ['env:local'], has), href('envs'));
+  assert.equal(findingHome('stale-fact', ['mod:x'], has), href('docs'));
 });

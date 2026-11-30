@@ -7,27 +7,13 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from '../components/ui.tsx';
 import { pageOf } from './route.ts';
-import { refLinks, titles } from './titles.ts';
+import { inlineParts, refLinks, titles, type Part } from './titles.ts';
 import { langNamed, langOf } from './syntax.ts';
 import { tr } from './i18n.ts';
 
 const ref = (id: string, key: string, shown: ReactNode = titles.get(id) ?? id) => <a key={key} className={titles.has(id) ? 'rowlink pref' : 'rowlink mono'} href={pageOf(id)} title={titles.has(id) ? id : undefined}>{shown}</a>;
 
-function inline(text: string, key = 0): ReactNode[] {
-  const out: ReactNode[] = [];
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|(?<![\w[/:.@-])(?<!\]\()([a-z][a-z0-9]*:[a-z0-9][a-z0-9-]*)(?![\w-])/g;
-  let last = 0, m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    if (m[4] !== undefined && !titles.has(m[4])) continue; // a word with a colon that names no piece is just text
-    if (m.index > last) out.push(text.slice(last, m.index));
-    if (m[1] !== undefined) out.push(<code key={`${key}-${m.index}`}>{m[1]}</code>);
-    else if (m[2] !== undefined) out.push(<b key={`${key}-${m.index}`}>{m[2]}</b>);
-    else out.push(ref(m[3] ?? m[4], `${key}-${m.index}`));
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
+const parts = (ps: Part[], key = '0'): ReactNode[] => ps.map((p, i) => (typeof p === 'string' ? p : 'code' in p ? <code key={`${key}-${i}`}>{p.code}</code> : 'bold' in p ? <b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b> : ref(p.ref, `${key}-${i}`)));
 
 /** A written diagram, drawn as a fixed SVG by the engine; what it cannot draw shows its text and says why. The source stays one click away. */
 export function Diagram({ code, kind }: { code: string; kind?: DiagramKind }) {
@@ -84,4 +70,4 @@ export function Markdown({ text }: { text: string }) {
   return <div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS} urlTransform={urls}>{wikiLinks(text)}</ReactMarkdown></div>;
 }
 
-export const Inline = ({ text }: { text: string }) => <>{inline(text)}</>;
+export const Inline = ({ text }: { text: string }) => <>{parts(inlineParts(text))}</>;

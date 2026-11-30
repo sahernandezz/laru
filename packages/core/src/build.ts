@@ -106,6 +106,8 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
   const appId = `app:${ws.app}`;
   b.node({ id: appId, type: 'application', name: ws.title });
   const services: Service[] = [];
+  /** `<repo>/<dir>` → the database image its Dockerfile builds from: that folder is a store's image, not a service */
+  const storeImages = new Map<string, string>();
   const located: Located[] = [];
   const anchorOf = (f: Located): Anchor => ({ repo: f.repo, commit: f.commit, path: f.file, ...('line' in f && f.line ? { line: f.line } : {}), ...('symbol' in f && f.symbol ? { symbol: f.symbol } : {}) });
 
@@ -139,6 +141,8 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     }
     for (const [dir, r] of [...roots]) {
       if (r.tech === 'docker' && [...roots].some(([d, o]) => d !== dir && STRONG.includes(o.tech) && (dir === '' || d.startsWith(dir + '/')))) roots.delete(dir);
+      // a folder with only a Dockerfile FROM a database (a replica's postgres and its config) builds a store, as its image would be
+      else if (r.tech === 'docker' && r.base && IMAGE_KINDS.some(([re, type]) => type === 'datastore' && re.test(r.base!))) { roots.delete(dir); storeImages.set(`${repo.name}/${dir}`, r.base); }
     }
     if (repo.role === 'library' || repo.role === 'docs') roots.clear();
     // A declared service without `dir` whose name the compose runs from an image is that container; the rest are folders.
@@ -172,7 +176,8 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
   const order = ws.repos.map((r) => r.name).filter((r) => extractions.some((e) => e.repo === r));
   const claimed = new Map<string, string>();
   const composeOf = (repo: string) => located.filter((f): f is Located<FindingOf<'compose-service'>> => f.kind === 'compose-service' && f.repo === repo);
-  const builds = (f: Located<FindingOf<'compose-service'>>) => f.build ? services.find((s) => s.repo === f.repo && s.dir === posix.join(dirname(f.file).replace(/^\.$/, ''), f.build!).replace(/^\.\/?/, ''))
+  const buildDir = (f: Located<FindingOf<'compose-service'>>) => posix.join(dirname(f.file).replace(/^\.$/, ''), f.build!).replace(/^\.\/?/, '');
+  const builds = (f: Located<FindingOf<'compose-service'>>) => f.build ? services.find((s) => s.repo === f.repo && s.dir === buildDir(f))
     : services.find((s) => s.declared && s.repo === f.repo && s.local === f.name);
   const names: Record<string, Record<string, string>> = {};
   for (const repo of order) {
@@ -218,12 +223,13 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     if (built) { composeBuilt.set(`${f.repo}/${f.name}`, built); for (const p of f.ports) { if (p.host) { built.ports.add(p.host); (built.published ??= new Set()).add(p.host); } built.ports.add(p.container); } continue; }
     // What laru.yaml says a container is wins over what its image suggests; an image Laru does not know is infrastructure until said.
     const said = (ws.stores ?? []).find((d) => d.name === f.name && (!d.repo || d.repo === f.repo));
-    if ((!f.image && !said) || (!said && /(^|-)init$|setup$/.test(f.name))) continue;
-    const hit: [RegExp, 'datastore' | 'external', string] | undefined = said ? [/./, said.external ? 'external' : 'datastore', said.kind] : IMAGE_KINDS.find(([re]) => re.test(f.image!));
+    const image = f.image ?? (f.build ? storeImages.get(`${f.repo}/${buildDir(f)}`) : undefined);
+    if ((!image && !said) || (!said && /(^|-)init$|setup$/.test(f.name))) continue;
+    const hit: [RegExp, 'datastore' | 'external', string] | undefined = said ? [/./, said.external ? 'external' : 'datastore', said.kind] : IMAGE_KINDS.find(([re]) => re.test(image!));
     const type = hit?.[1] ?? 'external';
     const unique = names[f.repo]?.[f.name] ?? f.name;
     const id = `${type === 'datastore' ? 'ds' : 'ext'}:${unique}`;
-    b.node({ id, type, name: unique, kind: hit?.[2] ?? 'infra', ...(several ? { repo: f.repo } : {}), attrs: { image: f.image, ports: f.ports }, anchor: anchorOf(f) });
+    b.node({ id, type, name: unique, kind: hit?.[2] ?? 'infra', ...(several ? { repo: f.repo } : {}), attrs: { image, ports: f.ports }, anchor: anchorOf(f) });
     b.fact(appId, 'contains', id, 'extracted', anchorOf(f));
     infra.set(`${f.repo}/${f.name}`, { id, ports: f.ports.flatMap((p) => [p.host ?? p.container]) });
     if (said) placed.set(said, id);
@@ -363,7 +369,9 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
           if (ph && !ph.default) continue; // no default: it is only known by the variable, which the messaging pass names
           const target = resolveTarget({ host: ph?.default ?? e.value, port: port ? Number(port) : undefined }, s);
           if (!target) continue;
-          if (ph && b.nodes.get(target)?.type === 'external') b.node({ id: target, type: 'external', name: b.nodes.get(target)!.name, kind: 'service', attrs: { via: ph.var, ...(/mail|smtp/i.test(hp[1]) ? { messaging: 'smtp' } : {}) } });
+          // a mail server is reached by SMTP, whether a variable moves it or it is written as is
+          const mail = /mail|smtp/i.test(hp[1]);
+          if ((ph || mail) && b.nodes.get(target)?.type === 'external') b.node({ id: target, type: 'external', name: b.nodes.get(target)!.name, kind: 'service', attrs: { ...(ph ? { via: ph.var } : {}), ...(mail ? { messaging: 'smtp' } : {}) } });
           link(s, target, e.at, 'extracted', `config ${hp[1]}.host/port`);
         }
       }
@@ -378,7 +386,7 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       if (!m) continue;
       const via = m.vars?.find((v) => varsOf.has(v) || [...s.config.values()].flat().some((c) => placeholder(c.value)?.var === v)) ?? m.vars?.[0];
       // a server named in configuration (`spring.mail.host`) is already its own external; only a service with none of its own gets the stand-in
-      const own = b.facts.some((x) => x.s === s.id && m.vars?.includes(String(b.nodes.get(x.o)?.attrs?.via)));
+      const own = b.facts.some((x) => x.s === s.id && (m.vars?.includes(String(b.nodes.get(x.o)?.attrs?.via)) || b.nodes.get(x.o)?.attrs?.messaging === m.kind));
       const named = m.host ?? (own ? undefined : 'smtp');
       if (!named) continue;
       const id = `ext:${named}`;

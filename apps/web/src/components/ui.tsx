@@ -243,9 +243,10 @@ export function Tabs<K extends string>({ id, label, tabs, value, onChange, class
   useLayoutEffect(() => {
     if (shown.current === value) return;
     shown.current = value;
-    const t = list.current, box = t?.closest('.sheet, main');
-    if (t && box && t.getBoundingClientRect().top < box.getBoundingClientRect().top) t.scrollIntoView({ block: 'start' });
-  }, [value]);
+    // the tabs, or the start of their panel when the side menu stands for them (the tabs hidden on a wide window)
+    const t = list.current, box = t?.closest('.sheet, main'), at = t?.offsetParent ? t : document.getElementById(`${id}-panel`);
+    if (at && box && at.getBoundingClientRect().top < box.getBoundingClientRect().top) at.scrollIntoView({ block: 'start' });
+  }, [value, id]);
   const key = (e: KeyboardEvent, i: number) => {
     const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
     if (to === null) return;

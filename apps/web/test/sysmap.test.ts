@@ -133,6 +133,8 @@ test('a table is shown by the store that contains it, not by whoever else points
   assert.equal(homeOf(x, 'tbl:file_service.files'), 'ds:postgres');
   assert.equal(homeOf(x, 'ep:file-service:GET /api/files'), 'svc:file-service');
   assert.equal(homeOf(x, 'svc:frontend'), 'svc:frontend');
+  assert.equal(homeOf(x, 'svc:postgres'), 'ds:postgres', 'an address of the kind it was read as before opens what it is now');
+  assert.equal(homeOf(x, 'svc:nope'), 'svc:nope');
 });
 
 test('a store that only sends (a broker whose publisher was not seen) is placed, with its edge', () => {

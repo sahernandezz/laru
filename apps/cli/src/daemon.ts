@@ -1014,7 +1014,8 @@ let testRunIds = 0;
         envs: envs.map((e) => ({ env: e.env, state: e.state, source: e.source, lastReadyAt: e.lastReadyAt, services: e.services.length, healthy: e.services.filter((s) => ['healthy', 'running', 'done', 'host'].includes(s.health)).length })),
         runs: listRuns(w, 8),
         flows: listFlows(w).map((f) => ({ id: f.id, slug: f.slug, title: f.title, exists: f.exists })),
-        findings: { open: open.length, accepted: findings.length - open.length, byType: Object.fromEntries([...new Set(open.map((f) => f.type))].map((t) => [t, open.filter((f) => f.type === t).length])), errors: open.filter((f) => f.severity === 'error').slice(0, 5) },
+        // what each type is about, so its chip opens the sheet that lists them (one service's DAST panel, its contracts)
+        findings: { open: open.length, accepted: findings.length - open.length, byType: Object.fromEntries([...new Set(open.map((f) => f.type))].map((t) => [t, open.filter((f) => f.type === t).length])), subjects: Object.fromEntries([...new Set(open.map((f) => f.type))].map((t) => [t, [...new Set(open.filter((f) => f.type === t).map((f) => f.subject))]])), errors: open.filter((f) => f.severity === 'error').slice(0, 5) },
         stale: k.pieces.filter((p) => freshness(w, p) === 'stale').map((p) => ({ id: p.id, title: p.title })),
         impact: im && { changes: im.changes.length, services: im.services, flows: im.flows },
       };

@@ -138,11 +138,15 @@ export function prodRefs(root: string, label: string, dirs: Record<string, strin
   return out;
 }
 
-/** What the infrastructure declares about production (`production` rows; older externals carried them too), for what no file of the repos says. */
+/**
+ * What the infrastructure declares about production (`production` rows; older externals carried them too), for what no
+ * file of the repos says. An external's rows are about the external, whoever they name as the one reaching it: its SMTP
+ * with STARTTLS is never the protocol of the service that sends the mail.
+ */
 export function declaredRefs(ws: Workspace): ProdRef[] {
   return loadKnowledge(ws).pieces.filter((p) => p.type === 'external' || p.type === 'infrastructure').flatMap((p) =>
     ((Array.isArray(p.fields.production) ? p.fields.production : []) as Row[]).map((r) => ({
-      participant: String(r.service || (p.type === 'external' ? p.title : '')).replace(/^(svc|ext|ds):/, ''), aspect: String(r.aspect) as Aspect, value: String(r.value), source: p.id,
+      participant: String(p.type === 'external' && !/^ext:/.test(String(r.service ?? '')) ? p.id : r.service ?? '').replace(/^(svc|ext|ds):/, ''), aspect: String(r.aspect) as Aspect, value: String(r.value), source: p.id,
     })).filter((r) => r.participant && r.value));
 }
 
@@ -156,6 +160,8 @@ export function same(aspect: Aspect, a: string, b: string): boolean {
   if (aspect === 'cpus') return cpusOf(a) === cpusOf(b);
   if (aspect === 'upload-limit' || aspect === 'read-limit') return Number.isFinite(bytesOf(a)) && Number.isFinite(bytesOf(b)) ? Math.abs(bytesOf(a) - bytesOf(b)) < 0.02 * bytesOf(b) : a.trim().toLowerCase() === b.trim().toLowerCase();
   if (aspect === 'image') { const n = (s: string) => s.replace(/^(docker\.io\/)?(library\/)?/, '').replace(/^([^:@]+)$/, '$1:latest'); return n(a) === n(b); }
+  // a protocol by its name, whatever is said after it: «HTTP en 8080, sin TLS» is HTTP
+  if (aspect === 'protocol') { const name = (s: string) => /^[a-z][\w+.-]*/i.exec(s.trim())?.[0].toLowerCase(); return name(a) !== undefined && name(a) === name(b); }
   if (aspect === 'auth') { const x = authClass(a), y = authClass(b); return x === 'other' || y === 'other' ? a.trim().toLowerCase() === b.trim().toLowerCase() : x === y; }
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
@@ -263,7 +269,7 @@ export function fidelity(ws: Workspace, env: string): Fidelity {
   for (const { name, s } of svcs) if (s.build?.context) dirs[name] = s.build.context;
   const refs = [...roots.flatMap((r) => prodRefs(r.root, r.label, dirs)), ...declaredRefs(ws)];
   const ref = (who: string, aspect: Aspect) => refs.find((r) => r.participant === who && r.aspect === aspect);
-  const externals = new Set(loadKnowledge(ws).pieces.filter((p) => p.type === 'external').map((p) => p.title));
+  const externals = new Set(loadKnowledge(ws).pieces.filter((p) => p.type === 'external').flatMap((p) => [p.title, p.id.replace(/^ext:/, '')]));
   const hybrid = new Set(state.hybrid ?? []);
   const rows: FidelityRow[] = [];
   const row = (kind: FidelityKind, name: string, local: string, aspect: Aspect, value?: string) => {

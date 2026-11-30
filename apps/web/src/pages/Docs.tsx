@@ -15,7 +15,7 @@ import { ArchitectureRules, DebtPanel, RULE } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, findingText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { ago, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
@@ -662,12 +662,12 @@ export function owedItemText(k: KnowledgeData, p: DocPiece, o: OwedItem): string
   if (o.key === 'data-model') return tr('Le falta el modelo de datos del conjunto.');
   if (o.key === 'plan') return tr('Está en diseño: le falta un plan.');
   if (o.key === 'modules') return tr('El aplicativo no tiene ningún módulo.');
-  if (o.key.startsWith('has-')) return tr('Falta {toLowerCase}.', { toLowerCase: pieceLabel(o.key.slice(4)).toLowerCase() });
+  if (o.key.startsWith('has-')) return lacksText([o.key.slice(4)]);
   if (o.key === 'retired-decision') return tr('Está retirado: falta el ADR que lo retiró.');
   if (o.key.startsWith('stage-') && o.stage) {
     const rest = o.key.slice(`stage-${o.stage}-`.length), said = reasonText({ key: rest, params: prm, text: rest });
-    // «Planificar: Falta: plan.» says «falta» twice
-    return said.startsWith('Falta: ') ? tr('Para {stage} le falta: {what}', { stage: STAGE[o.stage].toLowerCase(), what: said.slice(7) }) : `${STAGE[o.stage]}: ${said}`;
+    // the pieces a stage lacks, in one sentence: «Para planificar le falta su plan.»
+    return rest === 'no-pieces' && prm.pieces ? lacksText(String(prm.pieces).split(', '), STAGE[o.stage].toLowerCase()) : `${STAGE[o.stage]}: ${said}`;
   }
   return o.key;
 }
@@ -1127,7 +1127,7 @@ function TestPlanLoad({ id }: { id: string }) {
               {r.invalid ? <td className="two faint" colSpan={4}>{LOAD_INVALID[r.invalid]}</td>
                 : !x ? <><td className="two">—{budget(r.p95, 'ms')}</td><td className="two">—{budget(r.errors, '%')}</td><td className="two">—</td><td className="two faint">{tr('Sin correr todavía')}</td></>
                 : x.error ? <><td className="two faint" colSpan={3}>{fromService(x.error)}</td><td className="two faint">{ago(x.at)} · {x.env}</td></>
-                : <><td className="two"><span className={bad('p95')}>{x.p95} ms</span>{budget(r.p95, 'ms')}</td><td className="two"><span className={bad('errors')}>{x.errorRate} %</span>{budget(r.errors, '%')}</td><td className="two">{x.rps}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
+                : <><td className="two"><span className={bad('p95')}>{x.p95} ms</span>{budget(r.p95, 'ms')}</td><td className="two"><span className={bad('errors')}>{x.errorRate === undefined ? '—' : dec(x.errorRate)} %</span>{budget(r.errors, '%')}</td><td className="two">{x.rps}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
             </tr>
           );
         })}</tbody>
@@ -1163,7 +1163,9 @@ function SecretsLive() {
   );
 }
 
-const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('build'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint') };
+const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('build'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint'), 'no-tests': tr('sin pruebas') };
+/** What a job does, in words: a build that skips its tests says so beside it, «build (sin pruebas)». */
+const doesText = (does: string[]) => does.filter((d) => d !== 'no-tests' || !does.includes('build')).map((d) => (d === 'build' && does.includes('no-tests') ? tr('build (sin pruebas)') : DOES[d] ?? d)).join(', ');
 const CI_TOOL: Record<string, string> = { github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', azure: 'Azure Pipelines', bitbucket: 'Bitbucket Pipelines' };
 /** A pipeline's last run as its forge says it, in a word and the chip that colors it. */
 const CI_STATE: Record<string, [string, string]> = { passed: [tr('pasó'), 'ok'], failed: [tr('falló'), 'err'], running: [tr('en curso'), 'accent'], queued: [tr('en cola'), ''], canceled: [tr('cancelado'), ''], skipped: [tr('omitido'), ''] };
@@ -1232,7 +1234,7 @@ function SloLive({ id }: { id: string }) {
               <td className="two num">{r.got ? tr('{n} en {runs} runs', { n: r.got.requests, runs: r.got.runs }) : <span className="faint">{tr('Ningún run le llegó')}</span>}</td>
               {rows.some((x) => x.load) && <td className="two">{(r.load ?? []).map((l) => (
                 <span key={l.target} className="sub">
-                  <span className="mono">{l.target}</span> {tr('p95 {ms} ms, {pct} % fallidas', { ms: l.p95 ?? '—', pct: l.errorRate ?? '—' })} · {ago(l.at)}
+                  <span className="mono">{l.target}</span> {tr('p95 {ms} ms, {pct} % fallidas', { ms: l.p95 ?? '—', pct: l.errorRate === undefined ? '—' : dec(l.errorRate) })} · {ago(l.at)}
                   {l.breached.length > 0 && <span className="chip err">{tr('No se cumple')}</span>}
                 </span>
               ))}</td>}
@@ -1272,7 +1274,7 @@ function InfraLive({ id }: { id: string }) {
           <ul className="feed">{ci.pipelines.map((p) => (
             <li key={`${p.repo}:${p.file}`} className="feed-2 piece-row">
               <span className="piece-row-h"><span className="main mono">{p.repo}:{p.file}</span><span className="faint">{CI_TOOL[p.tool]}{p.triggers.length ? ` · ${p.triggers.join(', ')}` : ''}</span></span>
-              <span className="piece-row-d chips-inline">{p.jobs.map((j) => <span key={j.name} className={`chip${j.environment ? ' accent' : ''}`} title={j.needs.length ? tr('Después de {jobs}', { jobs: j.needs.join(', ') }) : undefined}>{j.name}{j.does.length ? ` · ${j.does.map((d) => DOES[d] ?? d).join(', ')}` : ''}{j.environment ? ` → ${j.environment}` : ''}</span>)}</span>
+              <span className="piece-row-d chips-inline">{p.jobs.map((j) => <span key={j.name} className={`chip${j.environment ? ' accent' : ''}`} title={j.needs.length ? tr('Después de {jobs}', { jobs: j.needs.join(', ') }) : undefined}>{j.name}{j.does.length ? ` · ${doesText(j.does)}` : ''}{j.environment ? ` → ${j.environment}` : ''}</span>)}</span>
               <PipelineCi p={p} last={status?.find((r) => r.repo === p.repo)?.pipelines.find((x) => x.file === p.file)?.last} run={ciRuns.filter((r) => r.ci === `${p.repo}:${p.file}`).at(-1)} skipped={skipped[`${p.repo}:${p.file}`]} onLocal={(job) => local(p, job)} />
             </li>
           ))}</ul>

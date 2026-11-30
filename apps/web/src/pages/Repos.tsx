@@ -9,7 +9,7 @@ import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton
 import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
-import { ago, ENV_STATE, pct, size } from '../lib/es.ts';
+import { ago, dec, ENV_STATE, pct, size } from '../lib/es.ts';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
@@ -279,7 +279,7 @@ function MutationPanel({ repo }: { repo: string }) {
       {!m ? <div className="body"><Skeleton lines={2} /></div>
         : !m.reports.length ? <div className="empty">{tr('Todavía no se ha mutado lo que cambió en este proyecto. «Mutar lo cambiado» lo hace con la herramienta de su lenguaje.')}</div>
         : <>
-          {m.score !== undefined && <div className="link-group"><p className="group-why"><span className={`chip ${m.below ? 'err' : 'ok'}`}>{tr('{pct} % de los mutantes muertos', { pct: m.score })}</span>{m.minimum !== undefined && <>{' '}{tr('mínimo {m} %', { m: m.minimum })}</>}</p></div>}
+          {m.score !== undefined && <div className="link-group"><p className="group-why"><span className={`chip ${m.below ? 'err' : 'ok'}`}>{tr('{pct} % de los mutantes muertos', { pct: dec(m.score) })}</span>{m.minimum !== undefined && <>{' '}{tr('mínimo {m} %', { m: m.minimum })}</>}</p></div>}
           {m.reports.map((r) => (
             <section key={r.project} className="link-group" aria-label={r.project || '.'}>
               <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{MUTATION_TOOL[r.tool] ?? r.tool} · {tr('desde {base}', { base: r.base.slice(0, 7) })} · {ago(new Date(r.at).toISOString())}</span></h4>

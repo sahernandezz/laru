@@ -196,3 +196,18 @@ export function keyMasked(name: string, list: Array<{ key: string; masked?: true
   for (const k of list) if (k.masked) seen.add(k.key);
   return seen.has(name) || (list.some((k) => k.key === name) ? false : undefined);
 }
+
+/** Where the findings of a type are listed: the map's sheets for what is about a service or an endpoint, the envs for production's contrast; the rest, the application's «Lo que debe». */
+const FINDING_HOME: Record<string, string> = { 'untested-endpoint': href('map'), 'contract-drift': href('map'), 'contract-broken': href('map'), 'undeclared-call': href('map'), 'dead-declaration': href('map'), 'fidelity-gap': href('envs') };
+/** The tab of a service's sheet that lists a type's findings: its contracts, its links; DAST sits above its tabs. */
+const SHEET_TAB: Record<string, string> = { 'untested-endpoint': 'contracts', 'contract-drift': 'contracts', 'undeclared-call': 'links', 'dead-declaration': 'links' };
+/**
+ * Where a chip of findings goes: when all of them are about one service (an endpoint's, `backend` or `svc:backend`), that
+ * service's sheet, on the tab that lists them; else the screen of the type, or the application's «Lo que debe».
+ */
+export function findingHome(type: string, subjects: string[] | undefined, has: (id: string) => boolean): string {
+  const svc = new Set((subjects ?? []).map((x) => (/^ep:/.test(x) ? `svc:${x.split(':')[1]}` : /^svc:/.test(x) ? x : has(`svc:${x}`) ? `svc:${x}` : '')));
+  const [one] = svc;
+  if (svc.size === 1 && one && has(one) && (type.startsWith('dast-') || SHEET_TAB[type])) return type.startsWith('dast-') ? href('map', one) : href('map', one, 't', SHEET_TAB[type]);
+  return FINDING_HOME[type] ?? (type.startsWith('dast-') ? href('map') : href('docs'));
+}

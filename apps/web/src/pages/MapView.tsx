@@ -102,7 +102,8 @@ export function MapView({ g: whole, selected, tabArg }: { g: Indexed; selected?:
           <button className="btn sm" aria-pressed={derived} style={{ opacity: derived ? 1 : 0.5 }} onClick={() => setDerived((d) => !d)}><Origin of="derived" label={false} />{tr('Deducidas')}</button>
           {several && <Segmented label={tr('Proyecto')} value={project} onChange={setProject} options={[{ key: '', label: tr('Todos') }, ...projects.map((p) => ({ key: p, label: p }))]} />}
         </div>
-        <MapCanvas lay={lay} label={tr('Mapa del sistema, {plural}', { plural: plural(lay.nodes.length, tr('pieza'), tr('piezas')) })} keep={sel?.id} onBackground={close} className={sel ? 'with-sheet' : undefined}>
+        <MapCanvas lay={lay} label={tr('Mapa del sistema, {plural}', { plural: plural(lay.nodes.length, tr('pieza'), tr('piezas')) })} keep={sel?.id} onBackground={close} className={sel ? 'with-sheet' : undefined}
+          legend={<><span>{tr('Elige una pieza para ver su ficha y sus conexiones')}</span><span>{tr('Las líneas atenuadas son deducidas, no leídas literalmente del código')}</span>{several && <span><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" style={{ stroke: 'currentColor', strokeWidth: 1.5, strokeDasharray: '8 3' }} /></svg>{' '}{tr('entre proyectos')}</span>}{lay.bands.length > 0 && <span><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" style={{ stroke: 'var(--run)', strokeWidth: 2.5 }} /></svg>{' '}{tr('de una aplicación a otra')}</span>}</>}>
           {/* Edges have their list equivalents: «Componentes» and each sheet's «Conexiones». */}
           <g aria-hidden="true">
             {shown.map((e) => {
@@ -120,7 +121,6 @@ export function MapView({ g: whole, selected, tabArg }: { g: Indexed; selected?:
               onClick={() => select(node.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(node.id); } }} />
           ))}
         </MapCanvas>
-        <div className="legend"><span>{tr('Elige una pieza para ver su ficha y sus conexiones')}</span><span>{tr('Las líneas atenuadas son deducidas, no leídas literalmente del código')}</span>{several && <span><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" style={{ stroke: 'currentColor', strokeWidth: 1.5, strokeDasharray: '8 3' }} /></svg>{' '}{tr('entre proyectos')}</span>}{lay.bands.length > 0 && <span><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" style={{ stroke: 'var(--run)', strokeWidth: 2.5 }} /></svg>{' '}{tr('de una aplicación a otra')}</span>}</div>
       </section>
 
       {flows.error && <div className="notice" role="alert">{tr('No se pudo leer el historial de runs:')}{' '}{flows.error}</div>}

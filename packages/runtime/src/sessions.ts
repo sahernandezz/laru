@@ -160,7 +160,7 @@ export async function stopSession(ws: Workspace, id: string): Promise<RunInfo> {
     writeFileSync(join(dir, 'out', 'events.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
     keepEvidence(dir, SESSION, [trace], trace);
     recordObserved(ws, id, observed);
-    r.results[SESSION] = { status: 'passed', ms: trace.durationMs, steps: trace.steps.length, trace: `flows/${SESSION}/trace.json` };
+    r.results[SESSION] = { status: 'passed', ms: trace.durationMs, steps: trace.steps.length, trace: `flows/${SESSION}/trace.json`, video: trace.video ? `flows/${SESSION}/${trace.video}` : undefined };
     r.status = 'passed';
   } catch (e) {
     r.status = 'error';

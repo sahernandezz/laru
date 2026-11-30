@@ -234,16 +234,18 @@ const ACTIONS = {
   node: 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0',
   upload: 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
 };
-const PRIVATE = (how: string) => `The projects are cloned by \`laru sync\`; a private one needs git to have a token, e.g.\n${how}`;
+/** The pipeline's comments in the workspace's language, as the rest of what it writes for the team. */
+type Say = (en: string, es: string) => string;
+const PRIVATE = (how: string, t: Say) => `${t('The projects are cloned by `laru sync`; a private one needs git to have a token, e.g.', '`laru sync` clona los proyectos; uno privado necesita que git tenga un token, p. ej.')}\n${how}`;
 const comment = (text: string, indent: string, mark = '#') => text.split('\n').map((l) => `${indent}${mark} ${l}`.trimEnd()).join('\n');
 /** An env reads the vault's secrets: the CI machine gets the key from a CI secret, kept in a file (a runner has no keychain). */
-const VAULT = (secret: string) => `The env reads the secrets of vault/secrets.enc: ${secret} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`;
+const VAULT = (secret: string, t: Say) => t(`The env reads the secrets of vault/secrets.enc: ${secret} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`, `El entorno lee los secretos de vault/secrets.enc: ${secret} LARU_VAULT_KEY guarda lo que\nimprime \`laru vault key export\` en una máquina que tiene la clave.`);
 /** Where a failed flow's evidence goes, masked, for the job's artifact: the run itself stays on the job's machine. */
 const EVIDENCE = 'laru-evidence';
 /** The gates' own JUnit report, beside laru ci's: laru gate writes it last. */
 const GATES = 'laru-gates.xml';
 /** The env runs in Docker on the job's own machine, reached on localhost, which a Docker-in-Docker service does not give. */
-const SHELL = (runner: string) => `The env runs in Docker on the machine of the job and Laru reaches it on localhost, which a Docker-in-Docker\nservice does not give: ${runner} with Node 24, pnpm 10, Docker and Chromium's libraries runs this job.`;
+const SHELL = (runner: string, t: Say) => t(`The env runs in Docker on the machine of the job and Laru reaches it on localhost, which a Docker-in-Docker\nservice does not give: ${runner} with Node 24, pnpm 10, Docker and Chromium's libraries runs this job.`, `El entorno corre en Docker en la máquina del job y Laru lo alcanza en localhost, lo que un servicio Docker-in-Docker\nno da: este job lo corre ${runner} con Node 24, pnpm 10, Docker y las librerías de Chromium.`);
 /** A Groovy string in single quotes: the shell's $ stay as they are. */
 const groovy = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
@@ -253,7 +255,8 @@ const groovy = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}
  * steps its documentation asks (`ciSteps`), `laru gate` last: the gates, in the job's test report and summary, only
  * there. `dir` is the workspace's folder in its git, `branch` the one a push to checks.
  */
-export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir: string; version: string; steps: CiStep[] }): { file: string; text: string } {
+export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir: string; version: string; steps: CiStep[]; lang?: string }): { file: string; text: string } {
+  const t: Say = (en, es) => (o.lang === 'es' ? es : en);
   const laru = `laru${o.dir ? ` -C "${o.dir}"` : ''}`, env = o.env;
   const key = `if [ -f "${o.dir ? `${o.dir}/` : ''}vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | ${laru} vault key import; fi`;
   const clone = (into: string) => `git clone --depth 1 --branch v${o.version} ${LARU_GIT} ${into}`;
@@ -262,11 +265,14 @@ export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir:
   const ci = (base: string, junit: string, summary: string) => `${laru} ci${env ? ` --env ${env} --yes --base "${base}" --evidence ${EVIDENCE}` : ''} --no-gates --junit ${junit} --summary ${summary}`;
   const run = (x: CiStep, junit: string, summary: string) => (x.name === 'laru gate' ? `${x.run} --junit ${junit} --summary ${summary}` : x.run);
   const asked = o.steps.filter((x) => x.name !== 'laru gate').map((x) => x.name);
-  const head = (flag: string, mark = '#') => comment(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\` with Laru ${o.version}: the documentation checked
+  const head = (flag: string, mark = '#') => comment(t(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\` with Laru ${o.version}: the documentation checked
 and the quality gates of laru.yaml (policies)${env ? `, and the flows a change affects played on the env ${env}` : ''}.${asked.length ? `
 Then what the documentation asks: ${asked.join(', ')}; a step whose result a policy holds
-does not stop the job, laru gate decides on it.` : ''} It is yours to change.`, '', mark);
-  const held = (x: CiStep) => `policies.${x.policy}: laru gate decides`;
+does not stop the job, laru gate decides on it.` : ''} It is yours to change.`, `El pipeline de Laru de este workspace, escrito por \`laru ci init --${flag}\` con Laru ${o.version}: la documentación comprobada
+y los quality gates de laru.yaml (policies)${env ? `, y los flujos a los que afecta un cambio jugados en el entorno ${env}` : ''}.${asked.length ? `
+Después, lo que pide la documentación: ${asked.join(', ')}; un paso cuyo resultado vigila una política
+no para el job: lo decide laru gate.` : ''} Es tuyo: cámbialo si hace falta.`), '', mark);
+  const held = (x: CiStep) => t(`policies.${x.policy}: laru gate decides`, `policies.${x.policy}: lo decide laru gate`);
 
   if (o.tool === 'github') return {
     file: '.github/workflows/laru.yml',
@@ -304,8 +310,8 @@ jobs:
           ${clone('"$RUNNER_TEMP/laru"')}
           cd "$RUNNER_TEMP/laru"
           ${install.join('\n          ')}${env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
-${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"'), '      ')}${env ? `
-${comment(VAULT('the repository\'s secret'), '      ')}
+${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"', t), '      ')}${env ? `
+${comment(VAULT(t('the repository\'s secret', 'el secreto del repositorio'), t), '      ')}
       - name: the vault key
         env:
           LARU_VAULT_KEY: \${{ secrets.LARU_VAULT_KEY }}
@@ -333,7 +339,7 @@ ${o.steps.map((x) => `      - name: ${x.name}\n        run: ${run(x, GATES, '"$G
     file: '.gitlab-ci.yml',
     text: `${head('gitlab')}
 laru:
-${env ? comment(SHELL('a shell runner'), '  ') : '  image: node:24'}
+${env ? comment(SHELL(t('a shell runner', 'un runner shell'), t), '  ') : '  image: node:24'}
   variables:
     GIT_DEPTH: "0"${env ? '\n    LARU_VAULT_KEYSTORE: file' : ''}
   rules:
@@ -343,8 +349,8 @@ ${env ? comment(SHELL('a shell runner'), '  ') : '  image: node:24'}
     - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${env ? '' : '\n    - corepack enable'}
     - LARU_SRC="$(mktemp -d)/laru" && ${clone('"$LARU_SRC"')}
     - (cd "$LARU_SRC" && ${install.join(' && ')}${env ? ' && pnpm exec playwright install chromium' : ''})
-${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"'), '    ')}${env ? `
-${comment(VAULT('a masked CI/CD variable'), '    ')}
+${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"', t), '    ')}${env ? `
+${comment(VAULT(t('a masked CI/CD variable', 'una variable CI/CD enmascarada'), t), '    ')}
     - ${key}` : ''}
     - ${ci('${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}', 'laru-junit.xml', 'laru-summary.md')}
 ${o.steps.map((x) => `    - ${run(x, GATES, 'laru-summary.md')}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
@@ -360,13 +366,13 @@ ${o.steps.map((x) => `    - ${run(x, GATES, 'laru-summary.md')}${x.policy ? ` ||
     const stage = (name: string, body: string[]) => `    stage(${groovy(name)}) {\n      steps {\n${body.flatMap((l) => l.split('\n')).map((l) => `        ${l}`).join('\n')}\n      }\n    }`;
     const install_ = [
       "sh '''", '  rm -rf "$WORKSPACE_TMP/laru"', `  ${clone('"$WORKSPACE_TMP/laru"')}`, '  cd "$WORKSPACE_TMP/laru"', ...install.map((l) => `  ${l}`), ...(env ? ['  pnpm exec playwright install chromium'] : []), "'''",
-      comment(PRIVATE("  withCredentials([gitUsernamePassword(credentialsId: '<the credential>')]) { … }"), '', '//'),
+      comment(PRIVATE(`  withCredentials([gitUsernamePassword(credentialsId: '${t('<the credential>', '<la credencial>')}')]) { … }`, t), '', '//'),
     ];
-    const vault = [comment(VAULT('a secret text credential'), '', '//'), "withCredentials([string(credentialsId: 'LARU_VAULT_KEY', variable: 'LARU_VAULT_KEY')]) {", `  sh ${groovy(key)}`, '}'];
+    const vault = [comment(VAULT(t('a secret text credential', 'una credencial de texto secreto'), t), '', '//'), "withCredentials([string(credentialsId: 'LARU_VAULT_KEY', variable: 'LARU_VAULT_KEY')]) {", `  sh ${groovy(key)}`, '}'];
     return {
       file: 'Jenkinsfile',
       text: `${head('jenkins', '//')}
-${comment(`An agent with Node 24, pnpm 10 and git${env ? ", Docker and Chromium's libraries (the env runs in its Docker, reached on localhost)" : ''} runs it.`, '', '//')}
+${comment(t(`An agent with Node 24, pnpm 10 and git${env ? ", Docker and Chromium's libraries (the env runs in its Docker, reached on localhost)" : ''} runs it.`, `Lo corre un agente con Node 24, pnpm 10${env ? ', git, Docker y las librerías de Chromium (el entorno corre en su Docker y se alcanza en localhost)' : ' y git'}.`), '', '//')}
 pipeline {
   agent any
   options {
@@ -382,7 +388,7 @@ ${[
   stage(`install Laru ${o.version}`, install_),
   ...(env ? [stage('the vault key', vault)] : []),
   stage('laru ci', [
-    "// the agent keeps its workspace between builds: what one measured before is no gate of this one",
+    `// ${t('the agent keeps its workspace between builds: what one measured before is no gate of this one', 'el agente guarda su workspace entre builds: lo que midió uno anterior no es gate de este')}`,
     `sh ${groovy(`rm -rf ${o.dir ? `"${o.dir}/.laru"` : '.laru'} ${EVIDENCE} laru-junit.xml ${GATES} laru-summary.md`)}`,
     `sh ${groovy(ci('${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}', 'laru-junit.xml', 'laru-summary.md'))}`,
   ]),
@@ -437,8 +443,8 @@ jobs:
           ${install.join('\n          ')}${env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
           echo "##vso[task.prependpath]$PNPM_HOME"
         displayName: install Laru ${o.version}
-${comment(PRIVATE('  git config --global url."https://x:$SYSTEM_ACCESSTOKEN@dev.azure.com/".insteadOf "https://dev.azure.com/"'), '      ')}${env ? `
-${comment(VAULT('a secret variable'), '      ')}
+${comment(PRIVATE('  git config --global url."https://x:$SYSTEM_ACCESSTOKEN@dev.azure.com/".insteadOf "https://dev.azure.com/"', t), '      ')}${env ? `
+${comment(VAULT(t('a secret variable', 'una variable secreta'), t), '      ')}
 ${step(key, 'the vault key', '\n        env:\n          LARU_VAULT_KEY: $(LARU_VAULT_KEY)')}` : ''}
 ${step(ci('${SYSTEM_PULLREQUEST_TARGETBRANCH:+origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}}', 'laru-junit.xml', 'laru-summary.md'), 'laru ci')}
 ${o.steps.map((x) => step(run(x, GATES, 'laru-summary.md'), x.name, x.policy ? `\n        continueOnError: true # ${held(x)}` : '')).join('\n')}
@@ -461,15 +467,15 @@ ${env ? '' : 'image: node:24\n\n'}definitions:
   steps:
     - step: &laru
         name: laru
-        max-time: 60${env ? `\n${comment(SHELL('a self-hosted Linux shell runner'), '        ')}\n        runs-on: [self.hosted, linux.shell]` : ''}
+        max-time: 60${env ? `\n${comment(SHELL(t('a self-hosted Linux shell runner', 'un runner shell Linux propio'), t), '        ')}\n        runs-on: [self.hosted, linux.shell]` : ''}
         clone:
           depth: full
         script:
           - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${env ? '\n          - export LARU_VAULT_KEYSTORE=file' : '\n          - corepack enable'}
           - LARU_SRC="$(mktemp -d)/laru" && ${clone('"$LARU_SRC"')}
           - (cd "$LARU_SRC" && ${install.join(' && ')}${env ? ' && pnpm exec playwright install chromium' : ''})
-${comment(PRIVATE('  git config --global url."https://x-token-auth:$LARU_REPOS_TOKEN@bitbucket.org/".insteadOf "https://bitbucket.org/"'), '          ')}${env ? `
-${comment(VAULT('a secured repository variable'), '          ')}
+${comment(PRIVATE('  git config --global url."https://x-token-auth:$LARU_REPOS_TOKEN@bitbucket.org/".insteadOf "https://bitbucket.org/"', t), '          ')}${env ? `
+${comment(VAULT(t('a secured repository variable', 'una variable segura del repositorio'), t), '          ')}
           - ${key}` : ''}
           - ${ci('${BITBUCKET_PR_DESTINATION_BRANCH:+origin/$BITBUCKET_PR_DESTINATION_BRANCH}', 'test-results/laru-junit.xml', 'laru-summary.md')}
 ${o.steps.map((x) => `          - ${run(x, `test-results/${GATES}`, 'laru-summary.md')}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
@@ -498,7 +504,7 @@ export async function ciPipelineFile(ws: Workspace, k: Knowledge, o: { tool: CiT
   if (inside) throw new WorkspaceError(`the workspace's git is the repo of the project ${inside[0]}: Laru writes nothing in a project`);
   const env = o.env ?? planEnv(k, o.envs), dir = relative(top, root).split(sep).join('/');
   const branch = (await git(top, ['symbolic-ref', '--short', 'HEAD']).catch(() => '')) || 'main';
-  const p = ciPipeline({ tool: o.tool, env, branch, dir, version: o.version, steps: ciSteps(ws, k, env, dir) });
+  const p = ciPipeline({ tool: o.tool, env, branch, dir, version: o.version, steps: ciSteps(ws, k, env, dir), lang: ws.docsLanguage });
   const path = join(top, p.file);
   return { ...p, path, ...(env ? { env } : {}), exists: existsSync(path) };
 }

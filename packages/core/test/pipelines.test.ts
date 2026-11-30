@@ -38,6 +38,13 @@ test('each tool\'s pipeline reads the same: what starts it, its jobs in order, w
   assert.deepEqual([d.undocumented, d.undeployed], [['staging', 'qa'], ['dr']], 'production is prod; staging and qa are deployed and not documented; dr is documented and no pipeline deploys it');
 });
 
+test('a build that skips its tests runs none: -x test, -DskipTests and -Dmaven.test.skip say so', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-ci-'));
+  put(dir, { Jenkinsfile: "pipeline {\n  stages {\n    stage('Build Backend') { steps { sh './gradlew clean build -x test' } }\n    stage('Package') { steps { sh 'mvn -B verify -DskipTests' } }\n    stage('Skip') { steps { sh 'mvn package -Dmaven.test.skip=true' } }\n    stage('Test') { steps { sh './gradlew test' } }\n  }\n}\n" });
+  const [p] = pipelinesOf({ checkouts: { dir } });
+  assert.deepEqual(p.jobs.map((j) => [j.name, j.does]), [['Build Backend', ['build', 'no-tests']], ['Package', ['build', 'no-tests']], ['Skip', ['build', 'no-tests']], ['Test', ['test']]]);
+});
+
 test('which pushes run a deploy: not one filtered to tags, by hand, on another branch or only on some paths', () => {
   const gh = mkdtempSync(join(tmpdir(), 'laru-ci-')), gl = mkdtempSync(join(tmpdir(), 'laru-ci-')), az = mkdtempSync(join(tmpdir(), 'laru-ci-'));
   const flow = (on: string, job = '') => `on:\n${on}\njobs:\n  deploy:\n${job}    steps:\n      - run: ./deploy.sh\n`;

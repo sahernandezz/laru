@@ -186,9 +186,9 @@ export function Traceability({ k }: { k: KnowledgeData }) {
             <tbody>{all.filter((r) => show === 'all' || r.status === show).map((r, i) => (
               <tr key={i}>
                 <td className="two">{r.criterion}<span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
-                <td><a className="rowlink" href={pageOf(r.piece)}>{title(r.piece)}</a></td>
+                <td className="two"><a className="rowlink" href={pageOf(r.piece)}>{title(r.piece)}</a></td>
                 <td className="two">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
-                <td className="two"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
+                <td className="two"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub nowrap"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
                 {tested && <td className="two">{r.tests?.length ? r.tests.map((t) => <span key={`${t.file}:${t.line}`} className="sub mono" title={t.name}><Dot state={t.status === 'passed' ? 'ok' : t.status === 'failed' ? 'err' : 'idle'} /> {t.file}:{t.line}</span>) : <span className="faint">—</span>}</td>}
               </tr>
             ))}</tbody>
@@ -216,7 +216,7 @@ export function ProjectsEnvs({ k, g, envs }: { k: KnowledgeData; g: Indexed | nu
         </tbody></table></div> : <div className="empty">{tr('Ningún entorno todavía:')}{' '}<code>laru env init</code>.</div>}
       </section>
       <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Escenarios')}</h3><div className="meta"><Origin of="declared" /> · <a className="rowlink" href={href('scenarios')}>{tr('Escenarios ›')}</a></div></header>
-        {scn.length ? <ul className="feed">{scn.map((x) => <li key={x.id} className="feed-2 piece-row"><span className="piece-row-h"><a className="rowlink" href={pageOf(x.id)}>{x.title}</a></span>{x.summary && <span className="piece-row-d faint">{x.summary}</span>}</li>)}</ul> : <div className="empty">{tr('Ningún escenario declarado.')}</div>}
+        {scn.length ? <ul className="feed">{scn.map((x) => <li key={x.id} className="feed-2 piece-row"><span className="piece-row-h"><a className="rowlink" href={pageOf(x.id)}>{x.title}</a></span>{x.summary && <span className="piece-row-d faint"><Inline text={x.summary} /></span>}</li>)}</ul> : <div className="empty">{tr('Ningún escenario declarado.')}</div>}
       </section>
     </>
   );

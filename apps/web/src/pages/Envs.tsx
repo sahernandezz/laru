@@ -471,7 +471,7 @@ function Addresses({ addresses, services }: { addresses: Address[]; services: Se
             const Icon = ADDR_ICON[a.kind];
             return (
               <div className="url" key={a.url}>
-                <span className="h"><Icon />{a.service}</span>
+                <span className="h"><Icon />{a.service}{a.kind !== 'http' && a.port ? `:${a.port}` : ''}</span>
                 <span className="u">
                   {a.kind === 'http'
                     ? <a href={a.url} target="_blank" rel="noreferrer"><code>{a.url.replace(/^http:\/\//, '')}</code><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>

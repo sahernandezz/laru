@@ -17,7 +17,7 @@ const offset = (b: HTMLElement) => { const s = b.firstElementChild!.getBoundingC
  * The frame both maps draw in: a box that scrolls both ways, the column titles, the arrowhead and a node kept in view.
  * It zooms with its buttons, or with ⌘/Ctrl and the wheel (a trackpad's pinch is the same) around the pointer.
  */
-export function MapCanvas({ lay, label, keep, onBackground, className, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; children: ReactNode }) {
+export function MapCanvas({ lay, label, keep, onBackground, className, legend, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [z, setZ] = useState(1);
   // The map point that stays under the pointer (or the middle) while the zoom changes, in map units.
@@ -87,11 +87,14 @@ export function MapCanvas({ lay, label, keep, onBackground, className, children 
           {children}
         </svg>
       </div>
+      {/* under the drawing, beside its legend: never over a node, whatever the map's height */}
+      <div className="legend map-foot">{legend}
       <div className="mapzoom" role="group" aria-label={tr('Zoom del mapa')}>
         <button type="button" className="icon-btn" aria-label={tr('Alejar')} title={tr('Alejar (⌘/Ctrl + rueda)')} aria-disabled={z <= ZOOM_MIN} onClick={() => zoomTo(z / 1.25)}><ZoomOut size={15} /></button>
         <button type="button" className="mapzoom-v" aria-label={tr('Zoom {round} %; volver al 100 %', { round: Math.round(z * 100) })} title={tr('Volver al 100 %')} onClick={() => zoomTo(1)}>{Math.round(z * 100)} %</button>
         <button type="button" className="icon-btn" aria-label={tr('Acercar')} title={tr('Acercar (⌘/Ctrl + rueda)')} aria-disabled={z >= ZOOM_MAX} onClick={() => zoomTo(z * 1.25)}><ZoomIn size={15} /></button>
         <button type="button" className="icon-btn" aria-label={tr('Ver el mapa entero')} title={tr('Ver el mapa entero')} onClick={fit}><Maximize size={15} /></button>
+      </div>
       </div>
     </div>
   );

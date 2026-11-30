@@ -1019,10 +1019,10 @@ export const SeqView = memo(function SeqView({ layout, now, sel, onPick, wrap, s
 const KIND_LEGEND: Array<[string, string]> = [['call', tr('llamada')], ['event', tr('evento')], ['store', tr('almacén')], ['observed', tr('no está en el código')]];
 /** The dash patterns of a map's edges, said in words: colour never says it alone. */
 export const EdgeLegend = ({ extra }: { extra?: ReactNode }) => (
-  <div className="legend">
+  <>
     {KIND_LEGEND.map(([k, label]) => <span key={k}><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" className={`e ${k}`} /></svg>{label}</span>)}
     {extra}
-  </div>
+  </>
 );
 
 /**
@@ -1052,7 +1052,8 @@ export function FlowMap({ lay, pieces, lit, sel, hot, path, onPick, expected, g 
   const onPath = (e: FlowEdge) => Boolean(path && e !== selEdge && e.ex.some((id) => path.has(id)));
   return (
     <div className="flow-map">
-      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={selEdge?.to}>
+      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={selEdge?.to}
+        legend={<EdgeLegend extra={expected ? <span>{tr('«esperado»: lo dice el código; ningún run lo ha visto')}</span> : <><span><span className="err-ink">{tr('rojo y «falló»')}</span>{tr(': el salto que falló')}</span><span>{tr('atenuado y «no lo usó»: esta prueba no pasó por ahí')}</span></>} />}>
         <g aria-hidden="true">{dim.map((e) => <path key={e.id} d={e.d} className={`e ${e.kind} dim`} />)}</g>
         {expected || !onPick ? (
           <g aria-hidden="true">{edges.map((e) => <path key={e.id} d={e.d} className={`e ${e.kind} ${expected ? 'expected' : 'flow'}`} markerEnd="url(#arrow)" />)}</g>
@@ -1079,7 +1080,6 @@ export function FlowMap({ lay, pieces, lit, sel, hot, path, onPick, expected, g 
           return <NodeBox key={node.id} g={g} node={node} x={x} y={y} className={on ? 'static' : 'static untouched'} sub={!on ? (expected ? tr('no lo usaría') : tr('no lo usó')) : node.kind === 'actor' ? tr('actor') : KIND[node.kind ?? ''] ?? node.kind ?? ''} />;
         })}
       </MapCanvas>
-      <EdgeLegend extra={expected ? <span>{tr('«esperado»: lo dice el código; ningún run lo ha visto')}</span> : <><span><span className="err-ink">{tr('rojo y «falló»')}</span>{tr(': el salto que falló')}</span><span>{tr('atenuado y «no lo usó»: esta prueba no pasó por ahí')}</span></>} />
     </div>
   );
 }
@@ -1342,7 +1342,7 @@ export function ExchangeTable({ list, sel, pick, empty, extra }: { list: Exchang
               <td className="num faint">{clock(e.t0)}</td>
               <td className="wrap">
                 <div className="ex-cell"><Kind k={e.kind} /><button className="ex-go mono" onClick={() => pick(e.id)} aria-current={e.id === sel || undefined}><ExLabel e={e} /></button>{e.origin === 'derived' && <Origin of="derived" label={false} />}{e.fault && <span className="chip run"><Zap />{e.fault}</span>}{extra?.(e)}</div>
-                <div className="ex-route mono">{route(e, (id) => id)}</div>
+                <div className="ex-route mono">{route(e, (id) => participantName({ id, name: id }))}</div>
               </td>
               <td>{e.ok ? (e.status !== undefined ? <HttpStatus n={e.status} /> : <span className="faint">{tr('correcto')}</span>) : <Status state="err">{e.status !== undefined ? <HttpStatus n={e.status} /> : e.error ?? tr('falló')}</Status>}</td>
               <td className="r num faint">{e.t1 !== undefined ? secs(e.t1 - e.t0) : '—'}</td>
@@ -1505,16 +1505,17 @@ function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; 
       <div className="behavior-head">
         {diff ? <span><Dot state={off.length ? 'err' : 'ok'} />{off.length ? tr('{plural} de las capturas aprobadas en el run {run}: más del {threshold} % de sus píxeles', { plural: plural(off.length, tr('paso se ve distinto'), tr('pasos se ven distintos')), run: diff.approvedRun, threshold: diff.threshold }) : tr('Se ve como las capturas aprobadas en el run {run}', { run: diff.approvedRun })}</span>
           : approvedRun ? <span className="faint">{tr('Este run no se comparó con las capturas aprobadas en el run {run}.', { run: approvedRun })}</span>
-          : <span className="faint">{tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.')}</span>}
+          : <span className="faint">{partial ? tr('Este flujo no tiene capturas aprobadas.') : tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.')}</span>}
         <span className="grow" />
         {approvedRun !== run && !partial && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>}
       </div>
-      {partial && <p className="faint">{tr('Solo {shot} de {n} pasos dejaron captura (un run de antes de las capturas por paso, o uno que falló): vuelve a ejecutar el flujo para tener una referencia completa.', { shot, n: steps.length })}</p>}
+      {partial && <p className="faint">{shot ? tr('Solo {shot} de {n} pasos dejaron captura (un run de antes de las capturas por paso, o uno que falló): vuelve a ejecutar el flujo para tener una referencia completa.', { shot, n: steps.length })
+        : tr('Este run no dejó capturas de sus pasos: es de antes de las capturas por paso, o falló antes de la primera. Vuelve a ejecutar el flujo y las del nuevo run se podrán aprobar.')}</p>}
       {steps.filter((s) => s.screenshot || diff?.steps.some((x) => x.n === s.n)).map((s) => {
         const v = diff?.steps.find((x) => x.n === s.n);
         return (
           <section key={s.n} className="behavior-step">
-            <h4>{s.n}. {s.title}{v && <span className={v.drift ? 'why' : 'faint'}>{' · '}{v.skip === 'failed' ? tr('no se compara: falló') : v.skip === 'no-shot' ? tr('no se compara: no dejó captura') : v.skip === 'unreadable' ? tr('no se compara: su captura no se pudo leer') : v.size ? tr('cambió el tamaño de la pantalla') : tr('{pct} % de los píxeles distintos', { pct: v.pct })}</span>}</h4>
+            <h4>{s.n}. {s.title}{v && <span className={v.drift ? 'why' : 'faint'}>{' · '}{v.skip === 'failed' ? tr('no se compara: falló') : v.skip === 'no-shot' ? tr('no se compara: no dejó captura') : v.skip === 'unreadable' ? tr('no se compara: su captura no se pudo leer') : v.size ? tr('cambió el tamaño de la pantalla') : tr('{pct} % de los píxeles distintos', { pct: v.pct?.toLocaleString(LOCALE) ?? '—' })}</span>}</h4>
             <div className="visual-shots">
               {v?.was && <figure>{img(v.was, tr('Paso {n}, aprobado', { n: s.n }))}<figcaption>{tr('Aprobada')}</figcaption></figure>}
               {s.screenshot && <figure>{img(s.screenshot, tr('Paso {n} en este run', { n: s.n }))}<figcaption>{s.status === 'failed' ? tr('Al fallar') : v?.was ? tr('Este run') : tr('Al acabar el paso')}</figcaption></figure>}

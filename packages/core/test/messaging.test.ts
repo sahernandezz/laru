@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Finding } from '@laru/detect';
 import { buildSystemMap } from '../src/build.ts';
+import { protocolOf } from '../src/knowledge/derive.ts';
 import type { RepoExtraction } from '../src/extract.ts';
 import type { Workspace } from '../src/workspace.ts';
 
@@ -43,4 +44,16 @@ test('ignore-externals takes the hosts it names off the map, exactly or with *, 
   assert.deepEqual(externals(m).map((e) => e[0]), ['payments.example.com']);
   assert.ok(!m.facts.some((f) => /search|mock/.test(f.o)), 'nothing reaches what is gone');
   assert.equal(m.facts.length, plain.facts.length - 2);
+});
+
+test('a mail server written as is in configuration is SMTP too: the edge to it says so, not HTTP', () => {
+  const m = buildSystemMap(ws, [ex({
+    'back/pom.xml': [{ kind: 'service-root', tech: 'spring', name: 'back' }, dep('org.springframework.boot:spring-boot-starter-mail', 'maven')],
+    'back/src/main/resources/application.yml': [{ kind: 'config', key: 'spring.mail.host', value: 'smtp.gmail.com', line: 1 }, { kind: 'config', key: 'spring.mail.port', value: '587', line: 2 }],
+  })]);
+  const smtp = m.nodes.find((n) => n.id === 'ext:smtp.gmail.com')!;
+  assert.equal(smtp.attrs?.messaging, 'smtp');
+  assert.equal(protocolOf(smtp), 'SMTP');
+  assert.deepEqual(externals(m).map((e) => e[0]), ['smtp.gmail.com'], 'the server it names is its mail server: no stand-in «smtp» beside it');
+  assert.equal(protocolOf({ id: 'ext:api.example.com', type: 'external', name: 'api.example.com', kind: 'service' }), 'HTTP', 'any other external is still reached by HTTP');
 });

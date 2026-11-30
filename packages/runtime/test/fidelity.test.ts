@@ -44,6 +44,13 @@ test('an external declares how production reaches it; the participant defaults t
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(declaredRefs(ws), [{ participant: 'stripe', aspect: 'mode', value: 'real', source: 'ext:stripe' }]);
 
+  // an external's row that names the service reaching it is still the external's: its SMTP is never that service's protocol
+  knowledgeWrite(ws, { type: 'external', in: 'app:shop', id: 'ext:smtp.gmail.com', title: 'SMTP de Gmail', kind: 'saas', status: 'active', summary: 'Envía el correo.', fields: { purpose: 'Envía el correo.', production: [{ service: 'svc:backend', aspect: 'protocol', value: 'SMTP con STARTTLS contra smtp.gmail.com:587' }] } });
+  knowledgeWrite(ws, { type: 'infrastructure', in: 'app:shop', title: 'Producción', status: 'active', summary: 'Docker Compose en un host.', fields: { production: [{ service: 'backend', aspect: 'protocol', value: 'HTTP en 8080, sin TLS' }] } });
+  const refs = declaredRefs(ws);
+  assert.deepEqual(refs.filter((x) => x.participant === 'backend').map((x) => x.value), ['HTTP en 8080, sin TLS']);
+  assert.deepEqual(refs.filter((x) => x.participant === 'smtp.gmail.com').map((x) => [x.aspect, x.source]), [['protocol', 'ext:smtp.gmail.com']]);
+
   // two differences of one participant (its memory and its cpus) are two findings, each accepted on its own
   const gap = (aspect: string, local: string, prod: string) => ({ env: 'local', kind: 'resources', name: 'orders', aspect, local, prod, source: 'k8s/orders.yaml:9' });
   const found = (await computeFindings(ws, null, loadKnowledge(ws), { fidelityGaps: [gap('memory', 'sin límite', '512Mi'), gap('cpus', 'sin límite', '500m')] })).filter((f) => f.type === 'fidelity-gap');
@@ -58,6 +65,9 @@ test('two values are the same in other units or spellings, never by default', ()
   assert.ok(same('image', 'docker.io/library/postgres', 'postgres:latest'));
   assert.ok(!same('image', 'postgres:16-alpine', 'postgres:16.4'));
   assert.ok(!same('mode', 'script', 'real'));
+  assert.ok(same('protocol', 'HTTP', 'HTTP en 8080, sin TLS'), 'a protocol by its name');
+  assert.ok(!same('protocol', 'HTTP', 'HTTPS en 443'));
+  assert.ok(!same('protocol', 'HTTP', 'SMTP con STARTTLS'));
   assert.ok(!same('memory', 'sin límite', '512Mi'), 'no limit here against a limit in production is a gap');
   // authentication compares by class: the local value is a class, the declared one free text
   assert.ok(same('auth', 'idp', 'Keycloak'));

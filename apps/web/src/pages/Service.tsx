@@ -832,7 +832,8 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
       {!groups.length && !loose.length ? <div className="empty">{empty}</div> : groups.map((gr) => {
         const list = shown(gr.rows), evs = gr.contract && events ? events(gr.contract) : [];
         if (!list.length && (diff || gr.rows.length)) return null;
-        const c = gr.contract, auth = c && typeof c.fields.auth === 'string' ? c.fields.auth : '';
+        // its authentication in two lines: the text as one paragraph, without the marks of its lists
+        const c = gr.contract, auth = c && typeof c.fields.auth === 'string' ? c.fields.auth.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '').replace(/\s*\n+\s*/g, ' ').trim() : '';
         const seenHere = gr.rows.filter((r) => seenOf(r)).length;
         return (
           <section key={gr.key} className={`api-group ${gr.kind}`} aria-label={c ? c.title : gr.prefix ?? tr('Reenvíos')}>

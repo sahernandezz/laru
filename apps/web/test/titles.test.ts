@@ -1,7 +1,7 @@
 /** A piece named in a text of the documentation reads as its title: its id, bare or as [[id]], becomes Laru's own link; anything else stays as written. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { knowPieces, refLinks } from '../src/lib/titles.ts';
+import { inlineParts, knowPieces, refLinks } from '../src/lib/titles.ts';
 
 test('a known piece id, bare or between [[ ]], becomes a link of Laru; a word with a colon, a path, a URL or an unknown id does not', () => {
   knowPieces([{ id: 'flow:registro-e-inicio', title: 'Registro e inicio de sesión' }, { id: 'mod:carpetas', title: 'Carpetas' }]);
@@ -11,4 +11,18 @@ test('a known piece id, bare or between [[ ]], becomes a link of Laru; a word wi
   assert.equal(refLinks('se despliega entero (mod:carpetas, flow:registro-e-inicio)'), 'se despliega entero ([mod:carpetas](laru:mod%3Acarpetas), [flow:registro-e-inicio](laru:flow%3Aregistro-e-inicio))', 'between parentheses, as prose writes it');
   assert.equal(refLinks('[las carpetas](mod:carpetas)'), '[las carpetas](mod:carpetas)', 'the address of a link written by hand stays its address');
   for (const t of ['https://x.test/flow:registro-e-inicio', 'ruta /api/flow:registro-e-inicio', 'nota:importante', 'a.flow:registro-e-inicio', '[flow:registro-e-inicio](laru:flow%3Aregistro-e-inicio)']) assert.equal(refLinks(t), t, t);
+});
+
+test('an id with dots is a piece too: ext:smtp.gmail.com links, the period that ends the sentence stays text', () => {
+  knowPieces([{ id: 'ext:smtp.gmail.com', title: 'SMTP de Gmail' }, { id: 'infra:produccion', title: 'Producción' }]);
+  assert.equal(refLinks('Lo dice ext:smtp.gmail.com.'), 'Lo dice [ext:smtp.gmail.com](laru:ext%3Asmtp.gmail.com).');
+  assert.deepEqual(inlineParts('(ext:smtp.gmail.com) e infra:produccion.'), ['(', { ref: 'ext:smtp.gmail.com' }, ') e ', { ref: 'infra:produccion' }, '.']);
+});
+
+test('one-line text: code inside bold stays code, and a bold ends at its own ** and never at one inside a code span', () => {
+  knowPieces([{ id: 'infra:produccion', title: 'Producción' }]);
+  assert.deepEqual(inlineParts('**GraphQL (`POST /graphql`).** `SecurityConfiguration` deja'), [{ bold: ['GraphQL (', { code: 'POST /graphql' }, ').'] }, ' ', { code: 'SecurityConfiguration' }, ' deja']);
+  assert.deepEqual(inlineParts('**REST (`/api/v1/my-orders/**`).** Cae en `anyRequest()`'), [{ bold: ['REST (', { code: '/api/v1/my-orders/**' }, ').'] }, ' Cae en ', { code: 'anyRequest()' }]);
+  assert.deepEqual(inlineParts('**según infra:produccion** y 5 * 3'), [{ bold: ['según ', { ref: 'infra:produccion' }] }, ' y 5 * 3']);
+  assert.deepEqual(inlineParts('a ** b'), ['a ** b'], 'two asterisks alone are text');
 });

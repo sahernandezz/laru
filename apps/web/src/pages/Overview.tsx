@@ -10,14 +10,12 @@ import { openStudio } from './Live.tsx';
 import { ActionButton, Dot, Status, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { ago, ENV_STATE, FINDING, findingText, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, SEVERITY, whyText } from '../lib/es.ts';
-import { href, pageOf } from '../lib/route.ts';
+import { findingHome, href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 
 const ENV_DOT: Record<string, DotState> = { ready: 'ok', starting: 'run', failed: 'err', stopped: 'idle', absent: 'idle' };
 /** The envs that are not ready, by state, as the reference says it: «1 arrancando, 2 parados». */
 const NOT_READY: Array<[string, string, string]> = [['starting', tr('arrancando'), tr('arrancando')], ['failed', tr('con fallos'), tr('con fallos')], ['stopped', tr('parado'), tr('parados')], ['absent', tr('sin levantar'), tr('sin levantar')], ['unknown', tr('sin respuesta de Docker'), tr('sin respuesta de Docker')]];
-/** Where the findings of a type are listed: the map's sheets for what is about a service or an endpoint, the envs for production's contrast; the rest, the application's «Lo que debe». */
-const FINDING_HOME: Record<string, string> = { 'untested-endpoint': href('map'), 'contract-drift': href('map'), 'contract-broken': href('map'), 'undeclared-call': href('map'), 'dead-declaration': href('map'), 'fidelity-gap': href('envs') };
 const took = (r: Data['runs'][number]) => (r.endedAt ? secs(Date.parse(r.endedAt) - Date.parse(r.startedAt)) : undefined);
 
 export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
@@ -153,7 +151,7 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
             {high ? (
               <ul className="feed">{d.findings.errors.map((f) => <li key={f.key}><span className={`sev ${SEVERITY[f.severity].cls}`}><i />{SEVERITY[f.severity].label}</span><span className="main" title={findingText(f)}>{findingText(f)}</span></li>)}</ul>
             ) : Object.keys(d.findings.byType).length ? (
-              <div className="body ov-chips">{Object.entries(d.findings.byType).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([t, n]) => <a key={t} className="chip" href={FINDING_HOME[t] ?? (t.startsWith('dast-') ? href('map') : href('docs'))}>{FINDING[t] ?? t}<b className="num">{n}</b></a>)}</div>
+              <div className="body ov-chips">{Object.entries(d.findings.byType).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([t, n]) => <a key={t} className="chip" href={findingHome(t, d.findings.subjects?.[t as keyof typeof d.findings.byType], (id) => Boolean(g?.nodes.has(id)))}>{FINDING[t] ?? t}<b className="num">{n}</b></a>)}</div>
             ) : <div className="empty">{tr('Nada abierto: el código, la documentación y los runs coinciden.')}</div>}
           </section>
           {d.stale.length > 0 && (

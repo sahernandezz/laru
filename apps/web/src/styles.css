@@ -399,8 +399,10 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .t tr.sel td { background: var(--accent-soft); }
 .t td.r, .t th.r { text-align: right; }
 .t td.wrap { white-space: normal; min-width: 14em; overflow-wrap: anywhere; padding-top: 6px; padding-bottom: 6px; height: auto; line-height: 1.4; }
-/* a piece's own tables share a column beside its index: five columns fit, and the width goes to the one with the most text */
-.field-view .t td.wrap, .md .md-table td.wrap { min-width: 7em; }
+/* a piece's own tables: a column keeps room to read and a URL, a path or a name never breaks inside itself; a table wider
+   than its column scrolls inside it, as every wide table does */
+.field-view .t td.wrap, .md .md-table td.wrap { min-width: 11em; overflow-wrap: break-word; }
+.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: nowrap; }
 /* a long path or name that only tells where: one line, cut with «…», whole on hover (title) */
 /* a path or an id breaks where it must (its end is what tells two apart), never pushing the table past its box */
 .t td.mono { white-space: normal; overflow-wrap: anywhere; min-width: 10em; max-width: 460px; padding-top: 6px; padding-bottom: 6px; height: auto; line-height: 1.45; }
@@ -431,12 +433,15 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .empty code { color: var(--ink-1); }
 
 /* ---------- overview ---------- */
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line-1); border-radius: var(--r-lg); margin-bottom: 16px; }
+/* each tile takes the room its text asks, the rest shared: a long name gets more than a number */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); border: 1px solid var(--line-1); border-radius: var(--r-lg); margin-bottom: 16px; }
 .stat { padding: 14px 16px; border-right: 1px solid var(--line-1); display: grid; gap: 2px; }
 .stat:last-child { border-right: 0; }
 .stat .k { font-size: var(--t-13); color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
 .stat .v { font-size: var(--t-24); line-height: 32px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.stat .s { font-size: var(--t-12); color: var(--ink-3); overflow-wrap: anywhere; }
+.stat .s { font-size: var(--t-12); color: var(--ink-3); overflow-wrap: break-word; min-width: 0; }
+/* a name (a function's, a file's) is cut with «…» and whole on hover, never broken inside itself */
+.stat .s.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .cov { border-collapse: collapse; width: 100%; font-size: var(--t-13); }
 .cov th { font-weight: 500; color: var(--ink-3); height: 32px; padding: 0 6px; text-align: center; white-space: nowrap; }
@@ -825,7 +830,9 @@ html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top:
 .mapwrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .flow-map > .mapwrap { flex: 1; }
 .expected .flow-map > .mapwrap { flex: none; }
-.mapzoom { position: absolute; bottom: 12px; right: 12px; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--bg-200); border: 1px solid var(--line-1); border-radius: var(--r-md, 8px); }
+/* the zoom sits in the row under the drawing, at the end of its legend: it never covers a node, however short the map */
+.map-foot { align-items: center; padding-top: 5px; padding-bottom: 5px; }
+.mapzoom { margin-left: auto; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--bg-200); border: 1px solid var(--line-1); border-radius: var(--r-md, 8px); }
 .mapzoom-v { min-width: 48px; height: 28px; padding: 0 4px; font: inherit; font-size: var(--t-12); color: var(--ink-2); background: none; border: 0; border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .mapzoom-v:hover { background: var(--fill-1); color: var(--ink-1); }
 .sysmap text { font-family: var(--sans); }
@@ -1164,8 +1171,10 @@ ol.phases { list-style: none; padding: 0; margin: 0 0 16px; }
 .scrub:focus-visible { outline-offset: 2px; }
 .run-bottom { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
 .run-bottom .tabs { margin-bottom: 0; padding: 0 8px; }
-.run-bottom .tabs, .st-side .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+/* a narrow panel's tabs wrap to a second row: every one in sight, none behind a hidden scroll; the studio's side, a
+   few pixels tighter so its rows stay few */
 .run-bottom .tabs > *, .st-side .tabs > * { flex: none; }
+.st-side .tabs > * { height: 34px; padding: 0 8px; font-size: var(--t-13); }
 .run-bottom .inspector { grid-template-columns: minmax(0, 1fr); }
 .run-bottom .inspector > div + div { border-left: 0; border-top: 1px solid var(--line-1); }
 .inspector .json { max-height: 360px; overflow: auto; }
@@ -1499,7 +1508,6 @@ details.passing[open] > summary { border-bottom: 1px solid var(--line-1); }
 .tabs.view-tabs { margin: 0; border-bottom: 0; }
 .flow-map { display: flex; flex-direction: column; height: 440px; min-width: 0; }
 .flow-map .mapcanvas { flex: 1; max-height: none; min-height: 0; }
-.flow-map > .legend { border-top: 1px solid var(--line-1); }
 p.flow-map { margin: 0; justify-content: center; }
 .sysmap .n.static { cursor: default; }
 .sysmap .fe, .sysmap .fe-l { cursor: pointer; outline: none; }
@@ -2633,6 +2641,9 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .st-side { grid-area: side; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .st-side .tabs { margin: 0; padding: 0 8px; }
 .st-side .run-tab { overflow: auto; min-height: 0; }
+/* its tables fit its 380px: the text column wraps rather than hold a minimum, and the cells pad less */
+.st-side .t td.wrap, .st-side .ex-cell { min-width: 0; }
+.st-side .t th, .st-side .t td { padding-left: 8px; padding-right: 8px; }
 .st-side .inspector { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; }
 .st-side .inspector > div + div { border-left: 0; border-top: 1px solid var(--line-1); }
 .st-transport { grid-area: transport; }

@@ -129,7 +129,7 @@ function Stats({ d, dup }: { d: Debt; dup?: number }) {
   return (
     <div className="stats">
       <div className="stat"><span className="k">{tr('Líneas de código')}</span><span className="v">{d.code.toLocaleString(LOCALE)}</span><span className="s">{tr('{n} ficheros · {f} funciones', { n: d.files, f: d.functions })}</span></div>
-      <div className="stat"><span className="k">{tr('Lo más complejo')}</span><span className="v">{d.complex[0]?.complexity ?? '—'}</span><span className="s">{d.complex[0]?.name ?? tr('ninguna función con decisiones')}</span></div>
+      <div className="stat"><span className="k">{tr('Lo más complejo')}</span><span className="v">{d.complex[0]?.complexity ?? '—'}</span><span className="s clip" title={d.complex[0] ? `${d.complex[0].name} · ${d.complex[0].file}` : undefined}>{d.complex[0]?.name ?? tr('ninguna función con decisiones')}</span></div>
       <div className="stat"><span className="k">{tr('Duplicado')}</span><span className="v">{dup ?? 0}</span><span className="s">{tr('líneas en bloques que se repiten')}</span></div>
       <div className="stat"><span className="k">{tr('Marcas de deuda')}</span><span className="v">{markerCount(d)}</span><span className="s">{markerText(d) || tr('ninguna en sus comentarios')}</span></div>
     </div>

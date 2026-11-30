@@ -91,6 +91,9 @@ export function readRun(ws: Workspace, id: string): RunInfo | null {
   // A run whose process died mid-way did not fail or pass: it was interrupted.
   // A session has no process of its own: it stays open until stopped.
   if (r.status === 'running' && r.kind !== 'session' && !alive(r.pid)) { r.status = 'interrupted'; r.phase = 'done'; writeFileSync(f, JSON.stringify(r, null, 2)); }
+  // a session saved before its result named its video: the video it kept, as a flow's result names its own
+  const s = r.kind === 'session' ? r.results?.session : undefined;
+  if (s && !s.video) { const v = ['webm', 'mp4'].map((x) => `flows/session/video.${x}`).find((x) => existsSync(join(runDir(ws, id), x))); if (v) s.video = v; }
   return r;
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };

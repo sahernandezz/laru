@@ -75,7 +75,7 @@ export interface Overview {
   envs: Array<{ env: string; state: EnvStatus['state']; source?: string; lastReadyAt?: string; services: number; healthy: number }>;
   runs: RunInfo[];
   flows: Array<{ id: string; slug: string; title: string; exists: boolean }>;
-  findings: { open: number; accepted: number; byType: Partial<Record<FindingType, number>>; errors: Finding[] };
+  findings: { open: number; accepted: number; byType: Partial<Record<FindingType, number>>; subjects?: Partial<Record<FindingType, string[]>>; errors: Finding[] };
   stale: Array<{ id: string; title: string }>;
   impact: { changes: number; services: Array<{ id: string; files: number }>; flows: Array<{ id: string; why: string[] }> } | null;
 }

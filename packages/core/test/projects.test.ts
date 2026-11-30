@@ -288,7 +288,10 @@ test('a front is where people go, never a call of a service; a local port is the
   assert.equal(map.nodes.find((n) => n.id === 'svc:frontend')?.kind, 'web');
   assert.ok(!out.some((c) => c.includes('svc:frontend')), out.join('\n'));
   assert.ok(out.some((c) => /^uses ds:postgres-master config quarkus\.datasource\.jdbc\.url$/.test(c)), `localhost:5432 is the master's published port: ${out.join(' | ')}`);
-  assert.ok(out.some((c) => /^calls svc:postgres-replica config quarkus\.datasource\.read\.jdbc\.url$/.test(c)), 'and 5433 the replica\'s');
+  assert.ok(out.some((c) => /^uses ds:postgres-replica config quarkus\.datasource\.read\.jdbc\.url$/.test(c)), 'and 5433 the replica\'s');
+  // a folder whose Dockerfile only builds FROM postgres is a store like its master, never a service of its own
+  assert.equal(map.nodes.find((n) => n.id === 'ds:postgres-replica')?.kind, 'relational');
+  assert.ok(!map.nodes.some((n) => n.id === 'svc:postgres-replica'));
 });
 
 test('a project’s group (the application it belongs to) is read, kept when the project is added again, reaches the map, and is refused empty', async () => {

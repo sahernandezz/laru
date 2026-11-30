@@ -10,6 +10,8 @@ import { fromService, toSpanish } from './service-es.ts';
 import { FIDELITY_WORDS, fidelityText } from './fidelity.ts';
 import { fold } from './search.ts';
 
+const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+
 type P = Record<string, string | number> | undefined;
 
 const PIECE: Record<string, string> = {
@@ -22,6 +24,13 @@ const PIECES: Record<string, string> = {
   flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), postmortem: tr('Postmortems'), glossary: tr('Glosarios'),
 };
 export const pieceLabel = (t: string) => PIECE[t] ?? t;
+/** What a piece lacks, said with its own: «Le falta su plan de pruebas.», «Para planificar le falta su plan.» (a name in capitals stays: «su ADR»). */
+export function lacksText(types: string[], stage?: string): string {
+  const word = (t: string) => { const l = pieceLabel(t); return /^\p{Lu}\p{Ll}/u.test(l) ? l[0].toLowerCase() + l.slice(1) : l; };
+  const what = new Intl.ListFormat(LOCALE, { type: 'conjunction' }).format(types.map((t) => tr('su {piece}', { piece: word(t) })));
+  if (stage) return types.length > 1 ? tr('Para {stage} le faltan {what}.', { stage, what }) : tr('Para {stage} le falta {what}.', { stage, what });
+  return types.length > 1 ? tr('Le faltan {what}.', { what }) : tr('Le falta {what}.', { what });
+}
 export const piecesLabel = (t: string) => PIECES[t] ?? t;
 export const KIND: Record<string, string> = {
   product: tr('producto'), platform: tr('plataforma'), automation: tr('automatización'), legacy: tr('heredado'), area: tr('área'), feature: tr('feature'), story: tr('user story'),
@@ -149,7 +158,10 @@ export const phaseNote = (n?: string) => (n ? PHASE_NOTE[n] ?? n : '');
 export const LEVEL: Record<string, string> = { app: tr('Aplicativo'), env: tr('Entorno'), service: tr('Servicio'), flows: tr('Flujos'), personal: tr('Personal') };
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** Covered out of total, in percent with one decimal; nothing when there is nothing to cover. */
-export const pct = (c?: { covered: number; total: number }) => (c?.total ? Math.round((c.covered / c.total) * 1000) / 10 : undefined);
+/** A number with one decimal at most, as the interface's language writes it: 13,8 in Spanish, 13.8 in English. */
+export const dec = (n: number) => nf.format(n);
+/** A share in percent, written so: «13,8». */
+export const pct = (c?: { covered: number; total: number }) => (c?.total ? dec(Math.round((c.covered / c.total) * 1000) / 10) : undefined);
 
 /** A vault check, by its stable code; the runtime's English `message` is never read. */
 export function varIssueText(i: { code: string; key: string; service?: string; at: string; message: string }, env: string): { title: string; text: string } {
@@ -265,7 +277,6 @@ export function bindingMatch(type: string | undefined, key: string): { label: st
   return key ? null : { label: tr('(vacía)'), hint: tr('Solo le llegan los mensajes publicados con la clave vacía') };
 }
 
-const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 /** 850 ms, 2,4 s, 1 min 32 s */
 export const secs = (ms = 0) => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${nf.format(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
 const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
@@ -357,10 +368,13 @@ export function findingText(f: { key: string; type: string; subject: string; mes
     case 'dast-url-secret': return (x = m.match(/^(.+) to (\S+) carries (\S+) in its URL$/)) ? `${x[1]} a ${bare(x[2])} lleva ${x[3]} en su URL: queda en el historial, en los logs y en el Referer.` : m;
     case 'dast-stacktrace': return (x = m.match(/^(\S+) answered (.+) (\d{3}) with a stack trace \((.+)\) in its body$/)) ? `${bare(x[1])} respondió ${x[2]} con un ${x[3]} y un stack trace (${x[4]}) en su cuerpo.` : m;
     case 'fidelity-gap': {
-      // `env: name (kind) runs local; production: prod (source)`, the aspect in the key: `kind:name:aspect`
-      const aspect = detail.split(':')[2], KIND_ES: Record<string, string> = { service: 'servicio', external: 'sistema externo', datastore: 'almacén', resources: 'recursos', security: 'seguridad' };
+      // `env: name (kind) runs local; production: prod (source)`, the aspect in the key: `kind:name:aspect`; said with no parentheses of its own
+      const aspect = detail.split(':')[2], KIND_ES: Record<string, string> = { service: 'el servicio', external: 'el sistema externo', datastore: 'el almacén', resources: 'los recursos de', security: 'la seguridad de' };
+      // «Modo (real, contrato, imitado…)» is the column's heading: here, its word
+      const word = (w: string) => { const t = w.replace(/\s*\(.*\)$/, ''); return /^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
+      const end = (t: string) => t.trim().replace(/\.$/, '');
       return (x = m.match(/^(\S+): (.+) \((\w+)\) runs (.*); production: (.*) \(([^()]*)\)$/))
-        ? `${x[1]}: ${x[2]} (${aspect ? (FIDELITY_WORDS[aspect] ?? aspect).toLowerCase() : KIND_ES[x[3]] ?? x[3]}) corre ${fidelityText(x[4])}; en producción, ${x[5] === 'null' ? 'sin decir' : fidelityText(x[5])} (${x[6]}).` : m;
+        ? `En ${x[1]}, ${aspect ? `${word(FIDELITY_WORDS[aspect] ?? aspect)} de ${x[2]}` : `${KIND_ES[x[3]] ?? x[3]} ${x[2]}`}: ${end(fidelityText(x[4]))}. ${x[5] === 'null' ? 'En producción, nada lo dice.' : `En producción: ${end(fidelityText(x[5]))}. Lo dice ${x[6]}.`}` : m;
     }
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;
@@ -373,7 +387,7 @@ export function findingText(f: { key: string; type: string; subject: string; mes
       const KIND: Record<string, string> = { missing: 'ya no hace', new: 'ahora hace', cause: 'cambió la causa de' };
       return (x = m.match(/^(\S+): (\d+) hop\(s\) differ from the behavior approved in run (\S+), in run (\S+); first, step «(.+)»: (missing|new|cause) (.+)$/)) ? `${bare(x[1])}: ${x[2]} ${x[2] === '1' ? 'salto distinto' : 'saltos distintos'} del comportamiento aprobado en el run ${x[3]}, en el run ${x[4]}; el primero, en «${x[5]}»: ${KIND[x[6]]} ${x[7]}.` : m;
     }
-    case 'visual-drift': return (x = m.match(/^(\S+): (\d+) step\(s\) look different from the screenshots approved in run (\S+), in run (\S+); first, step «(.+)»: (another screen size|([\d.]+)% of its pixels)$/)) ? `${bare(x[1])}: ${x[2]} ${x[2] === '1' ? 'paso se ve distinto' : 'pasos se ven distintos'} de las capturas aprobadas en el run ${x[3]}, en el run ${x[4]}; el primero, «${x[5]}»: ${x[7] ? `el ${x[7]} % de sus píxeles` : 'otro tamaño de pantalla'}.` : m;
+    case 'visual-drift': return (x = m.match(/^(\S+): (\d+) step\(s\) look different from the screenshots approved in run (\S+), in run (\S+); first, step «(.+)»: (another screen size|([\d.]+)% of its pixels)$/)) ? `${bare(x[1])}: ${x[2]} ${x[2] === '1' ? 'paso se ve distinto' : 'pasos se ven distintos'} de las capturas aprobadas en el run ${x[3]}, en el run ${x[4]}; el primero, «${x[5]}»: ${x[7] ? `el ${Number(x[7]).toLocaleString(LOCALE)} % de sus píxeles` : 'otro tamaño de pantalla'}.` : m;
     case 'scenario-broken':
       if ((x = m.match(/^(\S+) has no setup to play: (.+)$/))) return `${x[1]} no tiene preparación que jugar: falta ${x[2]}.`;
       if ((x = m.match(/^(\S+) failed its setup on (\S+): (.*)$/))) return `La preparación de ${x[1]} falló en ${x[2]}: ${x[3]}`;

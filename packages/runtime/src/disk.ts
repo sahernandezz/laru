@@ -71,7 +71,7 @@ export interface RunRow {
   slugs: string[];
   /** out/results/**.webm|mp4|png|zip, relative to the run's folder: the runner's own copies, never served */
   raw: Array<{ path: string; bytes: number }>;
-  /** flows/<slug>/video.webm (.mp4 once Laru encoded it, or from a phone) and s<n>.png: the evidence's video and screenshots, and an encode's .part.mp4 its process left */
+  /** flows/<slug>/video.webm (.mp4 once Laru encoded it, or from a phone), each other screen's video-<screen>.webm and s<n>.png, a variant's under its v<n>- prefix: the evidence's videos and screenshots, and an encode's .part.mp4 its process left */
   media: Array<{ path: string; bytes: number }>;
   results: Record<string, { status: string; cachedFrom?: string }>;
   pruned?: { at: string; what: string };
@@ -87,7 +87,7 @@ export function runRows(ws: Pick<Workspace, 'root'>): RunRow[] {
     try { r = JSON.parse(readFileSync(f, 'utf8')); } catch { return []; }
     return [{
       id, env: r.env, status: r.status, startedAt: r.startedAt, flows: (r.flows ?? []).length, slugs: r.flows ?? [], running: r.phase !== 'done' && alive(r.pid), bytes: dirBytes(join(dir, id)),
-      raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^(video\.(webm|mp4)|s\d+\.png|trace(-\d+)?\.zip|[\w.-]+\.part\.mp4)$/),
+      raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^((v\d+-)?(video(-[\w.-]+)?\.(webm|mp4)|s\d+\.png|trace(-\d+)?\.zip)|[\w.-]+\.part\.mp4)$/),
       results: r.results ?? {}, ...(r.pruned ? { pruned: r.pruned } : {}),
     }];
   });
@@ -176,7 +176,7 @@ export function applyPrune(ws: Pick<Workspace, 'root'>, actions: PruneAction[]):
 }
 
 /**
- * After a run's media went, nothing names it: each flow's traces lose `video` and their steps' `screenshot` (the player
+ * After a run's media went, nothing names it: each flow's traces lose `video`, their screens' and their steps' `screenshot` (the player
  * would load a missing file), run.json's results lose `video`, and run.json says when and what was pruned. A file that
  * is not JSON, or not in its place, is left as it is.
  */
@@ -187,7 +187,7 @@ function forgetMedia(dir: string): void {
     try { v = JSON.parse(readFileSync(f, 'utf8')); } catch { return; }
     writeFileSync(f, change(v));
   };
-  const bare = ({ video: _v, pwTrace: _p, ...t }: any) => ({ ...t, ...(Array.isArray(t.steps) ? { steps: t.steps.map(({ screenshot: _s, ...st }: any) => st) } : {}) });
+  const bare = ({ video: _v, pwTrace: _p, ...t }: any) => ({ ...t, ...(Array.isArray(t.steps) ? { steps: t.steps.map(({ screenshot: _s, ...st }: any) => st) } : {}), ...(Array.isArray(t.screens) ? { screens: t.screens.map(({ video: _s, ...sc }: any) => sc) } : {}) });
   const flows = join(dir, 'flows');
   for (const slug of existsSync(flows) ? readdirSync(flows) : []) {
     rewrite(join(flows, slug, 'trace.json'), (t) => JSON.stringify(bare(t)));

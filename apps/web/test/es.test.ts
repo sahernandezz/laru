@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VarIssue } from '@laru/runtime';
-import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, laruLine, probeText, twinText, workspaceError, faultText, findingText, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
+import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, lacksText, laruLine, pct, probeText, twinText, workspaceError, faultText, findingText, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
 import { toSpanish } from '../src/lib/service-es.ts';
 
 const issue = (code: VarIssue['code'], key: string): VarIssue => ({ level: 'error', code, key, service: 'api', at: 'compose.yml:12', message: `${key}: english` });
@@ -51,9 +51,13 @@ test('findings read in Spanish from their key and message shapes', () => {
     'pagar, paso 1 «Abrir la tienda»: incumple color-contrast (crítico), Elements must meet minimum color contrast ratio thresholds; 4 elementos, el primero .pay; también en los pasos 3.');
   assert.equal(f('web-vital-over-budget', 'flow:pagar', 'lcp', 'flow:pagar, step 1 «Abrir la tienda»: LCP 3100 ms, over the budget of 2500 ms (policies.lcp)'), 'pagar, paso 1 «Abrir la tienda»: LCP de 3100 ms, por encima del presupuesto de 2500 ms (policies.lcp).');
   assert.equal(f('web-vital-over-budget', 'flow:pagar', 'cls', 'flow:pagar, step 2 «Elegir»: CLS 0.3, over the budget of 0.1 (policies.cls); also in steps 4'), 'pagar, paso 2 «Elegir»: CLS de 0.3, por encima del presupuesto de 0.1 (policies.cls); también en los pasos 4.');
-  assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 2 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: 1.25% of its pixels'), 'pedir: 2 pasos se ven distintos de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: el 1.25 % de sus píxeles.');
+  assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 2 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: 1.25% of its pixels'), 'pedir: 2 pasos se ven distintos de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: el 1,25 % de sus píxeles.');
   assert.equal(f('visual-drift', 'flow:pedir', '', 'flow:pedir: 1 step(s) look different from the screenshots approved in run 4, in run 9; first, step «Pagar»: another screen size'), 'pedir: 1 paso se ve distinto de las capturas aprobadas en el run 4, en el run 9; el primero, «Pagar»: otro tamaño de pantalla.');
   assert.equal(f('something-new', 's', '', 'english stays'), 'english stays');
+  // production's contrast in a sentence of its own: the aspect by its word, with no parentheses inside parentheses
+  assert.equal(f('fidelity-gap', 'env:local', 'external:smtp.gmail.com:mode', 'local: smtp.gmail.com (external) runs sink, mocks/smtp.gmail.com; production: Real: SMTP 587 con STARTTLS y las credenciales de `MAIL_USERNAME` (infra:produccion)'),
+    'En local, modo de smtp.gmail.com: sink, mocks/smtp.gmail.com. En producción: Real: SMTP 587 con STARTTLS y las credenciales de `MAIL_USERNAME`. Lo dice infra:produccion.');
+  assert.equal(f('fidelity-gap', 'env:local', 'resources:backend:cpus', 'local: backend (resources) runs cpus sin límite; production: 2 (k8s/api.yaml:9)'), 'En local, CPUs de backend: cpus sin límite. En producción: 2. Lo dice k8s/api.yaml:9.');
 });
 
 test('every passive DAST finding reads in Spanish', () => {
@@ -204,4 +208,13 @@ test('a finding about a file of a project goes with that project when it is docu
   const { ownerOf } = await import('../src/lib/findingOwner.ts');
   const ids = new Set(['app:shop', 'repo:billing', 'svc:billing-api']);
   assert.deepEqual([ownerOf('billing:api/src/x.properties', ids, 'app:shop'), ownerOf('portal:web/.env', ids, 'app:shop'), ownerOf('svc:billing-api', ids, 'app:shop'), ownerOf('ep:billing-api:GET /x', ids, 'app:shop')], ['repo:billing', 'app:shop', 'svc:billing-api', 'svc:billing-api']);
+});
+
+test('what a piece lacks is one sentence with its own pieces, and a share is written with a decimal comma', () => {
+  assert.equal(lacksText(['test-plan']), 'Le falta su plan de pruebas.');
+  assert.equal(lacksText(['plan'], 'planificar'), 'Para planificar le falta su plan.');
+  assert.equal(lacksText(['plan', 'test-plan'], 'probar'), 'Para probar le faltan su plan y su plan de pruebas.');
+  assert.equal(pct({ covered: 1385, total: 10039 }), '13,8');
+  assert.equal(pct({ covered: 0, total: 0 }), undefined);
+  assert.equal(dec(2.5), '2,5');
 });

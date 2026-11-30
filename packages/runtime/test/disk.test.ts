@@ -68,8 +68,8 @@ test('prune: a dry run lists exactly what an execution removes; paths outside a 
   const run = (id: string, days: number, status = 'passed') => {
     put(`${id}/run.json`, 0);
     writeFileSync(join(runs, id, 'run.json'), JSON.stringify({ id, env: 'local', flows: ['a'], status, startedAt: new Date(Date.now() - days * 86_400_000).toISOString(), pid: 1, results: { a: { status, trace: 'flows/a/trace.json', video: 'flows/a/video.webm' } } }));
-    put(`${id}/flows/a/trace.json`); put(`${id}/flows/a/video.webm`, 64 * 1024); put(`${id}/flows/a/s1.png`);
-    writeFileSync(join(runs, id, 'flows', 'a', 'trace.json'), JSON.stringify({ test: 'historia', video: 'video.webm', steps: [{ n: 1, title: 'Abrir', screenshot: 's1.png' }, { n: 2, title: 'Pagar' }] }));
+    put(`${id}/flows/a/trace.json`); put(`${id}/flows/a/video.webm`, 64 * 1024); put(`${id}/flows/a/video-ana.webm`, 16 * 1024); put(`${id}/flows/a/s1.png`);
+    writeFileSync(join(runs, id, 'flows', 'a', 'trace.json'), JSON.stringify({ test: 'historia', video: 'video.webm', screens: [{ name: 'ana', video: 'video-ana.webm' }], steps: [{ n: 1, title: 'Abrir', screenshot: 's1.png' }, { n: 2, title: 'Pagar' }] }));
     writeFileSync(join(runs, id, 'flows', 'a', 'variants.json'), JSON.stringify([{ test: 'caso', steps: [{ n: 1, screenshot: 's1.png' }] }]));
     put(`${id}/out/results/case/video.webm`, 64 * 1024); put(`${id}/out/results/case/s1.png`); put(`${id}/out/events.jsonl`);
   };
@@ -90,7 +90,8 @@ test('prune: a dry run lists exactly what an execution removes; paths outside a 
   assert.deepEqual([pruned.pruned.what, pruned.results.a], ['media', { status: 'passed', trace: 'flows/a/trace.json' }]);
   // the player reads the trace: once the media is gone it names no video and no screenshot (a kept run still does)
   const trace = (id: string, f = 'trace.json') => JSON.parse(readFileSync(join(runs, id, 'flows', 'a', f), 'utf8'));
-  assert.deepEqual(trace('2'), { test: 'historia', steps: [{ n: 1, title: 'Abrir' }, { n: 2, title: 'Pagar' }] });
+  assert.deepEqual(trace('2'), { test: 'historia', screens: [{ name: 'ana' }], steps: [{ n: 1, title: 'Abrir' }, { n: 2, title: 'Pagar' }] });
+  assert.ok(!existsSync(join(runs, '2', 'flows', 'a', 'video-ana.webm')), 'another screen\'s video goes with the media too');
   assert.deepEqual(trace('2', 'variants.json'), [{ test: 'caso', steps: [{ n: 1 }] }]);
   assert.equal(trace('4').video, 'video.webm');
   assert.deepEqual(JSON.parse(readFileSync(join(runs, 'prune.json'), 'utf8')).removed.runs, 1);
@@ -192,6 +193,10 @@ test('retention counts the raw media the runner left, in out/results and out/res
   assert.deepEqual([report.rows[0].videoBytes, report.videoBytes], [block, 3 * block], 'the run\'s own video; the runs\', with the raw ones');
   put(join(run, 'flows', 'a', 'video.mp4.4242.part.mp4'));
   assert.deepEqual(runRows(ws)[0].media.map((m) => m.path).sort(), ['flows/a/video.mp4', 'flows/a/video.mp4.4242.part.mp4'], 'the .part an encode left when its process was killed goes with the media');
+  // every video of a flow counts: its other screens' and its variants', not only its first one
+  for (const f of ['video-ana.webm', 'v2-video.webm', 'v2-video-ana.mp4', 'v2-s3.png', 'video-all.json', 'trace.json']) put(join(run, 'flows', 'a', f));
+  assert.deepEqual(runRows(ws)[0].media.map((m) => m.path).sort(), ['flows/a/v2-s3.png', 'flows/a/v2-video-ana.mp4', 'flows/a/v2-video.webm', 'flows/a/video-ana.webm', 'flows/a/video.mp4', 'flows/a/video.mp4.4242.part.mp4']);
+  assert.equal((await diskReport(ws)).runs.rows[0].videoBytes, 5 * block, 'the five videos, the .part one with them');
   await prune(ws, { what: ['runs'] });
   assert.ok(existsSync(join(home, 'photo.png')), 'what the link pointed at is untouched, and the prune did not stop for it');
   assert.ok(!existsSync(join(run, 'out', 'results-1', 'case', 'video.webm')) && !existsSync(join(run, 'out', 'results-2', 's.png')) && !existsSync(join(run, 'out', 'results-900', 'case', 'video.mp4')), 'the real raw media went');

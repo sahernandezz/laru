@@ -104,6 +104,13 @@ export function drawGantt(code: string, idPrefix = 'pd'): string {
 
 /* ---- gitGraph ---- */
 interface Commit { i: number; branch: string; id: string; tag?: string; parents: number[] }
+/** The width of a character of a commit's label (11 px), on average: what spaces the commits. */
+const CHAR_W = 6.2, LABEL_MAX = 24;
+/** A commit's label: a hash cut to 7 (`a7c4867 estructura inicial`), the whole cut to LABEL_MAX with «…». */
+export function gitLabel(id: string): string {
+  const t = id.replace(/^([0-9a-f]{7})[0-9a-f]+\b/i, '$1');
+  return t.length > LABEL_MAX ? `${t.slice(0, LABEL_MAX - 1).trimEnd()}…` : t;
+}
 
 export function drawGitGraph(code: string, idPrefix = 'pd'): string {
   // the trunk is main unless the text names it, as Mermaid reads it: `mainBranchName` in its init or its front matter
@@ -124,12 +131,16 @@ export function drawGitGraph(code: string, idPrefix = 'pd'): string {
     if (/^commit\b/.test(l)) add(cur, q('id') ?? `c${++n}`, q('tag'));
     else if ((m = /^branch\s+(\S+)/.exec(l))) { const b = name(m[1]); if (branches.includes(b)) throw new Error(`gitGraph: branch ${b} is created twice`); branches.push(b); const from = head.get(cur) ?? start.get(cur); if (from !== undefined) start.set(b, from); cur = b; }
     else if ((m = /^(?:checkout|switch)\s+(\S+)/.exec(l))) { const b = name(m[1]); if (!branches.includes(b)) throw new Error(`gitGraph: checkout of ${b}, a branch that does not exist${trunk === 'main' ? ` (the trunk is main; another one is named with %%{init: {"gitGraph": {"mainBranchName": "${b}"}}}%%)` : ''}`); cur = b; }
-    else if ((m = /^merge\s+(\S+)/.exec(l))) { const b = name(m[1]); if (!branches.includes(b)) throw new Error(`gitGraph: merge of ${b}, a branch that does not exist`); if (head.get(b) === undefined) throw new Error(`gitGraph: ${b} has no commits to merge`); add(cur, `merge ${b}`, q('tag'), head.get(b)); }
+    else if ((m = /^merge\s+(\S+)/.exec(l))) { const b = name(m[1]); if (!branches.includes(b)) throw new Error(`gitGraph: merge of ${b}, a branch that does not exist`); if (head.get(b) === undefined) throw new Error(`gitGraph: ${b} has no commits to merge`); add(cur, q('id') ?? `merge ${b}`, q('tag'), head.get(b)); }
     else throw new Error(`gitGraph: «${l.split(/\s/)[0]}» is not read`);
   }
   if (!commits.length) throw new Error('a repository with no commits draws nothing');
-  const lane = (b: string) => 90 + branches.indexOf(b) * 56, cx = (i: number) => 150 + i * 78;
-  const W = cx(commits.length) + 60, H = 90 + branches.length * 56 + 30;
+  // A commit's label is short (its hash cut to 7, its message to what fits, all of it on hover) and takes turns above and
+  // below its lane: two labels on one side are two commits apart, so the spacing that fits the longest never lets two touch.
+  const labels = commits.map((c) => gitLabel(c.id));
+  const step = Math.max(78, Math.ceil(Math.max(...labels.map((l) => l.length)) * CHAR_W / 2) + 12);
+  const lane = (b: string) => 90 + branches.indexOf(b) * 64, cx = (i: number) => 150 + i * step;
+  const W = cx(commits.length) + 60, H = 90 + branches.length * 64 + 30;
   const tone = (b: string) => [TONES.subject, TONES.runtime, TONES.channel, TONES.part, TONES.store, TONES.actor][branches.indexOf(b) % 6];
   let out = '';
   for (const b of branches) out += `<line x1="130" x2="${W - 30}" y1="${lane(b)}" y2="${lane(b)}" stroke="${LINE}" stroke-dasharray="2 6"/><text x="28" y="${lane(b) + 5}" font-size="13" font-weight="600" fill="${tone(b).stroke}">${esc(b)}</text>`;
@@ -142,8 +153,10 @@ export function drawGitGraph(code: string, idPrefix = 'pd'): string {
   for (const c of commits) {
     const t = tone(c.branch);
     out += `<circle cx="${cx(c.i)}" cy="${lane(c.branch)}" r="9" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2.5"/>`;
-    out += `<text x="${cx(c.i)}" y="${lane(c.branch) - 16}" font-size="11" fill="${INK2}" text-anchor="middle">${esc(c.id)}</text>`;
-    if (c.tag) out += `<rect x="${cx(c.i) - 26}" y="${lane(c.branch) + 14}" width="52" height="18" rx="9" fill="${TONES.channel.fill}" stroke="${TONES.channel.stroke}"/><text x="${cx(c.i)}" y="${lane(c.branch) + 27}" font-size="11" fill="${TONES.channel.ink}" text-anchor="middle">${esc(c.tag)}</text>`;
+    // even commits label above their lane and keep a tag below; odd ones the other way round
+    const above = c.i % 2 === 0, y = lane(c.branch);
+    out += `<text x="${cx(c.i)}" y="${above ? y - 16 : y + 27}" font-size="11" fill="${INK2}" text-anchor="middle"><title>${esc(c.id)}</title>${esc(labels[c.i])}</text>`;
+    if (c.tag) out += `<rect x="${cx(c.i) - 26}" y="${above ? y + 14 : y - 32}" width="52" height="18" rx="9" fill="${TONES.channel.fill}" stroke="${TONES.channel.stroke}"/><text x="${cx(c.i)}" y="${above ? y + 27 : y - 19}" font-size="11" fill="${TONES.channel.ink}" text-anchor="middle">${esc(c.tag)}</text>`;
   }
   return wrap(W, H, out, titleOf(code), idPrefix + '-versioning');
 }

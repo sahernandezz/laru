@@ -26,6 +26,7 @@ const T = (ws: Workspace, es: string, en: string) => (ws.docsLanguage === 'es' ?
 /** What a store speaks, from its image: the protocol on the arrow that reaches it. */
 export function protocolOf(n: MapNode): string {
   const image = String(n.attrs?.image ?? '').toLowerCase();
+  if (n.attrs?.messaging === 'smtp') return 'SMTP';
   if (/kafka|redpanda/.test(image) || n.kind === 'queue' && !/rabbit/.test(image)) return 'Kafka';
   if (/rabbit/.test(image)) return 'AMQP';
   if (/redis|valkey/.test(image)) return 'Redis';

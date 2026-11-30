@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Workspace } from '@laru/core';
 import type { Trace } from '@laru/trace';
-import { baseUrls, dropRawMedia, envDir, keepEvidence, partsOf, recordingOn, variantsOf, type FlowSpec } from '../src/index.ts';
+import { addressesOf, baseUrls, dropRawMedia, envDir, keepEvidence, partsOf, readRun, recordingOn, variantsOf, type EnvState, type FlowSpec } from '../src/index.ts';
 
 test("a run's evidence: each play's video, Playwright trace and screenshots move to flows/<slug>/, a variant's under its prefix; the raw media left in out/ goes, the rest stays", () => {
   const dir = mkdtempSync(join(tmpdir(), 'laru-run-'));
@@ -109,4 +109,25 @@ test('a session that is recording on an env is found, and an env of one flow or 
   assert.equal(recordingOn(ws, 'other'), undefined, 'a saved session records nothing');
   assert.equal(recordingOn(ws, 'third'), undefined, 'a session whose service is gone records nothing');
   assert.equal(recordingOn(ws, 'f-compartir'), undefined, 'a flow\'s own env is not shared');
+});
+
+test('a saved session names the video it kept, as a flow does, so its card shows a frame of it; one saved before did not and still does', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-ses-'));
+  const ws = { root, app: 'a', title: 'A', repos: [] } as unknown as Workspace;
+  const dir = join(root, '.laru', 'runs', '7');
+  mkdirSync(join(dir, 'flows', 'session'), { recursive: true });
+  writeFileSync(join(dir, 'run.json'), JSON.stringify({ id: '7', kind: 'session', env: 'local', phase: 'done', status: 'passed', flows: [], startedAt: new Date().toISOString(), results: { session: { status: 'passed', ms: 3316, steps: 0, trace: 'flows/session/trace.json' } } }));
+  assert.equal(readRun(ws, '7')!.results.session.video, undefined, 'no video kept: none named');
+  writeFileSync(join(dir, 'flows', 'session', 'video.webm'), '');
+  assert.equal(readRun(ws, '7')!.results.session.video, 'flows/session/video.webm');
+});
+
+test('an address on 127.0.0.1 says the port of the service it stands for: five ports of one SMTP mock are told apart', () => {
+  const state = { entrance: 4180, ports: { 'smtp.gmail.com': { 25: 10025, 587: 10587 }, db: { 5432: 15432 } } } as unknown as EnvState;
+  const got = addressesOf('shop', { routes: [{ svc: 'web', ports: [3000], proto: 'http' }, { svc: 'smtp.gmail.com', ports: [25, 587], proto: 'tcp' }, { svc: 'db', ports: [5432], proto: 'pg' }] }, state);
+  assert.deepEqual(got, [
+    { service: 'web', kind: 'http', url: 'http://web.shop.localhost:4180' },
+    { service: 'smtp.gmail.com', kind: 'tcp', url: '127.0.0.1:10025', port: 25 }, { service: 'smtp.gmail.com', kind: 'tcp', url: '127.0.0.1:10587', port: 587 },
+    { service: 'db', kind: 'store', url: '127.0.0.1:15432', port: 5432 },
+  ]);
 });

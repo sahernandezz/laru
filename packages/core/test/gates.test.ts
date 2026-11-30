@@ -207,6 +207,15 @@ test('the pipeline for each CI Laru reads: GitHub Actions, GitLab CI, Jenkins, A
   assert.match(of('github', 'local').text, /^# Then what the documentation asks: up local, contract tests, breaking changes; a step whose result a policy holds\n# does not stop the job/m);
   assert.deepEqual((parse(of('gitlab', 'local').text) as { laru: { script: string[] } }).laru.script.slice(-4), ['laru up local', 'laru test contracts local || true', 'laru docs contract-changes', 'laru gate --junit laru-gates.xml --summary laru-summary.md']);
 
+  // a workspace documented in Spanish gets its pipeline's comments in Spanish, whatever the CI; what runs is the same
+  for (const tool of CI_TOOLS) {
+    const en = of(tool, 'local').text, es = ciPipeline({ tool, env: 'local', branch: 'main', dir: '', version: V, steps, lang: 'es' }).text;
+    const notes = (text: string) => text.split('\n').filter((l) => /^\s*(#|\/\/) /.test(l) && !/^\s*(#|\/\/)\s{2}/.test(l));
+    assert.match(es, /El pipeline de Laru de este workspace/, tool);
+    assert.ok(!notes(es).some((l) => /\b(the|runs|holds|which|decides)\b/.test(l)), `${tool}: ${notes(es).join('\n')}`);
+    assert.equal(es.split('\n').filter((l) => !/^\s*(#|\/\/)/.test(l)).map((l) => l.replace(/ # .*$/, '')).join('\n'), en.split('\n').filter((l) => !/^\s*(#|\/\/)/.test(l)).map((l) => l.replace(/ # .*$/, '')).join('\n'), tool);
+  }
+
   const jf = of('jenkins', 'local');
   assert.equal(jf.file, 'Jenkinsfile');
   assert.deepEqual(jenkins(jf.text).jobs.map((j) => j.name), [`install Laru ${V}`, 'the vault key', 'laru ci', 'up local', 'contract tests', 'breaking changes', 'laru gate'], 'a stage for each, in order');

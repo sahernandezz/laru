@@ -43,6 +43,22 @@ test('the branches and releases of a repository draw a lane per branch and the t
   }
 });
 
+test('a commit reads by its short hash and message, the whole on hover, and no two labels of a repository overlap', () => {
+  const ids = ['a7c4867 estructura inicial', 'ecd9194 casos de uso de catálogo', 'c1e6a1e casos de uso de usuarios y pedidos', '18e3298 manejador de errores GraphQL'];
+  const code = ['---', 'config:', '  gitGraph:', '    mainBranchName: master', '---', 'gitGraph', ...ids.map((id) => `    commit id: "${id}"`), '    branch feature/test', '    commit id: "6fce955 configuración de Vitest"', '    checkout master', '    merge feature/test id: "80de4bb pull request 2"', '    commit id: "5f06212 arreglo directo del README"', '    commit id: "a88c412 licencia CC BY-NC 4.0"'].join('\n');
+  const r = drawMermaid(code);
+  assert.equal(r.error, undefined);
+  const labels = [...r.svg!.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="11" fill="[^"]+" text-anchor="middle"><title>([^<]*)<\/title>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), full: m[3], shown: m[4] }));
+  assert.equal(labels.length, 8);
+  assert.deepEqual(labels.slice(0, 3).map((l) => [l.shown, l.full]), [['a7c4867 estructura inic…', 'a7c4867 estructura inicial'], ['ecd9194 casos de uso de…', 'ecd9194 casos de uso de catálogo'], ['c1e6a1e casos de uso de…', 'c1e6a1e casos de uso de usuarios y pedidos']]);
+  assert.ok(labels.some((l) => l.shown === '80de4bb pull request 2'), 'a merge keeps the id it is given');
+  for (const a of labels) for (const b of labels) {
+    if (a === b || Math.abs(a.y - b.y) >= 12) continue;
+    const half = (l: typeof a) => (l.shown.length * 6.2) / 2;
+    assert.ok(Math.abs(a.x - b.x) >= half(a) + half(b), `«${a.shown}» and «${b.shown}» overlap`);
+  }
+});
+
 test('the classes of some code draw their members and the cardinality of what relates them', () => {
   const r = drawMermaid(['classDiagram', '    class Order {', '        +string id', '    }', '    class Line {', '        +int amount', '    }', '    Order "1" --> "0..*" Line'].join('\n'));
   assert.equal(r.error, undefined);

@@ -29,6 +29,9 @@ export function DiagramViewer({ id, height = 560 }: { id: string; height?: numbe
   return <Stage key={id} data={d.data} height={height} />;
 }
 
+/** The scale a model's column names read at (11 px drawn, about 10 on screen). */
+const READABLE = 0.9;
+
 function Stage({ data, height }: { data: DiagramData; height: number }) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLDivElement>(null);
@@ -38,18 +41,25 @@ function Stage({ data, height }: { data: DiagramData; height: number }) {
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [w, h] = [data.viewBox[2], data.viewBox[3]];
 
+  const stage = useRef<HTMLDivElement>(null);
   // Fit the drawing to the frame, and again when the frame changes size (full screen).
   const fit = () => {
     const r = view.current?.getBoundingClientRect();
     if (!r || !w || !h) return;
-    // a physical model of many tables fitted whole reads at a few pixels: it stops at half size and is dragged around from its corner
-    const s = Math.max(data.kind === 'data-model' ? 0.5 : 0, Math.min(r.width / w, r.height / h, 1.4));
+    const s = Math.min(r.width / w, r.height / h, 1.4);
+    // A physical model of many tables fitted whole reads at a few pixels: it opens where its columns read, its first
+    // tables (the top left ones) in the corner of the frame, and is dragged around from there.
+    if (data.kind === 'data-model' && s < READABLE) {
+      const box = stage.current?.getBoundingClientRect(), nodes = [...(stage.current?.querySelectorAll('g.pd-node') ?? [])].map((n) => n.getBoundingClientRect());
+      const k = box && box.width ? box.width / w : 1, x0 = box && nodes.length ? Math.min(...nodes.map((n) => n.left - box.left)) / k : 0, y0 = box && nodes.length ? Math.min(...nodes.map((n) => n.top - box.top)) / k : 0;
+      setT({ s: READABLE, x: 16 - x0 * READABLE, y: 16 - y0 * READABLE });
+      return;
+    }
     setT({ s, x: w * s > r.width ? 0 : (r.width - w * s) / 2, y: h * s > r.height ? 0 : (r.height - h * s) / 2 });
   };
   useEffect(() => { fit(); const on = () => fit(); addEventListener('resize', on); document.addEventListener('fullscreenchange', on); return () => { removeEventListener('resize', on); document.removeEventListener('fullscreenchange', on); }; }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every box that is a piece is a link: reachable by keyboard and named for a screen reader.
-  const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     stage.current?.querySelectorAll<SVGGElement>('g.pd-node[data-ref]').forEach((g) => {
       g.setAttribute('tabindex', '0'); g.setAttribute('role', 'link');

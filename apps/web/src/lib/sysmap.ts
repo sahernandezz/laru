@@ -31,9 +31,13 @@ const serviceOf = (g: Indexed, id: string): string | undefined => {
   return n?.type === 'service' ? n.id : n?.type === 'endpoint' ? n.service : undefined;
 };
 
-/** The node a map address shows: a table or a topic is shown by the store that contains it, an endpoint by its service. */
+/**
+ * The node a map address shows: a table or a topic is shown by the store that contains it, an endpoint by its service,
+ * and a piece the map now reads as another kind (svc:postgres-replica, a store since its image is postgres's) by its new id.
+ */
 export function homeOf(g: Indexed, id: string): string {
   const n = g.nodes.get(id);
+  if (!n && /^(svc|ds|ext):/.test(id)) return ['svc', 'ds', 'ext'].map((p) => `${p}:${id.slice(id.indexOf(':') + 1)}`).find((x) => g.nodes.has(x)) ?? id;
   if (n?.type === 'endpoint') return n.service ?? id;
   return n?.type === 'table' || n?.type === 'topic' ? g.in(id).find((f) => f.p === 'contains')?.s ?? id : id;
 }
