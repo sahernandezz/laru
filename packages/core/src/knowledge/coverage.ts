@@ -10,7 +10,7 @@ import { cacheOf, sha1 } from '../cache.ts';
 import { specPath } from '../flows.ts';
 import { gitOf } from '../folder.ts';
 import { readBlobs } from '../git.ts';
-import { runSemgrep, semgrepConfig } from '../semgrep.ts';
+import { configStamp, runSemgrep, semgrepConfig, type SemgrepResult } from '../semgrep.ts';
 import { loadExtraction } from '../extract.ts';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
@@ -76,9 +76,29 @@ export function conventionsFor(k: Knowledge, p: Loaded): Loaded[] {
 }
 
 /**
- * Runs every convention's `forbid:`/`require:`/`semgrep:` checks over the files it rules. Kept by the blobs it read (an
- * index of `cache.ts`), and the blobs of every convention still to run read with one git process per repo. A result
- * with a rule that could not run is not kept, so installing Semgrep checks it the next time.
+ * Semgrep runs by what they read and with which PATH: callers asking at once (the Docs page asks for the knowledge and
+ * the findings together) share one, and its answer stays for a minute after it ends, so a Semgrep that cannot run is
+ * not run again on every call.
+ */
+const semgrepRuns = new Map<string, { run: Promise<SemgrepResult>; until: number }>();
+function semgrepOnce(key: string, files: Map<string, string>, config: string): Promise<SemgrepResult> {
+  const now = Date.now();
+  for (const [k, r] of semgrepRuns) if (r.until < now) semgrepRuns.delete(k);
+  const k = `${key}\0${config}\0${process.env.PATH}`;
+  const was = semgrepRuns.get(k);
+  if (was) return was.run;
+  const e = { run: runSemgrep(files, config), until: Infinity };
+  const ended = () => { e.until = Date.now() + 60_000; };
+  e.run.then(ended, ended);
+  semgrepRuns.set(k, e);
+  return e.run;
+}
+
+/**
+ * Runs every convention's `forbid:`/`require:`/`semgrep:` checks over the files it rules. Kept by the blobs it read and
+ * the rules files of the repo it names (an index of `cache.ts`), and the blobs of every convention still to run read
+ * with one git process per repo. A result with a rule that could not run is not kept, so installing Semgrep checks it
+ * the next time.
  */
 export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<Map<string, ConventionResult>> {
   const out = new Map<string, ConventionResult>();
@@ -91,7 +111,8 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
     const files = c.anchors?.length ? c.anchors.flatMap((a) => (resolve(a) ?? []).map((file) => ({ repo: a.split(':')[0], file }))) : scopeFiles(ws, k, owner);
     const byRepo = new Map<string, string[]>();
     for (const f of files) (byRepo.get(f.repo) ?? byRepo.set(f.repo, []).get(f.repo)!).push(f.file);
-    const key = sha1(JSON.stringify(c.fields.check) + [...byRepo].map(([r, fs]) => `${r}:${fs.map((f) => `${f}=${loadExtraction(ws, r)?.tree[f]}`).join()}`).join('\n'));
+    const rulesFiles = (c.fields.check as string[]).flatMap((x) => { const m = x.match(/^semgrep:\s*(.+)$/); return m ? [...byRepo.keys()].map((r) => configStamp(semgrepConfig(m[1].trim(), ws.checkouts[r]))) : []; });
+    const key = sha1(JSON.stringify(c.fields.check) + [...byRepo].map(([r, fs]) => `${r}:${fs.map((f) => `${f}=${loadExtraction(ws, r)?.tree[f]}`).join()}`).join('\n') + rulesFiles.join());
     const hit = index.get(c.id, key);
     if (hit) out.set(c.id, hit);
     else todo.push({ c, key, files, byRepo });
@@ -123,7 +144,7 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
       }
       // ponytail: a ruleset the registry updates is not run again until the code changes; key on the day if that matters
       for (const r of rules.filter((x) => x.mode === 'semgrep')) {
-        const s = await runSemgrep(sources, semgrepConfig(r.arg, ws.checkouts[repo]));
+        const s = await semgrepOnce(`${key}:${repo}`, sources, semgrepConfig(r.arg, ws.checkouts[repo]));
         if ('hits' in s) for (const h of s.hits) result.violations.push({ file: `${repo}:${h.file}`, line: h.line, rule: `${r.text} (${h.rule})` });
         else if (!result.unchecked?.some((u) => u.rule === r.text)) (result.unchecked ??= []).push({ rule: r.text, reason: s.unchecked });
       }

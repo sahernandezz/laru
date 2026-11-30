@@ -20,7 +20,7 @@ export interface Masker {
    * secret (`voilà`) reads as part of it
    */
   peek(s: string): string;
-  /** headers, both directions: secret-looking names are masked whole (a known auth scheme word is kept) */
+  /** headers, both directions: secret-looking names are masked whole (a known auth scheme word is kept, and a set cookie keeps its name and attributes) */
   headers(h: Record<string, string | string[] | undefined>): Record<string, string>;
   /** a query string or URL: secret-looking parameter names are masked */
   query(q: string): string;
@@ -197,6 +197,11 @@ export function createMasker(known: string[], key?: string, o: { short?: string[
   const mark = (v: string) => '…' + (key ? createHmac('sha256', key) : createHash('sha256')).update(v).digest('base64url').slice(0, 4);
   /** Empty values stay empty and marks are not marked again, so masking twice changes nothing. */
   const hide = (v: string) => (v === '' || MARKED.test(v) ? v : mark(v));
+  /** A cookie being set: only its value is hidden, so its name and its Secure, HttpOnly and SameSite still read (a passive DAST reads them). */
+  const setCookie = (c: string) => {
+    const m = /^(\s*[\w!#$%&'*+.^`|~-]+=)([^;]*)(.*)$/s.exec(c);
+    return m ? m[1] + hide(m[2].trim()) + text(m[3]) : hide(c);
+  };
 
   // Every form a known value travels in maps to the mark of the value itself.
   const forms = new Map<string, string>();
@@ -357,6 +362,8 @@ export function createMasker(known: string[], key?: string, o: { short?: string[
         const v = Array.isArray(raw) ? raw.join(', ') : String(raw);
         out[k] = !MASK_KEYS.test(k) ? text(v)
           : /^(proxy-)?authorization$/i.test(k) ? v.replace(SCHEME, (_, scheme = '', rest: string) => scheme + hide(rest))
+          // Playwright joins the cookies with newlines, Node with `, `; an Expires date's comma splits nothing
+          : /^set-cookie$/i.test(k) ? v.split(/(\n|,\s*(?=[^;,=\s]+=))/).map((c, i) => (i % 2 ? c : setCookie(c))).join('')
           : hide(v);
       }
       return out;

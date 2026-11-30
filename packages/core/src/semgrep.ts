@@ -5,17 +5,25 @@
  * Without Semgrep, or when it fails, the rule says it could not be checked: a skip, never a pass.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
+import { statKey } from './cache.ts';
 
 export interface SemgrepHit { file: string; line: number; rule: string }
 export type SemgrepResult = { hits: SemgrepHit[] } | { unchecked: string };
 
-/** A registry rule by its dotted id (`java.lang.security.audit.xxe`) is `r/<id>`; a file of the repo, its path in the checkout; anything else as written. */
+/** A file of the repo is its path in the checkout (`owasp.rules.yml` too); a registry rule by its dotted id (`java.lang.security.audit.xxe`) is `r/<id>`; anything else as written. */
 export function semgrepConfig(rule: string, checkout?: string): string {
-  if (/^[\w-]+(\.[\w-]+){2,}$/.test(rule)) return `r/${rule}`;
-  return checkout && !isAbsolute(rule) && existsSync(join(checkout, rule)) ? join(checkout, rule) : rule;
+  if (checkout && !isAbsolute(rule) && existsSync(join(checkout, rule))) return join(checkout, rule);
+  return /^[\w-]+(\.[\w-]+){2,}$/.test(rule) && !/\.ya?ml$/i.test(rule) ? `r/${rule}` : rule;
+}
+
+/** A rules file or folder of the repo as it is now, so editing it is another key; a registry rule is its name. */
+export function configStamp(config: string): string {
+  if (!isAbsolute(config) || !existsSync(config)) return '';
+  if (!statSync(config).isDirectory()) return statKey(config);
+  return (readdirSync(config, { recursive: true }) as string[]).sort().map((f) => `${f}=${statKey(join(config, f))}`).join();
 }
 
 /** Semgrep's `--json` answer as hits, or why it ran nothing (a fatal error: a ruleset that does not exist, a bad config). */

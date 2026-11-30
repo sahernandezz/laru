@@ -108,7 +108,7 @@
     "x-powered-by": "Express",
     "access-control-allow-origin": "*",
     "access-control-allow-credentials": "true",
-    "set-cookie": "SESSION=a1b2; Path=/; HttpOnly, theme=dark; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; SameSite=Lax"
+    "set-cookie": "SESSION=…a8Qe; Path=/; HttpOnly, theme=…Tz0w; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; SameSite=Lax"
    },
    "endpoint": "ep:billing-api:POST /refunds",
    "reqHeaders": {
@@ -139,7 +139,7 @@
    "resHeaders": {
     "content-type": "application/json",
     "x-content-type-options": "nosniff",
-    "set-cookie": "…k3Jq"
+    "set-cookie": "SESSION=…k3Jq; Path=/; HttpOnly; SameSite=Lax"
    },
    "query": "status=open&access_token=…Xy1z",
    "endpoint": "ep:billing-api:GET /refunds",

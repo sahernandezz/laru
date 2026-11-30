@@ -19,9 +19,14 @@ export const ownService: Own = (t, to) => {
   return node?.startsWith('svc:') ? { subject: node, tls: false } : undefined;
 };
 
-/** A query parameter that carries a secret; a page's or a cursor's token is not one. */
-const SECRET_PARAM = /pass(?:word|wd)?|pwd|secret|token|api[-_]?key|access[-_]?key|session|credential/i;
-const NOT_SECRET = /page|next|cursor|continuation/i;
+/** A word of a parameter's name that says it carries a secret: a word, or two glued (`api_key`, `sessionId`). */
+const SECRET_WORD = /^(?:pass|password|passwd|passphrase|pwd|secret|token|jwt|auth|authorization|credentials?|apikey|accesskey|secretkey|privatekey|sessionid|jsessionid|phpsessid)$/;
+/** Whether a query parameter carries a secret, by its whole words: `passengers`, `tokens_left` or OIDC's `session_state` do not, nor a page's or a cursor's token. */
+export function secretParam(name: string): boolean {
+  const w = name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+  if (w.some((x) => /^(?:page|next|cursor|continuation)$/.test(x))) return false;
+  return w.join('') === 'session' || [...w, ...w.slice(1).map((x, i) => w[i] + x)].some((x) => SECRET_WORD.test(x));
+}
 /** A stack trace in each language Laru reads, as a body (raw or inside JSON) shows it. */
 const STACK: Array<[string, RegExp]> = [
   ['Java', /\([\w$]+\.(?:java|kt|scala|groovy):\d+\)/],
@@ -30,7 +35,8 @@ const STACK: Array<[string, RegExp]> = [
   ['Go', /goroutine \d+ \[\w+|\/[\w./-]+\.go:\d+/],
   ['.NET', /\.cs:line \d+|\bSystem\.[\w.]*Exception:/],
   ['Ruby', /\.rb:\d+:in [`'‘]/],
-  ['PHP', /\.php(?:\(\d+\): | on line \d+)|Stack trace:(?:\\n|\s)+#0 /],
+  // Laravel's and Symfony's debug JSON give the file and its line apart
+  ['PHP', /\.php(?:\(\d+\): | on line \d+)|Stack trace:(?:\\n|\s)+#0 |"file":\s*"[^"]+\.php",\s*"line":\s*\d+/],
   ['Rust', /panicked at [^\n]*\.rs:\d+:\d+|[\w/-]+\.rs:\d+:\d+/],
 ];
 
@@ -61,21 +67,11 @@ export function passiveDast(traces: DastTrace[], own: Own = ownService): DastHit
       };
       // what the browser sent: a secret in the URL stays in its history, the logs of every proxy and the Referer it sends on
       const params = [...new URLSearchParams(e.query ?? '').keys(), ...(/;jsessionid=/i.test(e.path ?? '') ? ['jsessionid'] : [])];
-      for (const p of new Set(params)) if (SECRET_PARAM.test(p) && !NOT_SECRET.test(p)) add('dast-url-secret', 'warning', `${req} to ${svc} carries ${p} in its URL`, `${req} ${p}`);
-      // what it received: an answer, not a redirect or a 304
-      if (e.status === undefined || e.status < 200 || (e.status >= 300 && e.status < 400)) continue;
+      for (const p of new Set(params)) if (secretParam(p)) add('dast-url-secret', 'warning', `${req} to ${svc} carries ${p} in its URL`, `${req} ${p}`);
+      // what it received: cookies and CORS in any answer (a login's 302 sets the session)
+      if (e.status === undefined) continue;
       const h = Object.fromEntries(Object.entries(e.resHeaders ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-      const body = e.res?.text ?? '';
-      const html = /text\/html/i.test(h['content-type'] ?? '');
-      if (html && !h['content-security-policy'] && !/<meta[^>]+http-equiv=["']?content-security-policy/i.test(body)) add('dast-csp', 'warning', `${svc} answers ${req} (an HTML page) without Content-Security-Policy`);
-      if (html && !h['x-frame-options'] && !/frame-ancestors/i.test(h['content-security-policy'] ?? '')) add('dast-frame', 'warning', `${svc} answers ${req} (an HTML page) without X-Frame-Options or a CSP frame-ancestors: another site can frame it (clickjacking)`);
-      if (html && !h['referrer-policy'] && !/<meta[^>]+name=["']?referrer/i.test(body)) add('dast-referrer', 'info', `${svc} answers ${req} (an HTML page) without Referrer-Policy`);
-      if (o.tls && !h['strict-transport-security']) add('dast-hsts', 'warning', `${svc} answers ${req} over HTTPS without Strict-Transport-Security`);
-      if (h['content-type'] && h['x-content-type-options']?.trim().toLowerCase() !== 'nosniff') add('dast-nosniff', 'info', `${svc} answers ${req} without X-Content-Type-Options: nosniff`);
       if (h['access-control-allow-origin']?.trim() === '*' && h['access-control-allow-credentials']?.trim().toLowerCase() === 'true') add('dast-cors', 'warning', `${svc} answers ${req} with Access-Control-Allow-Origin: * and Access-Control-Allow-Credentials: true`);
-      for (const [name, re] of [['server', /\d/], ['x-powered-by', /./], ['x-aspnet-version', /./], ['x-aspnetmvc-version', /./]] as const) {
-        if (h[name] && re.test(h[name])) add('dast-version', 'info', `${svc} says what it runs in ${name}: ${h[name].slice(0, 80)} (${req})`, name);
-      }
       for (const c of h['set-cookie'] ? cookiesOf(h['set-cookie']) : []) {
         if (c.gone) continue;
         const has = (a: string) => c.attrs.some((x) => x === a || x.startsWith(`${a}=`));
@@ -83,6 +79,18 @@ export function passiveDast(traces: DastTrace[], own: Own = ownService): DastHit
         // a CSRF token's cookie is read by the page on purpose
         if (!has('httponly') && !/xsrf|csrf/i.test(c.name)) add('dast-cookie', 'warning', `${svc} sets the cookie ${c.name} without HttpOnly (${req})`, `${c.name}:HttpOnly`);
         if (!has('samesite')) add('dast-cookie', 'info', `${svc} sets the cookie ${c.name} without SameSite (${req})`, `${c.name}:SameSite`);
+      }
+      // the rest, of a page: not of a redirect or a 304
+      if (e.status < 200 || (e.status >= 300 && e.status < 400)) continue;
+      const body = e.res?.text ?? '';
+      const html = /text\/html/i.test(h['content-type'] ?? '');
+      if (html && !h['content-security-policy'] && !/<meta[^>]+http-equiv=["']?content-security-policy/i.test(body)) add('dast-csp', 'warning', `${svc} answers ${req} (an HTML page) without Content-Security-Policy`);
+      if (html && !h['x-frame-options'] && !/frame-ancestors/i.test(h['content-security-policy'] ?? '')) add('dast-frame', 'warning', `${svc} answers ${req} (an HTML page) without X-Frame-Options or a CSP frame-ancestors: another site can frame it (clickjacking)`);
+      if (html && !h['referrer-policy'] && !/<meta[^>]+name=["']?referrer/i.test(body)) add('dast-referrer', 'info', `${svc} answers ${req} (an HTML page) without Referrer-Policy`);
+      if (o.tls && !h['strict-transport-security']) add('dast-hsts', 'warning', `${svc} answers ${req} over HTTPS without Strict-Transport-Security`);
+      if (h['content-type'] && h['x-content-type-options']?.trim().toLowerCase() !== 'nosniff') add('dast-nosniff', 'info', `${svc} answers ${req} without X-Content-Type-Options: nosniff`);
+      for (const [name, re] of [['server', /\d/], ['x-powered-by', /./], ['x-aspnet-version', /./], ['x-aspnetmvc-version', /./]] as const) {
+        if (h[name] && re.test(h[name])) add('dast-version', 'info', `${svc} says what it runs in ${name}: ${h[name].slice(0, 80)} (${req})`, name);
       }
       const stack = e.status >= 500 && body ? STACK.find(([, re]) => re.test(body)) : undefined;
       if (stack) add('dast-stacktrace', 'warning', `${svc} answered ${req} ${e.status} with a stack trace (${stack[0]}) in its body`, req);

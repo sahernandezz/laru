@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { passiveDast } from '@laru/core';
 import { createMasker, readMaskFile, writeMaskFile } from '../../trace/src/mask.ts';
 import type { TapConfig, TapRoute, TapRules, TrafficRecord } from '../src/types.ts';
 import { openJournal, routeFor, startTap } from '../tap/tap.ts';
@@ -253,7 +254,9 @@ test('the tap, in process with fake upstreams', async (t) => {
     for (const form of [SECRET, Buffer.from(SECRET).toString('base64'), encodeURIComponent(SECRET), 'pw-123', 't-77', 'abc-123']) assert.ok(!raw.includes(form), form);
     assert.equal(r.reqHeaders!['x-note'], `v ${MARK}`);
     assert.match(r.reqHeaders!.authorization, /^Bearer …/);
-    assert.match(r.resHeaders!['set-cookie'], /^…/);
+    assert.match(r.resHeaders!['set-cookie'], /^SESSION=…[\w-]{4}; HttpOnly$/, 'its value, not what a passive DAST reads');
+    const dast = passiveDast([{ flow: 'login', run: '1', exchanges: [{ ...r, from: 'browser', to: 'api-gateway' }] }], () => ({ subject: 'svc:api-gateway', tls: true }));
+    assert.deepEqual(dast.filter((h) => h.type === 'dast-cookie').map((h) => h.detail).sort(), ['SESSION:SameSite', 'SESSION:Secure'], 'the masked recording still says which flags its cookie lacks');
     assert.equal(JSON.parse(r.req!.text!).note, MARK);
     assert.match(r.query!, new RegExp(`^q=${MARK}&token=…`));
     assert.deepEqual([r.kind, r.method, r.status, r.from, r.req!.bytes], ['http', 'POST', 200, '127.0.0.1', Buffer.byteLength(body)]);

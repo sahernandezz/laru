@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { acceptFinding, addRepo, computeFindings, context, initWorkspace, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
-import { passiveDast, type DastTrace } from '../src/dast.ts';
+import { passiveDast, secretParam, type DastTrace } from '../src/dast.ts';
 import { makeFixture } from './fixture.ts';
 
 /** A recorded run of a refund, as the tap and the trace's assembly left it: the portal's page, the billing API's answers, an external, a mock. */
@@ -23,7 +23,7 @@ test('passive DAST of a recorded run: what the browser received from the applica
     'dast-url-secret:svc:billing-api:GET /refunds access_token',
     'dast-version:svc:billing-api:x-powered-by',
     'dast-version:svc:portal:server',
-  ], 'not the external, the mock, a service calling another, a redirect, a 304 or a masked cookie; no Secure or HSTS over http');
+  ], 'not the external, the mock, a service calling another, a redirect or a 304; a masked cookie keeps its flags; no Secure or HSTS over http');
   const h = passiveDast([RECORDED]);
   assert.equal(h.find((x) => x.type === 'dast-stacktrace')!.message, 'svc:billing-api answered GET /refunds/{id} 500 with a stack trace (Java) in its body');
   assert.equal(h.find((x) => x.type === 'dast-version' && x.subject === 'svc:portal')!.message, 'svc:portal says what it runs in server: nginx/1.25.3 (GET /)');
@@ -47,6 +47,22 @@ test('a page that sends its security headers, and cookies with their flags, leav
   assert.deepEqual(passiveDast([meta]), [], 'a policy in a <meta> counts');
 });
 
+test('a cookie set on a redirect is checked: a login answers 302 with the session', () => {
+  const login = (status: number): DastTrace => ({ flow: 'f', run: '1', participants: [{ id: 'shop', node: 'svc:shop' }], exchanges: [{ kind: 'http', from: 'browser', to: 'shop', method: 'POST', path: '/login', status, resHeaders: { location: '/', 'set-cookie': 'JSESSIONID=abc; Path=/' } }] });
+  const expected = ['dast-cookie:svc:shop:JSESSIONID:HttpOnly', 'dast-cookie:svc:shop:JSESSIONID:SameSite'];
+  assert.deepEqual(keys([login(302)]), expected);
+  assert.deepEqual(keys([login(200)]), expected, 'as on any answer');
+  const cors = { ...login(303), exchanges: [{ ...login(303).exchanges[0], resHeaders: { 'access-control-allow-origin': '*', 'access-control-allow-credentials': 'true' } }] };
+  assert.deepEqual(keys([cors]), ['dast-cors:svc:shop'], 'nor its CORS; a redirect is no page, so no page header is asked of it');
+});
+
+test('a secret in a URL, by the whole words of its parameter\'s name', () => {
+  for (const p of ['password', 'pwd', 'pass', 'access_token', 'id_token', 'refreshToken', 'apiKey', 'api_key', 'X-Api-Key', 'client_secret', 'jwt', 'auth', 'private_key', 'sessionId', 'session', 'jsessionid', 'PHPSESSID', 'credentials']) assert.ok(secretParam(p), p);
+  for (const p of ['passengers', 'bypass_cache', 'passive', 'compass', 'sessions_count', 'tokens_left', 'session_state', 'pageToken', 'next_token', 'author', 'keyword', 'q']) assert.ok(!secretParam(p), p);
+  const t: DastTrace = { flow: 'f', run: '1', participants: [{ id: 'shop', node: 'svc:shop' }], exchanges: [{ kind: 'http', from: 'browser', to: 'shop', method: 'GET', path: '/refunds;jsessionid=x1', query: 'passengers=2&jwt=e.y.j&tokens_left=4', status: 304 }] };
+  assert.deepEqual(keys([t]), ['dast-url-secret:svc:shop:GET /refunds;jsessionid=x1 jsessionid', 'dast-url-secret:svc:shop:GET /refunds;jsessionid=x1 jwt']);
+});
+
 test('a stack trace in a 5xx body, in every language Laru reads; a plain error is none', () => {
   const STACKS: Array<[string, string]> = [
     ['Java', '{"trace":"java.lang.IllegalStateException\\n\\tat acme.Refunds.find(Refunds.java:42)"}'],
@@ -58,6 +74,10 @@ test('a stack trace in a 5xx body, in every language Laru reads; a plain error i
     ['.NET', 'System.InvalidOperationException: Sequence contains no elements\n   at Shop.Refunds.Find() in /src/Refunds/RefundService.cs:line 27'],
     ['Ruby', "app/models/refund.rb:12:in `find'\nactionpack (7.1.0) lib/action_controller/metal.rb:227:in `dispatch'"],
     ['PHP', "PHP Fatal error:  Uncaught Error in /var/www/app/Refunds.php:12\nStack trace:\n#0 /var/www/app/Http/RefundController.php(31): find()"],
+    // Laravel's debug JSON, its slashes escaped
+    ['PHP', '{"message":"Undefined index: amount","exception":"ErrorException","file":"\\/var\\/www\\/html\\/app\\/Http\\/Controllers\\/RefundController.php","line":31,"trace":[{"file":"\\/var\\/www\\/html\\/vendor\\/laravel\\/framework\\/src\\/Illuminate\\/Foundation\\/Bootstrap\\/HandleExceptions.php","line":255,"function":"handleError"}]}'],
+    // Symfony's, pretty-printed
+    ['PHP', '{\n  "title": "An error occurred",\n  "status": 500,\n  "trace": [\n    {\n      "class": "App\\\\Controller\\\\RefundController",\n      "function": "find",\n      "file": "/app/src/Controller/RefundController.php",\n      "line": 42\n    }\n  ]\n}'],
     ['Rust', "thread 'tokio-runtime-worker' panicked at src/refunds.rs:40:18:\ncalled `Option::unwrap()` on a `None` value"],
   ];
   const at = (text: string, status = 500): DastTrace => ({ flow: 'f', run: '1', participants: [{ id: 'billing-api', node: 'svc:billing-api' }], exchanges: [{ kind: 'http', from: 'browser', to: 'billing-api', method: 'GET', path: '/refunds/1', status, resHeaders: { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' }, res: { text } }] });

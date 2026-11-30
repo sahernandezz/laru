@@ -22,7 +22,9 @@ test('secret-looking keys', async (t) => {
     assert.equal(req.accept, 'application/json');
     assert.equal(req.host, 'api:8080');
     const res = m.headers({ 'set-cookie': ['SESSION=2; HttpOnly', 'other=3'], 'x-auth-token': 'tok-999', 'content-type': 'text/plain', none: undefined });
-    assert.match(res['set-cookie'], /^…[\w-]{4}$/);
+    assert.equal(res['set-cookie'], `SESSION=${markOf('2')}; HttpOnly, other=${markOf('3')}`, 'a set cookie keeps its name and attributes');
+    assert.equal(m.headers({ 'set-cookie': `a=${SECRET}; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Secure\nold=; Max-Age=0\n…k3Jq` })['set-cookie'],
+      `a=${markOf(SECRET)}; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Secure\nold=; Max-Age=0\n…k3Jq`, 'Playwright\'s newlines, a date\'s comma, a deleted cookie and a mark');
     assert.match(res['x-auth-token'], /^…[\w-]{4}$/);
     assert.equal(res['content-type'], 'text/plain');
     assert.ok(!('none' in res));
