@@ -29,7 +29,7 @@ export const LARU_COMMANDS: Record<string, string[] | null> = {
   hook: ['pre-edit', 'post-edit', 'pre-bash', 'stop'], calibrate: null, behavior: ['show', 'diff', 'approve'], fidelity: null, scenario: ['list', 'apply', 'provision', 'synth'],
   session: ['start', 'mark', 'show', 'stop', 'to-flow', 'to-scenario', 'browser'], runs: ['list', 'show', 'cancel', 'compare', 'share'], fault: ['list', 'set', 'clear', 'save'],
   mail: ['list', 'status', 'read', 'wait', 'clear', 'enable'], sms: ['status', 'reply'], mock: null, queue: ['topics', 'peek', 'publish'], storage: ['ls', 'cat'],
-  vars: ['list', 'set', 'unset', 'reveal', 'import'], vault: ['key'], where: null, prune: ['runs', 'snapshots', 'images', 'shadow'], doctor: null, mcp: null, serve: null, open: null, help: null,
+  vars: ['list', 'set', 'unset', 'reveal', 'import'], vault: ['key'], where: null, prune: ['runs', 'snapshots', 'images', 'shadow'], videos: ['optimize'], doctor: null, mcp: null, serve: null, open: null, help: null,
   spec: ['ticket', 'close', 'for'], pr: ['body', 'open', 'status'], dora: null,
 };
 
