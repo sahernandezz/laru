@@ -11,6 +11,7 @@ import { isContainer, STANDARD } from './standard.ts';
 import { terraformOf, TF_KINDS } from '../terraform.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { pieceCoverage, testPlanContrast } from './testplan.ts';
+import { loadContrast, loadLine } from './loadplan.ts';
 import { pct } from '../codecoverage.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
@@ -61,6 +62,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   ])(deliveryOf(ws, k)) : [];
   // a test plan against what proves it; a module's or a process's code, how much of it its tests run
   const proven = p.type === 'test-plan' ? testPlanContrast(ws, k, g, p).map((r) => `- ${r.target}${r.unknown ? ' (not a piece)' : ''}: asks ${r.levels.join(', ') || 'no level'}; has ${r.found.unit} unit, ${r.found.integration} integration, ${r.found.contract} contract cases and ${r.found.e2e} e2e (flows and tests)${r.missing.length ? `; MISSING ${r.missing.join(', ')}` : ''}${r.coverage ? `; coverage ${pct(r.coverage)}% of ${r.coverage.total} lines${r.minimum ? ` (minimum ${r.minimum}%${r.below ? ', UNDER IT' : ''})` : ''}` : r.minimum ? `; no coverage report for its code (minimum ${r.minimum}%)` : ''}`) : [];
+  // its load rows, each with its last result against its budgets
+  const loaded = p.type === 'test-plan' ? loadContrast(ws, p).map(loadLine) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
@@ -88,6 +91,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
+      { title: 'Under load, against its budgets (laru test load <env> runs it with k6)', lines: loaded },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },
       { title: 'Declared', lines: fields },
       { title: 'Coverage by stage', lines: cov },

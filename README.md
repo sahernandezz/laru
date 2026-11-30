@@ -244,6 +244,7 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
 - **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov, Cobertura, `go test`, Clover o SimpleCov), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura en Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust, con la herramienta de cada uno y sin tocar su build. El resumen del aplicativo da la cobertura de todos los proyectos juntos. «Lo que cambiaste» (o `laru tests diff-coverage <repo>`) dice qué parte de tus líneas cambiadas ejecutan las pruebas, frente al mínimo del workspace.
 - **Contrato:** «Verificar contra el entorno» (o `laru test contracts [entorno]`) envía cada operación a su servicio en un entorno levantado, con la ruta y el cuerpo de su columna «Ejemplo», y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato. Lo que falla es un hallazgo `contract-broken`, y lo enviado cuenta como el nivel de contrato de los planes de pruebas.
 - **Plan de pruebas:** cada fila de su alcance se contrasta con las pruebas reales del código de su objetivo, en cualquier lenguaje, con sus flujos y con la cobertura frente a su mínimo; `laru check` avisa de lo que pide y nada prueba.
+- **Pruebas de carga:** la «Carga» de un plan de pruebas dice, por fila, una operación de un servicio o un flujo, sus usuarios virtuales o sus peticiones por segundo, cuánto dura y sus presupuestos (p95 y errores). `laru test load <entorno>` las corre con k6 contra el entorno, solo contra sus propios servicios; la página del plan muestra lo que midió cada una y `laru check` avisa de la que se pasa.
 - **Versionamiento:** la pieza dice qué trae la siguiente versión de cada proyecto desde su última etiqueta (Specs hechas, ADR aceptados, commits por tipo) y qué número le toca; `laru docs release-notes` lo da en Markdown.
 - **Secretos:** la pieza Secretos muestra los que están escritos en el código de los repos (claves de proveedores, claves privadas, credenciales en URLs, contraseñas en la configuración), en cualquier lenguaje, sin enseñar nunca el valor.
 - **Vulnerabilidades de las librerías:**
@@ -364,6 +365,7 @@ Lo mismo, desde la terminal:
 laru docs todo                  # lo que aún falta por documentar, sección por sección
 laru test                       # jugar los flujos y guardar su evidencia
 laru test --affected            # solo los que toca tu cambio
+laru test load local            # las pruebas de carga de los planes, con k6, frente a sus presupuestos
 laru session start --browser    # usar el aplicativo en vivo
 ```
 

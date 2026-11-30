@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { acceptFinding, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { loadContrast, acceptFinding, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { VERSION } from './version.ts';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -294,12 +294,12 @@ let testRunIds = 0;
    * What changed in the workspace from outside this service (an agent, an editor, the CLI) since it started: a number
    * the open pages poll with the heartbeat, fetching what they show anew when it moves. Writes this service makes itself
    * (the page's own saves) do not count: the page that saved already shows them. Runs, env logs and caches change all
-   * the time and are left out; what a screen shows of them (a run's end, an env's state) is not.
+   * the time and are left out; what a screen shows of them (a run's end, an env's state, a load test's results) is not.
    * Known limit: fs.watch, which a workspace on /mnt/c under WSL does not get events for; poll a stamp file if that matters.
    */
   let changes = 0, changedFiles: string[] = [], writing = 0, wroteAt = 0, watching = false, settle: ReturnType<typeof setTimeout> | undefined;
   const pending = new Set<string>();
-  const STATE_SEEN = /^(map\.json|observed\.json|agreement\.md|runs\/index\.jsonl|envs\/[^/]+\/state\.json|instances\/[^/]+)$/;
+  const STATE_SEEN = /^(map\.json|observed\.json|agreement\.md|runs\/index\.jsonl|envs\/[^/]+\/state\.json|instances\/[^/]+|load\/[^/]+\.json)$/;
   const SKIP = /(^|\/)(\.git|node_modules|graphify-out|target|dist|build|\.gradle|\.idea)(\/|$)|\.DS_Store$|\.log$/;
   const follow = () => {
     if (watching) return;
@@ -617,6 +617,8 @@ let testRunIds = 0;
     // a contract against an env: each operation sent to its service there; its newest result on any env
     'POST /api/contract-tests': async (_req, _url, b: { env?: unknown; contract?: unknown }) => { const w = ws(); return testContractsOn(w, pickEnv(w, typeof b.env === 'string' && b.env ? b.env : undefined), { contract: typeof b.contract === 'string' ? b.contract : undefined }); },
     'GET /api/contract-tests': async (_req, url) => contractReports(ws()).find((r) => r.cases[0]?.contract === url.searchParams.get('id')) ?? null,
+    // a test plan's load rows with their last k6 result against their budgets (laru test load runs them)
+    'GET /api/testplan-load': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return loadContrast(w, p); },
     'GET /api/piece-coverage': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return pieceCoverage(w, k, graph(w), p) ?? null; },
     'GET /api/diff-coverage': async (_req, url) => diffCoverage(ws(), url.searchParams.get('repo') ?? ''),
     // what each project's next version brings, since its last tag

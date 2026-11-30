@@ -296,7 +296,7 @@ export function failedFlows(ws: Workspace, env?: string): string[] {
 }
 
 /** The story and the other variants of the last run that played a flow (not an error, not a cached reuse). */
-function lastTraces(ws: Workspace, slug: string): Trace[] {
+export function lastTraces(ws: Workspace, slug: string): Trace[] {
   const idx = join(runsDir(ws), 'index.jsonl');
   if (!existsSync(idx)) return [];
   const r = readFileSync(idx, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { run: string; flow: string; status: string }).filter((x) => x.flow === slug && (x.status === 'passed' || x.status === 'failed')).at(-1);
