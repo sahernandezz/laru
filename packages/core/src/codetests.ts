@@ -712,7 +712,7 @@ export function testFiles(ws: Workspace, files: string[]): { known: LiveTest[]; 
 /** Each run's result of each case, kept to tell a test that changes its mind from one that changed. */
 const historyFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'test-history.jsonl');
 interface HistoryRow { file: string; report: string; at: number; hash: string; cases: Record<string, CaseStatus> }
-const readHistory = (ws: Pick<Workspace, 'root'>): HistoryRow[] => { try { return readFileSync(historyFile(ws), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as HistoryRow); } catch { return []; } };
+export const readHistory = (ws: Pick<Workspace, 'root'>): HistoryRow[] => { try { return readFileSync(historyFile(ws), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as HistoryRow); } catch { return []; } };
 
 /** What a run of these test files said of each case, once per report, with the file's content as it ran. */
 export function recordRun(ws: Workspace, files: LiveTest[]): void {

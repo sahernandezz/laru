@@ -270,6 +270,26 @@ Quien clona el workspace ejecuta `laru sync` para clonar los proyectos con git y
 
 Cada flujo que pasa sustituye su evidencia en `evidence/`. Para un workspace que ya tenía runs, `laru runs share` comparte el último que pasó de cada flujo.
 
+### En tu CI, con quality gates
+
+Las `policies` de `laru.yaml` son los quality gates del workspace:
+
+```yaml
+policies:
+  documento: 80            # la nota mínima de cada documento
+  hoja: 70                 # y la de cada hoja
+  cobertura: 80            # el diff coverage: cuánto de las líneas cambiadas ejecutan las pruebas
+  vulnerabilidades: medium # la gravedad más alta que se permite: none, low, medium o high
+  secretos: true           # ningún secreto escrito en el código sin aceptar
+  inestables: true         # ninguna prueba ni flujo inestable sin aceptar
+```
+
+- `laru gate` dice cuáles pasan, con los errores de `laru check` primero, y sale con 1 si una falla.
+- `laru ci` es el job de CI en un solo comando: sincroniza, lee el código, comprueba y evalúa los gates. Con `--env <entorno>` juega además los flujos que afecta el cambio. Escribe un informe JUnit (`--junit`) y un resumen en Markdown (`--summary`).
+- `laru ci init --github` (o `--gitlab`) escribe el pipeline del workspace, nunca en los repos de los proyectos. Instala Node 24 y Laru, y corre `laru ci` con el entorno que nombran tus planes de prueba.
+- Si el entorno lee secretos del vault, guarda la salida de `laru vault key export` en el secreto `LARU_VAULT_KEY` del CI (en GitLab, una variable enmascarada). Cuando un flujo falla, su evidencia enmascarada queda en el artefacto `laru-evidence`.
+- `cobertura` e `inestables` necesitan informes de cobertura e historial de runs. En un job de CI recién creado no hay ninguno, así que salen como no medidos (`·`), no como pasados. Mídelos con `laru gate` en tu máquina.
+
 ## Y además
 
 ### Todos tus aplicativos en un solo sitio

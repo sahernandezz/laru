@@ -44,6 +44,29 @@ const eventsOf = (text: string, slug: string) => {
   }).map((l) => l + '\n').join('');
 };
 
+/** A flow of a run into `to`: its story's files (each text through `put`, never Playwright's zip) and its events. */
+function copyFlow(ws: Pick<Workspace, 'root'>, id: string, slug: string, to: string, put: (text: string, ...at: string[]) => void) {
+  mkdirSync(join(to, 'flows', slug), { recursive: true });
+  for (const f of plainFiles(runsOf(ws), id, 'flows', slug)) {
+    if (TEXT.test(f)) put(readFileSync(f, 'utf8'), 'flows', slug, basename(f));
+    else if (!f.endsWith('.zip')) copyFileSync(f, join(to, 'flows', slug, basename(f)));
+  }
+  const events = plainFiles(runsOf(ws), id, 'out').find((f) => basename(f) === 'events.jsonl');
+  if (events) { mkdirSync(join(to, 'out'), { recursive: true }); put(eventsOf(readFileSync(events, 'utf8'), slug), 'out', 'events.jsonl'); }
+}
+
+/**
+ * A flow of a run, whatever its result, masked as shared evidence is into `<to>/<flow>/`: what a CI job keeps of a
+ * failure once its machine is gone. Returns that folder, or undefined when the run has no such flow.
+ */
+export function exportEvidence(ws: Pick<Workspace, 'root'>, id: string, slug: string, mask: EvidenceMask, to: string): string | undefined {
+  if (!NAME.test(id) || !NAME.test(slug) || !inside(runsOf(ws), id, 'flows', slug)) return undefined;
+  const dest = join(to, slug);
+  rmSync(dest, { recursive: true, force: true });
+  copyFlow(ws, id, slug, dest, (text, ...at) => writeFileSync(join(dest, ...at), mask(at.at(-1)!, text)));
+  return dest;
+}
+
 /**
  * Keeps a passed flow of a run as the flow's shared evidence, unless a newer one is already there.
  * Called when a run ends, and again when a screen's video reaches a finished run.
@@ -72,12 +95,7 @@ export function shareEvidence(ws: Workspace, id: string, slug: string, mask: Evi
     const kept = again && plainFiles(ws.root, 'evidence', slug, ...to.slice(0, -1)).find((f) => basename(f) === name);
     writeFileSync(join(tmp, ...to), kept ? readFileSync(kept, 'utf8') : mask(name, text));
   };
-  for (const f of plainFiles(runsOf(ws), id, 'flows', slug)) {
-    if (TEXT.test(f)) put(readFileSync(f, 'utf8'), 'flows', slug, basename(f));
-    else if (!f.endsWith('.zip')) copyFileSync(f, join(tmp, 'flows', slug, basename(f)));
-  }
-  const events = plainFiles(runsOf(ws), id, 'out').find((f) => basename(f) === 'events.jsonl');
-  if (events) { mkdirSync(join(tmp, 'out')); put(eventsOf(readFileSync(events, 'utf8'), slug), 'out', 'events.jsonl'); }
+  copyFlow(ws, id, slug, tmp, put);
   const { pid: _pid, results: _r, flows: _f, id: _id, ...rest } = run;
   const shared: Shared = { run: { ...rest, origin: id, flows: [slug], results: { [slug]: result }, status: 'passed', startedAt: String(run.startedAt) }, index: { ...index, run: undefined } };
   writeFileSync(join(tmp, 'evidence.json'), mask('evidence.json', JSON.stringify(shared, null, 2)) + '\n');

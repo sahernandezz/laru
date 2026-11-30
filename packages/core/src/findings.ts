@@ -51,7 +51,7 @@ export function acceptFinding(ws: Workspace, key: string, a: Acceptance): void {
 }
 
 interface RunIndexRow { run: string; flow: string; status: string; at: string; fixed?: string[] }
-export function runIndex(ws: Workspace): RunIndexRow[] {
+export function runIndex(ws: Pick<Workspace, 'root'>): RunIndexRow[] {
   const f = join(stateDir(ws), 'runs', 'index.jsonl');
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RunIndexRow) : [];
 }

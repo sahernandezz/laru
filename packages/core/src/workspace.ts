@@ -56,9 +56,11 @@ export interface Workspace {
   /** minimum notes that make `laru check` fail; both off unless the workspace turns them on */
   /**
    * what a check holds the workspace to: a document's note, a sheet's, and how much of the changed lines its tests run
-   * (`cobertura`) and how many of their mutants they kill (`mutacion`); and a story's pages (webquality.ts): the highest axe-core impact allowed (`a11y`), LCP and INP in ms, CLS; and the % of a step's pixels that may change before its screenshot drifts (`visual`)
+   * (`cobertura`) and how many of their mutants they kill (`mutacion`); and a story's pages (webquality.ts): the highest axe-core impact allowed (`a11y`), LCP and INP in ms, CLS; and the % of a step's pixels that may change before its screenshot drifts (`visual`);
+   * and what its gates hold it to besides (`laru gate`): the highest severity of a library's known
+   * vulnerability allowed, and no open secret in the code (`secretos`) nor unstable test or flow (`inestables`)
    */
-  policies?: { documento?: number; hoja?: number; cobertura?: number; mutacion?: number; visual?: number; a11y?: A11yImpact | 'none'; lcp?: number; cls?: number; inp?: number };
+  policies?: { documento?: number; hoja?: number; cobertura?: number; mutacion?: number; visual?: number; a11y?: A11yImpact | 'none'; lcp?: number; cls?: number; inp?: number; vulnerabilidades?: VulnLevel; secretos?: boolean; inestables?: boolean };
   /** hosts the code names that are not part of the system (a search engine, a vendor's API): left off the map; `*` stands for any part */
   ignoreExternals?: string[];
 }
@@ -66,6 +68,10 @@ export interface Workspace {
 /** axe-core's impacts, mildest first */
 export const A11Y_IMPACTS = ['minor', 'moderate', 'serious', 'critical'] as const;
 export type A11yImpact = (typeof A11Y_IMPACTS)[number];
+
+/** The highest severity of a known vulnerability a gate lets through. */
+export const VULN_LEVELS = ['none', 'low', 'medium', 'high'] as const;
+export type VulnLevel = (typeof VULN_LEVELS)[number];
 
 export class WorkspaceError extends Error {
   readonly at?: string;
@@ -184,6 +190,8 @@ export function loadWorkspace(root: string): Workspace {
   }
   const policies = (raw.policies ?? undefined) as Workspace['policies'];
   for (const [name, v] of Object.entries(policies ?? {})) {
+    if (name === 'vulnerabilidades' && !VULN_LEVELS.includes(v as VulnLevel)) throw new WorkspaceError('the highest severity allowed: none, low, medium or high', `policies.${name}`);
+    if ((name === 'secretos' || name === 'inestables') && typeof v !== 'boolean') throw new WorkspaceError('true or false', `policies.${name}`);
     if (!['documento', 'hoja', 'cobertura', 'mutacion', 'visual'].includes(name)) continue; // a policy Laru does not measure blocks nothing
     if (typeof v !== 'number' || v < 0 || v > 100) throw new WorkspaceError('a note between 0 and 100', `policies.${name}`);
   }

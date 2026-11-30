@@ -10,6 +10,7 @@ import {
   traceability, traceLine, traceSummary,
 } from '@laru/core';
 import { runtimeCommand } from './env-cli.ts';
+import { ciCommand } from './ci.ts';
 
 const HELP = `laru — a workspace around your application's repositories
 
@@ -30,6 +31,9 @@ const HELP = `laru — a workspace around your application's repositories
   laru ask "<question>" [--budget 2000]
   laru path <from> <to>
   laru check [--json] [--all] [--worklist]   validate the documentation in three blocks (structure, contrast, policies); exits 1 on errors (for CI); the first 50 issues, errors first, unless --all; --worklist lists what each container still owes
+  laru gate [--json]                   the quality gates: the check's errors and each policy of laru.yaml (documento, hoja, cobertura, vulnerabilidades, secretos, inestables); exits 1 when one fails
+  laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>]   one command for a CI job: sync, map, check and the gates, and with --env the flows the change affects (since --base) played there, each failure's evidence masked into --evidence for the job's artifact; a JUnit report and a Markdown summary ($GITHUB_STEP_SUMMARY); exits 1 on a failure
+  laru ci init --github|--gitlab [--env <env>] [--force]   the workspace's own pipeline (.github/workflows/laru.yml or .gitlab-ci.yml, never in a project): Node, Laru and laru ci with the env its test plans name
   laru docs tree [--budget 2000]       containers with their coverage by stage
   laru docs todo                       what documenting the application still owes, by section
   laru docs trace [--json]             the traceability matrix: each acceptance criterion (Specs, modules) and use case, the flow and the code tests that prove it, and its last result
@@ -117,7 +121,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       flow: { type: 'string' }, last: { type: 'string' }, step: { type: 'string' }, exchange: { type: 'string' }, affected: { type: 'boolean' }, failed: { type: 'boolean' }, workers: { type: 'string' }, runs: { type: 'string' }, key: { type: 'string' }, recursive: { type: 'boolean' }, latency: { type: 'string' }, abort: { type: 'boolean' }, timeout: { type: 'boolean' }, bandwidth: { type: 'string' }, 'slow-after': { type: 'string' }, p: { type: 'string' }, path: { type: 'string' }, method: { type: 'string' }, 'no-cache': { type: 'boolean' }, reason: { type: 'string' }, until: { type: 'string' }, reorder: { type: 'boolean' },
       filter: { type: 'string' }, sort: { type: 'string' }, projection: { type: 'string' }, skip: { type: 'string' }, broker: { type: 'string' },
       kind: { type: 'string' }, q: { type: 'string' }, part: { type: 'string' }, to: { type: 'string' }, as: { type: 'string' }, code: { type: 'string' }, within: { type: 'string' }, join: { type: 'string' }, share: { type: 'string' }, ignore: { type: 'string' },
-      for: { type: 'string' }, since: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, contract: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
+      for: { type: 'string' }, since: { type: 'string' }, base: { type: 'string' }, junit: { type: 'string' }, summary: { type: 'string' }, evidence: { type: 'string' }, url: { type: 'string' }, browser: { type: 'boolean' }, phone: { type: 'string' }, in: { type: 'string' }, scenario: { type: 'string' }, contract: { type: 'string' }, ws: { type: 'string' }, force: { type: 'boolean' }, stop: { type: 'boolean' }, quiet: { type: 'boolean' }, token: { type: 'boolean' }, yes: { type: 'boolean' },
       plan: { type: 'string' },
     },
   });
@@ -383,6 +387,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         }
         io.err('usage: laru docs tree | todo | shape <type> | write <file.json|-> | verify <id> | new <type> "<title>" | move <id> <to> | rename <id> <slug> | migrate | note [id]'); return 2;
       }
+      case 'gate': case 'ci': return ciCommand(cmd, args, o, ws, io, cwd);
       case 'mcp': {
         const { serve } = await import('./mcp.ts');
         // opened outside the workspace's folder (one of its projects, or Laru's own folder: then the one opened last)

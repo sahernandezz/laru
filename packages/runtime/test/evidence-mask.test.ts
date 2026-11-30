@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { stateDir, type Workspace } from '@laru/core';
 import { createMasker, writeMaskFile, type Trace } from '@laru/trace';
 import { envDir } from '../src/env.ts';
-import { maskTrace, sharedMasker, shareRunEvidence } from '../src/runs.ts';
+import { exportRunEvidence, maskTrace, sharedMasker, shareRunEvidence } from '../src/runs.ts';
 
 const SECRET = 'vault-Value-93kq';
 const PLAIN = ['vault-Value-93kq', 'k-123456789', 's3ss10n-id', 'Passw0rd!x', 'abc123token', '$2a$10$abcdefghijklmnopqrstuv'];
@@ -86,4 +86,20 @@ test('an ephemeral run whose values went with its env falls back to the env\'s; 
   assert.ok(shareRunEvidence(ws, '7', 'login'));
   assert.equal(readFileSync(join(ev, 'flows', 'login', 'trace.json'), 'utf8'), first);
   assert.equal(readFileSync(join(ev, 'flows', 'login', 'video-luis.webm'), 'utf8'), 'luis');
+});
+
+test('a failed flow, exported for a CI job\'s artifact, goes masked as shared evidence does, and never into evidence/', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-evm-'));
+  const { ws, flow, ev } = runOn(root);
+  const run = JSON.parse(readFileSync(join(flow, '..', '..', 'run.json'), 'utf8'));
+  writeFileSync(join(flow, '..', '..', 'run.json'), JSON.stringify({ ...run, status: 'failed', results: { login: { status: 'failed', ms: 10 } } }));
+  const to = join(root, 'laru-evidence');
+  assert.equal(exportRunEvidence(ws, '7', 'login', to), join(to, 'login'));
+  const out = readFileSync(join(to, 'login', 'flows', 'login', 'trace.json'), 'utf8') + readFileSync(join(to, 'login', 'out', 'events.jsonl'), 'utf8');
+  for (const s of PLAIN) assert.ok(!out.includes(s), `exported: ${s}`);
+  assert.equal(readFileSync(join(to, 'login', 'flows', 'login', 'video.webm'), 'utf8'), 'video');
+  assert.ok(!existsSync(join(to, 'login', 'flows', 'login', 'trace.zip')), 'Playwright\'s own trace is never exported');
+  assert.ok(!existsSync(ev), 'a failure is no shared evidence');
+  assert.equal(exportRunEvidence(ws, '7', 'other', to), undefined, 'a flow the run did not play');
+  assert.equal(exportRunEvidence(ws, '8', 'login', to), undefined, 'a run that is not there');
 });

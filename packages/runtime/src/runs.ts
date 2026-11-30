@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
-import { loadGraph, loadKnowledge, parseLimit, parseScreen, shareEvidence, stateDir, type EvidenceMask, type Row, type Workspace } from '@laru/core';
+import { exportEvidence, loadGraph, loadKnowledge, parseLimit, parseScreen, shareEvidence, stateDir, type EvidenceMask, type Row, type Workspace } from '@laru/core';
 import { parse } from 'yaml';
 import { interpolations } from './compose.ts';
 import { ksVar, type TrafficRecord } from './types.ts';
@@ -403,6 +403,12 @@ export function shareRunEvidence(ws: Workspace, id: string, slug: string, m?: Ma
   const r = readRun(ws, id);
   if (!r) return false;
   return shareEvidence(ws, id, slug, evidenceMask(m ?? sharedMasker(ws, r.env, r.ephemeral ? id : undefined)));
+}
+
+/** A flow of a run, failed or not, masked as shared evidence is into `<to>/<flow>/` (a CI job's artifact); its folder, or undefined. */
+export function exportRunEvidence(ws: Workspace, id: string, slug: string, to: string): string | undefined {
+  const r = readRun(ws, id);
+  return r ? exportEvidence(ws, id, slug, evidenceMask(sharedMasker(ws, r.env, r.ephemeral ? id : undefined)), to) : undefined;
 }
 
 /**
