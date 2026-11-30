@@ -193,6 +193,7 @@ function unmeasuredText(key = ''): string {
     case 'no-axe': return tr('Ninguna página de un flujo pasó por axe-core aquí.');
     case 'no-vital': return tr('Ninguna página de un flujo midió aquí esta métrica.');
     case 'no-tag': return tr('Ningún contrato tiene una versión anterior con la que compararlo: no hay ninguna etiqueta.');
+    case 'no-contract': return tr('No hay contratos que comparar: ninguna pieza de contrato ni ningún fichero OpenAPI de un proyecto en su última etiqueta.');
     case 'no-load-rows': return tr('Ningún plan de pruebas tiene filas de «Carga».');
     case 'no-load-run': return tr('Ninguna fila de «Carga» ha corrido aquí (laru test load <entorno>).');
     case 'no-slo-rows': return tr('Ninguna pieza de infraestructura tiene filas de «SLO».');

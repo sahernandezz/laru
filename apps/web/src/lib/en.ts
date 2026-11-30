@@ -4137,6 +4137,7 @@ export const EN: Record<string, string> = {
   'Ninguna página de un flujo pasó por axe-core aquí.': 'No page of a flow went through axe-core here.',
   'Ninguna página de un flujo midió aquí esta métrica.': 'No page of a flow measured this metric here.',
   'Ningún contrato tiene una versión anterior con la que compararlo: no hay ninguna etiqueta.': 'No contract has a previous version to compare it with: there is no tag.',
+  'No hay contratos que comparar: ninguna pieza de contrato ni ningún fichero OpenAPI de un proyecto en su última etiqueta.': 'No contract to compare: no contract piece, nor an OpenAPI file in a project at its last tag.',
   'Ningún plan de pruebas tiene filas de «Carga».': 'No test plan has «Load» rows.',
   'Ninguna fila de «Carga» ha corrido aquí (laru test load <entorno>).': 'No «Load» row has run here (laru test load <env>).',
   'Ninguna pieza de infraestructura tiene filas de «SLO».': 'No infrastructure piece has «SLO» rows.',

@@ -43,6 +43,14 @@ test('laru gate and laru ci exit 1 on a failing gate, say what fails it, and wri
   assert.deepEqual(cases.map((c) => `${c.classname}.${c.name} ${c.status}`), ['steps.sync passed', 'steps.map passed', 'steps.flows skipped', 'gates.check passed', 'gates.inestables failed']);
   assert.match(readFileSync(join(root, 'out', 'summary.md'), 'utf8'), /^## Laru · Comercio: failed\n[\s\S]*### inestables\n\n- flow:pagar changed result/);
 
+  // In a pipeline that measures more after it, laru ci leaves the gates to laru gate, whose report and summary the job's carry.
+  const before = capture();
+  assert.equal(await run(['ci', '--no-gates', '--junit', 'out/laru.xml', '--summary', 'out/summary.md'], before.io, root), 0, 'no gate held here');
+  assert.ok(!before.out.some((l) => l.includes('inestables')));
+  assert.equal(await run(['gate', '--junit', 'out/gates.xml', '--summary', 'out/summary.md'], capture().io, root), 1);
+  assert.deepEqual(parseJunit(readFileSync(join(root, 'out', 'gates.xml'), 'utf8')).cases.map((c) => `${c.classname}.${c.name} ${c.status}`), ['gates.check passed', 'gates.inestables failed']);
+  assert.match(readFileSync(join(root, 'out', 'summary.md'), 'utf8'), /^## Laru · Comercio: passed\n[\s\S]*\| ✓ \| map \|[\s\S]*\n\n## Laru · Comercio · gates: failed\n[\s\S]*\| ✕ \| inestables \|[\s\S]*### inestables\n/, 'laru ci\'s steps, then the gates');
+
   acceptFinding(loadWorkspace(root), 'flow-unstable:flow:pagar', { reason: 'En cuarentena' });
   const green = capture();
   assert.equal(await run(['ci'], green.io, root), 0);
@@ -59,14 +67,14 @@ test('laru ci init writes the workspace\'s own pipeline at the root of its git, 
   assert.equal(await run(['ci', 'init', '--github'], c.io, root), 0);
   assert.match(c.out[0], /laru\.yml: laru ci, with no env \(no test plan names one\)/);
   const file = join(root, '.github', 'workflows', 'laru.yml');
-  assert.match(readFileSync(file, 'utf8'), /run: laru ci --junit laru-junit\.xml --summary "\$GITHUB_STEP_SUMMARY"/);
+  assert.match(readFileSync(file, 'utf8'), /run: laru ci --no-gates --junit laru-junit\.xml --summary "\$GITHUB_STEP_SUMMARY"/);
   const again = capture();
   assert.equal(await run(['ci', 'init', '--github'], again.io, root), 1);
   assert.match(again.err[0], /already exists; --force writes it again/);
   assert.equal(await run(['ci', 'init', '--github', '--env', 'local', '--force'], capture().io, root), 0);
   assert.match(readFileSync(file, 'utf8'), /laru ci --env local --yes/);
   assert.match(readFileSync(file, 'utf8'), new RegExp(`git clone --depth 1 --branch v${VERSION.replace(/\./g, '\\.')} `), 'Laru at the version that wrote it');
-  assert.match(readFileSync(file, 'utf8'), /\n {8}run: laru gate\n/, 'the gates last');
+  assert.match(readFileSync(file, 'utf8'), /\n {8}run: laru gate --junit laru-gates\.xml --summary "\$GITHUB_STEP_SUMMARY"\n/, 'the gates last');
   for (const [flag, name] of [['--gitlab', '.gitlab-ci.yml'], ['--jenkins', 'Jenkinsfile'], ['--azure', 'azure-pipelines.yml'], ['--bitbucket', 'bitbucket-pipelines.yml']]) {
     assert.equal(await run(['ci', 'init', flag], capture().io, root), 0, flag);
     assert.match(readFileSync(join(root, name), 'utf8'), /laru gate/, name);
@@ -74,4 +82,26 @@ test('laru ci init writes the workspace\'s own pipeline at the root of its git, 
   const help = capture();
   assert.equal(await run(['ci', '--help'], help.io, root), 0);
   assert.equal(help.out.join('\n').split('\n').length, 4, 'laru ci, ci init, ci status and ci local');
+});
+
+test('laru tests mutation --since-verified mutates what laru.lock has not verified: a CI clone is at the commit its map read', async () => {
+  const fx = makeFixture();
+  const seed = join(fx.tmp, 'seed', 'portal'), verified = fx.sh(seed, 'rev-parse', 'HEAD');
+  fx.write(seed, { 'src/server.ts': 'export {};\n' });
+  fx.sh(seed, 'commit', '--quiet', '-am', 'feat: a change');
+  fx.sh(seed, 'push', '--quiet', fx.portalUrl.replace('file://', ''), 'main');
+  const root = join(fx.tmp, 'ws');
+  assert.equal(await run(['init', root, '--app', 'comercio'], capture().io), 0);
+  assert.equal(await run(['repo', 'add', fx.portalUrl], capture().io, root), 0);
+  assert.equal(await run(['map'], capture().io, root), 0);
+  const since = capture();
+  assert.equal(await run(['tests', 'mutation', 'portal'], since.io, root), 0);
+  assert.match(since.out.at(-1)!, /nothing to mutate$/, 'since the map read it, a fresh clone changed nothing');
+  const never = capture();
+  assert.equal(await run(['tests', 'mutation', 'portal', '--since-verified'], never.io, root), 1);
+  assert.equal(never.err[0], 'laru.lock has no verified commit of portal: laru verify');
+  writeFileSync(join(root, 'laru.lock'), `repos:\n  portal: ${verified}\n`);
+  const m = capture();
+  assert.equal(await run(['tests', 'mutation', 'portal', '--since-verified'], m.io, root), 1, 'the change is there to mutate (its build lacks Stryker here)');
+  assert.match(m.err.join('\n'), /^portal:\.: Stryker mutates JavaScript and TypeScript/m);
 });

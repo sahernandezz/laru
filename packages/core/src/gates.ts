@@ -126,10 +126,12 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
   }
   if (p.incompatibles) {
     // each contract against its last version: the pieces at the workspace's last tag, the OpenAPI files at their project's
+    // only a contract compared counts: the summary names each, so one left uncompared (no tag) is not passed in silence
     const ds = [...pieceChanges(ws, k), ...ws.repos.map((r) => openApiChanges(ws, r.name)).filter((d): d is ContractDiff => !!d)];
     const broken = ds.flatMap((d) => d.changes.filter((c) => c.breaking).map((c) => `${d.id} (since ${d.since}): ${changeText(c)}`));
-    if (!ds.length) unmeasured('incompatibles', 'no-tag', 'no contract has a last version to compare with (no tag)');
-    else add('incompatibles', broken, 'no breaking change in the contracts since their last tag', `${broken.length} breaking changes in the contracts since their last tag`);
+    if (ds.length) add('incompatibles', broken, `no breaking change since their last tag in ${ds.map((d) => d.id).join(', ')}`, `${broken.length} breaking changes in the contracts since their last tag`);
+    else if (k.pieces.some((x) => x.type === 'contract')) unmeasured('incompatibles', 'no-tag', 'no contract has a last version to compare with (no tag)');
+    else unmeasured('incompatibles', 'no-contract', 'no contract piece, nor an OpenAPI file in a project at its last tag');
   }
   if (p.carga) {
     const rows = k.pieces.filter((x) => x.type === 'test-plan').flatMap((tp) => loadContrast(ws, tp)), ran = rows.filter((r) => r.result);
@@ -200,9 +202,9 @@ export const CI_TOOLS: CiTool[] = ['github', 'gitlab', 'jenkins', 'azure', 'bitb
 export interface CiStep { name: string; run: string; policy?: string }
 /**
  * What the workspace's documentation asks of its pipeline after `laru ci`: its contracts tested against the env (a test
- * plan asks the contract level), its test plans' «Carga» rows, the images' audit and the mutation testing its policies
- * ask, and the breaking changes of its contracts; `laru gate` last, with everything measured. `dir`: the workspace's
- * folder in its git.
+ * plan asks the contract level), its test plans' «Carga» rows, the images' audit and the mutation testing (of what
+ * laru.lock has not verified) its policies ask, and the breaking changes of its contracts; `laru gate` last, with
+ * everything measured. `dir`: the workspace's folder in its git.
  */
 export function ciSteps(ws: Pick<Workspace, 'repos' | 'policies'>, k: Pick<Knowledge, 'pieces'>, env: string | undefined, dir = ''): CiStep[] {
   const p = ws.policies ?? {}, laru = `laru${dir ? ` -C "${dir}"` : ''}`;
@@ -216,7 +218,8 @@ export function ciSteps(ws: Pick<Workspace, 'repos' | 'policies'>, k: Pick<Knowl
   ] : [];
   return [
     ...(onEnv.length ? [{ name: `up ${env}`, run: `${laru} up ${env}` }, ...onEnv] : []),
-    ...(p.mutacion !== undefined ? ws.repos.filter((r) => r.source === 'git').map((r) => ({ name: `mutation testing of ${r.name}`, run: `${laru} tests mutation ${r.name}`, policy: 'mutacion' })) : []),
+    // a CI job's clone is at the commit its map reads: its change is what laru.lock has not verified yet
+    ...(p.mutacion !== undefined ? ws.repos.filter((r) => r.source === 'git').map((r) => ({ name: `mutation testing of ${r.name}`, run: `${laru} tests mutation ${r.name} --since-verified`, policy: 'mutacion' })) : []),
     ...(contracts ? [{ name: 'breaking changes', run: `${laru} docs contract-changes`, ...policy('incompatibles') }] : []),
     { name: 'laru gate', run: `${laru} gate` },
   ];
@@ -237,6 +240,8 @@ const comment = (text: string, indent: string, mark = '#') => text.split('\n').m
 const VAULT = (secret: string) => `The env reads the secrets of vault/secrets.enc: ${secret} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`;
 /** Where a failed flow's evidence goes, masked, for the job's artifact: the run itself stays on the job's machine. */
 const EVIDENCE = 'laru-evidence';
+/** The gates' own JUnit report, beside laru ci's: laru gate writes it last. */
+const GATES = 'laru-gates.xml';
 /** The env runs in Docker on the job's own machine, reached on localhost, which a Docker-in-Docker service does not give. */
 const SHELL = (runner: string) => `The env runs in Docker on the machine of the job and Laru reaches it on localhost, which a Docker-in-Docker\nservice does not give: ${runner} with Node 24, pnpm 10, Docker and Chromium's libraries runs this job.`;
 /** A Groovy string in single quotes: the shell's $ stay as they are. */
@@ -245,15 +250,17 @@ const groovy = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}
 /**
  * The workspace's own pipeline (never a project's), for the CI its git is on: Node 24, Laru at `version` installed as
  * its README says, `laru ci` (with the env its test plans name, the flows a change affects played there), then the
- * steps its documentation asks (`ciSteps`), `laru gate` last. `dir` is the workspace's folder in its git, `branch` the
- * one a push to checks.
+ * steps its documentation asks (`ciSteps`), `laru gate` last: the gates, in the job's test report and summary, only
+ * there. `dir` is the workspace's folder in its git, `branch` the one a push to checks.
  */
 export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir: string; version: string; steps: CiStep[] }): { file: string; text: string } {
   const laru = `laru${o.dir ? ` -C "${o.dir}"` : ''}`, env = o.env;
   const key = `if [ -f "${o.dir ? `${o.dir}/` : ''}vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | ${laru} vault key import; fi`;
   const clone = (into: string) => `git clone --depth 1 --branch v${o.version} ${LARU_GIT} ${into}`;
   const install = ['pnpm install --frozen-lockfile', 'pnpm --dir apps/cli link --global'];
-  const ci = (base: string, junit: string, summary: string) => `${laru} ci${env ? ` --env ${env} --yes --base "${base}" --evidence ${EVIDENCE}` : ''} --junit ${junit} --summary ${summary}`;
+  // laru ci leaves the gates to laru gate, last, with all measured: its report and summary after laru ci's
+  const ci = (base: string, junit: string, summary: string) => `${laru} ci${env ? ` --env ${env} --yes --base "${base}" --evidence ${EVIDENCE}` : ''} --no-gates --junit ${junit} --summary ${summary}`;
+  const run = (x: CiStep, junit: string, summary: string) => (x.name === 'laru gate' ? `${x.run} --junit ${junit} --summary ${summary}` : x.run);
   const asked = o.steps.filter((x) => x.name !== 'laru gate').map((x) => x.name);
   const head = (flag: string, mark = '#') => comment(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\` with Laru ${o.version}: the documentation checked
 and the quality gates of laru.yaml (policies)${env ? `, and the flows a change affects played on the env ${env}` : ''}.${asked.length ? `
@@ -305,12 +312,14 @@ ${comment(VAULT('the repository\'s secret'), '      ')}
         run: ${key}` : ''}
       - name: laru ci
         run: ${ci('${{ github.event.pull_request.base.sha || github.event.before }}', 'laru-junit.xml', '"$GITHUB_STEP_SUMMARY"')}
-${o.steps.map((x) => `      - name: ${x.name}\n        run: ${x.run}${x.policy ? `\n        continue-on-error: true # ${held(x)}` : ''}`).join('\n')}
+${o.steps.map((x) => `      - name: ${x.name}\n        run: ${run(x, GATES, '"$GITHUB_STEP_SUMMARY"')}${x.policy ? `\n        continue-on-error: true # ${held(x)}` : ''}`).join('\n')}
       - uses: ${ACTIONS.upload}
         if: always()
         with:
           name: laru-junit
-          path: laru-junit.xml${env ? `
+          path: |
+            laru-junit.xml
+            ${GATES}${env ? `
       - uses: ${ACTIONS.upload}
         if: failure()
         with:
@@ -338,12 +347,12 @@ ${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_T
 ${comment(VAULT('a masked CI/CD variable'), '    ')}
     - ${key}` : ''}
     - ${ci('${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}', 'laru-junit.xml', 'laru-summary.md')}
-${o.steps.map((x) => `    - ${x.run}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
+${o.steps.map((x) => `    - ${run(x, GATES, 'laru-summary.md')}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
   artifacts:
     when: always
     paths: [laru-summary.md${env ? `, ${EVIDENCE}/` : ''}]
     reports:
-      junit: laru-junit.xml
+      junit: [laru-junit.xml, ${GATES}]
 `,
   };
 
@@ -372,13 +381,17 @@ pipeline {
 ${[
   stage(`install Laru ${o.version}`, install_),
   ...(env ? [stage('the vault key', vault)] : []),
-  stage('laru ci', [`sh ${groovy(ci('${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}', 'laru-junit.xml', 'laru-summary.md'))}`]),
-  ...o.steps.map((x) => stage(x.name, x.policy ? [`// ${held(x)}`, `catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') { sh ${groovy(x.run)} }`] : [`sh ${groovy(x.run)}`])),
+  stage('laru ci', [
+    "// the agent keeps its workspace between builds: what one measured before is no gate of this one",
+    `sh ${groovy(`rm -rf ${o.dir ? `"${o.dir}/.laru"` : '.laru'} ${EVIDENCE} laru-junit.xml ${GATES} laru-summary.md`)}`,
+    `sh ${groovy(ci('${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}', 'laru-junit.xml', 'laru-summary.md'))}`,
+  ]),
+  ...o.steps.map((x) => { const sh = `sh ${groovy(run(x, GATES, 'laru-summary.md'))}`; return stage(x.name, x.policy ? [`// ${held(x)}`, `catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') { ${sh} }`] : [sh]); }),
 ].join('\n')}
   }
   post {
     always {
-      junit allowEmptyResults: true, testResults: 'laru-junit.xml'
+      junit allowEmptyResults: true, testResults: 'laru-junit.xml,${GATES}'
       archiveArtifacts artifacts: 'laru-summary.md', allowEmptyArchive: true
     }${env ? `
     failure {
@@ -411,6 +424,8 @@ jobs:
     steps:
       - checkout: self
         fetchDepth: 0
+        fetchTags: true
+        clean: true
       - task: NodeTool@0
         inputs:
           versionSpec: "24.x"
@@ -426,13 +441,13 @@ ${comment(PRIVATE('  git config --global url."https://x:$SYSTEM_ACCESSTOKEN@dev.
 ${comment(VAULT('a secret variable'), '      ')}
 ${step(key, 'the vault key', '\n        env:\n          LARU_VAULT_KEY: $(LARU_VAULT_KEY)')}` : ''}
 ${step(ci('${SYSTEM_PULLREQUEST_TARGETBRANCH:+origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}}', 'laru-junit.xml', 'laru-summary.md'), 'laru ci')}
+${o.steps.map((x) => step(run(x, GATES, 'laru-summary.md'), x.name, x.policy ? `\n        continueOnError: true # ${held(x)}` : '')).join('\n')}
 ${step('echo "##vso[task.uploadsummary]$(System.DefaultWorkingDirectory)/laru-summary.md"', 'the summary', '\n        condition: succeededOrFailed()')}
-${o.steps.map((x) => step(x.run, x.name, x.policy ? `\n        continueOnError: true # ${held(x)}` : '')).join('\n')}
       - task: PublishTestResults@2
         condition: succeededOrFailed()
         inputs:
           testResultsFormat: JUnit
-          testResultsFiles: laru-junit.xml${env ? `
+          testResultsFiles: laru-*.xml${env ? `
 ${step(`if [ -d ${EVIDENCE} ]; then echo "##vso[artifact.upload containerfolder=${EVIDENCE};artifactname=${EVIDENCE}]$(System.DefaultWorkingDirectory)/${EVIDENCE}"; fi`, 'the evidence of the failed flows', '\n        condition: failed()')}` : ''}
 `,
     };
@@ -457,7 +472,7 @@ ${comment(PRIVATE('  git config --global url."https://x-token-auth:$LARU_REPOS_T
 ${comment(VAULT('a secured repository variable'), '          ')}
           - ${key}` : ''}
           - ${ci('${BITBUCKET_PR_DESTINATION_BRANCH:+origin/$BITBUCKET_PR_DESTINATION_BRANCH}', 'test-results/laru-junit.xml', 'laru-summary.md')}
-${o.steps.map((x) => `          - ${x.run}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
+${o.steps.map((x) => `          - ${run(x, `test-results/${GATES}`, 'laru-summary.md')}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
         artifacts:
           - laru-summary.md${env ? `\n          - ${EVIDENCE}/**` : ''}
 

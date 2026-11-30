@@ -1,5 +1,5 @@
 /** `laru gate` and `laru ci`: the workspace's quality gates, and one command with no screen for a CI job around them. */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import {
   auditWorkspace, changesFromWorktrees, CI_TOOLS, ciFlows, ciJunit, ciPassed, ciPipelineFile, ciSummary, gates, git, impact, loadGraph, loadKnowledge, refreshMap, syncRepos, workspaceChanges,
@@ -29,10 +29,14 @@ export async function ciCommand(cmd: string, args: string[], o: Opts, ws: () => 
   if (cmd === 'gate') {
     const r = await gates(w, graphOf(w));
     if (o.json) io.log(JSON.stringify(r, null, 2)); else for (const c of r) print(io, c);
-    return r.every((c) => c.ok || c.skipped) ? 0 : 1;
+    // the pipeline's last step: its verdict in the CI's test view, and after what laru ci said in the summary
+    const report: CiReport = { title: `${w.title} · gates`, steps: [], gates: r, flows: [] };
+    write(o, cwd, 'junit', () => ciJunit(report));
+    write(o, cwd, 'summary', () => `\n${ciSummary(report)}`, true);
+    return ciPassed(report) ? 0 : 1;
   }
   if (args[0] === 'init') return init(w, o, io);
-  if (args.length) { io.err(`usage: laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>] | ci init ${FLAGS} [--force] | ci status [--json] | ci local <repo> [--file <pipeline file>] [--job <id>]`); return 2; }
+  if (args.length) { io.err(`usage: laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>] [--no-gates] | ci init ${FLAGS} [--force] | ci status [--json] | ci local <repo> [--file <pipeline file>] [--job <id>]`); return 2; }
 
   const report: CiReport = { title: w.title, steps: [], gates: [], flows: [], ...(o.env ? { env: String(o.env) } : {}) };
   const step = async (name: string, fn: () => Promise<string | Pick<Gate, 'summary' | 'failures'>>) => {
@@ -72,19 +76,25 @@ export async function ciCommand(cmd: string, args: string[], o: Opts, ws: () => 
     });
   }
 
-  // the gates last: what the flows just played measured (their pages, their screenshots, their flips) counts
-  report.gates = await gates(w, g);
-  for (const c of report.gates) print(io, c);
-
-  for (const [flag, text] of [['junit', () => ciJunit(report)], ['summary', () => ciSummary(report)]] as const) {
-    if (typeof o[flag] !== 'string') continue;
-    const file = resolve(cwd, o[flag]);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, text());
+  // the gates last: what the flows just played measured (their pages, their screenshots, their flips) counts. A pipeline
+  // that measures more after this leaves them to its laru gate (--no-gates): what an agent kept of a build before is no gate
+  if (!o['no-gates']) {
+    report.gates = await gates(w, g);
+    for (const c of report.gates) print(io, c);
   }
+  write(o, cwd, 'junit', () => ciJunit(report));
+  write(o, cwd, 'summary', () => ciSummary(report));
   const failed = [...report.steps, ...report.gates, ...report.flows].filter((c) => !c.ok && !c.skipped).map((c) => c.name);
   io.log(`\nlaru ci ${failed.length ? `failed: ${failed.join(', ')}` : 'passed'}`);
   return ciPassed(report) ? 0 : 1;
+}
+
+/** A report to the file its flag names, if one does; `append`, after what is there (a step summary gathers several). */
+function write(o: Opts, cwd: string, flag: 'junit' | 'summary', text: () => string, append = false) {
+  if (typeof o[flag] !== 'string') return;
+  const file = resolve(cwd, o[flag]);
+  mkdirSync(dirname(file), { recursive: true });
+  (append ? appendFileSync : writeFileSync)(file, text());
 }
 
 /** Writes the workspace's own pipeline at the root of its git, never in a project's repo. */
