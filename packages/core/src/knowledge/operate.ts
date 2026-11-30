@@ -22,10 +22,10 @@ import type { Knowledge, Loaded } from './store.ts';
 export const LARU_COMMANDS: Record<string, string[] | null> = {
   init: null, workspace: ['list', 'add', 'remove'], repo: ['add', 'link', 'list'], sync: null, status: null, map: null, verify: null, tree: null, context: null,
   rules: ['commit', 'push', 'pr', 'ticket'], ask: null, path: null, check: null,
-  docs: ['tree', 'todo', 'release-notes', 'shape', 'write', 'verify', 'changes', 'new', 'move', 'rename', 'delete', 'migrate', 'scaffold', 'note'],
+  docs: ['tree', 'todo', 'release-notes', 'shape', 'write', 'verify', 'changes', 'new', 'move', 'rename', 'delete', 'migrate', 'scaffold', 'note', 'trace', 'contract-changes'],
   env: ['init', 'list', 'status'], up: null, down: null, logs: null, start: null, exec: null, run: null,
   db: ['list', 'schema', 'query', 'conn', 'password'], mongo: ['dbs', 'collections', 'find', 'get', 'conn'], redis: ['keys', 'get', 'del'], snapshot: null, reset: null,
-  flow: ['list', 'scaffold', 'env'], test: null, impact: null, deps: ['audit'], tests: ['diff-coverage', 'coverage', 'run'], findings: ['accept'],
+  flow: ['list', 'scaffold', 'env'], test: null, impact: null, deps: ['audit'], images: ['audit'], sbom: null, infra: ['cost'], gate: null, ci: ['init', 'status', 'local'], tests: ['diff-coverage', 'coverage', 'run', 'mutation'], findings: ['accept'],
   hook: ['pre-edit', 'post-edit', 'pre-bash', 'stop'], calibrate: null, behavior: ['show', 'diff', 'approve'], fidelity: null, scenario: ['list', 'apply', 'provision'],
   session: ['start', 'mark', 'show', 'stop', 'to-flow', 'to-scenario', 'browser'], runs: ['list', 'show', 'cancel', 'compare', 'share'], fault: ['list', 'set', 'clear', 'save'],
   mail: ['list', 'status', 'read', 'wait', 'clear', 'enable'], sms: ['status', 'reply'], mock: null, queue: ['topics', 'peek', 'publish'], storage: ['ls', 'cat'],
