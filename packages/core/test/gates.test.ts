@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import {
-  acceptFinding, addRepo, ciFlows, ciJunit, ciPassed, ciPipeline, ciSummary, gates, initWorkspace, knowledgeWrite, loadGraph, loadWorkspace, parseJunit, pipelinesOf, planEnv, refreshMap, stateDir, syncRepos,
-  WorkspaceError, type Audit, type CiReport, type Knowledge,
+  acceptFinding, addRepo, CI_TOOLS, ciFlows, ciJunit, ciPassed, ciPipeline, ciSteps, ciSummary, gates, initWorkspace, jenkins, junitXml, knowledgeWrite, loadGraph, loadKnowledge, loadSpecs, loadWorkspace, parseJunit, pipelinesOf, planEnv, refreshMap,
+  saveLoadResult, stateDir, syncRepos, WorkspaceError, type Audit, type CiReport, type CiTool, type Knowledge,
 } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
@@ -122,47 +122,213 @@ test('the CI job as a JUnit report and as a Markdown summary: a case per step, g
   assert.deepEqual(ciFlows({ id: '12', results: { pagar: { status: 'failed' } } }, { pagar: 'laru-evidence/pagar' })[0].failures, ['its evidence, masked: laru-evidence/pagar'], 'in CI, the artifact that outlives the job\'s machine');
 });
 
-test('the workspace\'s own pipeline: Node, Laru as its README installs it, and laru ci with the env its test plans name, read back as a Laru job', () => {
+const V = '0.1.0-beta.24';
+type GhStep = { name?: string; run?: string; uses?: string; if?: string; env?: Record<string, string>; with?: Record<string, unknown>; 'continue-on-error'?: boolean };
+
+test('the workspace\'s own pipeline on GitHub and GitLab: Node, Laru at its own version, laru ci with the env its test plans name, laru gate last; read back as a Laru job', () => {
   const plan = (environments: string, status = 'active') => ({ type: 'test-plan', status, fields: { environments } });
   const k = (...pieces: Array<ReturnType<typeof plan>>) => ({ pieces }) as unknown as Pick<Knowledge, 'pieces'>;
   assert.equal(planEnv(k(plan('Los contratos corren en el entorno `full`; los flujos en local-pagos.')), ['local', 'full', 'local-pagos']), 'full', 'the first env of the workspace a plan names, by its whole name');
   assert.equal(planEnv(k(plan('Todo en qa.', 'deprecated'), plan('Sin entorno.')), ['qa']), undefined, 'a deprecated plan names nothing');
+  const gate = [{ name: 'laru gate', run: 'laru gate' }];
 
-  const gh = ciPipeline({ tool: 'github', env: 'local', branch: 'main', dir: '' });
+  const gh = ciPipeline({ tool: 'github', env: 'local', branch: 'main', dir: '', version: V, steps: gate });
   assert.equal(gh.file, '.github/workflows/laru.yml');
-  const y = parse(gh.text) as { on: { push: { branches: string[] } }; jobs: { laru: { env?: Record<string, string>; steps: Array<{ name?: string; run?: string; uses?: string; env?: Record<string, string>; with?: Record<string, unknown> }> } } };
+  const y = parse(gh.text) as { on: { push: { branches: string[] } }; jobs: { laru: { env?: Record<string, string>; steps: GhStep[] } } };
   assert.deepEqual(y.on.push.branches, ['main']);
   const steps = y.jobs.laru.steps;
-  assert.ok(steps.some((s) => s.uses === 'actions/setup-node@v4' && s.with?.['node-version'] === 24));
-  assert.match(steps.find((s) => s.run?.includes('git clone'))!.run!, /git clone --depth 1 https:\/\/github\.com\/sahernandezz\/laru\.git "\$RUNNER_TEMP\/laru"\n.*\npnpm install --frozen-lockfile\npnpm --dir apps\/cli link --global\npnpm exec playwright install --with-deps chromium/);
-  assert.equal(steps.find((s) => s.run?.startsWith('laru '))!.run, 'laru ci --env local --yes --base "${{ github.event.pull_request.base.sha || github.event.before }}" --evidence laru-evidence --junit laru-junit.xml --summary "$GITHUB_STEP_SUMMARY"');
+  // each action by the commit its tag was at, the tag beside: a tag can be moved, a commit cannot
+  assert.deepEqual(steps.filter((s) => s.uses).map((s) => s.uses), [
+    'actions/checkout@11d5960a326750d5838078e36cf38b85af677262', 'pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320', 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
+    'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02', 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
+  ]);
+  assert.match(gh.text, /- uses: actions\/checkout@[0-9a-f]{40} # v4\.4\.0\n/);
+  assert.ok(steps.some((s) => s.uses?.startsWith('actions/setup-node@') && s.with?.['node-version'] === 24));
+  // Laru at the version that wrote the file, by its tag, never what its default branch has that day
+  assert.match(steps.find((s) => s.run?.includes('git clone'))!.run!, new RegExp(`git clone --depth 1 --branch v${V.replace(/\./g, '\\.')} https://github\\.com/sahernandezz/laru\\.git "\\$RUNNER_TEMP/laru"\n.*\npnpm install --frozen-lockfile\npnpm --dir apps/cli link --global\npnpm exec playwright install --with-deps chromium`));
+  assert.equal(steps.find((s) => s.name === 'laru ci')!.run, 'laru ci --env local --yes --base "${{ github.event.pull_request.base.sha || github.event.before }}" --evidence laru-evidence --junit laru-junit.xml --summary "$GITHUB_STEP_SUMMARY"');
+  assert.deepEqual(steps.find((s) => s.name === 'laru gate'), { name: 'laru gate', run: 'laru gate' }, 'the gates last, with everything measured');
+  assert.ok(steps.findIndex((s) => s.name === 'laru ci') < steps.findIndex((s) => s.name === 'laru gate'));
   // The env's vault secrets: the key from a CI secret, into a file (a runner has no keychain), when the vault has any.
   assert.deepEqual(y.jobs.laru.env, { LARU_VAULT_KEYSTORE: 'file' });
   const vault = steps.find((s) => s.name === 'the vault key')!;
   assert.deepEqual([vault.env, vault.run], [{ LARU_VAULT_KEY: '${{ secrets.LARU_VAULT_KEY }}' }, 'if [ -f "vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | laru vault key import; fi']);
-  assert.ok(steps.indexOf(vault) < steps.findIndex((s) => s.run?.startsWith('laru ')), 'before laru ci');
+  assert.ok(steps.indexOf(vault) < steps.findIndex((s) => s.name === 'laru ci'), 'before laru ci');
   // A failed flow's masked evidence outlives the job's machine.
-  assert.deepEqual(steps.at(-1), { uses: 'actions/upload-artifact@v4', if: 'failure()', with: { name: 'laru-evidence', path: 'laru-evidence/', 'if-no-files-found': 'ignore' } });
-  const bare = parse(ciPipeline({ tool: 'github', branch: 'trunk', dir: 'docs/laru' }).text) as typeof y;
-  assert.equal(bare.jobs.laru.steps.find((s) => s.run?.startsWith('laru '))!.run, 'laru -C "docs/laru" ci --junit laru-junit.xml --summary "$GITHUB_STEP_SUMMARY"', 'no env: no flows and no browser; the workspace in a folder of its git');
+  assert.deepEqual(steps.at(-1), { uses: 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02', if: 'failure()', with: { name: 'laru-evidence', path: 'laru-evidence/', 'if-no-files-found': 'ignore' } });
+  const bare = parse(ciPipeline({ tool: 'github', branch: 'trunk', dir: 'docs/laru', version: V, steps: [{ name: 'laru gate', run: 'laru -C "docs/laru" gate' }] }).text) as typeof y;
+  assert.equal(bare.jobs.laru.steps.find((s) => s.name === 'laru ci')!.run, 'laru -C "docs/laru" ci --junit laru-junit.xml --summary "$GITHUB_STEP_SUMMARY"', 'no env: no flows and no browser; the workspace in a folder of its git');
   assert.ok(!bare.jobs.laru.steps.some((s) => s.run?.includes('playwright') || s.run?.includes('vault')));
-  const inFolder = parse(ciPipeline({ tool: 'github', env: 'local', branch: 'main', dir: 'docs/laru' }).text) as typeof y;
+  const inFolder = parse(ciPipeline({ tool: 'github', env: 'local', branch: 'main', dir: 'docs/laru', version: V, steps: gate }).text) as typeof y;
   assert.equal(inFolder.jobs.laru.steps.find((s) => s.name === 'the vault key')!.run, 'if [ -f "docs/laru/vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | laru -C "docs/laru" vault key import; fi');
 
-  const gl = ciPipeline({ tool: 'gitlab', branch: 'main', dir: '' });
+  const gl = ciPipeline({ tool: 'gitlab', branch: 'main', dir: '', version: V, steps: gate });
   const job = (parse(gl.text) as { laru: { image?: string; variables: Record<string, string>; script: string[]; artifacts: { paths: string[]; reports: { junit: string } } } }).laru;
-  assert.deepEqual([gl.file, job.image, job.artifacts.reports.junit, job.script.at(-1)], ['.gitlab-ci.yml', 'node:24', 'laru-junit.xml', 'laru ci --junit laru-junit.xml --summary laru-summary.md']);
+  assert.deepEqual([gl.file, job.image, job.artifacts.reports.junit, job.script.at(-2), job.script.at(-1)], ['.gitlab-ci.yml', 'node:24', 'laru-junit.xml', 'laru ci --junit laru-junit.xml --summary laru-summary.md', 'laru gate']);
+  assert.ok(job.script.some((l) => l.includes(`git clone --depth 1 --branch v${V} `)));
   assert.deepEqual([job.variables, job.artifacts.paths], [{ GIT_DEPTH: '0' }, ['laru-summary.md']]);
-  const glEnv = ciPipeline({ tool: 'gitlab', env: 'local', branch: 'main', dir: '' });
+  const glEnv = ciPipeline({ tool: 'gitlab', env: 'local', branch: 'main', dir: '', version: V, steps: gate });
   const withEnv = (parse(glEnv.text) as { laru: typeof job }).laru;
   assert.equal(withEnv.image, undefined, 'an env needs Docker on the job\'s own machine: a shell runner, not an image');
   assert.match(glEnv.text, /a shell runner with Node 24, pnpm 10, Docker/);
-  assert.equal(withEnv.script.at(-1), 'laru ci --env local --yes --base "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}" --evidence laru-evidence --junit laru-junit.xml --summary laru-summary.md');
-  assert.deepEqual([withEnv.variables, withEnv.artifacts.paths, withEnv.script.at(-2)], [{ GIT_DEPTH: '0', LARU_VAULT_KEYSTORE: 'file' }, ['laru-summary.md', 'laru-evidence/'], 'if [ -f "vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | laru vault key import; fi']);
+  assert.equal(withEnv.script.at(-2), 'laru ci --env local --yes --base "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}" --evidence laru-evidence --junit laru-junit.xml --summary laru-summary.md');
+  assert.deepEqual([withEnv.variables, withEnv.artifacts.paths, withEnv.script.at(-3)], [{ GIT_DEPTH: '0', LARU_VAULT_KEYSTORE: 'file' }, ['laru-summary.md', 'laru-evidence/'], 'if [ -f "vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | laru vault key import; fi']);
   assert.match(glEnv.text, /a masked CI\/CD variable LARU_VAULT_KEY holds/);
+});
 
-  // Laru reads the file it wrote as a pipeline whose job runs Laru, as it reads a project's.
+test('the pipeline follows the documentation: contract and load tests on the env, mutation and the images\' audit when a policy asks, breaking changes when there are contracts, laru gate last', () => {
+  const piece = (type: string, fields: Record<string, unknown> = {}, status = 'active') => ({ type, status, fields });
+  const k = (...pieces: Array<ReturnType<typeof piece>>) => ({ pieces }) as unknown as Pick<Knowledge, 'pieces'>;
+  const repos = [{ name: 'shop', source: 'git' }, { name: 'docs', source: 'folder' }] as never;
+  const run = (ws: { policies?: object }, docs: Pick<Knowledge, 'pieces'>, env?: string, dir?: string) => ciSteps({ repos, ...ws }, docs, env, dir).map((x) => `${x.run}${x.policy ? ` [${x.policy}]` : ''}`);
+  assert.deepEqual(run({}, k()), ['laru gate'], 'nothing declared: the gates alone');
+  const plan = piece('test-plan', { scope: [{ target: 'svc:shop-api', levels: 'unitarias y de contrato' }], load: [{ target: 'POST /refunds', service: 'svc:shop-api', load: '20 VU', duration: '1m' }] });
+  const docs = k(piece('contract'), plan);
+  assert.deepEqual(run({}, docs, 'local'), ['laru up local', 'laru test contracts local', 'laru test load local', 'laru docs contract-changes', 'laru gate'], 'each stops the job when it fails: no policy holds it');
+  assert.deepEqual(run({ policies: { contratos: true, slo: true, mutacion: 70, imagenes: 'high', incompatibles: true } }, docs, 'local', 'docs/laru'), [
+    'laru -C "docs/laru" up local', 'laru -C "docs/laru" test contracts local [contratos]', 'laru -C "docs/laru" test load local [slo]', 'laru -C "docs/laru" images audit local [imagenes]',
+    'laru -C "docs/laru" tests mutation shop [mutacion]', 'laru -C "docs/laru" docs contract-changes [incompatibles]', 'laru -C "docs/laru" gate',
+  ], 'a policy holds each: laru gate decides; mutation of each git project, never of a folder');
+  assert.deepEqual(run({ policies: { imagenes: 'high', carga: false } }, docs), ['laru docs contract-changes', 'laru gate'], 'no env: nothing runs against one; carga: false holds nothing');
+  assert.deepEqual(run({}, k(piece('contract', {}, 'deprecated'), piece('test-plan', { scope: [{ target: 'x', levels: 'contract' }] })), 'local'), ['laru gate'], 'a deprecated contract asks nothing');
+  assert.deepEqual(run({}, k(piece('test-plan', { scope: [{ target: 'x', levels: 'e2e' }] }), piece('contract')), 'local'), ['laru docs contract-changes', 'laru gate'], 'contracts with no plan at the contract level: their changes only');
+});
+
+test('the pipeline for each CI Laru reads: GitHub Actions, GitLab CI, Jenkins, Azure Pipelines and Bitbucket Pipelines, a step a policy holds never stopping the job', () => {
+  const steps = [{ name: 'up local', run: 'laru up local' }, { name: 'contract tests', run: 'laru test contracts local', policy: 'contratos' }, { name: 'breaking changes', run: 'laru docs contract-changes' }, { name: 'laru gate', run: 'laru gate' }];
+  const of = (tool: CiTool, env?: string) => ciPipeline({ tool, ...(env ? { env } : {}), branch: 'main', dir: '', version: V, steps });
+
+  const gh = (parse(of('github', 'local').text) as { jobs: { laru: { steps: GhStep[] } } }).jobs.laru.steps;
+  assert.deepEqual(gh.filter((s) => s.run?.startsWith('laru ') && s.name !== 'laru ci').map((s) => [s.name, s.run, s['continue-on-error'] ?? false]), [
+    ['up local', 'laru up local', false], ['contract tests', 'laru test contracts local', true], ['breaking changes', 'laru docs contract-changes', false], ['laru gate', 'laru gate', false],
+  ]);
+  assert.match(of('github', 'local').text, /continue-on-error: true # policies\.contratos: laru gate decides/);
+  assert.match(of('github', 'local').text, /^# Then what the documentation asks: up local, contract tests, breaking changes; a step whose result a policy holds\n# does not stop the job/m);
+  assert.deepEqual((parse(of('gitlab', 'local').text) as { laru: { script: string[] } }).laru.script.slice(-4), ['laru up local', 'laru test contracts local || true', 'laru docs contract-changes', 'laru gate']);
+
+  const jf = of('jenkins', 'local');
+  assert.equal(jf.file, 'Jenkinsfile');
+  assert.deepEqual(jenkins(jf.text).jobs.map((j) => j.name), [`install Laru ${V}`, 'the vault key', 'laru ci', 'up local', 'contract tests', 'breaking changes', 'laru gate'], 'a stage for each, in order');
+  assert.match(jf.text, /stage\('laru ci'\) \{\n {6}steps \{\n {8}sh 'laru ci --env local --yes --base "\$\{GIT_PREVIOUS_SUCCESSFUL_COMMIT:-\}" --evidence laru-evidence --junit laru-junit\.xml --summary laru-summary\.md'\n/);
+  assert.match(jf.text, /\/\/ policies\.contratos: laru gate decides\n {8}catchError\(buildResult: 'SUCCESS', stageResult: 'UNSTABLE'\) \{ sh 'laru test contracts local' \}/, 'unstable, not failed: the gate decides');
+  assert.match(jf.text, new RegExp(`git clone --depth 1 --branch v${V.replace(/\./g, '\\.')} `));
+  assert.match(jf.text, /withCredentials\(\[string\(credentialsId: 'LARU_VAULT_KEY', variable: 'LARU_VAULT_KEY'\)\]\) \{\n {10}sh 'if \[ -f "vault\/secrets\.enc" \]; then printf %s "\$LARU_VAULT_KEY" \| laru vault key import; fi'/);
+  assert.match(jf.text, /junit allowEmptyResults: true, testResults: 'laru-junit\.xml'/);
+  assert.ok(!of('jenkins').text.includes('vault') && !of('jenkins').text.includes('laru-evidence/**'), 'no env: no vault, no evidence');
+
+  const az = of('azure', 'local'), ay = parse(az.text) as { trigger: { branches: { include: string[] } }; jobs: Array<{ job: string; variables?: Record<string, string>; steps: Array<{ script?: string; displayName?: string; task?: string; continueOnError?: boolean; condition?: string; env?: Record<string, string> }> }> };
+  assert.deepEqual([az.file, ay.trigger.branches.include, ay.jobs[0].variables], ['azure-pipelines.yml', ['main'], { LARU_VAULT_KEYSTORE: 'file' }]);
+  const azs = ay.jobs[0].steps;
+  assert.deepEqual(azs.filter((s) => s.script?.startsWith('laru ') && s.displayName !== 'laru ci').map((s) => [s.displayName, s.script, s.continueOnError ?? false]), [
+    ['up local', 'laru up local', false], ['contract tests', 'laru test contracts local', true], ['breaking changes', 'laru docs contract-changes', false], ['laru gate', 'laru gate', false],
+  ]);
+  assert.equal(azs.find((s) => s.displayName === 'laru ci')!.script, 'laru ci --env local --yes --base "${SYSTEM_PULLREQUEST_TARGETBRANCH:+origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}}" --evidence laru-evidence --junit laru-junit.xml --summary laru-summary.md');
+  assert.deepEqual(azs.find((s) => s.displayName === 'the vault key')!.env, { LARU_VAULT_KEY: '$(LARU_VAULT_KEY)' }, 'a secret variable reaches a script only when mapped');
+  assert.ok(azs.some((s) => s.task === 'PublishTestResults@2' && s.condition === 'succeededOrFailed()'));
+  assert.match(azs.find((s) => s.displayName === `install Laru ${V}`)!.script!, /echo "##vso\[task\.prependpath\]\$PNPM_HOME"/, 'laru on the PATH of the steps after');
+
+  const bb = of('bitbucket', 'local'), by = parse(bb.text) as { image?: string; definitions: { steps: Array<{ step: { 'runs-on'?: string[]; script: string[]; artifacts: string[] } }> }; pipelines: { 'pull-requests': Record<string, unknown>; branches: Record<string, Array<{ step: { script: string[] } }>> } };
+  const step = by.definitions.steps[0].step;
+  assert.deepEqual([bb.file, by.image, step['runs-on'], step.artifacts], ['bitbucket-pipelines.yml', undefined, ['self.hosted', 'linux.shell'], ['laru-summary.md', 'laru-evidence/**']]);
+  assert.deepEqual(step.script.slice(-5), ['laru ci --env local --yes --base "${BITBUCKET_PR_DESTINATION_BRANCH:+origin/$BITBUCKET_PR_DESTINATION_BRANCH}" --evidence laru-evidence --junit test-results/laru-junit.xml --summary laru-summary.md', 'laru up local', 'laru test contracts local || true', 'laru docs contract-changes', 'laru gate']);
+  assert.deepEqual(by.pipelines.branches.main[0].step.script, step.script, 'the same step on a push to its branch and on a pull request');
+  assert.deepEqual((parse(of('bitbucket').text) as { image: string }).image, 'node:24');
+
+  // Laru reads each file it wrote as a pipeline whose jobs run Laru, as it reads a project's.
   const dir = mkdtempSync(join(tmpdir(), 'laru-pipeline-'));
-  for (const p of [gh, glEnv]) { mkdirSync(join(dir, p.file, '..'), { recursive: true }); writeFileSync(join(dir, p.file), p.text); }
-  assert.deepEqual(pipelinesOf({ checkouts: { ws: dir } }).map((p) => [p.tool, p.jobs.map((j) => j.does.includes('laru'))]), [['github', [true]], ['gitlab', [true]]]);
+  for (const tool of CI_TOOLS) { const p = of(tool, 'local'); mkdirSync(join(dir, p.file, '..'), { recursive: true }); writeFileSync(join(dir, p.file), p.text); }
+  assert.deepEqual(pipelinesOf({ checkouts: { ws: dir } }).map((p) => [p.tool, p.jobs.some((j) => j.does.includes('laru'))]), [['github', true], ['gitlab', true], ['azure', true], ['bitbucket', true], ['jenkins', true]]);
+});
+
+test('every other policy is a gate over what Laru last measured here: mutation, images, screenshots, pages, contracts, breaking changes, load, SLOs and DAST', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'shop', title: 'Shop', docsLanguage: 'es' });
+  const write = (x: Parameters<typeof knowledgeWrite>[1]) => { const r = knowledgeWrite(ws, x); assert.ok(r.ok, JSON.stringify(r.issues)); };
+  write({ type: 'application', title: 'Shop', kind: 'product', status: 'active', summary: 'Tienda.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pedidos'] } });
+  write({ type: 'module', in: 'app:shop', title: 'Pedidos', kind: 'feature', status: 'active', summary: 'Pedidos.', fields: { purpose: 'Pedir.' } });
+  write({ type: 'flow', in: 'mod:pedidos', title: 'Pedir', status: 'active', summary: 'Se pide.', fields: { goal: 'Pedido.', actors: ['Cliente'], steps: [{ step: 'Pedir', actor: 'Cliente', expected: 'Hecho' }] } });
+  const contract = (v2: boolean) => write({ type: 'contract', in: 'app:shop', id: 'ctr:returns-api', title: 'Returns API', status: 'active', summary: 'Lo que el portal llama para devolver.', fields: {
+    purpose: 'Devolver un pedido.', auth: 'El token del cliente.',
+    operations: [{ method: 'POST', path: '/returns', service: 'svc:shop-api', summary: 'Pedir una devolución', request: `Body \`{ orderId: UUID${v2 ? ', channel: string' : ''} }\``, response: '201 with `{ id }`' }],
+  } });
+  contract(false);
+  write({ type: 'test-plan', in: 'app:shop', title: 'Carga', status: 'active', summary: 'Cuánto aguanta.', fields: { strategy: 'Carga.', scope: [{ target: 'app:shop', levels: 'e2e' }], environments: 'Local.', criteria: 'Presupuestos.', load: [{ target: 'POST /returns', service: 'svc:shop-api', load: '20 VU', duration: '1m', p95: '300 ms', errors: '1 %' }] } });
+  write({ type: 'infrastructure', in: 'app:shop', title: 'Producción', status: 'active', summary: 'Dónde corre.', fields: { envs: [{ env: 'prod', purpose: 'Clientes' }], slo: [{ target: 'svc:shop-api', p95: '400 ms' }] } });
+  ws.repos = [{ name: 'shop', url: 'file:///nowhere', branch: 'main', source: 'git' }] as typeof ws.repos;
+  ws.policies = { mutacion: 80, imagenes: 'high', visual: 0.5, a11y: 'moderate', lcp: 2500, cls: 0.1, inp: 200, incompatibles: true, carga: true, slo: true, contratos: true, dast: true };
+  const by = async () => Object.fromEntries((await gates(ws, null)).map((x) => [x.name, x]));
+
+  // A fresh machine: each is said not measured, and why, never passed.
+  const fresh = await by();
+  assert.deepEqual(Object.values(fresh).slice(1).map((x) => [x.name, x.ok, x.skipped, x.unmeasured]), [
+    ['mutacion', true, true, 'no-mutation'], ['imagenes', true, true, 'no-image'], ['visual', true, true, 'no-visual'], ['a11y', true, true, 'no-axe'], ['lcp', true, true, 'no-vital'], ['cls', true, true, 'no-vital'], ['inp', true, true, 'no-vital'],
+    ['incompatibles', true, true, 'no-tag'], ['carga', true, true, 'no-load-run'], ['slo', true, true, 'no-slo-requests'], ['contratos', true, true, 'no-contract-run'], ['dast', true, true, 'no-flow-run'],
+  ]);
+  assert.equal(fresh.incompatibles.summary, 'not measured: no contract has a last version to compare with (no tag)');
+
+  // What Laru kept here: a mutation run, an image scan, a run of the flow with its pages measured and its screenshots compared,
+  // a contract tested against an env, a load test; a tag the contract has changed since.
+  const sd = stateDir(ws), put = (file: string, body: unknown) => { mkdirSync(join(sd, file, '..'), { recursive: true }); writeFileSync(join(sd, file), typeof body === 'string' ? body : JSON.stringify(body)); };
+  put('mutation/shop.json', { reports: [{ project: '', tool: 'stryker', base: 'a'.repeat(40), at: Date.parse('2026-11-29'), files: [], survivors: [{ file: 'src/discount.ts', line: 3, mutator: 'ConditionalExpression' }], counts: { killed: 6, survived: 3, noCoverage: 1, timeout: 0, invalid: 0 } }] });
+  const scan = { image: 'ks-shop/shop-api:1', at: '2026-11-29T10:00:00.000Z', digest: 'sha256:aa', counts: { CRITICAL: 1, HIGH: 1 }, vulns: [{ id: 'CVE-1', pkg: 'openssl', version: '3.0.1', severity: 'CRITICAL', fixed: '3.0.2' }, { id: 'CVE-2', pkg: 'zlib', version: '1.2', severity: 'HIGH' }] };
+  put('images.json', { envs: { local: { 'svc:shop-api': scan, 'svc:web': { image: 'ks-shop/web:1', at: scan.at, counts: {}, vulns: [], error: 'not on this machine: the next laru up builds it' } }, qa: { 'svc:shop-api': scan } } });
+  const flow = loadKnowledge(ws).byId.get('flow:pedir')!;
+  mkdirSync(join(ws.root, flow.dir, 'visual'), { recursive: true });
+  writeFileSync(join(ws.root, flow.dir, 'behavior.yaml'), 'approved:\n  run: "5"\n');
+  put('runs/index.jsonl', JSON.stringify({ run: '7', flow: 'pedir', status: 'passed', at: '2026-11-29' }) + '\n');
+  put('runs/7/flows/pedir/visual-diff.json', { flow: 'pedir', run: '7', approvedRun: '5', threshold: 0.5, steps: [{ n: 1, step: 'Pedir', pct: 3.2, drift: true }] });
+  mkdirSync(join(ws.root, 'envs'), { recursive: true });
+  writeFileSync(join(ws.root, 'envs', 'qa.yaml'), 'url: https://qa.shop.example\n');
+  put('runs/7/flows/pedir/trace.json', {
+    flow: 'pedir', run: '7', env: 'qa', participants: [{ id: 'browser' }, { id: 'qa.shop.example', type: 'service' }],
+    steps: [{ n: 1, title: 'Pedir', a11y: [{ id: 'color-contrast', impact: 'serious', help: 'Elements must have sufficient color contrast', nodes: 2, targets: ['.btn'] }], vitals: { lcp: 3100, cls: 0.02, nav: true } }],
+    exchanges: [{ id: 'q1', kind: 'http', from: 'browser', to: 'qa.shop.example', method: 'GET', path: '/', status: 200, t0: 0, resHeaders: { 'content-type': 'text/html', 'content-security-policy': "frame-ancestors 'self'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' } }],
+  });
+  put('contract-tests/local/returns-api.xml', junitXml([{ classname: 'ctr:returns-api', name: 'POST /returns', status: 'failed', message: 'answered 500, the contract declares 201' }], Date.parse('2026-11-29')));
+  const tp = loadKnowledge(ws).byId.get('tp:carga')!;
+  saveLoadResult(ws, tp.id, loadSpecs(tp)[0].key, { at: '2026-11-29T10:00:00.000Z', env: 'local', p95: 412.5, errorRate: 0.4, rps: 81.2, requests: 4872 });
+  fx.sh(ws.root, 'add', '-A');
+  fx.sh(ws.root, 'commit', '--quiet', '-m', 'docs: the returns API');
+  fx.sh(ws.root, 'tag', 'v1.0.0');
+  contract(true);
+
+  let r = await by();
+  assert.deepEqual(Object.values(r).slice(1).map((x) => [x.name, x.ok, Boolean(x.skipped)]), [
+    ['mutacion', false, false], ['imagenes', false, false], ['visual', false, false], ['a11y', false, false], ['lcp', false, false], ['cls', true, false], ['inp', true, true],
+    ['incompatibles', false, false], ['carga', false, false], ['slo', false, false], ['contratos', false, false], ['dast', false, false],
+  ]);
+  assert.deepEqual(r.mutacion.failures, ['shop: 60% of 10 mutants killed (minimum 80%: below it)', 'shop: src/discount.ts:3 ConditionalExpression: survived']);
+  assert.deepEqual(r.imagenes.failures, ['local svc:shop-api, qa svc:shop-api (ks-shop/shop-api:1): 1 above high: CVE-1 CRITICAL in openssl 3.0.1, fixed in 3.0.2'], 'an image two envs build, once; one not scanned is not measured');
+  assert.equal(r.imagenes.summary, '1 images with one above high');
+  assert.match(r.visual.failures[0], /^flow:pedir: 1 step\(s\) look different from the screenshots approved in run 5, in run 7; first, step «Pedir»: 3\.2% of its pixels \(visual-drift:flow:pedir\)$/);
+  assert.deepEqual(r.a11y.failures, ['flow:pedir, step 1 «Pedir»: color-contrast (serious), Elements must have sufficient color contrast; 2 element(s), first .btn (a11y-violation:flow:pedir:color-contrast)']);
+  assert.deepEqual(r.lcp.failures, ['flow:pedir, step 1 «Pedir»: LCP 3100 ms, over the budget of 2500 ms (policies.lcp) (web-vital-over-budget:flow:pedir:lcp)'], 'each vital its own gate');
+  assert.deepEqual([r.cls.summary, r.inp.unmeasured], ['every page\'s CLS within 0.1', 'no-vital']);
+  assert.deepEqual(r.incompatibles.failures, ['ctr:returns-api (since v1.0.0): POST /returns: the request now requires `channel`']);
+  assert.deepEqual(r.carga.failures, ['POST /returns on svc:shop-api, 20 VU for 60 s: p95 412.5 ms (budget 300 ms, OVER IT), errors 0.4% (budget 1%), 81.2 rps over 4872 requests, in local at 2026-11-29T10:00']);
+  assert.match(r.slo.failures[0], /^svc:shop-api: asks p95 ≤ 400 ms; not measured: no request of the last 10 runs reached it; under load \(POST \/returns, in local at 2026-11-29T10:00\): p95 412\.5 ms BREACHED/, 'its load test measured it');
+  assert.deepEqual(r.contratos.failures, ['POST /returns on local breaks ctr:returns-api: answered 500, the contract declares 201 (contract-broken:ctr:returns-api:POST /returns)']);
+  assert.ok(r.dast.failures.includes('env:qa answers GET / over HTTPS without Strict-Transport-Security (dast-hsts:env:qa)'), r.dast.failures.join('\n'));
+
+  // What holds it again: a lower bar, the change released, a finding accepted with its reason.
+  fx.sh(ws.root, 'add', '-A');
+  fx.sh(ws.root, 'commit', '--quiet', '-m', 'docs: channel');
+  fx.sh(ws.root, 'tag', 'v2.0.0');
+  for (const f of r.dast.failures) acceptFinding(ws, f.match(/\((dast-[^)]+)\)$/)![1], { reason: 'El gateway las pone en producción' });
+  acceptFinding(ws, 'contract-broken:ctr:returns-api:POST /returns', { reason: 'El entorno local no tiene la pasarela' });
+  ws.policies = { ...ws.policies, mutacion: 60, imagenes: 'none' };
+  r = await by();
+  assert.deepEqual([r.mutacion.ok, r.mutacion.summary], [true, 'mutants killed: shop 60% (minimum 60%)']);
+  assert.equal(r.imagenes.failures.length, 1, 'none allowed: the high one too, in the same image');
+  assert.deepEqual([r.incompatibles.ok, r.incompatibles.summary], [true, 'no breaking change in the contracts since their last tag']);
+  assert.ok(r.contratos.ok && r.dast.ok, 'accepted with a reason');
+});
+
+test('laru.yaml says the newer gate policies with the value each takes, and names the field that does not', () => {
+  const root = join(mkdtempSync(join(tmpdir(), 'laru-gates-')), 'ws');
+  initWorkspace(root, { app: 'shop' });
+  const load = (policies: string) => { writeFileSync(join(root, 'laru.yaml'), `app: shop\npolicies:\n${policies}`); return loadWorkspace(root).policies; };
+  assert.deepEqual(load('  imagenes: medium\n  incompatibles: true\n  carga: true\n  slo: false\n  contratos: true\n  dast: true\n'), { imagenes: 'medium', incompatibles: true, carga: true, slo: false, contratos: true, dast: true });
+  assert.throws(() => load('  imagenes: critical\n'), (e: WorkspaceError) => e.at === 'policies.imagenes');
+  for (const name of ['incompatibles', 'carga', 'slo', 'contratos', 'dast']) assert.throws(() => load(`  ${name}: yes please\n`), (e: WorkspaceError) => e.at === `policies.${name}`, name);
 });

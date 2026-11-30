@@ -39,6 +39,12 @@ export type DocPiece = Omit<Loaded, 'source'> & { freshness: Freshness; coverage
 export type { Dora, IssueState, PrBody, Ticket, ThreatHint, InfraCost, CiSkip, RepoCi, TraceRow, TraceStatus, RepoMutation, MutationCounts, LoadRowContrast, ReleaseNotes, DiffCoverage, PlanRowContrast, SloResult, Counted, Pipeline, Audit, PackageVulns, AppCoverage, RepoCoverage, CodeReview, DiffLine, DocNote, FileDiff, LiveData, OwedItem, ReviewSide, SheetNote };
 export type { ActionState, RunbookCheck } from '@laru/core';
 export type { AppDebt, ArchitectureCheck, Debt, DebtFunction } from '@laru/core';
+import type { CiTool, Gate, Workspace } from '@laru/core';
+export type { CiTool, Gate };
+/** The quality gates (GET /api/gates), beside the policies of laru.yaml each holds the workspace to. */
+export interface GatesData { gates: Gate[]; policies: NonNullable<Workspace['policies']> }
+/** The workspace's own pipeline as POST /api/ci/init shows it before writing it, or wrote it. */
+export interface CiInit { file: string; text: string; env: string | null; exists: boolean; written: boolean }
 export interface DerivedInfo { id: string; kind: string; title: string }
 export interface StandardData { lang: 'en' | 'es'; types: Shape[] }
 export interface KnowledgeData { lang: 'en' | 'es'; issues: FileIssue[]; shapes: Record<PieceType, Shape>; containers: string[]; conventions: Record<string, ConventionResult>; pieces: DocPiece[] }

@@ -1,11 +1,12 @@
 /** `laru gate` and `laru ci` from the CLI, as a CI job runs them: exit codes, the JUnit report, the summary, the pipeline file. */
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { acceptFinding, loadWorkspace, parseJunit, stateDir } from '@laru/core';
 import { makeFixture } from '@laru/core/test/fixture';
 import { run } from '../src/cli.ts';
+import { VERSION } from '../src/version.ts';
 
 const capture = () => {
   const out: string[] = [], err: string[] = [];
@@ -64,8 +65,12 @@ test('laru ci init writes the workspace\'s own pipeline at the root of its git, 
   assert.match(again.err[0], /already exists; --force writes it again/);
   assert.equal(await run(['ci', 'init', '--github', '--env', 'local', '--force'], capture().io, root), 0);
   assert.match(readFileSync(file, 'utf8'), /laru ci --env local --yes/);
-  assert.equal(await run(['ci', 'init', '--gitlab'], capture().io, root), 0);
-  assert.ok(existsSync(join(root, '.gitlab-ci.yml')));
+  assert.match(readFileSync(file, 'utf8'), new RegExp(`git clone --depth 1 --branch v${VERSION.replace(/\./g, '\\.')} `), 'Laru at the version that wrote it');
+  assert.match(readFileSync(file, 'utf8'), /\n {8}run: laru gate\n/, 'the gates last');
+  for (const [flag, name] of [['--gitlab', '.gitlab-ci.yml'], ['--jenkins', 'Jenkinsfile'], ['--azure', 'azure-pipelines.yml'], ['--bitbucket', 'bitbucket-pipelines.yml']]) {
+    assert.equal(await run(['ci', 'init', flag], capture().io, root), 0, flag);
+    assert.match(readFileSync(join(root, name), 'utf8'), /laru gate/, name);
+  }
   const help = capture();
   assert.equal(await run(['ci', '--help'], help.io, root), 0);
   assert.equal(help.out.join('\n').split('\n').length, 4, 'laru ci, ci init, ci status and ci local');

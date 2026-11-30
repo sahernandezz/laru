@@ -315,13 +315,22 @@ policies:
   vulnerabilidades: medium # la gravedad más alta que se permite: none, low, medium o high
   secretos: true           # ningún secreto escrito en el código sin aceptar
   inestables: true         # ninguna prueba ni flujo inestable sin aceptar
+  mutacion: 70             # cuántos mutantes de lo cambiado matan las pruebas
+  imagenes: high           # la gravedad más alta que se permite en las imágenes de los entornos
+  incompatibles: true      # ningún cambio incompatible en los contratos desde su última etiqueta
+  carga: true              # ninguna fila de «Carga» por encima de su presupuesto
+  slo: true                # ningún SLO incumplido
+  contratos: true          # ninguna operación que incumpla su contrato contra un entorno
+  dast: true               # ningún hallazgo del DAST pasivo sin aceptar
 ```
+
+`visual`, `a11y`, `lcp`, `cls` e `inp` (el presupuesto de los flujos) también son gates. El resumen del aplicativo los muestra en «Quality gates».
 
 - `laru gate` dice cuáles pasan, con los errores de `laru check` primero, y sale con 1 si una falla.
 - `laru ci` es el job de CI en un solo comando: sincroniza, lee el código, comprueba y evalúa los gates. Con `--env <entorno>` juega además los flujos que afecta el cambio. Escribe un informe JUnit (`--junit`) y un resumen en Markdown (`--summary`).
-- `laru ci init --github` (o `--gitlab`) escribe el pipeline del workspace, nunca en los repos de los proyectos. Instala Node 24 y Laru, y corre `laru ci` con el entorno que nombran tus planes de prueba.
+- `laru ci init --github` (o `--gitlab`, `--jenkins`, `--azure`, `--bitbucket`) escribe el pipeline del workspace, nunca en los repos de los proyectos. Instala Node 24 y esta versión de Laru, corre `laru ci` con el entorno que nombran tus planes de prueba y después lo que pide tu documentación: las pruebas de contrato y de carga, el mutation testing y la revisión de las imágenes si una política lo pide, y los cambios incompatibles de los contratos. Termina con `laru gate`: un paso cuyo resultado mide una política no corta el job, lo decide el gate. También lo genera «Generar el pipeline», en el panel CI/CD de la pieza Infraestructura, que te lo enseña antes de escribirlo.
 - Si el entorno lee secretos del vault, guarda la salida de `laru vault key export` en el secreto `LARU_VAULT_KEY` del CI (en GitLab, una variable enmascarada). Cuando un flujo falla, su evidencia enmascarada queda en el artefacto `laru-evidence`.
-- `cobertura` e `inestables` necesitan informes de cobertura e historial de runs. En un job de CI recién creado no hay ninguno, así que salen como no medidos (`·`), no como pasados. Mídelos con `laru gate` en tu máquina.
+- Un gate sin nada que medir sale como no medido (`·`), no como pasado, y dice por qué: `cobertura` e `inestables` necesitan informes de cobertura e historial de runs, que un job de CI recién creado no tiene. Mídelos con `laru gate` en tu máquina.
 
 ## Y además
 

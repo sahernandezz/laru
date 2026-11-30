@@ -3,17 +3,33 @@
  * failed with what fails it. What a CI job holds a change to (`laru gate`, and `laru ci` around it), with its JUnit
  * report, its Markdown summary and the workspace's own pipeline file that runs it.
  */
+import { existsSync, realpathSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { changeText, openApiChanges, pieceChanges, type ContractDiff } from './breaking.ts';
 import { diffCoverage, laruCoverage, pct, repoCoverage } from './codecoverage.ts';
 import { junitXml, readHistory } from './codetests.ts';
-import { computeFindings, runIndex } from './findings.ts';
+import { contractReports } from './contracttests.ts';
+import { computeFindings, lastTraces, runIndex, type Finding } from './findings.ts';
+import { git } from './git.ts';
 import type { Graph } from './graph.ts';
+import type { Row } from './knowledge/piece.ts';
+import { loadContrast, loadLine } from './knowledge/loadplan.ts';
+import { sloContrast, sloLine } from './knowledge/slo.ts';
 import { loadKnowledge, type Knowledge } from './knowledge/store.ts';
 import { checkWorkspace, type CheckResult } from './knowledge/write.ts';
-import { lastAudit } from './vulns.ts';
-import { VULN_LEVELS, type Workspace } from './workspace.ts';
+import { levelsOf } from './knowledge/testplan.ts';
+import { mutationLines, repoMutation } from './mutation.ts';
+import type { PipelineTool } from './pipelines.ts';
+import { lastVisual } from './visual.ts';
+import { lastAudit, lastImageAudit, type ImageScan } from './vulns.ts';
+import { VITALS } from './webquality.ts';
+import { VULN_LEVELS, WorkspaceError, type Workspace } from './workspace.ts';
 
-/** A gate, a step of a CI job or a flow it played: passed or not, said in a line, and each thing that fails it. */
-export interface Gate { name: string; ok: boolean; summary: string; failures: string[]; ms?: number; skipped?: boolean }
+/**
+ * A gate, a step of a CI job or a flow it played: passed or not, said in a line, and each thing that fails it. A gate
+ * with nothing to measure is `skipped`, `unmeasured` naming why for the web (`no-report`, `no-history`…).
+ */
+export interface Gate { name: string; ok: boolean; summary: string; failures: string[]; ms?: number; skipped?: boolean; unmeasured?: string }
 
 /** A vulnerability's severity against the levels a policy allows; one OSV gives no severity for counts as high. */
 const RANK: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3, UNKNOWN: 3, CRITICAL: 4, MALICIOUS: 5 };
@@ -24,12 +40,12 @@ const enoughHistory = (ws: Workspace) => {
   return runIndex(ws).some((r) => (r.status === 'passed' || r.status === 'failed') && third(`flow ${r.flow}`)) || readHistory(ws).some((r) => third(`${r.file} ${r.hash}`));
 };
 
-/** The check's errors, then every policy the workspace declares, measured now (the vulnerabilities from the last audit). */
+/** The check's errors, then every policy the workspace declares, measured now from what Laru kept here (audits, runs, reports). */
 export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
-  const p = ws.policies ?? {}, out: Gate[] = [];
+  const p = ws.policies ?? {}, out: Gate[] = [], k = loadKnowledge(ws);
   const add = (name: string, failures: string[], pass: string, fail: string) => out.push({ name, ok: !failures.length, summary: failures.length ? fail : pass, failures });
   // A declared policy with nothing to measure here is said so, not passed: a CI job has no coverage report nor run history.
-  const unmeasured = (name: string, why: string) => out.push({ name, ok: true, skipped: true, summary: `not measured: ${why}`, failures: [] });
+  const unmeasured = (name: string, key: string, why: string) => out.push({ name, ok: true, skipped: true, unmeasured: key, summary: `not measured: ${why}`, failures: [] });
   const check = await checkWorkspace(ws, g);
   const said = (i: CheckResult['issues'][number]) => `${i.id ?? i.path} ${i.at}: ${i.message}`;
   const errors = check.issues.filter((i) => i.level === 'error' && i.block !== 'policy').map(said);
@@ -39,9 +55,10 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
     const under = check.issues.filter((i) => i.key === key).map(said);
     add(name, under, `every ${what}'s note is ${p[name]} or more`, `${under.length} ${what}s under ${p[name]}`);
   }
+  const git = ws.repos.filter((x) => x.source === 'git');
   if (p.cobertura !== undefined) {
-    const failures: string[] = [], bad: string[] = [], run: string[] = [], repos = ws.repos.filter((x) => x.source === 'git');
-    for (const r of repos) {
+    const failures: string[] = [], bad: string[] = [], run: string[] = [];
+    for (const r of git) {
       try {
         const d = await diffCoverage(ws, r.name);
         if (d.lines.total) run.push(`${r.name} ${pct(d.lines)}%`);
@@ -50,9 +67,16 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
         failures.push(`${r.name}: its tests run ${pct(d.lines)}% of the ${d.lines.total} changed lines`, ...d.files.filter((f) => f.uncovered.length).map((f) => `${r.name}/${f.file}: lines ${f.uncovered.join(', ')} did not run`));
       } catch (e) { bad.push(r.name); failures.push(`${r.name}: ${(e as Error).message}`); }
     }
-    const reports = () => repos.some((r) => ws.checkouts[r.name] && repoCoverage(r.name, ws.checkouts[r.name], laruCoverage(ws, r.name)).reports.length);
-    if (!failures.length && !run.length) unmeasured('cobertura', reports() ? 'no changed line a coverage report counts' : 'no coverage report (the projects\' tests have not run here: laru tests coverage <repo>)');
-    else add('cobertura', failures, `changed lines run: ${run.join(', ')} (minimum ${p.cobertura}%)`, `${bad.join(', ')} under ${p.cobertura}% of the changed lines`);
+    const reports = () => git.some((r) => ws.checkouts[r.name] && repoCoverage(r.name, ws.checkouts[r.name], laruCoverage(ws, r.name)).reports.length);
+    if (failures.length || run.length) add('cobertura', failures, `changed lines run: ${run.join(', ')} (minimum ${p.cobertura}%)`, `${bad.join(', ')} under ${p.cobertura}% of the changed lines`);
+    else if (reports()) unmeasured('cobertura', 'no-changed-lines', 'no changed line a coverage report counts');
+    else unmeasured('cobertura', 'no-report', 'no coverage report (the projects\' tests have not run here: laru tests coverage <repo>)');
+  }
+  if (p.mutacion !== undefined) {
+    const ms = git.map((r) => repoMutation(ws, r.name)).filter((m) => m.score !== undefined), low = ms.filter((m) => m.below);
+    if (!ms.length) unmeasured('mutacion', 'no-mutation', 'no mutation testing has run here (laru tests mutation <repo>)');
+    else add('mutacion', low.flatMap((m) => { const [all, ...rest] = mutationLines(m); return [`${m.repo}: ${all}`, ...rest.filter((l) => l.startsWith('  - ')).map((l) => `${m.repo}: ${l.slice(4)}`)]; }),
+      `mutants killed: ${ms.map((m) => `${m.repo} ${m.score}%`).join(', ')} (minimum ${p.mutacion}%)`, `${low.map((m) => m.repo).join(', ')} under ${p.mutacion}% of their mutants killed`);
   }
   if (p.vulnerabilidades !== undefined) {
     const a = lastAudit(ws), allowed = VULN_LEVELS.indexOf(p.vulnerabilidades);
@@ -62,15 +86,68 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
     })) : ['no audit yet: laru deps audit'];
     add('vulnerabilidades', over, `none above ${p.vulnerabilidades} (audited ${a?.at.slice(0, 10)})`, a ? `${over.length} libraries with one above ${p.vulnerabilidades}` : 'no audit yet');
   }
-  if (p.secretos || p.inestables) {
-    const open = (await computeFindings(ws, g, loadKnowledge(ws))).filter((f) => !f.accepted);
-    const of = (...types: string[]) => open.filter((f) => types.includes(f.type)).map((f) => `${f.message} (${f.key})`);
-    if (p.secretos) { const s = of('secret-in-code'); add('secretos', s, 'no secret written in the code', `${s.length} secrets written in the code`); }
-    if (p.inestables) {
-      const u = of('test-unstable', 'flow-unstable');
-      if (!u.length && !enoughHistory(ws)) unmeasured('inestables', 'no flow or test has run here the 3 times that tell one that flips');
-      else add('inestables', u, 'no unstable test or flow', `${u.length} unstable tests or flows`);
+  if (p.imagenes !== undefined) {
+    // an image two envs build is scanned once: said once, with both
+    const allowed = VULN_LEVELS.indexOf(p.imagenes), images = new Map<string, { at: string[]; scan: ImageScan }>();
+    for (const [env, s] of Object.entries(lastImageAudit(ws)?.envs ?? {})) for (const [svc, x] of Object.entries(s)) {
+      if (x.error) continue;
+      const id = `${x.image} ${x.digest ?? ''}`;
+      images.set(id, { at: [...(images.get(id)?.at ?? []), `${env} ${svc}`], scan: x });
     }
+    const over = [...images.values()].flatMap(({ at, scan: x }) => {
+      const vs = x.vulns.filter((v) => (RANK[v.severity] ?? RANK.UNKNOWN) > allowed);
+      return vs.length ? [`${at.join(', ')} (${x.image}): ${vs.length} above ${p.imagenes}: ${vs.slice(0, 5).map((v) => `${v.id} ${v.severity} in ${v.pkg} ${v.version}${v.fixed ? `, fixed in ${v.fixed}` : ''}`).join('; ')}${vs.length > 5 ? '; …' : ''}`] : [];
+    });
+    if (!images.size) unmeasured('imagenes', 'no-image', lastImageAudit(ws) ? 'no image could be scanned here (each is built by laru up)' : 'no image audit yet (laru images audit <env>)');
+    else add('imagenes', over, `none above ${p.imagenes} in ${images.size} images`, `${over.length} images with one above ${p.imagenes}`);
+  }
+  // What the findings say (the last runs' traces, their screenshots, the contracts tested, the secrets in the code), computed
+  // once when a policy asks; a type ending in - is a family (dast-).
+  let found: Finding[] | undefined, played: ReturnType<typeof lastTraces> | undefined;
+  const open = async (...types: string[]) => (found ??= (await computeFindings(ws, g, k)).filter((f) => !f.accepted)).filter((f) => types.some((t) => (t.endsWith('-') ? f.type.startsWith(t) : f.type === t))).map((f) => `${f.message} (${f.key})`);
+  const traces = () => (played ??= lastTraces(ws));
+  if (p.secretos) { const s = await open('secret-in-code'); add('secretos', s, 'no secret written in the code', `${s.length} secrets written in the code`); }
+  if (p.inestables) {
+    const u = await open('test-unstable', 'flow-unstable');
+    if (!u.length && !enoughHistory(ws)) unmeasured('inestables', 'no-history', 'no flow or test has run here the 3 times that tell one that flips');
+    else add('inestables', u, 'no unstable test or flow', `${u.length} unstable tests or flows`);
+  }
+  if (p.visual !== undefined) {
+    const compared = k.pieces.filter((x) => x.type === 'flow' && lastVisual(ws, x.dir, x.id.replace(/^flow:/, '')));
+    if (!compared.length) unmeasured('visual', 'no-visual', 'no flow with approved screenshots has played here since they were approved');
+    else { const d = await open('visual-drift'); add('visual', d, `${compared.length} flows look as approved (up to ${p.visual}% of a step's pixels)`, `${d.length} flows look different from their approved screenshots`); }
+  }
+  for (const kind of ['a11y', ...VITALS] as const) {
+    if (p[kind] === undefined) continue;
+    const steps = traces().flatMap((t) => t.steps ?? []);
+    if (!steps.some((s) => (kind === 'a11y' ? s.a11y : s.vitals?.[kind] !== undefined))) { unmeasured(kind, kind === 'a11y' ? 'no-axe' : 'no-vital', kind === 'a11y' ? 'no page of a flow went through axe-core here' : `no page of a flow measured its ${kind.toUpperCase()} here`); continue; }
+    const bad = kind === 'a11y' ? await open('a11y-violation') : (await open('web-vital-over-budget')).filter((f) => f.endsWith(`:${kind})`));
+    add(kind, bad, kind === 'a11y' ? `no axe-core violation above ${p.a11y}` : `every page's ${kind.toUpperCase()} within ${p[kind]}${kind === 'cls' ? '' : ' ms'}`, `${bad.length} flows over the budget`);
+  }
+  if (p.incompatibles) {
+    // each contract against its last version: the pieces at the workspace's last tag, the OpenAPI files at their project's
+    const ds = [...pieceChanges(ws, k), ...ws.repos.map((r) => openApiChanges(ws, r.name)).filter((d): d is ContractDiff => !!d)];
+    const broken = ds.flatMap((d) => d.changes.filter((c) => c.breaking).map((c) => `${d.id} (since ${d.since}): ${changeText(c)}`));
+    if (!ds.length) unmeasured('incompatibles', 'no-tag', 'no contract has a last version to compare with (no tag)');
+    else add('incompatibles', broken, 'no breaking change in the contracts since their last tag', `${broken.length} breaking changes in the contracts since their last tag`);
+  }
+  if (p.carga) {
+    const rows = k.pieces.filter((x) => x.type === 'test-plan').flatMap((tp) => loadContrast(ws, tp)), ran = rows.filter((r) => r.result);
+    if (!ran.length) unmeasured('carga', rows.length ? 'no-load-run' : 'no-load-rows', rows.length ? 'no load row has run here (laru test load <env>)' : 'no test plan has «Carga» rows');
+    else { const bad = ran.filter((r) => r.over.length || r.result!.error).map((r) => loadLine(r).slice(2)); add('carga', bad, `${ran.length} load rows within their budgets`, `${bad.length} load rows over their budget or failed`); }
+  }
+  if (p.slo) {
+    const rs = k.pieces.filter((x) => x.type === 'infrastructure').flatMap((x) => sloContrast(ws, k, g, x)), seen = rs.filter((r) => r.got || r.load?.length);
+    if (!seen.length) unmeasured('slo', rs.length ? 'no-slo-requests' : 'no-slo-rows', rs.length ? 'no request of the last runs reached what the SLOs measure' : 'no infrastructure piece has «SLO» rows');
+    else { const bad = seen.filter((r) => r.breached.length || r.load?.some((l) => l.breached.length)).map((r) => sloLine(r).slice(2)); add('slo', bad, `${seen.length} SLOs held in the last runs`, `${bad.length} SLOs breached`); }
+  }
+  if (p.contratos) {
+    if (!contractReports(ws).length) unmeasured('contratos', 'no-contract-run', 'no contract has been tested against an env here (laru test contracts <env>)');
+    else { const b = await open('contract-broken'); add('contratos', b, 'every operation tested answers as its contract says', `${b.length} operations break their contract`); }
+  }
+  if (p.dast) {
+    if (!traces().length) unmeasured('dast', 'no-flow-run', 'no flow has played here: passive DAST reads what the browser received');
+    else { const d = await open('dast-'); add('dast', d, 'nothing the browser received from the application\'s services is a DAST finding', `${d.length} DAST findings`); }
   }
   return out;
 }
@@ -116,30 +193,77 @@ export function planEnv(k: Pick<Knowledge, 'pieces'>, envs: string[]): string | 
   return envs.find((e) => new RegExp(`(^|[^\\w-])${e}([^\\w-]|$)`, 'i').test(text)); // env names are kebab-case
 }
 
-export type CiTool = 'github' | 'gitlab';
-/** Laru as its README installs it; its web interface is left unbuilt: a CI job has no screen. */
+export type CiTool = PipelineTool;
+export const CI_TOOLS: CiTool[] = ['github', 'gitlab', 'jenkins', 'azure', 'bitbucket'];
+
+/** A step of the pipeline after `laru ci`; one whose result a policy's gate holds (`policy`) does not stop the job: `laru gate` decides. */
+export interface CiStep { name: string; run: string; policy?: string }
+/**
+ * What the workspace's documentation asks of its pipeline after `laru ci`: its contracts tested against the env (a test
+ * plan asks the contract level), its test plans' «Carga» rows, the images' audit and the mutation testing its policies
+ * ask, and the breaking changes of its contracts; `laru gate` last, with everything measured. `dir`: the workspace's
+ * folder in its git.
+ */
+export function ciSteps(ws: Pick<Workspace, 'repos' | 'policies'>, k: Pick<Knowledge, 'pieces'>, env: string | undefined, dir = ''): CiStep[] {
+  const p = ws.policies ?? {}, laru = `laru${dir ? ` -C "${dir}"` : ''}`;
+  const live = k.pieces.filter((x) => x.status !== 'deprecated'), plans = live.filter((x) => x.type === 'test-plan');
+  const rows = (field: string) => plans.flatMap((x) => (x.fields[field] ?? []) as Row[]), contracts = live.some((x) => x.type === 'contract');
+  const policy = (...names: Array<keyof NonNullable<Workspace['policies']>>) => { const n = names.find((x) => p[x] !== undefined && p[x] !== false); return n ? { policy: n } : {}; };
+  const onEnv: CiStep[] = env ? [
+    ...(contracts && rows('scope').some((r) => levelsOf(r.levels).includes('contract')) ? [{ name: 'contract tests', run: `${laru} test contracts ${env}`, ...policy('contratos') }] : []),
+    ...(rows('load').some((r) => r.target) ? [{ name: 'load tests', run: `${laru} test load ${env}`, ...policy('carga', 'slo') }] : []),
+    ...(p.imagenes ? [{ name: 'image audit', run: `${laru} images audit ${env}`, policy: 'imagenes' }] : []),
+  ] : [];
+  return [
+    ...(onEnv.length ? [{ name: `up ${env}`, run: `${laru} up ${env}` }, ...onEnv] : []),
+    ...(p.mutacion !== undefined ? ws.repos.filter((r) => r.source === 'git').map((r) => ({ name: `mutation testing of ${r.name}`, run: `${laru} tests mutation ${r.name}`, policy: 'mutacion' })) : []),
+    ...(contracts ? [{ name: 'breaking changes', run: `${laru} docs contract-changes`, ...policy('incompatibles') }] : []),
+    { name: 'laru gate', run: `${laru} gate` },
+  ];
+}
+
+/** Laru as its README installs it, at the tag of the version that writes the pipeline; its web interface is left unbuilt: a CI job has no screen. */
 const LARU_GIT = 'https://github.com/sahernandezz/laru.git';
+/** The GitHub actions it uses, pinned by commit (a tag can move), their tag beside. */
+const ACTIONS = {
+  checkout: 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0',
+  pnpm: 'pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0',
+  node: 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0',
+  upload: 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
+};
 const PRIVATE = (how: string) => `The projects are cloned by \`laru sync\`; a private one needs git to have a token, e.g.\n${how}`;
-const comment = (text: string, indent: string) => text.split('\n').map((l) => `${indent}# ${l}`.trimEnd()).join('\n');
+const comment = (text: string, indent: string, mark = '#') => text.split('\n').map((l) => `${indent}${mark} ${l}`.trimEnd()).join('\n');
 /** An env reads the vault's secrets: the CI machine gets the key from a CI secret, kept in a file (a runner has no keychain). */
 const VAULT = (secret: string) => `The env reads the secrets of vault/secrets.enc: ${secret} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`;
 /** Where a failed flow's evidence goes, masked, for the job's artifact: the run itself stays on the job's machine. */
 const EVIDENCE = 'laru-evidence';
+/** The env runs in Docker on the job's own machine, reached on localhost, which a Docker-in-Docker service does not give. */
+const SHELL = (runner: string) => `The env runs in Docker on the machine of the job and Laru reaches it on localhost, which a Docker-in-Docker\nservice does not give: ${runner} with Node 24, pnpm 10, Docker and Chromium's libraries runs this job.`;
+/** A Groovy string in single quotes: the shell's $ stay as they are. */
+const groovy = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 /**
- * The workspace's own pipeline (never a project's): Node 24, Laru installed as its README says, and `laru ci`, with the
- * env its test plans name to play the flows a change affects. `dir` is the workspace's folder in its git, `branch` the
+ * The workspace's own pipeline (never a project's), for the CI its git is on: Node 24, Laru at `version` installed as
+ * its README says, `laru ci` (with the env its test plans name, the flows a change affects played there), then the
+ * steps its documentation asks (`ciSteps`), `laru gate` last. `dir` is the workspace's folder in its git, `branch` the
  * one a push to checks.
  */
-export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir: string }): { file: string; text: string } {
-  const at = o.dir ? ` -C "${o.dir}"` : '';
-  const key = `if [ -f "${o.dir ? `${o.dir}/` : ''}vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | laru${at} vault key import; fi`;
-  const head = (flag: string) => comment(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\`: the documentation checked and the quality gates\nof laru.yaml (policies)${o.env ? `, and the flows a change affects played on the env ${o.env}` : ''}. It is yours to change.`, '');
-  if (o.tool === 'github') {
-    const play = o.env ? ` --env ${o.env} --yes --base "\${{ github.event.pull_request.base.sha || github.event.before }}" --evidence ${EVIDENCE}` : '';
-    return {
-      file: '.github/workflows/laru.yml',
-      text: `${head('github')}
+export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir: string; version: string; steps: CiStep[] }): { file: string; text: string } {
+  const laru = `laru${o.dir ? ` -C "${o.dir}"` : ''}`, env = o.env;
+  const key = `if [ -f "${o.dir ? `${o.dir}/` : ''}vault/secrets.enc" ]; then printf %s "$LARU_VAULT_KEY" | ${laru} vault key import; fi`;
+  const clone = (into: string) => `git clone --depth 1 --branch v${o.version} ${LARU_GIT} ${into}`;
+  const install = ['pnpm install --frozen-lockfile', 'pnpm --dir apps/cli link --global'];
+  const ci = (base: string, junit: string, summary: string) => `${laru} ci${env ? ` --env ${env} --yes --base "${base}" --evidence ${EVIDENCE}` : ''} --junit ${junit} --summary ${summary}`;
+  const asked = o.steps.filter((x) => x.name !== 'laru gate').map((x) => x.name);
+  const head = (flag: string, mark = '#') => comment(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\` with Laru ${o.version}: the documentation checked
+and the quality gates of laru.yaml (policies)${env ? `, and the flows a change affects played on the env ${env}` : ''}.${asked.length ? `
+Then what the documentation asks: ${asked.join(', ')}; a step whose result a policy holds
+does not stop the job, laru gate decides on it.` : ''} It is yours to change.`, '', mark);
+  const held = (x: CiStep) => `policies.${x.policy}: laru gate decides`;
+
+  if (o.tool === 'github') return {
+    file: '.github/workflows/laru.yml',
+    text: `${head('github')}
 name: laru
 
 on:
@@ -157,69 +281,209 @@ concurrency:
 jobs:
   laru:
     runs-on: ubuntu-latest
-    timeout-minutes: 60${o.env ? '\n    env:\n      LARU_VAULT_KEYSTORE: file' : ''}
+    timeout-minutes: 60${env ? '\n    env:\n      LARU_VAULT_KEYSTORE: file' : ''}
     steps:
-      - uses: actions/checkout@v4
+      - uses: ${ACTIONS.checkout}
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
+      - uses: ${ACTIONS.pnpm}
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: ${ACTIONS.node}
         with:
           node-version: 24
-      - name: install Laru
+      - name: install Laru ${o.version}
         run: |
-          git clone --depth 1 ${LARU_GIT} "$RUNNER_TEMP/laru"
+          ${clone('"$RUNNER_TEMP/laru"')}
           cd "$RUNNER_TEMP/laru"
-          pnpm install --frozen-lockfile
-          pnpm --dir apps/cli link --global${o.env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
-${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"'), '      ')}${o.env ? `
+          ${install.join('\n          ')}${env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
+${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"'), '      ')}${env ? `
 ${comment(VAULT('the repository\'s secret'), '      ')}
       - name: the vault key
         env:
           LARU_VAULT_KEY: \${{ secrets.LARU_VAULT_KEY }}
         run: ${key}` : ''}
       - name: laru ci
-        run: laru${at} ci${play} --junit laru-junit.xml --summary "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+        run: ${ci('${{ github.event.pull_request.base.sha || github.event.before }}', 'laru-junit.xml', '"$GITHUB_STEP_SUMMARY"')}
+${o.steps.map((x) => `      - name: ${x.name}\n        run: ${x.run}${x.policy ? `\n        continue-on-error: true # ${held(x)}` : ''}`).join('\n')}
+      - uses: ${ACTIONS.upload}
         if: always()
         with:
           name: laru-junit
-          path: laru-junit.xml${o.env ? `
-      - uses: actions/upload-artifact@v4
+          path: laru-junit.xml${env ? `
+      - uses: ${ACTIONS.upload}
         if: failure()
         with:
           name: ${EVIDENCE}
           path: ${EVIDENCE}/
           if-no-files-found: ignore` : ''}
 `,
-    };
-  }
-  const play = o.env ? ` --env ${o.env} --yes --base "\${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}" --evidence ${EVIDENCE}` : '';
-  return {
+  };
+
+  if (o.tool === 'gitlab') return {
     file: '.gitlab-ci.yml',
     text: `${head('gitlab')}
 laru:
-${o.env ? comment('The env runs in Docker on the machine of the job and Laru reaches it on localhost, which a docker:dind service does\nnot give: a shell runner with Node 24, pnpm 10, Docker and Chromium\'s libraries runs this job.', '  ') : '  image: node:24'}
+${env ? comment(SHELL('a shell runner'), '  ') : '  image: node:24'}
   variables:
-    GIT_DEPTH: "0"${o.env ? '\n    LARU_VAULT_KEYSTORE: file' : ''}
+    GIT_DEPTH: "0"${env ? '\n    LARU_VAULT_KEYSTORE: file' : ''}
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${o.env ? '' : '\n    - corepack enable'}
-    - LARU_SRC="$(mktemp -d)/laru" && git clone --depth 1 ${LARU_GIT} "$LARU_SRC"
-    - (cd "$LARU_SRC" && pnpm install --frozen-lockfile && pnpm --dir apps/cli link --global${o.env ? ' && pnpm exec playwright install chromium' : ''})
-${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"'), '    ')}${o.env ? `
+    - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${env ? '' : '\n    - corepack enable'}
+    - LARU_SRC="$(mktemp -d)/laru" && ${clone('"$LARU_SRC"')}
+    - (cd "$LARU_SRC" && ${install.join(' && ')}${env ? ' && pnpm exec playwright install chromium' : ''})
+${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"'), '    ')}${env ? `
 ${comment(VAULT('a masked CI/CD variable'), '    ')}
     - ${key}` : ''}
-    - laru${at} ci${play} --junit laru-junit.xml --summary laru-summary.md
+    - ${ci('${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}', 'laru-junit.xml', 'laru-summary.md')}
+${o.steps.map((x) => `    - ${x.run}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
   artifacts:
     when: always
-    paths: [laru-summary.md${o.env ? `, ${EVIDENCE}/` : ''}]
+    paths: [laru-summary.md${env ? `, ${EVIDENCE}/` : ''}]
     reports:
       junit: laru-junit.xml
 `,
   };
+
+  if (o.tool === 'jenkins') {
+    const stage = (name: string, body: string[]) => `    stage(${groovy(name)}) {\n      steps {\n${body.flatMap((l) => l.split('\n')).map((l) => `        ${l}`).join('\n')}\n      }\n    }`;
+    const install_ = [
+      "sh '''", '  rm -rf "$WORKSPACE_TMP/laru"', `  ${clone('"$WORKSPACE_TMP/laru"')}`, '  cd "$WORKSPACE_TMP/laru"', ...install.map((l) => `  ${l}`), ...(env ? ['  pnpm exec playwright install chromium'] : []), "'''",
+      comment(PRIVATE("  withCredentials([gitUsernamePassword(credentialsId: '<the credential>')]) { … }"), '', '//'),
+    ];
+    const vault = [comment(VAULT('a secret text credential'), '', '//'), "withCredentials([string(credentialsId: 'LARU_VAULT_KEY', variable: 'LARU_VAULT_KEY')]) {", `  sh ${groovy(key)}`, '}'];
+    return {
+      file: 'Jenkinsfile',
+      text: `${head('jenkins', '//')}
+${comment(`An agent with Node 24, pnpm 10 and git${env ? ", Docker and Chromium's libraries (the env runs in its Docker, reached on localhost)" : ''} runs it.`, '', '//')}
+pipeline {
+  agent any
+  options {
+    timeout(time: 60, unit: 'MINUTES')
+    disableConcurrentBuilds(abortPrevious: true)
+  }
+  environment {
+    PNPM_HOME = "\${env.HOME}/.local/share/pnpm"
+    PATH = "\${env.HOME}/.local/share/pnpm:\${env.PATH}"${env ? "\n    LARU_VAULT_KEYSTORE = 'file'" : ''}
+  }
+  stages {
+${[
+  stage(`install Laru ${o.version}`, install_),
+  ...(env ? [stage('the vault key', vault)] : []),
+  stage('laru ci', [`sh ${groovy(ci('${GIT_PREVIOUS_SUCCESSFUL_COMMIT:-}', 'laru-junit.xml', 'laru-summary.md'))}`]),
+  ...o.steps.map((x) => stage(x.name, x.policy ? [`// ${held(x)}`, `catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') { sh ${groovy(x.run)} }`] : [`sh ${groovy(x.run)}`])),
+].join('\n')}
+  }
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'laru-junit.xml'
+      archiveArtifacts artifacts: 'laru-summary.md', allowEmptyArchive: true
+    }${env ? `
+    failure {
+      archiveArtifacts artifacts: '${EVIDENCE}/**', allowEmptyArchive: true
+    }` : ''}
+  }
+}
+`,
+    };
+  }
+
+  if (o.tool === 'azure') {
+    const step = (run: string, name: string, more = '') => `      - script: ${run}\n        displayName: ${name}${more}`;
+    return {
+      file: 'azure-pipelines.yml',
+      text: `${head('azure')}
+trigger:
+  branches:
+    include: [${JSON.stringify(o.branch)}]
+pr:
+  branches:
+    include: ["*"]
+
+pool:
+  vmImage: ubuntu-latest
+
+jobs:
+  - job: laru
+    timeoutInMinutes: 60${env ? '\n    variables:\n      LARU_VAULT_KEYSTORE: file' : ''}
+    steps:
+      - checkout: self
+        fetchDepth: 0
+      - task: NodeTool@0
+        inputs:
+          versionSpec: "24.x"
+      - script: |
+          export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"
+          corepack enable
+          ${clone('"$(Agent.TempDirectory)/laru"')}
+          cd "$(Agent.TempDirectory)/laru"
+          ${install.join('\n          ')}${env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
+          echo "##vso[task.prependpath]$PNPM_HOME"
+        displayName: install Laru ${o.version}
+${comment(PRIVATE('  git config --global url."https://x:$SYSTEM_ACCESSTOKEN@dev.azure.com/".insteadOf "https://dev.azure.com/"'), '      ')}${env ? `
+${comment(VAULT('a secret variable'), '      ')}
+${step(key, 'the vault key', '\n        env:\n          LARU_VAULT_KEY: $(LARU_VAULT_KEY)')}` : ''}
+${step(ci('${SYSTEM_PULLREQUEST_TARGETBRANCH:+origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}}', 'laru-junit.xml', 'laru-summary.md'), 'laru ci')}
+${step('echo "##vso[task.uploadsummary]$(System.DefaultWorkingDirectory)/laru-summary.md"', 'the summary', '\n        condition: succeededOrFailed()')}
+${o.steps.map((x) => step(x.run, x.name, x.policy ? `\n        continueOnError: true # ${held(x)}` : '')).join('\n')}
+      - task: PublishTestResults@2
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: JUnit
+          testResultsFiles: laru-junit.xml${env ? `
+${step(`if [ -d ${EVIDENCE} ]; then echo "##vso[artifact.upload containerfolder=${EVIDENCE};artifactname=${EVIDENCE}]$(System.DefaultWorkingDirectory)/${EVIDENCE}"; fi`, 'the evidence of the failed flows', '\n        condition: failed()')}` : ''}
+`,
+    };
+  }
+
+  // Bitbucket reads a JUnit report under test-results/ on its own
+  return {
+    file: 'bitbucket-pipelines.yml',
+    text: `${head('bitbucket')}
+${env ? '' : 'image: node:24\n\n'}definitions:
+  steps:
+    - step: &laru
+        name: laru
+        max-time: 60${env ? `\n${comment(SHELL('a self-hosted Linux shell runner'), '        ')}\n        runs-on: [self.hosted, linux.shell]` : ''}
+        clone:
+          depth: full
+        script:
+          - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${env ? '\n          - export LARU_VAULT_KEYSTORE=file' : '\n          - corepack enable'}
+          - LARU_SRC="$(mktemp -d)/laru" && ${clone('"$LARU_SRC"')}
+          - (cd "$LARU_SRC" && ${install.join(' && ')}${env ? ' && pnpm exec playwright install chromium' : ''})
+${comment(PRIVATE('  git config --global url."https://x-token-auth:$LARU_REPOS_TOKEN@bitbucket.org/".insteadOf "https://bitbucket.org/"'), '          ')}${env ? `
+${comment(VAULT('a secured repository variable'), '          ')}
+          - ${key}` : ''}
+          - ${ci('${BITBUCKET_PR_DESTINATION_BRANCH:+origin/$BITBUCKET_PR_DESTINATION_BRANCH}', 'test-results/laru-junit.xml', 'laru-summary.md')}
+${o.steps.map((x) => `          - ${x.run}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
+        artifacts:
+          - laru-summary.md${env ? `\n          - ${EVIDENCE}/**` : ''}
+
+pipelines:
+  pull-requests:
+    "**":
+      - step: *laru
+  branches:
+    ${JSON.stringify(o.branch)}:
+      - step: *laru
+`,
+  };
+}
+
+/**
+ * Where the workspace's own pipeline goes, at the root of its git, and what it says, from the documentation: the env
+ * given or the one its test plans name among `envs`. Never in a project's repo: the workspace inside one is refused.
+ */
+export async function ciPipelineFile(ws: Workspace, k: Knowledge, o: { tool: CiTool; env?: string; envs: string[]; version: string }): Promise<{ path: string; file: string; text: string; env?: string; exists: boolean }> {
+  const root = realpathSync(ws.root), top = realpathSync((await git(root, ['rev-parse', '--show-toplevel']).catch(() => '')) || root);
+  const real = (p: string) => { try { return realpathSync(p); } catch { return p; /* not on this machine */ } };
+  const inside = Object.entries(ws.checkouts).find(([, c]) => c && (top === real(c) || top.startsWith(real(c) + sep)));
+  if (inside) throw new WorkspaceError(`the workspace's git is the repo of the project ${inside[0]}: Laru writes nothing in a project`);
+  const env = o.env ?? planEnv(k, o.envs), dir = relative(top, root).split(sep).join('/');
+  const branch = (await git(top, ['symbolic-ref', '--short', 'HEAD']).catch(() => '')) || 'main';
+  const p = ciPipeline({ tool: o.tool, env, branch, dir, version: o.version, steps: ciSteps(ws, k, env, dir) });
+  const path = join(top, p.file);
+  return { ...p, path, ...(env ? { env } : {}), exists: existsSync(path) };
 }
