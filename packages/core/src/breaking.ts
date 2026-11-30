@@ -25,14 +25,15 @@ export interface ContractChange { kind: ChangeKind; breaking: boolean; op: strin
 export interface ContractDiff { source: 'piece' | 'openapi'; id: string; since: string; to: string; changes: ContractChange[] }
 
 interface Field { type?: string; required: boolean }
-interface Op { label: string; path: string; service?: string; summary?: string; params: Map<string, Field>; body: Map<string, Field>; responses: Map<string, Map<string, Field>> }
+/** `unsaid`: the prose says nothing of its request, so its parameters and body are not known (`none` is known: none). */
+interface Op { label: string; path: string; service?: string; summary?: string; unsaid?: boolean; params: Map<string, Field>; body: Map<string, Field>; responses: Map<string, Map<string, Field>> }
 type Api = Map<string, Op>;
 const op = (method: string, path: string, o: Partial<Op> = {}): [string, Op] => {
   const norm = method.startsWith('publishes') || method.startsWith('consumes') ? path : normalizePath(path);
   return [`${method} ${norm}${o.service ? ` @${o.service}` : ''}`, { label: `${method} ${path}`, path: norm, params: new Map(), body: new Map(), responses: new Map(), ...o }];
 };
 
-/** `loose`: both sides are prose (a contract piece's rows), so a part one side says nothing of is not compared. */
+/** `loose`: both sides are prose (a contract piece's rows), so a response or its fields one side says nothing of are not compared. */
 function diff(before: Api, after: Api, loose: boolean): ContractChange[] {
   const out: ContractChange[] = [];
   const add = (kind: ChangeKind, o: Op, x: Partial<ContractChange> = {}) => out.push({ kind, breaking: BREAKING.has(kind), op: o.label, ...(o.service ? { service: o.service } : {}), ...x });
@@ -48,7 +49,6 @@ function diff(before: Api, after: Api, loose: boolean): ContractChange[] {
   for (const [, n] of fresh) add('added-operation', n);
   const skip = (a: Map<string, unknown>, b: Map<string, unknown>) => loose && (!a.size || !b.size);
   const request = (n: Op, was: Map<string, Field>, now: Map<string, Field>) => {
-    if (skip(was, now)) return;
     for (const [name, f] of now) {
       const w = was.get(name);
       if (!w || (f.required && !w.required)) add(f.required ? 'new-required' : 'added-optional', n, { name });
@@ -58,8 +58,7 @@ function diff(before: Api, after: Api, loose: boolean): ContractChange[] {
   for (const [key, o] of before) {
     const n = after.get(key);
     if (!n) continue;
-    request(n, o.params, n.params);
-    request(n, o.body, n.body);
+    if (!o.unsaid && !n.unsaid) { request(n, o.params, n.params); request(n, o.body, n.body); }
     if (skip(o.responses, n.responses)) continue;
     for (const [status, was] of o.responses) {
       const now = n.responses.get(status);
@@ -85,10 +84,10 @@ function openApi(doc: Y, api: Api = new Map()): Api {
     const o = obj(v), r = o.$ref;
     return typeof r !== 'string' || !r.startsWith('#/') || depth > 8 ? o : ref(r.slice(2).split('/').reduce<unknown>((x, k) => obj(x)[k.replace(/~1/g, '/').replace(/~0/g, '~')], doc), depth + 1);
   };
-  const typeOf = (v: unknown): string | undefined => {
-    const o = obj(v);
-    if (typeof o.$ref === 'string') return o.$ref.split('/').pop();
-    if (o.type === 'array') return `array<${typeOf(o.items) ?? '?'}>`;
+  // a `$ref` by the schema it points to: renaming a component changes nothing on the wire
+  const typeOf = (v: unknown, depth = 0): string | undefined => {
+    const o = ref(v);
+    if (o.type === 'array') return `array<${(depth < 8 && typeOf(o.items, depth + 1)) || '?'}>`;
     return typeof o.type === 'string' ? `${o.type}${typeof o.format === 'string' ? `(${o.format})` : ''}` : undefined;
   };
   // an object's properties (its allOf's too); a body that is no object, by its type alone
@@ -148,6 +147,8 @@ function proseParams(text = ''): Map<string, Field> {
   }
   return out;
 }
+/** The statuses a response's prose answers: each one that opens it or a clause (`201 with …; 409 if …`, `200 or 404`), not a number inside it. */
+const statuses = (text = '') => [...text.matchAll(/(?:^\s*|[;,.]\s*|\b(?:or|o|and|y)\s+)([1-5]\d\d)\b/gi)].map((m) => m[1]);
 /**
  * A contract piece's rows as operations, from their prose: a request's parameters and body fields, a response's statuses
  * (its success one with the fields it says, and each error the errors table gives the operation) and an event's payload.
@@ -157,9 +158,9 @@ function pieceApi(fields: Record<string, FieldValue>): Api {
   const api: Api = new Map();
   for (const r of (fields.operations ?? []) as Row[]) {
     if (!r.method || !r.path) continue;
-    const responses = new Map<string, Map<string, Field>>(), statuses = [...(r.response ?? '').matchAll(/\b[1-5]\d\d\b/g)].map((m) => m[0]);
-    statuses.forEach((s, i) => responses.set(s, i ? new Map() : braced(r.response)));
-    api.set(...op(r.method.toUpperCase(), r.path, { service: r.service, summary: r.summary, params: proseParams(r.request), body: braced(r.request), responses }));
+    const responses = new Map<string, Map<string, Field>>();
+    statuses(r.response).forEach((s, i) => responses.set(s, i ? new Map() : braced(r.response)));
+    api.set(...op(r.method.toUpperCase(), r.path, { service: r.service, summary: r.summary, unsaid: !r.request?.trim(), params: proseParams(r.request), body: braced(r.request), responses }));
   }
   for (const e of (fields.errors ?? []) as Row[]) {
     for (const o of (e.operation ?? '').split(',').map((x) => x.trim().split(/\s+/)).filter((x) => x.length === 2)) {
@@ -169,7 +170,7 @@ function pieceApi(fields: Record<string, FieldValue>): Api {
   for (const r of (fields.events ?? []) as Row[]) {
     if (!r.topic || !r.direction) continue;
     const payload = r.payload ? (r.payload.includes('{') ? braced(r.payload) : new Map([['(payload)', { type: r.payload.replace(/`/g, '').trim(), required: true }]])) : new Map<string, Field>();
-    api.set(...op(r.direction, r.topic, { service: r.service, summary: r.summary, ...(r.direction === 'consumes' ? { body: payload } : { responses: new Map([['message', payload]]) }) }));
+    api.set(...op(r.direction, r.topic, { service: r.service, summary: r.summary, ...(r.direction === 'consumes' ? { unsaid: !r.payload, body: payload } : { responses: new Map([['message', payload]]) }) }));
   }
   return api;
 }
@@ -177,12 +178,15 @@ function pieceApi(fields: Record<string, FieldValue>): Api {
 const gitSync = (cwd: string, args: string[], env?: Record<string, string>): string | null => {
   try { return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env }, stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd(); } catch { return null; }
 };
+/** Whether a ref names a commit of that git: comparing against one it does not know would say every operation is new. */
+const isCommit = (cwd: string, ref: string, env?: Record<string, string>) => !!gitSync(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env);
 
 /** Each contract piece against its file at a ref of the workspace's git (its last tag by default); none where it did not exist. */
 export function pieceChanges(ws: Workspace, k: Pick<Knowledge, 'pieces'>, since?: string): ContractDiff[] {
   const contracts = k.pieces.filter((p) => p.type === 'contract');
-  const ref = contracts.length ? since ?? gitSync(ws.root, ['describe', '--tags', '--abbrev=0']) : null;
+  const ref = since ?? (contracts.length ? gitSync(ws.root, ['describe', '--tags', '--abbrev=0']) : null);
   if (!ref) return [];
+  if (!isCommit(ws.root, ref)) throw new Error(`${ref} is not a commit of the workspace's git`);
   return contracts.flatMap((p) => {
     const old = parsePiece(gitSync(ws.root, ['show', `${ref}:./${p.path}`]) ?? '').piece;
     return old ? [{ source: 'piece' as const, id: p.id, since: ref, to: 'working tree', changes: diff(pieceApi(old.fields), pieceApi(p.fields), true) }] : [];
@@ -197,6 +201,7 @@ export function openApiChanges(ws: Workspace, repo: string, since?: string): Con
   try { at = gitOf(ws, repo); } catch { return null; /* not on this machine */ }
   const ref = to ? since ?? gitSync(at.cwd, ['describe', '--tags', '--abbrev=0', to], at.env) : null;
   if (!to || !ref) return null;
+  if (!isCommit(at.cwd, ref, at.env)) throw new Error(`${ref} is not a commit of ${repo}`);
   const apiAt = (commit: string) => (gitSync(at.cwd, ['ls-tree', '-r', '--name-only', commit], at.env) ?? '').split('\n')
     .filter((f) => OPENAPI.test(f) && !/(^|\/)(node_modules|vendor|dist|build|target)\//.test(f))
     .reduce<Api>((api, f) => {
@@ -207,9 +212,9 @@ export function openApiChanges(ws: Workspace, repo: string, since?: string): Con
   return { source: 'openapi', id: `repo:${repo}`, since: ref, to, changes: diff(apiAt(ref), apiAt(to), false) };
 }
 
-/** Every change of every contract since its last version: the contract pieces, then each project's OpenAPI files. */
+/** Every change of every contract since its last version: the contract pieces (since a ref of the workspace's git), then each project's OpenAPI files since its own last tag. */
 export function contractChanges(ws: Workspace, k: Pick<Knowledge, 'pieces'>, since?: string): ContractDiff[] {
-  return [...pieceChanges(ws, k, since), ...ws.repos.map((r) => openApiChanges(ws, r.name, since))].filter((d): d is ContractDiff => !!d?.changes.length);
+  return [...pieceChanges(ws, k, since), ...ws.repos.map((r) => openApiChanges(ws, r.name))].filter((d): d is ContractDiff => !!d?.changes.length);
 }
 
 /** A change in words, in the documentation's language. */

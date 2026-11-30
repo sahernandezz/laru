@@ -77,11 +77,11 @@ export async function releaseNotes(ws: Workspace, k: Knowledge, repo: string, si
     if (p.type === 'specification' && ofRepo(p) && specProgress(ws, k, p).state === 'done' && (await changedAt(ws, p)) >= from) specs.push({ id: p.id, title: p.title, summary: p.summary });
     if (p.type === 'decision' && p.status === 'accepted' && ofRepo(p) && (await changedAt(ws, p)) >= from) adrs.push({ id: p.id, ...(p.meta?.number ? { number: String(p.meta.number) } : {}), title: p.title });
   }
-  // its OpenAPI files since the tag, and the contract pieces (since the workspace's last tag) of its services, or of no service the map knows
+  // its OpenAPI files since the tag, and the contract pieces (since the workspace's last tag: the tag is the project's git) of its services, or of no service the map knows
   let g: ReturnType<typeof loadGraph> | null = null;
   try { g = loadGraph(ws); } catch { /* no map: every contract is the project's */ }
   const ours = (svc?: string) => !svc || !g?.nodes.get(svc)?.repo || g.nodes.get(svc)?.repo === repo;
-  const contracts = [...(tag ? openApiChanges(ws, repo, tag)?.changes ?? [] : []), ...pieceChanges(ws, k, since).flatMap((d) => d.changes.filter((c) => ours(c.service)))];
+  const contracts = [...(tag ? openApiChanges(ws, repo, tag)?.changes ?? [] : []), ...pieceChanges(ws, k).flatMap((d) => d.changes.filter((c) => ours(c.service)))];
   const next = tag ? nextVersion(tag, [...commits.map((c) => c.kind), ...(contracts.some((c) => c.breaking) ? ['breaking' as const] : [])]) : undefined;
   return { repo, ...(tag && date ? { since: { tag, date } } : {}), to, ...(next ? { next } : {}), specs, adrs, commits, contracts };
 }

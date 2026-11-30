@@ -32,7 +32,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs tree [--budget 2000]       containers with their coverage by stage
   laru docs todo                       what documenting the application still owes, by section
   laru docs release-notes [repo] [--since <tag>]   what each project's next version brings since its last tag: Specs done, ADRs accepted, commits by kind, the next semver
-  laru docs contract-changes [--since <ref>]   what changed in the contracts since their last tag (contract pieces, OpenAPI files), breaking or not; exits 1 on a breaking one
+  laru docs contract-changes [--since <ref>]   what changed in the contracts since their last tag (contract pieces since the workspace's, or <ref> of its git; OpenAPI files since their project's), breaking or not; exits 1 on a breaking one
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
   laru docs verify <id>                the anchored code was reviewed: record it as current

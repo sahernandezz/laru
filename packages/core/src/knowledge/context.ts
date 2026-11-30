@@ -65,7 +65,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   // a contract against its last version: its own file at the workspace's last tag, and the OpenAPI files of its services' projects (its operations only)
   const changed = p.type === 'contract' ? (() => {
     const rows = (p.fields.operations ?? []) as Row[], ops = new Set(rows.map((r) => `${r.method?.toUpperCase()} ${normalizePath(r.path ?? '')}`));
-    const mine = (c: ContractChange) => [c.op, c.from].some((x) => x && ops.has(x.replace(/ (\S+)$/, (_, path: string) => ` ${normalizePath(path)}`)));
+    const mine = (c: ContractChange) => [c.op, c.to].some((x) => x && ops.has(x.replace(/ (\S+)$/, (_, path: string) => ` ${normalizePath(path)}`)));
     const repos = [...new Set(rows.map((r) => g?.nodes.get(r.service ?? '')?.repo).filter((x): x is string => !!x))];
     const said = [...pieceChanges(ws, { pieces: [p] }).map((d) => ({ from: `this piece since ${d.since}`, changes: d.changes })), ...repos.flatMap((r) => { const d = openApiChanges(ws, r); return d ? [{ from: `${r}'s OpenAPI since ${d.since}`, changes: d.changes.filter(mine) }] : []; })];
     return said.flatMap((d) => d.changes.map((c) => ({ c, from: d.from }))).sort((a, b) => Number(b.c.breaking) - Number(a.c.breaking)).map(({ c, from }) => `- ${c.breaking ? 'BREAKING' : 'compatible'} (${from}): ${changeText(c)}`);

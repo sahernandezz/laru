@@ -102,6 +102,8 @@ export const SERVICE_ES: Record<string, string> = {
   'no such project': 'no hay ningún proyecto así',
   'no such test plan': 'no hay ningún plan de pruebas así',
   'the map has not read {0} yet: laru map': 'el mapa todavía no ha leído {0}: laru map',
+  '{0} is not a commit of the workspace\'s git': '{0} no es un commit del git del workspace',
+  '{0} is not a commit of {1}': '{0} no es un commit de {1}',
   '{0} is in no {1} project': '{0} no está en ningún proyecto de {1}',
   'no build of {0} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)': 'ningún build de {0} tiene pruebas que Laru pueda correr con cobertura (Maven, Gradle, Vitest o Jest)',
   'there is no map yet: read the code first': 'todavía no hay mapa: lee primero el código',

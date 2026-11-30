@@ -260,7 +260,8 @@ test('`laru docs contract-changes` lists what changed in the contracts since the
   const said = capture();
   assert.equal(await run(['docs', 'contract-changes'], said.io, root), 1);
   assert.deepEqual(said.out, ['repo:billing (since v1.0.0)\n  BREAKING: DELETE /refunds was removed']);
-  const none = capture();
-  assert.equal(await run(['docs', 'contract-changes', '--since', 'HEAD'], none.io, root), 0);
-  assert.deepEqual(none.out, ['No contract changed since its last version.']);
+  // --since is a ref of the workspace's git, for its contract pieces: each project still counts from its own last tag
+  const typo = capture();
+  assert.equal(await run(['docs', 'contract-changes', '--since', 'v1.0.0'], typo.io, root), 1);
+  assert.deepEqual(typo.err, ['v1.0.0 is not a commit of the workspace\'s git']);
 });
