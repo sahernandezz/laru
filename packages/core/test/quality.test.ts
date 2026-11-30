@@ -135,6 +135,12 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
     libs: { 'src/utils/__init__.py': '', 'src/utils/money.py': '', 'src/jobs/__init__.py': '', 'src/jobs/queue.py': '' },
   }), ['django:shop/views.py:1 → libs:src/utils/money.py', 'mono:services/orders/src/orders/api.py:1 → libs:src/utils/money.py', 'mono:services/orders/src/orders/api.py:2 → libs:src/jobs/queue.py', 'web:app/routers/billing.py:1 → billing:src/billing/client.py'],
   'a module inside a package, a folder of another build of its project (also a package with its own), of a package.json\'s folder, of a .proto: none is a name it imports from a root');
+  assert.deepEqual(edgesIn({
+    mono: { 'services/__init__.py': '', 'services/common/__init__.py': '', 'services/orders/pyproject.toml': '', 'services/orders/src/orders/__init__.py': '', 'services/orders/src/orders/api.py': 'from common.money import Money\n',
+      'services/shipping/requirements.txt': '', 'services/shipping/main.py': 'from common.money import Money\n' },
+    libs: { 'src/common/__init__.py': '', 'src/common/money.py': '' },
+  }), ['mono:services/orders/src/orders/api.py:1 → libs:src/common/money.py', 'mono:services/shipping/main.py:1 → libs:src/common/money.py'],
+  'a package above a service\'s build (services/__init__.py) is not where the service runs from: its children are no names of the service');
   // Ruby: a file of the lib/ of another project's gem, its load path; a project with no .gemspec is no gem
   assert.deepEqual(edgesIn({
     shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\nrequire 'redis'\nrequire 'money/core'\n" },

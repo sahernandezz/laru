@@ -147,7 +147,7 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
   // imported through its package.
   const pyHome = (repo: string, path: string) => nearest(buildDirs, repo, path) ?? '';
   const pkg = (repo: string, d: string) => !!d && has.has(`${repo}:${d}/__init__.py`);
-  const pyTop = (repo: string, path: string) => { let top = ''; for (let d = dir(path); d; d = dir(d)) if (pkg(repo, d)) top = d; return base(dir(top)) === 'src' ? '' : top; };
+  const pyTop = (repo: string, path: string) => { const home = pyHome(repo, path); let top = ''; for (let d = dir(path); d && (!home || d === home || d.startsWith(`${home}/`)); d = dir(d)) if (pkg(repo, d)) top = d; return base(dir(top)) === 'src' ? '' : top; };
   const pyKids = new Set<string>(), pyRun = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) if (p.endsWith('.py') && !TEST_CODE.test(p)) {
     const home = pyHome(r, p), segs = p.slice(0, -3).split('/');
