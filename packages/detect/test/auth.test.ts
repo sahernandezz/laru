@@ -545,7 +545,7 @@ test('Go: a `.Use` inside a Chi closure rules only the routes inside it; a contr
       'GET /admin admin: required jwtauth.Authenticator',
       'GET / home: -',
       'POST /login login: -',
-      'GET /daily daily: required RequireAuth',
+      'GET /reports/daily daily: required RequireAuth',
       'GET /public public: -',
       'POST /auth/login: -',
     ],
@@ -623,7 +623,7 @@ test('Rust: a body named after auth is not who calls; a layer or a wrap rules on
       'POST /authorize authorize: -',
       'POST /authors author: -',
       'GET /protected protected: required Claims',
-      'GET /me me: required require_auth',
+      'GET /api/me me: required require_auth',
     ],
   );
   assert.deepEqual(
