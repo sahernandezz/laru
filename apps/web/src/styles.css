@@ -2185,9 +2185,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; } /
 .tring { display: block; flex: none; }
 .tring circle { fill: none; }
 .tr-track { stroke: var(--fill-2); }
-.tr-passed { stroke: var(--ok); }
-.tr-failed { stroke: var(--err); }
-.tr-skipped { stroke: var(--idle); }
 .tr-run { stroke: var(--run); stroke-linecap: round; transform-box: view-box; transform-origin: center; animation: spin 1.1s linear infinite; }
 .tsum { display: flex; align-items: center; gap: 12px; padding: 10px 16px 12px; min-width: 0; }
 .tsum-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -3142,3 +3139,73 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .scn-step { min-width: 0; overflow-wrap: anywhere; color: var(--ink-1); }
 .scn .scn-foot { padding: 12px 16px 14px; margin-top: 4px; display: flex; justify-content: flex-end; }
 .scn-t .status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-13); color: var(--ink-2); }
+
+/* ==================================================================== live
+   The live kit (components/Live.tsx): how a panel says what it holds and what its actions are doing, in the language of
+   the tests' summary above (.tring, .tr-run, .tsum, .tbar, .tout, .trun-tail). A donut of tone parts; an action as it
+   goes, then its result or why it failed; a panel's head; a bar of severities; a meter against a target; what Laru could
+   not measure. Motion says only «working» (the turning arc, the bar) or «just changed» (an arc that moves, a line that
+   lights up once); the reduced-motion rule above stills it. */
+.donut { position: relative; display: inline-grid; place-items: center; flex: none; }
+.donut > .tring, .donut-fig { grid-area: 1 / 1; }
+.donut-fig { font-size: var(--t-13); font-weight: 600; line-height: 1; color: var(--ink-1); }
+/* tones: ok green, warn amber, err red, run blue (still going or queued), idle grey */
+.dn-ok { stroke: var(--ok); }
+.dn-warn { stroke: var(--run); }
+.dn-err { stroke: var(--err); }
+.dn-run { stroke: var(--queue); }
+.dn-idle { stroke: var(--idle); }
+.tring .dn-ok, .tring .dn-warn, .tring .dn-err, .tring .dn-run, .tring .dn-idle { transition: stroke-dasharray .5s ease, stroke-dashoffset .5s ease; }
+.chip.queue { color: var(--queue); border-color: transparent; background: var(--sky-soft); }
+/* an action as it goes: a turning ring, its phase, how far and how long, its output folded; then its result, or why it failed */
+.lv { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.lv-run { flex-wrap: nowrap; align-items: flex-start; }
+.lv-run > .tring { margin-top: 1px; }
+.lv-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.lv-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: var(--t-13); color: var(--ink-1); overflow-wrap: anywhere; }
+.lv-count, .lv-time { font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; }
+.lv-body .tbar { margin-top: 3px; }
+.lv-result { margin: 0 0 0 -6px; padding: 2px 6px; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; border-radius: var(--r-sm); font-size: var(--t-13); color: var(--ink-1); }
+.lv-new { animation: lv-flash 1.8s ease-out; }
+@keyframes lv-flash { from { background: var(--accent-soft); } to { background: transparent; } }
+.lv-fail { flex: 1 1 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--err); border-radius: var(--r-md); }
+.lv-fail p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--t-13); color: var(--ink-1); overflow-wrap: anywhere; }
+.lv-fail .tc-i { color: var(--err); }
+/* a panel's head: the tests' summary row, its counts as chips of their tone */
+.lv-chips { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.lv-chips .tsum-sub { display: inline-flex; }
+/* severities, the gravest first, as one stacked bar and its counts */
+.lv-sev { display: inline-grid; gap: 4px; min-width: 120px; max-width: 100%; }
+.lv-sev-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--fill-2); }
+.lv-sev-bar > i { display: block; min-width: 3px; transition: flex-grow .5s ease; }
+.lv-sev-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--t-12); color: var(--ink-2); }
+.lv-sev-legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.lv-sev-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+.sev-malicious { background: var(--violet); }
+.sev-critical { background: var(--err); }
+.sev-high { background: var(--lilac); }
+.sev-medium { background: var(--run); }
+.sev-low { background: var(--sky); }
+.sev-unknown { background: var(--idle); }
+/* a value against its target or budget: the mark is the target, green while it meets it */
+.lv-meter { display: inline-grid; grid-template-columns: auto minmax(60px, 1fr) auto; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-12); }
+.lv-meter-k { color: var(--ink-2); }
+.lv-meter-track { position: relative; height: 6px; border-radius: 3px; background: var(--fill-2); }
+.lv-meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ok); transition: width .5s ease; }
+.lv-meter.err .lv-meter-fill { background: var(--err); }
+.lv-meter-target { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-2); }
+.lv-meter-v { white-space: nowrap; color: var(--ink-1); }
+/* what Laru could not measure: what and why, its command, and the button that measures it here */
+.lv-gaps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.panel > .lv-gaps { margin: 12px 16px; }
+.lv-gap { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 8px 12px; border: 1px dashed var(--line-3); border-radius: var(--r-md); font-size: var(--t-13); }
+.lv-gap-i { margin-top: 2px; color: var(--run); }
+.lv-gap-t p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.lv-gap-t p.lv-gap-cmd { margin-top: 4px; display: flex; align-items: center; gap: 4px; }
+.lv-gap > .lv { justify-content: flex-end; }
+.lv-gap > .lv-run, .lv-gap > .lv:has(.lv-fail) { grid-column: 2 / -1; justify-content: flex-start; }
+@media (max-width: 760px) {
+  .lv-gap { grid-template-columns: 16px minmax(0, 1fr); }
+  .lv-gap > .lv { grid-column: 2; justify-content: flex-start; }
+}
+/* ================================================================ /live */

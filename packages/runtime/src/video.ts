@@ -11,7 +11,7 @@ import { basename, join, sep } from 'node:path';
 import type { Trace } from '@laru/trace';
 import { plainPath, type Workspace } from '@laru/core';
 import { readConfig } from './config.ts';
-import { dropPart, encodeSlot, optimizeFlow, partOf, runFfmpeg, sweepParts, x264, type KeptVideo } from './encode.ts';
+import { dropPart, encodeSlot, optimizeFlow, partOf, runFfmpeg, sweepParts, videosIn, x264, type KeptVideo } from './encode.ts';
 import { FFMPEG, flowDir, readRun, runDir, runsDir } from './runs.ts';
 
 /** The exported video is at most this wide and this tall: side by side, the screens share one height. */
@@ -123,8 +123,9 @@ function videoFolders(ws: Workspace): string[] {
  * Every video the workspace already keeps (its finished runs' and its shared evidence's) as Laru keeps them now
  * (encode.ts), one at a time, each to `each` once done; a name that changes is rewritten where it is written.
  */
-export async function optimizeVideos(ws: Workspace, o: { dryRun?: boolean; each?: (v: KeptVideo) => void } = {}): Promise<KeptVideo[]> {
-  const all: KeptVideo[] = [];
-  for (const dir of videoFolders(ws)) all.push(...(await optimizeFlow(FFMPEG, dir, o)));
+export async function optimizeVideos(ws: Workspace, o: { dryRun?: boolean; each?: (v: KeptVideo) => void; total?: (n: number) => void } = {}): Promise<KeptVideo[]> {
+  const all: KeptVideo[] = [], dirs = videoFolders(ws);
+  o.total?.(dirs.reduce((n, d) => n + videosIn(d).length, 0));
+  for (const dir of dirs) all.push(...(await optimizeFlow(FFMPEG, dir, o)));
   return all;
 }

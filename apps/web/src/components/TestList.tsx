@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, useApi, type MapNode } from '../api.ts';
 import { ago, plural, secs } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
+import { Donut } from './Live.tsx';
 import { ActionButton } from './ui.tsx';
 
 export type CaseState = { status: 'passed' | 'failed' | 'skipped'; ms?: number; message?: string };
@@ -74,24 +75,9 @@ export function useTestRuns(files: string[], refresh: () => void) {
 export type TestRuns = ReturnType<typeof useTestRuns>;
 
 /** How some cases did as a ring: what passes, fails and was skipped out of all, and a turning arc while they run. */
-export function Ring({ t, size, running }: { t: Tally; size: number; running?: boolean }) {
-  const stroke = size >= 32 ? 4 : 2.5, r = (size - stroke) / 2, c = 2 * Math.PI * r, all = t.passed + t.failed + t.skipped + t.none, mid = size / 2;
-  const gap = size >= 32 && [t.passed, t.failed, t.skipped].filter(Boolean).length > 1 ? 2 : 0;
-  let at = 0;
-  const arcs = (['passed', 'failed', 'skipped'] as const).map((k) => {
-    if (!t[k] || !all) return null;
-    const len = (t[k] / all) * c, el = <circle key={k} className={`tr-${k}`} cx={mid} cy={mid} r={r} strokeWidth={stroke} strokeDasharray={`${Math.max(len - gap, 0.5)} ${c}`} strokeDashoffset={-at} />;
-    at += len;
-    return el;
-  });
-  return (
-    <svg className="tring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-      <circle className="tr-track" cx={mid} cy={mid} r={r} strokeWidth={stroke} />
-      <g transform={`rotate(-90 ${mid} ${mid})`}>{arcs}</g>
-      {running && <circle className="tr-run" cx={mid} cy={mid} r={r} strokeWidth={stroke} strokeDasharray={`${c * 0.22} ${c}`} />}
-    </svg>
-  );
-}
+export const Ring = ({ t, size, running }: { t: Tally; size: number; running?: boolean }) => (
+  <Donut parts={[{ tone: 'ok', n: t.passed }, { tone: 'err', n: t.failed }, { tone: 'idle', n: t.skipped }]} total={t.passed + t.failed + t.skipped + t.none} size={size} running={running} />
+);
 
 /** The cases' state in a few words, as the headline says it. */
 function headline(t: Tally, cases: number): string {

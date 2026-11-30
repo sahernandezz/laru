@@ -57,7 +57,8 @@ export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource 
 export { CLOUD_SDK, cloudNeeds, managedStores, standsFor, withManagedStores, withTerraform, type Cloud } from './terraform.ts';
 export { infraCost, lastCost, parseInfracost, type CostResource, type InfraCost } from './infracost.ts';
 export { k8sCompose, k8sIn, k8sOf, parseK8s, renderHelm, serviceOf, WORKLOADS, type K8sContainer, type K8sKind, type K8sObject } from './k8s.ts';
-export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
+export { affects, auditLines, auditStale, auditWorkspace, bootVersion, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type AuditProgress, type PackageVulns, type ServiceAudit, type VersionFrom, type Vuln } from './vulns.ts';
+export { gapLines, gaps, type Gap, type GapKey, type Job, type JobName, type JobPhase } from './gaps.ts';
 export { imageAuditFile, imageAuditLines, lastImageAudit, type ImageAudit, type ImageScan, type ImageVuln } from './vulns.ts';
 export { imagePurl, purl, sbom, type Sbom, type SbomComponent } from './sbom.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
@@ -65,7 +66,7 @@ export { appDebt, architectureOf, debtOf, importEdges, type AppDebt, type Archit
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { changeText, contractChanges, openApiChanges, pieceChanges, type ChangeKind, type ContractChange, type ContractDiff } from './breaking.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
-export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
+export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractProgress, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
 export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus, type TraceTest } from './knowledge/traceability.ts';
 export { authCell, authMismatches, authText, threatsToConsider, type AuthMismatch, type Stride, type ThreatHint } from './knowledge/security.ts';
@@ -83,7 +84,7 @@ export { branchSpec, cli, closeIssue, githubOf, issueState, linkOnly, openPr, pr
 export { dora, doraLines, incidentOf, type DeploySource, type Dora, type DoraRepo } from './dora.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
 export { mutationLines, mutationScore, parseCargoMutants, parseGoMutesting, parseGremlinsJson, parseInfectionJson, parseMutantOutput, parseMutmutMeta, parsePitXml, parseStrykerJson, planMutation, recordMutation, repoMutation, type Mutant, type MutantStatus, type MutationCounts, type MutationReport, type RepoMutation, type Survivor } from './mutation.ts';
-export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationPlan, mutationDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';
+export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationLacks, mutationPlan, mutationDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';
 export { sheetNote, acceptKey, owedLine, type SheetNote, type OwedItem } from './knowledge/sheet.ts';
 export { migrateWorkspace, type MigrationReport } from './knowledge/migrate.ts';
 export { documentNote, endpointIn, type DocNote, type NoteItem } from './knowledge/lint.ts';

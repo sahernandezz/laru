@@ -64,11 +64,13 @@ const unknownFlow = /could not find any workflows/i;
 /**
  * The last run of each pipeline of every repo on GitHub or GitLab, read with the person's own CLI in its checkout (its
  * remote and its login say where). Only on an explicit action: it asks their forge with their credentials. A repo whose
- * CLI is missing or not logged in says how to set it up.
+ * CLI is missing or not logged in says how to set it up. `said` hears each command as it is asked, and what one that failed said.
  */
-export async function ciStatus(ws: Pick<Workspace, 'repos' | 'checkouts'>, run: CiExec = exec): Promise<RepoCi[]> {
+export async function ciStatus(ws: Pick<Workspace, 'repos' | 'checkouts'>, execute: CiExec = exec, said?: (repo: string, line: string) => void): Promise<RepoCi[]> {
   const all = pipelinesOf(ws);
   return Promise.all(ws.repos.filter((r) => all.some((p) => p.repo === r.name)).map(async (r): Promise<RepoCi> => {
+    // each command as it is asked, and what it said when it failed
+    const run: CiExec = async (cmd, args, cwd) => { said?.(r.name, `$ ${cmd} ${args.join(' ')}`); const x = await execute(cmd, args, cwd); if (x.code) said?.(r.name, x.err.trim().split('\n')[0] || `exit ${x.code}`); return x; };
     const own = all.filter((p) => p.repo === r.name), forge = forgeOf(r.url, own.map((p) => p.file));
     const mine = own.filter((p) => p.tool === forge), none = mine.map((p) => ({ file: p.file, name: p.name }));
     if (!forge || !mine.length) return { repo: r.name, ...(forge ? { forge } : {}), pipelines: [], skipped: { key: 'unsupported', why: `Laru reads the CI status of GitHub Actions on GitHub and of GitLab CI on GitLab; ${r.name} has ${own.map((p) => p.file).join(', ')}` } };

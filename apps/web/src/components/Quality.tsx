@@ -6,7 +6,7 @@
  */
 import { Fragment } from 'react';
 import { useApi, type AppDebt, type ArchitectureCheck, type Debt, type DebtFunction, type GatesData, type KnowledgeData } from '../api.ts';
-import { dec, gateFailureText, plural } from '../lib/es.ts';
+import { dec, gateFailureText, plural, unmeasuredText } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { pathBase } from '../lib/titles.ts';
 import { LOCALE, tr } from '../lib/i18n.ts';
@@ -227,28 +227,6 @@ function gateLabel(name: string, p: GatesData['policies']): string {
   }
 }
 
-/** Why a gate was not measured here, by the reason laru gate gives it. */
-function unmeasuredText(key = ''): string {
-  switch (key) {
-    case 'no-report': return tr('No hay informe de cobertura: las pruebas de los proyectos no han corrido aquí (laru tests coverage <repo>).');
-    case 'no-changed-lines': return tr('Ninguna línea cambiada está en un informe de cobertura.');
-    case 'no-mutation': return tr('Las pruebas de mutación no han corrido aquí (laru tests mutation <repo>).');
-    case 'no-image': return tr('Ninguna imagen de un entorno revisada aquí (laru images audit <entorno>, con el entorno levantado).');
-    case 'no-history': return tr('Ningún flujo ni prueba ha corrido aquí las 3 veces que dicen si cambia de resultado.');
-    case 'no-visual': return tr('Ningún flujo con capturas aprobadas ha corrido aquí desde que se aprobaron.');
-    case 'no-axe': return tr('Ninguna página de un flujo pasó por axe-core aquí.');
-    case 'no-vital': return tr('Ninguna página de un flujo midió aquí esta métrica.');
-    case 'no-tag': return tr('Ningún contrato tiene una versión anterior con la que compararlo: no hay ninguna etiqueta.');
-    case 'no-contract': return tr('No hay contratos que comparar: ninguna pieza de contrato ni ningún fichero OpenAPI de un proyecto en su última etiqueta.');
-    case 'no-load-rows': return tr('Ningún plan de pruebas tiene filas de «Carga».');
-    case 'no-load-run': return tr('Ninguna fila de «Carga» ha corrido aquí (laru test load <entorno>).');
-    case 'no-slo-rows': return tr('Ninguna pieza de infraestructura tiene filas de «SLO».');
-    case 'no-slo-requests': return tr('Ninguna petición de los últimos runs llegó a lo que miden los SLO.');
-    case 'no-contract-run': return tr('Ningún contrato se ha probado aquí contra un entorno (laru test contracts <entorno>).');
-    case 'no-flow-run': return tr('Ningún flujo ha corrido aquí: el DAST pasivo lee lo que recibió el navegador.');
-    default: return tr('Nada que medir aquí todavía.');
-  }
-}
 
 /** What fails a gate, by its own noun: «2 librerías lo incumplen», «5 hallazgos lo incumplen». */
 const FAILS: Record<string, [string, string]> = {

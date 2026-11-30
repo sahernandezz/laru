@@ -29,7 +29,7 @@ import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages } from '@laru/runtime';
-import { CI_TOOLS, ciPipelineFile, gates } from '@laru/core';
+import { CI_TOOLS, ciPipelineFile, gates, gaps, SEVERITIES, type Audit, type ImageAudit, type Job, type JobName, type JobPhase } from '@laru/core';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 /**
@@ -60,6 +60,19 @@ export { VERSION };
 
 
 export interface Daemon { url: string; port: number; token: string | null; close: () => Promise<void> }
+
+/** The worst severity of each vulnerable library or image's vulnerability, counted: what a page says when a job ends. */
+const bySeverity = (worst: string[]) => Object.fromEntries(SEVERITIES.map((v) => [v, worst.filter((x) => x === v).length]).filter(([, n]) => n));
+/** An audit as its job ends: libraries checked and vulnerable (each by its worst severity), and those whose version is still unknown. */
+const auditSummary = (a: Audit) => {
+  const s = Object.values(a.services), worst = s.flatMap((x) => x.packages.map((p) => SEVERITIES.find((v) => p.vulns.some((y) => y.severity === v)) ?? 'UNKNOWN'));
+  return { services: s.length, checked: s.reduce((n, x) => n + x.checked, 0), vulnerable: worst.length, severities: bySeverity(worst), unresolved: s.reduce((n, x) => n + x.unresolved.length, 0) };
+};
+/** An image scan as its job ends: the images scanned, those that could not be, and their vulnerabilities by severity. */
+const imageSummary = (a: ImageAudit) => {
+  const scans = [...new Map(Object.values(a.envs).flatMap((e) => Object.values(e)).map((x) => [`${x.image} ${x.digest ?? ''}`, x])).values()];
+  return { images: scans.length, failed: scans.filter((x) => x.error).length, severities: bySeverity(scans.flatMap((x) => x.vulns.map((v) => v.severity))) };
+};
 
 /**
  * What the interface may run and load: its own scripts, and of inline ones only those of its index.html (the theme
@@ -254,11 +267,12 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     fn().then(() => { op.done = true; }, (e: Error & { admission?: unknown }) => { op.done = true; op.error = e.message; if (e.admission) op.admission = e.admission; });
     return op;
   };
-  // The project test runs this service started, newest last: what each runs, how it ended, its output's last lines and its first errors.
-  type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; coverage?: string; mutation?: string; ci?: string; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
+  // The project test runs this service started, newest last: what each runs, how it ended, its output's last lines and its first errors;
+  // `job` and `batch`: the job of a page they are a step of (a project's coverage, its mutation, a pipeline) and which ask of it.
+  type TestRun = { id: number; root: string; project: string; name: string; tool: string; files: string[]; coverage?: string; mutation?: string; ci?: string; job?: string; batch?: number; startedAt: string; endedAt?: string; code?: number; tail: string[]; errors: string[] };
   /** A plan run detached, kept with its last lines and its first errors for the page that asks how it goes. */
-  const startTestRun = (w: Workspace, p: TestPlan, coverage?: string, ci?: string) => {
-    const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, ...(coverage ? { coverage } : {}), ...(p.mutation ? { mutation: p.mutation.repo } : {}), ...(ci ? { ci } : {}), startedAt: new Date().toISOString(), tail: [], errors: [] };
+  const startTestRun = (w: Workspace, p: TestPlan, o: { coverage?: string; ci?: string; job?: string; batch?: number } = {}) => {
+    const r: TestRun = { id: ++testRunIds, root: w.root, project: p.project, name: p.name, tool: p.tool, files: p.files, ...(o.coverage ? { coverage: o.coverage } : {}), ...(p.mutation ? { mutation: p.mutation.repo } : {}), ...(o.ci ? { ci: o.ci } : {}), ...(o.job ? { job: o.job, batch: o.batch } : {}), startedAt: new Date().toISOString(), tail: [], errors: [] };
     testRuns.push(r);
     const old = testRuns.length > 50 ? testRuns.findIndex((x) => x.code !== undefined) : -1;
     if (old >= 0) testRuns.splice(old, 1);
@@ -276,16 +290,53 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     return shownRun(r);
   };
   const testRuns: TestRun[] = [];
-  /** The vulnerability audit going on in each workspace, and how the last one ended. */
-const audits = new Map<string, { running: boolean; error?: string }>();
-/** The infracost run going on in each workspace, and how the last one ended. */
-const costs = new Map<string, { running: boolean; error?: string }>();
-  /** The image scan going on in each workspace (Trivy, in its own container), and how the last one ended. */
-  const imageScans = new Map<string, { running: boolean; error?: string }>();
-/** «Reducir los vídeos» in each workspace: how many it encoded so far, their bytes before and after, and how it ended. */
-type Shrink = { running: boolean; videos: number; before: number; after: number; error?: string };
-const shrinking = new Map<string, Shrink>();
-let testRunIds = 0;
+  /** The infracost run going on in each workspace, and how the last one ended. */
+  const costs = new Map<string, { running: boolean; error?: string }>();
+  let testRunIds = 0, batches = 0;
+  /**
+   * The background jobs of each workspace by kind (`audit`, `images`, `videos`, `contracts`, `ci`, `map`): what each does
+   * now and how far, its newest lines, and how the last one ended, for a page that follows it, or opens while it works.
+   */
+  const jobs = new Map<string, Job>(), working = new Map<string, Promise<unknown>>();
+  const jobOf = (w: Workspace, kind: JobName): Job => jobs.get(`${w.root}\n${kind}`) ?? { running: false, tail: [] };
+  const sayLine = (j: Job, line: string) => { j.tail.push(line.slice(0, 400)); if (j.tail.length > 80) j.tail.shift(); };
+  const stepOf = (j: Job) => (phase: JobPhase, done?: number, total?: number) => { j.phase = phase; j.done = done; j.total = total; };
+  /**
+   * `work` as the workspace's job of that kind, which it tells how it goes; while one works, asking again answers that one.
+   * Its result is `summary` of what it gave; awaited, it is what it gave.
+   */
+  const startJob = <T>(w: Workspace, kind: JobName, work: (j: Job) => Promise<T>, summary: (r: T, j: Job) => unknown = (r) => r): Promise<T> => {
+    const key = `${w.root}\n${kind}`, was = working.get(key);
+    if (was) return was as Promise<T>;
+    const j: Job = { running: true, startedAt: new Date().toISOString(), tail: [] };
+    jobs.set(key, j);
+    const p = work(j).then((r) => { j.result = summary(r, j); return r; }, (e: Error) => { j.error = e.message; throw e; })
+      .finally(() => { j.running = false; j.endedAt = new Date().toISOString(); delete j.phase; working.delete(key); });
+    working.set(key, p);
+    p.catch(() => undefined); // its error is the job's: the page reads it there
+    return p;
+  };
+  /** Started, or awaited when the ask does not say `detach`: a page follows a detached one by its status route. */
+  const detachable = <T>(b: unknown, job: () => Promise<T>, w: Workspace, kind: JobName): Promise<T> | Job => {
+    if ((b as { detach?: unknown } | undefined)?.detach !== true) return job();
+    void job().catch(() => undefined);
+    return jobOf(w, kind);
+  };
+  /**
+   * The newest ask of a job made of test runs (a project's coverage or mutation, a pipeline) as one job: each run a build,
+   * the first going the phase, its lines the tail; failed when one ended badly, with its first errors.
+   */
+  const runsJob = (w: Workspace, job: string): Job => {
+    const mine = testRuns.filter((r) => r.root === w.root && r.job === job), batch = Math.max(0, ...mine.map((r) => r.batch ?? 0)), now = mine.filter((r) => r.batch === batch);
+    if (!now.length) return { running: false, tail: [] };
+    const on = now.find((r) => r.code === undefined), bad = now.filter((r) => r.code !== undefined && r.code !== 0), ended = now.filter((r) => r.code !== undefined);
+    return {
+      running: Boolean(on), ...(on ? { phase: { key: 'build', name: on.name, tool: on.tool } } : {}), done: ended.length, total: now.length, startedAt: now[0].startedAt,
+      ...(on ? {} : { endedAt: ended.map((r) => r.endedAt!).sort().at(-1) }), tail: (on ?? now.at(-1)!).tail.slice(-40),
+      result: { runs: now.map((r) => ({ id: r.id, name: r.name, tool: r.tool, ...(r.code !== undefined ? { code: r.code } : {}) })) },
+      ...(on || !bad.length ? {} : { error: bad.map((r) => `${r.name}: ${(r.errors.length ? r.errors : r.tail.slice(-3)).join('\n')}`).join('\n') }),
+    };
+  };
   const shownRun = ({ root: _root, project: _project, ...r }: TestRun) => r;
   /** The newest `max` bytes of an env's interceptor journal as whole lines (none when it has none), and whether it holds more. */
   const journalTail = (w: Workspace, env: string, max: number): { lines?: string[]; partial: boolean } => {
@@ -557,14 +608,13 @@ let testRunIds = 0;
     'GET /api/disk': async () => diskReport(ws()),
     'GET /api/disk/docker': async () => dockerSizes(ws().app),
     // every video the workspace keeps, encoded again as new ones are (H.264, a fifth of the bytes), in the background: the page asks how it goes
-    'GET /api/videos/optimize': async () => shrinking.get(ws().root) ?? { running: false, videos: 0, before: 0, after: 0 },
+    // as it goes: `done` of `total` videos, and how many it encoded (`videos`) with their bytes before and after so far
+    'GET /api/videos/optimize': async () => { const j = jobOf(ws(), 'videos'); return { videos: 0, before: 0, after: 0, ...(j.result as object), ...j }; },
     'POST /api/videos/optimize': async () => {
-      const w = ws(), was = shrinking.get(w.root);
-      if (was?.running) return was;
-      const job: Shrink = { running: true, videos: 0, before: 0, after: 0 };
-      shrinking.set(w.root, job);
-      optimizeVideos(w, { each: (v) => { if (!v.kept) { job.videos++; job.before += v.before; job.after += v.after; } } }).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
-      return job;
+      const w = ws(), shrunk = { videos: 0, before: 0, after: 0 };
+      void startJob(w, 'videos', (j) => { j.phase = { key: 'video' }; j.done = 0; j.result = shrunk; return optimizeVideos(w, { total: (n) => { j.total = n; }, each: (v) => { j.done = (j.done ?? 0) + 1; if (!v.kept) { shrunk.videos++; shrunk.before += v.before; shrunk.after += v.after; } } }); }, () => shrunk).catch(() => undefined);
+      const j = jobOf(w, 'videos');
+      return { ...shrunk, ...(j.result as object), ...j };
     },
     'GET /api/prune/plan': async () => prune(ws(), { dryRun: true }),
     'POST /api/prune': async (_req, _url, b: { dryRun?: boolean; what?: PruneWhat[] }) => prune(ws(), { dryRun: b.dryRun !== false, what: b.what }),
@@ -597,7 +647,14 @@ let testRunIds = 0;
       return { ok: true, name, cloning: true };
     },
     'POST /api/repos/sync': async () => { const w = ws(); const st = await syncRepos(w); writeAgentFiles(w); return st; },
-    'POST /api/map/refresh': async () => { const { stats, ms, map } = await refreshMap(ws()); return { stats, ms, nodes: map.nodes.length, facts: map.facts.length }; },
+    // `detach`: answered at once, followed by GET /api/map/refresh
+    'POST /api/map/refresh': async (_req, _url, b) => {
+      const w = ws(), read = () => startJob(w, 'map', (j) => { j.phase = { key: 'map' }; return refreshMap(w); }, ({ stats, ms, map }) => ({ stats, ms, nodes: map.nodes.length, facts: map.facts.length }));
+      return detachable(b, async () => { await read(); return jobOf(w, 'map').result; }, w, 'map');
+    },
+    'GET /api/map/refresh': async () => jobOf(ws(), 'map'),
+    // what Laru could not work out here, each with the command that gets it and the job the page starts when it can
+    'GET /api/gaps': async () => { const w = ws(), g = graph(w); return gaps(w, g, { gates: await gates(w, g) }); },
     'GET /api/map': async () => { try { return loadGraph(ws()).map; } catch { return null; } },
     'GET /api/knowledge': async () => { const w = ws(); return keep('knowledge', w, async () => {
       const k = loadKnowledge(w), g = graph(w);
@@ -635,8 +692,11 @@ let testRunIds = 0;
       if (!plans.length) throw new WorkspaceError(skipped.length ? skipped.map((s) => `${s.name}: ${s.why}`).join('; ') : `no build of ${repo} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)`, 'repo');
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
       if (going) throw new Error(`the tests of ${going.name} are running already`);
-      return { runs: plans.map((p) => startTestRun(w, p, repo)), skipped };
+      const batch = ++batches;
+      return { runs: plans.map((p) => startTestRun(w, p, { coverage: repo, job: `coverage:${repo}`, batch })), skipped };
     },
+    // how the newest measurement of a project's coverage goes: each build a step
+    'GET /api/coverage/run': async (_req, url) => runsJob(ws(), `coverage:${url.searchParams.get('repo') ?? ''}`),
     // mutation testing of what changed in a project since the reference: each build with its ecosystem's tool (detached, like its coverage)
     'POST /api/mutation/run': async (_req, _url, b: { repo?: unknown }) => {
       const w = ws(), repo = typeof b.repo === 'string' ? b.repo : '';
@@ -645,8 +705,10 @@ let testRunIds = 0;
       if (!plans.length && !skipped.length) throw new WorkspaceError(unplanned.length ? `no build of ${repo} in a language Laru mutates holds what changed: ${unplanned.join(', ')}` : `no code of ${repo} changed since ${base.slice(0, 7)}: nothing to mutate`, 'repo');
       const going = plans.find((p) => testRuns.some((r) => r.project === p.project && r.code === undefined));
       if (going) throw new Error(`the tests of ${going.name} are running already`);
-      return { runs: plans.map((p) => startTestRun(w, p)), skipped, unplanned };
+      const batch = ++batches;
+      return { runs: plans.map((p) => startTestRun(w, p, { job: `mutation:${repo}`, batch })), skipped, unplanned };
     },
+    'GET /api/mutation/run': async (_req, url) => runsJob(ws(), `mutation:${url.searchParams.get('repo') ?? ''}`),
     'GET /api/mutation': async (_req, url) => repoMutation(ws(), url.searchParams.get('repo') ?? ''),
     'GET /api/tests/runs': async () => { const w = ws(); return testRuns.filter((r) => r.root === w.root).map(shownRun); },
     // its code's data classes by name: what its messages and bodies carry, field by field
@@ -660,30 +722,24 @@ let testRunIds = 0;
     },
     // the known vulnerabilities of every service's libraries: the last audit, and a new one (OSV's database, matched here)
     // in the background: the first time it downloads OSV's databases (npm's is a couple of hundred MB); the page asks how it goes
-    'GET /api/vulnerabilities': async () => { const w = ws(); return { last: lastAudit(w), running: audits.get(w.root)?.running ?? false, error: audits.get(w.root)?.error }; },
-    // `resolve`: true, or the services whose Maven or Gradle resolves its whole tree first (their own tool, on this machine)
+    // as it goes: its phase (OSV's databases downloading, a service's tree resolved by its own tool, the libraries matched) and its tools' lines
+    'GET /api/vulnerabilities': async () => { const w = ws(); return { last: lastAudit(w), ...jobOf(w, 'audit') }; },
+    // `resolve`: true, or the services whose Maven or Gradle resolves its whole tree first (their own tool, on this machine);
+    // by default, those that declare a library with no version of its own and have no tree newer than their build
     'POST /api/vulnerabilities': async (_req, _url, b: { resolve?: unknown }) => {
       const w = ws(), g = graph(w);
       if (!g) throw new WorkspaceError('there is no map yet: read the code first', 'map');
-      const resolve = b.resolve === true ? true : Array.isArray(b.resolve) ? b.resolve.filter((x): x is string => typeof x === 'string') : undefined;
-      if (!audits.get(w.root)?.running) {
-        const job: { running: boolean; error?: string } = { running: true };
-        audits.set(w.root, job);
-        auditWorkspace(w, g, resolve ? { resolve } : {}).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
-      }
-      return { running: true };
+      const resolve = b.resolve === true ? true : Array.isArray(b.resolve) ? b.resolve.filter((x): x is string => typeof x === 'string') : 'needed';
+      void startJob(w, 'audit', (j) => auditWorkspace(w, g, { resolve, step: stepOf(j), line: (l) => sayLine(j, l) }), auditSummary).catch(() => undefined);
+      return jobOf(w, 'audit');
     },
     // the known vulnerabilities of the images Laru built for the envs, and a new scan (of one service's, from its page): Trivy
     // in a container of Laru's, in the background, since a first one downloads its database
-    'GET /api/images': async () => { const w = ws(); return { last: lastImageAudit(w), running: imageScans.get(w.root)?.running ?? false, error: imageScans.get(w.root)?.error }; },
+    'GET /api/images': async () => { const w = ws(); return { last: lastImageAudit(w), ...jobOf(w, 'images') }; },
     'POST /api/images': async (_req, _url, body) => {
       const w = ws(), b = (body ?? {}) as { env?: unknown; service?: unknown };
-      if (!imageScans.get(w.root)?.running) {
-        const job: { running: boolean; error?: string } = { running: true };
-        imageScans.set(w.root, job);
-        auditImages(w, { env: typeof b.env === 'string' ? b.env : undefined, service: typeof b.service === 'string' ? b.service : undefined }).then(() => { job.running = false; }, (e: Error) => { job.running = false; job.error = e.message; });
-      }
-      return { running: true };
+      void startJob(w, 'images', (j) => auditImages(w, { env: typeof b.env === 'string' ? b.env : undefined, service: typeof b.service === 'string' ? b.service : undefined, each: (at, done, total) => stepOf(j)({ key: 'scan', ...at }, done, total) }), imageSummary).catch(() => undefined);
+      return jobOf(w, 'images');
     },
     // a service's or a project's SBOM (CycloneDX 1.5), which its page downloads
     'GET /api/sbom': async (_req, url) => { const w = ws(), g = graph(w); if (!g) throw new WorkspaceError('there is no map yet: read the code first', 'map'); return sbom(w, g, url.searchParams.get('id') ?? '', { tool: VERSION }); },
@@ -694,7 +750,14 @@ let testRunIds = 0;
     'GET /api/postmortem': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'postmortem') throw new WorkspaceError('no such postmortem', 'id'); return postmortemActions(w, k, p); },
     'GET /api/testplan': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return testPlanContrast(w, k, graph(w), p); },
     // a contract against an env: each operation sent to its service there; its newest result on any env
-    'POST /api/contract-tests': async (_req, _url, b: { env?: unknown; contract?: unknown }) => { const w = ws(); return testContractsOn(w, pickEnv(w, typeof b.env === 'string' && b.env ? b.env : undefined), { contract: typeof b.contract === 'string' ? b.contract : undefined }); },
+    // one test of contracts at a time in a workspace: asked while one goes, it answers that one; `detach`, at once (GET /api/contract-tests/job follows it)
+    'POST /api/contract-tests': async (_req, _url, b: { env?: unknown; contract?: unknown }) => {
+      const w = ws(), env = pickEnv(w, typeof b.env === 'string' && b.env ? b.env : undefined), contract = typeof b.contract === 'string' ? b.contract : undefined;
+      const mark = { passed: '✓', failed: '✕', skipped: '·' } as const;
+      return detachable(b, () => startJob(w, 'contracts', (j) => testContractsOn(w, env, { contract, each: (at, done, total, c) => { stepOf(j)({ key: 'operation', ...at }, done, total); if (c) sayLine(j, `${mark[c.status]} ${c.contract} ${c.method} ${c.path}${c.got ? ` → ${c.got}` : ''}${c.problems.length ? `: ${c.problems[0]}` : ''}`); } }),
+        (r) => ({ env: r.env, passed: r.cases.filter((c) => c.status === 'passed').length, failed: r.cases.filter((c) => c.status === 'failed').length, skipped: r.cases.filter((c) => c.status === 'skipped').length })), w, 'contracts');
+    },
+    'GET /api/contract-tests/job': async () => jobOf(ws(), 'contracts'),
     'GET /api/contract-tests': async (_req, url) => contractReports(ws()).find((r) => r.cases[0]?.contract === url.searchParams.get('id')) ?? null,
     // a test plan's load rows with their last k6 result against their budgets (laru test load runs them)
     'GET /api/testplan-load': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return loadContrast(w, p); },
@@ -745,16 +808,20 @@ let testRunIds = 0;
       return { file: p.file, text: p.text, env: p.env ?? null, exists: p.exists, written: b.write === true };
     },
     // the last run of each pipeline, from the person's own gh or glab: a POST, asked only when they press it
-    'POST /api/ci/status': async () => ciStatus(ws()),
+    // `detach`: answered at once, followed by GET /api/ci/status (its result, each repo's pipelines)
+    'POST /api/ci/status': async (_req, _url, b) => { const w = ws(); return detachable(b, () => startJob(w, 'ci', (j) => ciStatus(w, undefined, (repo, l) => { j.phase = { key: 'ci', repo }; sayLine(j, l); })), w, 'ci'); },
+    'GET /api/ci/status': async () => jobOf(ws(), 'ci'),
     // a pipeline on this machine (act, gitlab-ci-local), detached and followed like a run of tests (its runs carry `ci`)
     'POST /api/ci/local': async (_req, _url, b: { repo?: unknown; file?: unknown; job?: unknown }) => {
       const w = ws(), repo = typeof b.repo === 'string' ? b.repo : '';
       const { plan, skipped } = ciLocalPlan(w, repo, { ...(typeof b.file === 'string' ? { file: b.file } : {}), ...(typeof b.job === 'string' && b.job ? { job: b.job } : {}) });
       if (!plan) return { skipped };
-      const going = testRuns.find((r) => r.project === plan.project && r.code === undefined);
-      if (going) throw new Error(`the tests of ${going.name} are running already`);
-      return { run: startTestRun(w, plan, undefined, plan.name) };
+      const busy = testRuns.find((r) => r.project === plan.project && r.code === undefined);
+      if (busy) throw new Error(`the tests of ${busy.name} are running already`);
+      return { run: startTestRun(w, plan, { ci: plan.name, job: `ci:${repo}`, batch: ++batches }) };
     },
+    // how the newest pipeline run of a project on this machine goes
+    'GET /api/ci/local': async (_req, url) => runsJob(ws(), `ci:${url.searchParams.get('repo') ?? ''}`),
     // the threats the map suggests the Architecture's threat model consider, each marked when a row already does
     'GET /api/threats': async () => { const w = ws(); return threatsToConsider(loadKnowledge(w), graph(w)); },
     // each SLO of an infrastructure piece against what the last runs measured through the tap

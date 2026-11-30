@@ -63,19 +63,20 @@ async function scanImage(image: string): Promise<ImageScan> {
  * env's in Laru's state with its digest; the same image in two envs is scanned once. A service's scan leaves the
  * others of its envs as they were.
  */
-export async function auditImages(ws: Workspace, opts: { env?: string; service?: string } = {}): Promise<ImageAudit> {
+export async function auditImages(ws: Workspace, opts: { env?: string; service?: string; each?: (at: { image: string; service: string; env: string }, done: number, total: number) => void } = {}): Promise<ImageAudit> {
   if (opts.env && !listEnvs(ws).includes(opts.env)) throw new EnvError(`no env "${opts.env}"`);
   const audit: ImageAudit = lastImageAudit(ws) ?? { envs: {} };
   const scans = new Map<string, Promise<ImageScan>>();
+  const envs = (opts.env ? [opts.env] : listEnvs(ws)).map((env) => ({ env, mine: builtImages(ws, env).filter((b) => !opts.service || `svc:${b.service}` === opts.service) }));
+  const total = new Set(envs.flatMap((e) => e.mine.map((b) => b.image))).size;
   let cache: Promise<string> | undefined, found = 0;
-  for (const env of opts.env ? [opts.env] : listEnvs(ws)) {
-    const mine = builtImages(ws, env).filter((b) => !opts.service || `svc:${b.service}` === opts.service);
+  for (const { env, mine } of envs) {
     const kept = opts.service ? Object.fromEntries(Object.entries(audit.envs[env] ?? {}).filter(([s]) => s !== opts.service)) : {};
     for (const b of mine) {
       found++;
       cache ??= docker(['volume', 'create', '--label', `${LABEL.tool}=trivy`, TRIVY_DB]);
       await cache;
-      if (!scans.has(b.image)) scans.set(b.image, scanImage(b.image));
+      if (!scans.has(b.image)) { opts.each?.({ image: b.image, service: `svc:${b.service}`, env }, scans.size, total); scans.set(b.image, scanImage(b.image)); }
       kept[`svc:${b.service}`] = await scans.get(b.image)!;
     }
     if (Object.keys(kept).length) audit.envs[env] = kept;

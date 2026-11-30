@@ -28,6 +28,7 @@ import { authMismatches } from './security.ts';
 import { sloContrast } from './slo.ts';
 import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
 import { architectureOf } from '../quality.ts';
+import { gaps } from '../gaps.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -415,6 +416,9 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
       out.push({ level: 'warning', at: 'fields.slo', key: 'slo-breached', message: `${r.target}: ${a} is ${got}${unit(a)} under the load test of ${l.target}, its SLO asks ${most(a)} ${r.want[a]}${unit(a)}`, params: { target: r.target, aspect: a, got, want: r.want[a] ?? 0, load: l.target }, path: p.path, id: p.id, block: 'contrast' });
     }
   }
+  // What Laru could not work out here (a version, a coverage, a map read by an older Laru), each with the command that
+  // gets it: an agent runs it before relying on what depends on it.
+  for (const x of gaps(ws, g)) out.push({ level: 'warning', at: 'gaps', key: 'unmeasured', message: `Laru could not work out ${x.what}: ${x.why}${x.command ? `; \`${x.command}\` gets it` : ''}`, params: { gap: x.key, ...x.params, ...(x.command ? { command: x.command } : {}) }, path: k.byId.get(x.subject)?.path ?? x.subject, id: x.subject, block: 'contrast' });
   // Policies, only when the workspace turns them on: a note under the minimum breaks the check.
   const memo = new Map();
   for (const p of k.pieces) {

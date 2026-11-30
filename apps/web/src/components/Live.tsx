@@ -1,0 +1,334 @@
+/**
+ * The live kit: how a panel says what it holds and what its actions are doing, in the language the tests already speak.
+ * A donut of tone parts with a turning arc while something works; a hook that follows any background job of the service
+ * (start, then its status, and the job already going when the page opens); the action button that turns into that job
+ * as it goes (its phase in words, how far, how long, its output) and into its result when it ends, the result's numbers
+ * counting up once; a panel's head (donut, a sentence, counts by tone); a bar of severities and a meter against a target;
+ * and what Laru could not measure, each with its command and, when the page can, the button that measures it.
+ *
+ * Motion says only «working» or «just changed», and stops when the person asks for less of it.
+ */
+import { CircleDashed, CircleX, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { api, useApi, type ApiError, type Gap, type Job, type JobName, type JobPhase } from '../api.ts';
+import { gapText, plural, secs } from '../lib/es.ts';
+import { tr } from '../lib/i18n.ts';
+import { fromService } from '../lib/service-es.ts';
+import { ActionButton, CopyButton } from './ui.tsx';
+
+/* ------------------------------------------------------------------ donut */
+
+/** ok green, warn amber, err red, run blue (still going, or queued), idle grey: never alone, always with a word or a count. */
+export type Tone = 'ok' | 'warn' | 'err' | 'run' | 'idle';
+export interface Part { tone: Tone; n: number; label?: string }
+
+/**
+ * Parts of a whole as a ring: each tone its arc, in the order given, what they leave of `total` the bare track; a
+ * turning arc while it works (`running`), and a figure in its middle when it is big enough to hold one. `label` names it
+ * for a screen reader; without one it is decoration of the words beside it.
+ */
+export function Donut({ parts, total, size = 34, running, figure, label }: { parts: Part[]; total?: number; size?: number; running?: boolean; figure?: ReactNode; label?: string }) {
+  const stroke = size >= 32 ? 4 : 2.5, r = (size - stroke) / 2, c = 2 * Math.PI * r, mid = size / 2;
+  const sum = parts.reduce((n, p) => n + Math.max(0, p.n), 0), all = Math.max(total ?? sum, sum);
+  const gap = size >= 32 && parts.filter((p) => p.n > 0).length > 1 ? 2 : 0;
+  let at = 0;
+  const arcs = parts.map((p, i) => {
+    if (p.n <= 0 || !all) return null;
+    const len = (p.n / all) * c, el = <circle key={i} className={`dn-${p.tone}`} cx={mid} cy={mid} r={r} strokeWidth={stroke} strokeDasharray={`${Math.max(len - gap, 0.5)} ${c}`} strokeDashoffset={-at} />;
+    at += len;
+    return el;
+  });
+  const ring = (
+    <svg className="tring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+      <circle className="tr-track" cx={mid} cy={mid} r={r} strokeWidth={stroke} />
+      <g transform={`rotate(-90 ${mid} ${mid})`}>{arcs}</g>
+      {running && <circle className="tr-run" cx={mid} cy={mid} r={r} strokeWidth={stroke} strokeDasharray={`${c * 0.22} ${c}`} />}
+    </svg>
+  );
+  if (figure === undefined && !label) return ring;
+  return (
+    <span className="donut" style={{ width: size, height: size }} role={label ? 'img' : undefined} aria-label={label}>
+      {ring}{figure !== undefined && size >= 40 && <b className="donut-fig num" aria-hidden={label ? true : undefined}>{figure}</b>}
+    </span>
+  );
+}
+
+/* ----------------------------------------------------------- a counted number */
+
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * A number that says it just changed by counting to its new value (once: from `from` when it first shows, given one;
+ * from the value it had, when it changes). Still when the person asks for less motion.
+ */
+export function Count({ n, from, format = String }: { n: number; from?: number; format?: (n: number) => string }) {
+  const [shown, setShown] = useState(from ?? n), was = useRef(from ?? n);
+  useEffect(() => {
+    const start = was.current;
+    was.current = n;
+    if (start === n || still()) { setShown(n); return; }
+    let raf = 0;
+    const t0 = performance.now(), MS = 700;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - t0) / MS), eased = 1 - (1 - k) ** 3;
+      setShown(Math.round(start + (n - start) * eased));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [n]);
+  return <span className="num">{format(shown)}</span>;
+}
+
+/* ---------------------------------------------------------------- jobs */
+
+/** How to start a job of the service (a POST, with what it needs) and where to ask how it goes. */
+export interface JobSpec { start: string; status: string; body?: Record<string, unknown> }
+/**
+ * Each background job of the service by its name, as a gap's `auto` names it: a project's coverage, mutation and
+ * pipeline take its repo (`{ repo }`), and are followed by it.
+ */
+export function jobSpec(job: JobName, body: Record<string, unknown> = {}): JobSpec {
+  const of = (path: string) => (body.repo ? `${path}?repo=${encodeURIComponent(String(body.repo))}` : path);
+  const at: Record<JobName, [string, string]> = {
+    audit: ['/api/vulnerabilities', '/api/vulnerabilities'], images: ['/api/images', '/api/images'], videos: ['/api/videos/optimize', '/api/videos/optimize'],
+    coverage: ['/api/coverage/run', of('/api/coverage/run')], mutation: ['/api/mutation/run', of('/api/mutation/run')], pipeline: ['/api/ci/local', of('/api/ci/local')],
+    contracts: ['/api/contract-tests', '/api/contract-tests/job'], ci: ['/api/ci/status', '/api/ci/status'], map: ['/api/map/refresh', '/api/map/refresh'],
+  };
+  return { start: at[job][0], status: at[job][1], body };
+}
+
+export type JobState = 'idle' | 'running' | 'done' | 'failed';
+/** A job as a page shows it: its state, what it does and how far, how long it took, its output, and what it gave or why it failed. */
+export interface LiveJob<R = unknown, D = Record<string, unknown>> {
+  state: JobState;
+  phase?: JobPhase;
+  done?: number;
+  total?: number;
+  /** ms since it started (until it ended, once it did) */
+  elapsed: number;
+  tail: string[];
+  result?: R;
+  /** why it failed, in the person's language */
+  error?: string;
+  /** the status route's whole answer (the audit's `last`, the videos' bytes) */
+  data?: Job<R> & D;
+  /** it ended while this page watched it: its result shows with a highlight and its numbers count */
+  fresh: boolean;
+  /** starts it (or finds the one going): `body` adds to the spec's */
+  start: (body?: Record<string, unknown>) => Promise<void>;
+  reload: () => void;
+}
+
+/**
+ * Follows a background job of the service: its status on mount (one already going is found, and followed), asked every
+ * second while it works; `start` posts it, detached, and the page turns to it at once. `onEnd` runs when one this page
+ * saw working ends (to read again what it changed).
+ */
+export function useJob<R = unknown, D = Record<string, unknown>>(spec: JobSpec | null, onEnd?: (j: LiveJob<R, D>) => void): LiveJob<R, D> {
+  const { data, reload } = useApi<Job<R> & D>(spec?.status ?? null);
+  const [asked, setAsked] = useState<number>(), [refused, setRefused] = useState<string>(), [fresh, setFresh] = useState(false), [, tick] = useState(0);
+  // asked, until the service says it works on it (or ended after the ask)
+  const pending = asked !== undefined && !data?.running && !(data?.endedAt && Date.parse(data.endedAt) >= asked - 1000);
+  const running = Boolean(data?.running) || pending;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => { reload(); tick((n) => n + 1); }, 1000);
+    return () => clearInterval(t);
+  }, [running, reload]);
+  const state: JobState = refused ? 'failed' : running ? 'running' : data?.error ? 'failed' : data?.endedAt ? 'done' : 'idle';
+  const started = data?.startedAt ? Date.parse(data.startedAt) : asked;
+  const elapsed = started ? (running || !data?.endedAt ? Date.now() : Date.parse(data.endedAt)) - started : 0;
+  const start = async (body?: Record<string, unknown>) => {
+    if (!spec) return;
+    setRefused(undefined); setFresh(false); setAsked(Date.now());
+    try { await api(spec.start, { method: 'POST', body: { ...spec.body, ...body, detach: true } }); } catch (e) { setAsked(undefined); setRefused((e as ApiError).message); }
+    reload();
+  };
+  const job: LiveJob<R, D> = {
+    state, phase: running ? data?.phase : undefined, done: data?.done, total: data?.total, elapsed, tail: data?.tail ?? [], result: data?.result,
+    error: refused ?? (data?.error ? fromService(data.error) : undefined), data, fresh, start, reload,
+  };
+  // one this page saw working ended: say it fresh, and let the panel read again what it changed
+  const was = useRef(running), last = useRef({ job, onEnd });
+  last.current = { job, onEnd };
+  useEffect(() => {
+    if (was.current && !running) { setAsked(undefined); setFresh(true); last.current.onEnd?.(last.current.job); }
+    was.current = running;
+  }, [running]);
+  return job;
+}
+
+const TOOL: Record<string, string> = { maven: 'Maven', gradle: 'Gradle', vitest: 'Vitest', jest: 'Jest', pytest: 'pytest', go: 'go test', dotnet: 'dotnet test', rspec: 'RSpec', minitest: 'Minitest', phpunit: 'PHPUnit', cargo: 'cargo', act: 'act', 'gitlab-ci-local': 'gitlab-ci-local', stryker: 'Stryker', 'stryker-net': 'Stryker.NET', pit: 'PIT', mutmut: 'mutmut', infection: 'Infection', 'cargo-mutants': 'cargo-mutants', gremlins: 'gremlins', 'go-mutesting': 'go-mutesting', mutant: 'mutant' };
+/** A tool by the name people know it by. */
+export const toolName = (t: string) => TOOL[t] ?? t;
+const bare = (id: string) => id.replace(/^(svc|repo|ctr|app):/, '');
+
+/** What a job is doing, in a few words. */
+export function phaseText(p?: JobPhase): string {
+  if (!p) return tr('Trabajando…');
+  switch (p.key) {
+    case 'download': return tr('Descargando la base de vulnerabilidades de OSV para {what}', { what: p.what });
+    case 'tree': return tr('{tool} resuelve el árbol de dependencias de {service}', { tool: toolName(p.tool), service: bare(p.service) });
+    case 'match': return tr('Cruzando {n} librerías con OSV ({what})', { n: p.libraries, what: p.what });
+    case 'scan': return tr('Trivy revisa la imagen de {service} en {env}', { service: bare(p.service), env: p.env });
+    case 'build': return tr('{tool} en {name}', { tool: toolName(p.tool), name: p.name });
+    case 'operation': return tr('{operation} de {contract}', { operation: p.operation, contract: bare(p.contract) });
+    case 'ci': return tr('Preguntando por los pipelines de {repo}', { repo: p.repo });
+    case 'video': return tr('Reduciendo los vídeos');
+    case 'map': return tr('Leyendo el código');
+  }
+}
+
+/** A running time as a person reads it: «12 s», «1 min 5 s». */
+const clock = (ms: number) => secs(Math.floor(ms / 1000) * 1000 || 0);
+
+/**
+ * An action of the service as it goes. Before: its button. While it works: a turning ring (filling as it counts), what it
+ * does in words, how far («3 de 9»), for how long, and its output folded under («Ver la salida»), with a bar when it
+ * counts. When it ends: `result` in a line that lights up once (its numbers counting, given `<Count from={0}>` while
+ * `fresh`) beside the button to do it again; when it fails, its real cause and its last lines.
+ */
+export function LiveAction<R = unknown, D = Record<string, unknown>>({ job, icon, label, again, title, phase, result, body, disabled, primary }: {
+  job: LiveJob<R, D>; icon: LucideIcon; label: string; again?: string; title?: string;
+  /** the phase in this panel's words, when the job's own are too general */
+  phase?: (j: LiveJob<R, D>) => ReactNode;
+  /** the result line: `fresh` when it just ended here */
+  result?: (r: R, fresh: boolean) => ReactNode;
+  body?: Record<string, unknown>; disabled?: boolean; primary?: boolean;
+}) {
+  const button = <ActionButton sm primary={primary} icon={icon} disabled={disabled} title={title} run={() => job.start(body)}>{job.state === 'idle' ? label : again ?? label}</ActionButton>;
+  if (job.state === 'running') {
+    const counts = job.total !== undefined && job.total > 0, done = Math.min(job.done ?? 0, job.total ?? 0);
+    return (
+      <div className="lv lv-run" role="status">
+        <Donut size={18} parts={counts ? [{ tone: 'ok', n: done }] : []} total={job.total} running />
+        <div className="lv-body">
+          <p className="lv-line"><span className="lv-phase">{phase?.(job) ?? phaseText(job.phase)}</span>
+            {counts && <span className="lv-count num">{tr('{done} de {total}', { done, total: job.total })}</span>}
+            <span className="lv-time num">{clock(job.elapsed)}</span></p>
+          {counts && <span className="tbar" aria-hidden="true"><i style={{ width: `${Math.max(4, (done / job.total!) * 100)}%` }} /></span>}
+          {job.tail.length > 0 && <details className="tout"><summary className="linkish">{tr('Ver la salida')}</summary><pre className="trun-tail">{job.tail.slice(-14).join('\n')}</pre></details>}
+        </div>
+      </div>
+    );
+  }
+  if (job.state === 'failed') {
+    return (
+      <div className="lv lv-end">
+        <div className="lv-fail" role="alert">
+          <p><CircleX className="tc-i tc-failed" aria-hidden="true" />{tr('No terminó:')} <span>{job.error}</span></p>
+          {job.tail.length > 0 && <details><summary className="linkish">{tr('Ver sus últimas líneas')}</summary><pre className="trun-tail">{job.tail.join('\n')}</pre></details>}
+        </div>
+        {button}
+      </div>
+    );
+  }
+  const said = job.state === 'done' && job.result !== undefined && result ? result(job.result, job.fresh) : null;
+  return (
+    <div className="lv lv-end">
+      {said !== null && <p className={`lv-result${job.fresh ? ' lv-new' : ''}`} role={job.fresh ? 'status' : undefined}>{said}{job.fresh && job.elapsed > 0 && <span className="lv-time num">{clock(job.elapsed)}</span>}</p>}
+      {button}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- a panel's head */
+
+const CHIP: Record<Tone, string> = { ok: 'chip ok', warn: 'chip warn', err: 'chip err', run: 'chip queue', idle: 'chip' };
+
+/**
+ * The head of a feature's panel, one row as the tests' summary: a donut of its parts, one sentence of how it stands, its
+ * counts as chips of their tone (those with a label), and its action at the end. `fresh` counts the chips up once.
+ */
+export function SummaryHead({ parts, total, headline, sub, running, figure, action, fresh }: { parts: Part[]; total?: number; headline: ReactNode; sub?: ReactNode; running?: boolean; figure?: ReactNode; action?: ReactNode; fresh?: boolean }) {
+  const chips = parts.filter((p) => p.label && p.n > 0);
+  return (
+    <div className="tsum lv-head">
+      <Donut parts={parts} total={total} size={figure !== undefined ? 44 : 34} running={running} figure={figure} />
+      <div className="tsum-text" role="status">
+        <p className="tsum-h">{headline}</p>
+        {(chips.length > 0 || sub) && <p className="lv-chips">{chips.map((p, i) => <span key={i} className={CHIP[p.tone]}><Count n={p.n} from={fresh ? 0 : undefined} /> {p.label}</span>)}{sub && <span className="tsum-sub">{sub}</span>}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ severities */
+
+export type Severity = 'MALICIOUS' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+export const SEVERITIES: Severity[] = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
+/** Each severity in words, one and many: «1 crítica», «3 altas». */
+export const SEVERITY_WORDS: Record<Severity, [string, string]> = {
+  MALICIOUS: [tr('maliciosa'), tr('maliciosas')], CRITICAL: [tr('crítica'), tr('críticas')], HIGH: [tr('alta'), tr('altas')], MEDIUM: [tr('media'), tr('medias')],
+  LOW: [tr('baja@@gravedad'), tr('bajas@@gravedad')], UNKNOWN: [tr('sin gravedad'), tr('sin gravedad')],
+};
+export const severityCount = (s: Severity, n: number) => plural(n, SEVERITY_WORDS[s][0], SEVERITY_WORDS[s][1]);
+
+/**
+ * How many there are of each severity as one stacked bar, the gravest first, each its colour and, under it (`legend`),
+ * its count in words. Nothing at all says «ninguna».
+ */
+export function SeverityBar({ counts, legend = true, fresh }: { counts: Partial<Record<string, number>>; legend?: boolean; fresh?: boolean }) {
+  const shown = SEVERITIES.filter((s) => (counts[s] ?? 0) > 0), all = shown.reduce((n, s) => n + counts[s]!, 0);
+  if (!all) return <span className="lv-sev-none faint">{tr('Ninguna conocida')}</span>;
+  const words = shown.map((s) => severityCount(s, counts[s]!)).join(' · ');
+  return (
+    <span className="lv-sev">
+      <span className="lv-sev-bar" role="img" aria-label={words}>{shown.map((s) => <i key={s} className={`sev-${s.toLowerCase()}`} style={{ flexGrow: counts[s] }} />)}</span>
+      {legend && <span className="lv-sev-legend" aria-hidden="true">{shown.map((s) => <span key={s}><i className={`sev-${s.toLowerCase()}`} /><Count n={counts[s]!} from={fresh ? 0 : undefined} /> {SEVERITY_WORDS[s][counts[s] === 1 ? 0 : 1]}</span>)}</span>}
+    </span>
+  );
+}
+
+/**
+ * A value against its target or budget: a bar to `max`, a mark at the target, green while it meets it (at or over it when
+ * `better` is higher, at or under it when lower: a latency budget) and red past it, the value and the target in words.
+ */
+export function Meter({ value, target, max, better = 'higher', label, format = String }: { value: number; target: number; max?: number; better?: 'higher' | 'lower'; label?: ReactNode; format?: (n: number) => string }) {
+  const top = max ?? Math.max(target * (better === 'lower' ? 1.5 : 1.25), value), ok = better === 'higher' ? value >= target : value <= target;
+  const at = (n: number) => `${Math.min(100, Math.max(0, (n / (top || 1)) * 100))}%`;
+  return (
+    <span className={`lv-meter ${ok ? 'ok' : 'err'}`}>
+      {label && <span className="lv-meter-k">{label}</span>}
+      <span className="lv-meter-track" role="meter" aria-valuemin={0} aria-valuemax={top} aria-valuenow={value} aria-valuetext={tr('{value} de {target}', { value: format(value), target: format(target) })}>
+        <i className="lv-meter-fill" style={{ width: at(value) }} /><i className="lv-meter-target" style={{ left: at(target) }} />
+      </span>
+      <span className="lv-meter-v num">{format(value)} <span className="faint">/ {format(target)}</span></span>
+    </span>
+  );
+}
+
+/* -------------------------------------------------- what Laru could not measure */
+
+/**
+ * What Laru could not work out for a subject (a service, a project, the application; every one when none is given), as
+ * lines: what and why, the command that gets it, and the button that runs it here when the service can. Each line goes
+ * when what it measures ends; `onEnd` lets the panel read again what changed.
+ */
+export function Gaps({ subject, of, onEnd }: { subject?: string | string[]; of?: (g: Gap) => boolean; onEnd?: () => void }) {
+  const all = useApi<Gap[]>('/api/gaps');
+  const want = subject === undefined ? undefined : new Set([subject].flat());
+  const mine = (all.data ?? []).filter((g) => (!want || want.has(g.subject)) && (!of || of(g)));
+  if (!mine.length) return null;
+  return (
+    <ul className="lv-gaps" aria-label={tr('Lo que Laru no pudo medir')}>
+      {mine.map((g) => <GapLine key={`${g.key} ${g.subject} ${g.what}`} g={g} onEnd={() => { all.reload(); onEnd?.(); }} />)}
+    </ul>
+  );
+}
+
+function GapLine({ g, onEnd }: { g: Gap; onEnd: () => void }) {
+  const said = gapText(g), job = useJob(g.auto ? jobSpec(g.auto.job, g.auto.body) : null, onEnd);
+  return (
+    <li className="lv-gap">
+      <CircleDashed className="lv-gap-i" aria-hidden="true" />
+      <div className="lv-gap-t">
+        <p><b>{said.what}</b>{said.why ? <> <span className="faint">{said.why}</span></> : null}</p>
+        {g.command && <p className="lv-gap-cmd"><code>{g.command}</code><CopyButton value={g.command} label={tr('Copiar el comando')} /></p>}
+      </div>
+      {g.auto && <LiveAction job={job} icon={CircleDashed} label={tr('Medirlo ahora')} again={tr('Medirlo de nuevo')} title={g.command} />}
+    </li>
+  );
+}

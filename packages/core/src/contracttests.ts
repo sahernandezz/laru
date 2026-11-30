@@ -202,13 +202,18 @@ const reportsDir = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'contract
  * Every operation of the contracts (or of one) against an env, one at a time and in their order (a POST before the GET
  * that reads it). `applied`: the scenario applied on the env, which a contract's `scenario` asks for.
  */
-export async function testContracts(ws: Workspace, k: Knowledge, env: string, view: EnvView, o: { contract?: string; applied?: string } = {}): Promise<ContractRun> {
+export async function testContracts(ws: Workspace, k: Knowledge, env: string, view: EnvView, o: { contract?: string; applied?: string; each?: ContractProgress } = {}): Promise<ContractRun> {
   const contracts = k.pieces.filter((p) => p.type === 'contract' && (!o.contract || p.id === o.contract));
   if (o.contract && !contracts.length) throw new WorkspaceError('no such contract', 'contract');
-  const at = Date.now(), cases: ContractCase[] = [];
+  const at = Date.now(), cases: ContractCase[] = [], ops = (c: (typeof contracts)[number]) => ((c.fields.operations ?? []) as Row[]).filter((r) => r.method && r.path);
+  const total = contracts.reduce((n, c) => n + ops(c).length, 0);
   for (const c of contracts) {
     const mine: ContractCase[] = [];
-    for (const op of ((c.fields.operations ?? []) as Row[]).filter((r) => r.method && r.path)) mine.push(await testOperation(c, op, env, view, o.applied));
+    for (const op of ops(c)) {
+      o.each?.({ contract: c.id, operation: `${op.method} ${op.path}` }, cases.length + mine.length, total);
+      mine.push(await testOperation(c, op, env, view, o.applied));
+      o.each?.({ contract: c.id, operation: `${op.method} ${op.path}` }, cases.length + mine.length, total, mine.at(-1));
+    }
     cases.push(...mine);
     // a run that sent nothing says nothing of the contract: the last one that sent keeps its word
     if (mine.every((x) => x.status === 'skipped')) continue;
@@ -217,6 +222,9 @@ export async function testContracts(ws: Workspace, k: Knowledge, env: string, vi
   }
   return { env, at, cases };
 }
+
+/** Said before each operation is sent (how many are done of all) and after (with its case). */
+export type ContractProgress = (at: { contract: string; operation: string }, done: number, total: number, c?: ContractCase) => void;
 
 /** Each contract's newest result on any env, read back from its JUnit report. */
 export function contractReports(ws: Pick<Workspace, 'root'>): ContractRun[] {

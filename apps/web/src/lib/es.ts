@@ -141,6 +141,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   immutable: (p) => `Un ADR aceptado conserva lo que decidió: para cambiarlo, escribe otro con «supersedes» ${p?.id ?? ''} y, cuando lo aceptes, este pasa a sustituido. Sí cambian su estado de cumplimiento, sus anclas, sus relaciones y su dueño, y una sección que quedó vacía se puede llenar.`,
   'extractable-inventory': () => 'Esto enumera endpoints: se extraen del código, una copia escrita se queda vieja.',
   'broken-link': (p) => `[[${p?.id}]] no existe.`,
+  unmeasured: (p) => { const g = GAP[String(p?.gap)]?.(p ?? {}); return g ? `Laru no pudo saber ${g.what.charAt(0).toLowerCase()}${g.what.slice(1)}. ${g.why}${p?.command ? ` \`${p.command}\` lo resuelve.` : ''}` : 'Laru no pudo medirlo.'; },
 };
 /** The rules of the diagram standard, in Spanish; one outside this list shows the engine's own text. */
 const DIAGRAM_RULE: Record<string, string> = {
@@ -152,6 +153,72 @@ const DIAGRAM_RULE: Record<string, string> = {
 };
 export const issueText = (i: { key: string; params?: P; message: string }) => LANG === 'en' ? i.message :
   ISSUE[i.key]?.(i.params) ?? (i.key.startsWith('diagram-') ? DIAGRAM_RULE[i.key.slice(8)] : undefined) ?? i.message;
+
+// ---------- what Laru could not measure ----------
+/** Why Laru could not measure a build, by its code. */
+export const COVERAGE_SKIPPED: Record<string, string> = {
+  'vitest-no-coverage': tr('Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.'),
+  'python-no-coverage': tr('pytest mide la cobertura con pytest-cov (o coverage) y el proyecto no declara ninguno: añade pytest-cov a sus dependencias de desarrollo.'),
+  'dotnet-no-coverlet': tr('dotnet test mide la cobertura con el paquete coverlet.collector y ningún proyecto de pruebas lo tiene: añádelo al proyecto de pruebas.'),
+  'ruby-no-simplecov': tr('Ruby mide la cobertura con SimpleCov y el Gemfile no lo tiene: añade gem «simplecov» a su grupo de pruebas.'),
+  'php-no-phpunit': tr('PHP mide la cobertura con PHPUnit y composer.json no lo pide.'),
+  'rust-no-llvm-cov': tr('Rust mide la cobertura con cargo-llvm-cov y esta máquina no lo tiene: cargo install cargo-llvm-cov.'),
+};
+/** Why Laru could not mutate a build, by its code. */
+export const MUTATION_SKIPPED: Record<string, string> = {
+  'stryker-missing': tr('Stryker muta JavaScript y TypeScript y el proyecto no tiene @stryker-mutator/core: añádelo, con el runner de sus pruebas, a sus devDependencies.'),
+  'pit-junit5': tr('PIT corre las pruebas de JUnit 5 con pitest-junit5-plugin, una dependencia del plugin pitest-maven: añade los dos al pom.'),
+  'dotnet-no-stryker': tr('Stryker.NET muta el código .NET y ni las herramientas del proyecto (.config/dotnet-tools.json) ni esta máquina tienen dotnet-stryker: dotnet tool install dotnet-stryker.'),
+  'python-no-mutmut': tr('Python muta con mutmut y el proyecto no lo declara: añade mutmut a sus dependencias de desarrollo.'),
+  'php-no-infection': tr('PHP muta con Infection y composer.json no pide infection/infection.'),
+  'rust-no-mutants': tr('Rust muta con cargo-mutants y esta máquina no lo tiene: cargo install cargo-mutants.'),
+  'go-no-mutation': tr('Go muta con gremlins o go-mutesting y esta máquina no tiene ninguno: go install github.com/go-gremlins/gremlins/cmd/gremlins@latest.'),
+  'ruby-no-mutant': tr('Ruby muta con mutant y el Gemfile no lo tiene: añade gem «mutant» y su integración (mutant-rspec o mutant-minitest).'),
+  'ruby-mutant-config': tr('mutant lee su integración, sus requires y su uso de .mutant.yml y el proyecto no lo tiene: añádelo.'),
+};
+/** Why a gate was not measured here, by the reason laru gate gives it. */
+export function unmeasuredText(key = ''): string {
+  switch (key) {
+    case 'no-report': return tr('No hay informe de cobertura: las pruebas de los proyectos no han corrido aquí (laru tests coverage <repo>).');
+    case 'no-changed-lines': return tr('Ninguna línea cambiada está en un informe de cobertura.');
+    case 'no-mutation': return tr('Las pruebas de mutación no han corrido aquí (laru tests mutation <repo>).');
+    case 'no-image': return tr('Ninguna imagen de un entorno revisada aquí (laru images audit <entorno>, con el entorno levantado).');
+    case 'no-history': return tr('Ningún flujo ni prueba ha corrido aquí las 3 veces que dicen si cambia de resultado.');
+    case 'no-visual': return tr('Ningún flujo con capturas aprobadas ha corrido aquí desde que se aprobaron.');
+    case 'no-axe': return tr('Ninguna página de un flujo pasó por axe-core aquí.');
+    case 'no-vital': return tr('Ninguna página de un flujo midió aquí esta métrica.');
+    case 'no-tag': return tr('Ningún contrato tiene una versión anterior con la que compararlo: no hay ninguna etiqueta.');
+    case 'no-contract': return tr('No hay contratos que comparar: ninguna pieza de contrato ni ningún fichero OpenAPI de un proyecto en su última etiqueta.');
+    case 'no-load-rows': return tr('Ningún plan de pruebas tiene filas de «Carga».');
+    case 'no-load-run': return tr('Ninguna fila de «Carga» ha corrido aquí (laru test load <entorno>).');
+    case 'no-slo-rows': return tr('Ninguna pieza de infraestructura tiene filas de «SLO».');
+    case 'no-slo-requests': return tr('Ninguna petición de los últimos runs llegó a lo que miden los SLO.');
+    case 'no-contract-run': return tr('Ningún contrato se ha probado aquí contra un entorno (laru test contracts <entorno>).');
+    case 'no-flow-run': return tr('Ningún flujo ha corrido aquí: el DAST pasivo lee lo que recibió el navegador.');
+    default: return tr('Nada que medir aquí todavía.');
+  }
+}
+
+type GapParams = Record<string, string | number | undefined>;
+const libs = (p: GapParams) => (p.n === 1 ? tr('La versión de 1 librería ({libraries})', { libraries: p.libraries }) : tr('La versión de {n} librerías ({libraries})', { n: p.n, libraries: p.libraries }));
+/** What each kind of gap says, in Spanish: what Laru could not work out, and why. */
+const GAP: Record<string, (p: GapParams) => { what: string; why: string }> = {
+  'old-map': (p) => ({ what: tr('El mapa de {repo}', { repo: p.repo }), why: tr('Lo leyó una versión anterior de Laru (detectores {read}, ahora {now}): falta lo que esta lee.', { read: p.read, now: p.now }) }),
+  'no-audit': () => ({ what: tr('Las vulnerabilidades conocidas de las librerías'), why: tr('Aquí no se ha revisado ninguna todavía.') }),
+  'stale-audit': (p) => ({ what: tr('Las vulnerabilidades conocidas de sus librerías'), why: tr('Su lockfile o su build cambiaron después de la última revisión ({at}).', { at: String(p.at ?? '').slice(0, 16).replace('T', ' ') }) }),
+  versions: (p) => ({ what: libs(p), why: p.tree ? tr('El árbol que resolvió su build no las tiene.') : tr('Su build las fija con un BOM o un padre, y aquí no se ha resuelto su árbol.') }),
+  'tree-failed': (p) => ({ what: libs(p), why: tr('{tool} no pudo resolver su árbol (terminó con {code}): {said}', { tool: p.tool, code: p.code, said: p.said }) }),
+  lockfile: (p) => ({ what: libs(p), why: tr('Su build les da un rango y ningún lockfile lo resuelve, en {dir}.', { dir: p.dir }) }),
+  'no-coverage': (p) => ({ what: tr('Cuánto de su código ejecutan sus pruebas ({repo})', { repo: p.repo }), why: tr('No hay informe de cobertura: sus pruebas no han corrido aquí con cobertura.') }),
+  'coverage-tool': (p) => ({ what: tr('La cobertura de {build}', { build: p.build }), why: COVERAGE_SKIPPED[String(p.lacks)] ?? '' }),
+  'mutation-tool': (p) => ({ what: tr('La puntuación de mutación de {build}', { build: p.build }), why: MUTATION_SKIPPED[String(p.lacks)] ?? '' }),
+  gate: (p) => ({ what: tr('La quality gate {gate}', { gate: p.gate }), why: unmeasuredText(String(p.unmeasured)) }),
+};
+/** A gap in the person's language: what Laru could not work out and why (the service's own English when it has no Spanish). */
+export function gapText(g: { key: string; what: string; why: string; params: GapParams }): { what: string; why: string } {
+  const es = LANG === 'en' ? undefined : GAP[g.key]?.(g.params);
+  return { what: es?.what || g.what.charAt(0).toUpperCase() + g.what.slice(1), why: es?.why || g.why };
+}
 
 // ---------- environments, vault and doctor ----------
 export const ENV_STATE: Record<string, string> = { ready: tr('Listo'), starting: tr('Arrancando'), failed: tr('Con fallos'), stopped: tr('Parado'), absent: tr('Sin levantar'), unknown: tr('Docker no responde') };

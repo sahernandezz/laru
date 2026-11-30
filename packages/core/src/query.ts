@@ -18,6 +18,7 @@ import { coverageLines, repoCoverage } from './codecoverage.ts';
 import { mutationLines, repoMutation } from './mutation.ts';
 import { coverageDir } from './codetests.ts';
 import { auditLines, imageAuditLines, lastAudit, lastImageAudit } from './vulns.ts';
+import { gapLines, gaps } from './gaps.ts';
 import { lastDast, loadAccepted } from './findings.ts';
 import { migrationLines, storeMigrations } from './migrations.ts';
 import { isContainer } from './knowledge/standard.ts';
@@ -230,6 +231,9 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   // shorter than in the piece's own context: the file named in its title has it whole, and the map's sections need the room
   const declared = doc && ws && k ? pieceSections(ws, k, g, doc).sections.filter((s) => ['Declared', 'Facets', 'Coverage by stage', 'Technical debt, the worst of its code (tests aside)'].includes(s.title) || s.title.startsWith('Traceability')).map((s) => ({ ...s, title: `${s.title} (${doc.path})`, lines: s.lines.map((l) => clip(l, 300)) })) : [];
   const flows = { title: 'Flows that go through it (their last run)', lines: flowsThrough(ws, k, n), more: 'flow_run <flow>' };
+  // what Laru could not work out of it (of the whole application, for it): early, since what follows may rest on it
+  const mine = (id: string) => id === n.id || (n.type === 'application') || (n.type === 'repository' && g.nodes.get(id)?.repo === n.name);
+  const unknown = { title: 'What Laru could not measure (run the command, then rely on it)', lines: ws && ['service', 'repository', 'application'].includes(n.type) ? gapLines(gaps(ws, g).filter((x) => mine(x.subject))) : [] };
   // the documented features whose code lives here: the map and the documentation joined
   const features = { title: n.type === 'repository' ? 'Features in this project' : 'Features whose code is here', lines: k && ws && (n.type === 'service' || n.type === 'repository') ? featuresIn(k, g, n.id).map((p) => pieceSummaryLine(k, p, ws)) : [], more: 'context <id>' };
   if (n.type === 'service') {
@@ -241,6 +245,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
     // then who calls it, the flows that go through it, and what it is built on.
     return render(header, [
       ...declared,
+      unknown,
       features,
       { title: 'Endpoints', lines: endpointLines(g, ws, exposed, home), more: `context ep:${n.name}:<METHOD> <path>` },
       { title: 'Data', lines: dataLines(g, outs, home) },
@@ -282,6 +287,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   const mutated = checkout && ws ? repoMutation(ws, n.name) : undefined;
   return render(header, [
     ...declared,
+    unknown,
     features,
     ...(checkout ? [{ title: 'Coverage of its code, by the reports its build left', lines: covered }] : []),
     ...(mutated?.reports.length ? [{ title: 'Mutation testing of what changed: the mutants its tests let live are tests to write', lines: mutationLines(mutated, 5) }] : []),

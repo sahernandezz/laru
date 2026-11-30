@@ -402,11 +402,13 @@ export function treePlan(repo: string, checkout: string, project: string, to: st
   }
   const build = ['build.gradle', 'build.gradle.kts'].map((f) => join(project, f)).find((f) => existsSync(f));
   if (!build) return null;
-  // Android's runs per variant and Kotlin Multiplatform's per target: no `runtimeClasspath` of the java plugin
+  // the java plugin's every configuration: what it runs with, what only compiles it (Lombok, an annotation processor) and
+  // what only its tests use, as Maven's tree has every scope. Android's runs per variant and Kotlin Multiplatform's per
+  // target, each with many: their runtime one.
   // ponytail: release and the `jvm` target; a flavored variant (freeRelease) or another target's name fails, and says so
   const text = readFileSync(build, 'utf8');
-  const conf = /com\.android\.(?:application|library)|android[-.](?:application|library)\b/.test(text) ? 'releaseRuntimeClasspath' : /multiplatform/i.test(text) ? 'jvmRuntimeClasspath' : 'runtimeClasspath';
-  const wrapper = upward(project, checkout, 'gradlew'), args = ['-q', 'dependencies', '--configuration', conf];
+  const conf = /com\.android\.(?:application|library)|android[-.](?:application|library)\b/.test(text) ? 'releaseRuntimeClasspath' : /multiplatform/i.test(text) ? 'jvmRuntimeClasspath' : undefined;
+  const wrapper = upward(project, checkout, 'gradlew'), args = ['-q', 'dependencies', ...(conf ? ['--configuration', conf] : [])];
   return { ...base, tool: 'gradle', print: to, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] };
 }
 
@@ -640,6 +642,19 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
     }
   }
   return { plans, skipped, unplanned };
+}
+
+/** A file of each ecosystem's code at the root of a build: what `mutationLacks` asks a plan about. */
+const PROBE: Record<string, string> = { maven: 'src/main/java/Probe.java', gradle: 'src/main/java/Probe.java', npm: 'probe.ts', go: 'probe.go', dotnet: 'Probe.cs', python: 'probe.py', ruby: 'probe.rb', php: 'probe.php', rust: 'src/probe.rs' };
+/**
+ * What each build of a project lacks to be mutated (the tool or plugin to add), whatever changed: the plan of a change
+ * to every build, kept only for what it skips.
+ */
+// ponytail: a probe file per build stands for a change; a check that reads the changed files themselves would not see it
+export function mutationLacks(ws: Workspace, repo: string): CoverageSkip[] {
+  const checkout = ws.checkouts?.[repo];
+  if (!checkout || !existsSync(checkout)) return [];
+  return mutationPlan(ws, repo, ecosystemBuilds(checkout).map((b) => posix(join(relative(checkout, b.dir), PROBE[b.eco]))), 'HEAD').skipped;
 }
 
 /**

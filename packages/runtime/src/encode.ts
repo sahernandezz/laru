@@ -169,10 +169,14 @@ async function encodeOne(bin: string, file: string, o: { crf?: number; renamed?:
  * video (video-all.mp4) is made again from its screens when asked, and a screen recorded as video-all.webm (a name
  * screens no longer take) is never encoded into its place.
  */
+/** The videos a flow folder keeps, by name: what `optimizeFlow` encodes (never its combined video, nor a part being written). */
+export function videosIn(dir: string): string[] {
+  try { return readdirSync(dir).filter((n) => /^[\w.-]+\.(webm|mp4)$/.test(n) && !n.startsWith('video-all.') && !n.includes('.part.') && lstatSync(join(dir, n)).isFile()); } catch { return []; /* gone meanwhile (retention) */ }
+}
+
 export async function optimizeFlow(bin: string, dir: string, o: { dryRun?: boolean; each?: (v: KeptVideo) => void; renamed?: (from: string, to: string) => void } = {}): Promise<KeptVideo[]> {
   sweepParts(dir);
-  let names: string[] = [];
-  try { names = readdirSync(dir).filter((n) => /^[\w.-]+\.(webm|mp4)$/.test(n) && !n.startsWith('video-all.') && !n.includes('.part.') && lstatSync(join(dir, n)).isFile()); } catch { /* gone meanwhile (retention) */ }
+  const names = videosIn(dir);
   const all: KeptVideo[] = [];
   for (const n of names) {
     const v = await optimizeVideo(bin, join(dir, n), { dryRun: o.dryRun, renamed: (to) => { renamedInFlow(dir, n, basename(to)); o.renamed?.(n, basename(to)); } });

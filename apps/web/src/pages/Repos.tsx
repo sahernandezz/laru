@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, Download, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
 import { api, useApi, type AppCoverage, type DiffCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
-import { KIND, kindOf, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
+import { COVERAGE_SKIPPED, KIND, kindOf, MUTATION_SKIPPED, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
 import { ago, dec, ENV_STATE, pct, size } from '../lib/es.ts';
@@ -187,15 +187,6 @@ function AddProject({ onClose, onDone }: { onClose: () => void; onDone: () => vo
 const TOOL: Record<string, string> = { jacoco: 'JaCoCo', lcov: 'lcov', cobertura: 'Cobertura', goprofile: 'go test', clover: 'Clover', simplecov: 'SimpleCov' };
 /** A build Laru could not measure, and why (the service's key, and its English). */
 type CoverageSkip = { name: string; key: string; why: string };
-/** Why Laru could not measure a build, by its code. */
-const SKIPPED: Record<string, string> = {
-  'vitest-no-coverage': tr('Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.'),
-  'python-no-coverage': tr('pytest mide la cobertura con pytest-cov (o coverage) y el proyecto no declara ninguno: añade pytest-cov a sus dependencias de desarrollo.'),
-  'dotnet-no-coverlet': tr('dotnet test mide la cobertura con el paquete coverlet.collector y ningún proyecto de pruebas lo tiene: añádelo al proyecto de pruebas.'),
-  'ruby-no-simplecov': tr('Ruby mide la cobertura con SimpleCov y el Gemfile no lo tiene: añade gem «simplecov» a su grupo de pruebas.'),
-  'php-no-phpunit': tr('PHP mide la cobertura con PHPUnit y composer.json no lo pide.'),
-  'rust-no-llvm-cov': tr('Rust mide la cobertura con cargo-llvm-cov y esta máquina no lo tiene: cargo install cargo-llvm-cov.'),
-};
 
 /** What its own tests run of its code, by the report each of its builds left: lines and branches, and the least covered files. */
 function CoveragePanel({ cov, known, repo, reload }: { cov?: RepoCoverage; known?: CoverageSkip[]; repo: string; reload: () => void }) {
@@ -218,7 +209,7 @@ function CoveragePanel({ cov, known, repo, reload }: { cov?: RepoCoverage; known
       <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Gauge} disabled={busy} run={measure}>{tr('Medir la cobertura')}</ActionButton></div></header>
       <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build en su formato: JaCoCo, lcov, Cobertura, go test, Clover o SimpleCov. «Medir la cobertura» corre todas sus pruebas con cobertura, con la herramienta de cada lenguaje.')}</p>
       {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Midiendo {name} con {tool}…', { name: r.name, tool: r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
-      {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {SKIPPED[s.key] ?? s.why}</div></div>)}
+      {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {COVERAGE_SKIPPED[s.key] ?? s.why}</div></div>)}
       {failed.map((r) => <div key={r.id} className="notice warn"><CircleX /><div><b>{tr('La medición de {name} terminó con {code}', { name: r.name, code: r.code ?? '' })}</b><pre className="trun-tail">{(r.errors.length ? r.errors : r.tail.slice(-14)).join('\n')}</pre></div></div>)}
       {diff && (diff.lines.total > 0 || diff.unmeasured.length > 0) && (
         <section className="link-group" aria-label={tr('Lo que cambiaste')}>
@@ -246,18 +237,6 @@ function CoveragePanel({ cov, known, repo, reload }: { cov?: RepoCoverage; known
 }
 
 const MUTATION_TOOL: Record<string, string> = { stryker: 'Stryker', 'stryker-net': 'Stryker.NET', pit: 'PIT', mutmut: 'mutmut', infection: 'Infection', 'cargo-mutants': 'cargo-mutants', gremlins: 'gremlins', 'go-mutesting': 'go-mutesting', mutant: 'mutant' };
-/** Why Laru could not mutate a build, by its code. */
-const MUTATION_SKIPPED: Record<string, string> = {
-  'stryker-missing': tr('Stryker muta JavaScript y TypeScript y el proyecto no tiene @stryker-mutator/core: añádelo, con el runner de sus pruebas, a sus devDependencies.'),
-  'pit-junit5': tr('PIT corre las pruebas de JUnit 5 con pitest-junit5-plugin, una dependencia del plugin pitest-maven: añade los dos al pom.'),
-  'dotnet-no-stryker': tr('Stryker.NET muta el código .NET y ni las herramientas del proyecto (.config/dotnet-tools.json) ni esta máquina tienen dotnet-stryker: dotnet tool install dotnet-stryker.'),
-  'python-no-mutmut': tr('Python muta con mutmut y el proyecto no lo declara: añade mutmut a sus dependencias de desarrollo.'),
-  'php-no-infection': tr('PHP muta con Infection y composer.json no pide infection/infection.'),
-  'rust-no-mutants': tr('Rust muta con cargo-mutants y esta máquina no lo tiene: cargo install cargo-mutants.'),
-  'go-no-mutation': tr('Go muta con gremlins o go-mutesting y esta máquina no tiene ninguno: go install github.com/go-gremlins/gremlins/cmd/gremlins@latest.'),
-  'ruby-no-mutant': tr('Ruby muta con mutant y el Gemfile no lo tiene: añade gem «mutant» y su integración (mutant-rspec o mutant-minitest).'),
-  'ruby-mutant-config': tr('mutant lee su integración, sus requires y su uso de .mutant.yml y el proyecto no lo tiene: añádelo.'),
-};
 /** Killed (or timed out) of the valid mutants, as the tools count their score. */
 const killed = (c: MutationCounts) => ({ covered: c.killed + c.timeout, total: c.killed + c.timeout + c.survived + c.noCoverage });
 

@@ -15,6 +15,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { inflateRawSync } from 'node:zlib';
 import { parse as parseYaml } from 'yaml';
 import { runPlan, treePlan } from './codetests.ts';
+import type { JobPhase } from './gaps.ts';
 import { declaredOf, type Graph } from './graph.ts';
 import { laruHome, stateDir, type Workspace } from './workspace.ts';
 
@@ -22,18 +23,25 @@ export type Ecosystem = 'npm' | 'Maven' | 'PyPI' | 'Go' | 'NuGet' | 'RubyGems' |
 /** OSV's name of each ecosystem the map's libraries come from. */
 export const OSV_ECOSYSTEM: Record<string, Ecosystem> = { npm: 'npm', maven: 'Maven', pypi: 'PyPI', go: 'Go', nuget: 'NuGet', rubygems: 'RubyGems', packagist: 'Packagist', cargo: 'crates.io' };
 export interface Vuln { id: string; summary: string; severity: string; aliases?: string[]; fixed?: string }
-export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[] }
+/** `via`: of one its build does not declare, the declared libraries that bring it, when its resolved tree says so. */
+export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[]; via?: string[] }
+/**
+ * Where the version of a library its build declares came from: written in the build (its own or a property's), its
+ * lockfile, the tree its own Maven or Gradle resolved, or the Spring Boot its plugin or parent names (one of Boot's own).
+ */
+export type VersionFrom = 'written' | 'lock' | 'tree' | 'spring-boot';
 /**
  * One service: its vulnerable packages, how many were checked, and the libraries whose version is not known here;
+ * `versions`: each library its build declares (by its map id) with the version checked and where it came from;
  * `tree`: when its Maven or Gradle resolved the tree its versions came from; `treeFailed`: how resolving it went wrong.
  */
-export interface ServiceAudit { packages: PackageVulns[]; checked: number; unresolved: string[]; tree?: string; treeFailed?: { tool: 'maven' | 'gradle'; code: number; said?: string } }
+export interface ServiceAudit { packages: PackageVulns[]; checked: number; unresolved: string[]; versions?: Record<string, { version: string; from: VersionFrom }>; tree?: string; treeFailed?: { tool: 'maven' | 'gradle'; code: number; said?: string } }
 export interface Audit { at: string; db: Partial<Record<Ecosystem, string>>; services: Record<string, ServiceAudit> }
 
 /* ------------------------------------------------------------------ zip */
 
 /** The entries of a zip held in memory, deflated or stored, ZIP64 counts included (OSV's npm zip has ~200k entries). */
-export function* zipEntries(buf: Buffer): Generator<{ name: string; data: () => Buffer }> {
+export function* zipEntries(buf: Buffer): Generator<{ name: string; data: () => Buffer; index: number; count: number }> {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (eocd < 0) throw new Error('not a zip');
   let count = buf.readUInt16LE(eocd + 10), at = buf.readUInt32LE(eocd + 16);
@@ -48,7 +56,7 @@ export function* zipEntries(buf: Buffer): Generator<{ name: string; data: () => 
     const name = buf.toString('utf8', at + 46, at + 46 + n);
     at += 46 + n + x + c;
     const start = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
-    yield { name, data: () => (method === 8 ? inflateRawSync(buf.subarray(start, start + size)) : buf.subarray(start, start + size)) };
+    yield { name, data: () => (method === 8 ? inflateRawSync(buf.subarray(start, start + size)) : buf.subarray(start, start + size)), index: i, count };
   }
 }
 
@@ -130,7 +138,7 @@ const severityOf = (e: OsvEntry) => (e.id.startsWith('MAL-') ? 'MALICIOUS' : (e.
  * What a lockfile resolved; `dev` when the lockfile says only the tests and the build bring it in, `nested` when it is
  * another package's own copy and not the one the project itself installs (Next's postcss 8.4.31 beside the app's 8.5.6).
  */
-type Locked = Array<{ name: string; version: string; dev?: true; nested?: true }>;
+type Locked = Array<{ name: string; version: string; dev?: true; nested?: true; via?: string[] }>;
 const devOnly = (dev: unknown) => (dev === true ? { dev: true as const } : {});
 
 /** Every package a lockfile resolved, with its version: package-lock.json, pnpm-lock.yaml or yarn.lock, the first found. */
@@ -185,16 +193,28 @@ const LOCKS: Partial<Record<Ecosystem, [string[], (file: string, text: string) =
   Packagist: [['composer.lock'], (_f, t) => { const l = JSON.parse(t) as { packages?: Array<{ name: string; version: string }>; 'packages-dev'?: Array<{ name: string; version: string }> }; return [...(l.packages ?? []).map((x) => ({ name: x.name, version: x.version })), ...(l['packages-dev'] ?? []).map((x) => ({ name: x.name, version: x.version, dev: true as const }))]; }],
   'crates.io': [['Cargo.lock'], (_f, t) => tomlPackages(t)],
 };
-/** A JVM build's resolved tree as Laru keeps it: Maven's dependency:tree (`+- g:a:jar:1.0:compile`; its first line, the project, has no scope) or :list, or Gradle's dependencies (`+--- g:a:1.0 -> 1.1`). */
+/**
+ * A JVM build's resolved tree as Laru keeps it: Maven's dependency:tree (`+- g:a:jar:1.0:compile`; its first line, the
+ * project, has no scope) or :list, or Gradle's dependencies (`+--- g:a:1.0 -> 1.1`). What hangs below a library at the
+ * top of the tree, one its build declares, says it in `via`.
+ */
 export function jvmTree(text: string): Locked {
-  const out = new Map<string, { name: string; version: string }>();
+  const out = new Map<string, { name: string; version: string; via?: string[] }>();
+  let top: string | undefined;
   for (const l of text.split('\n')) {
     const mvn = /^[\s|+\\-]*([\w.-]+):([\w.-]+):[\w-]+(?::[\w.-]+)?:([\w.+-]+):(?:compile|runtime|provided|test|system)\b/.exec(l);
     // Gradle: the version it took (`-> 1.1`) over the one asked; a constraint (c) or what it did not resolve (n) is none
     const gr = mvn ? null : /^[|\s]*[+\\]--- ([\w.-]+):([\w.-]+)(?::([\w.+-]+))?(.*)$/.exec(l);
     const version = mvn?.[3] ?? (gr && !/\((c|n)\)|FAILED/.test(gr[4]) ? (/ -> ([\w.+-]+)/.exec(gr[4])?.[1] ?? gr[3]) : undefined);
     const m = mvn ?? gr;
-    if (m && version) out.set(`${m[1]}:${m[2]}@${version}`, { name: `${m[1]}:${m[2]}`, version });
+    // a branch of the tree: Maven's `+- `, Gradle's `+--- `, with nothing before it at the top (a project of the build too)
+    const branch = /^([|\s]*)[+\\]-(?:--)? (.*)$/.exec(l);
+    if (!branch) top = undefined;
+    else if (!branch[1]) top = m ? `${m[1]}:${m[2]}` : branch[2].trim();
+    if (!m || !version) continue;
+    const name = `${m[1]}:${m[2]}`, key = `${name}@${version}`, at = out.get(key) ?? { name, version };
+    if (branch?.[1] && top && !at.via?.includes(top)) at.via = [...(at.via ?? []), top];
+    out.set(key, at);
   }
   return [...out.values()];
 }
@@ -221,12 +241,13 @@ export function lockedOf(eco: Ecosystem, dir: string, stop: string, tree?: strin
 }
 
 /** A service's whole tree, resolved by its own Maven or Gradle into `to`; how it went wrong when it did. */
-async function resolveTree(repo: string, checkout: string, project: string, to: string): Promise<ServiceAudit['treeFailed']> {
+async function resolveTree(repo: string, checkout: string, project: string, to: string, o: AuditProgress & { service: string }): Promise<ServiceAudit['treeFailed']> {
   const part = `${to}.part`, plan = treePlan(repo, checkout, project, part);
   if (!plan) return undefined;
   mkdirSync(dirname(to), { recursive: true });
+  o.step?.({ key: 'tree', service: o.service, tool: plan.tool });
   const said: string[] = [];
-  const code = await runPlan(plan, (l) => { if (l !== plan.note && !l.startsWith('$ ')) said.push(l); });
+  const code = await runPlan(plan, (l) => { o.line?.(l); if (l !== plan.note && !l.startsWith('$ ')) said.push(l); });
   if (!code && existsSync(part)) { renameSync(part, to); return undefined; }
   rmSync(part, { force: true });
   // Gradle says why after «What went wrong», Maven on its first [ERROR]
@@ -246,9 +267,10 @@ const download: Download = async (url, to) => {
 };
 
 /** OSV's zip of an ecosystem in Laru's home, fetched again once it is a day old. */
-export async function osvDatabase(eco: Ecosystem, opts: { dir?: string; get?: Download; now?: number } = {}): Promise<string> {
+export async function osvDatabase(eco: Ecosystem, opts: { dir?: string; get?: Download; now?: number } & AuditProgress = {}): Promise<string> {
   const dir = opts.dir ?? join(laruHome(), 'osv'), file = join(dir, `${eco}.zip`);
   if (existsSync(file) && (opts.now ?? Date.now()) - statSync(file).mtimeMs < DB_DAY) return file;
+  opts.step?.({ key: 'download', what: eco });
   mkdirSync(dir, { recursive: true });
   await (opts.get ?? download)(DB_URL(eco), `${file}.part`);
   renameSync(`${file}.part`, file);
@@ -260,8 +282,8 @@ const worst = (p: PackageVulns) => Math.min(...p.vulns.map((v) => (SEVERITIES.in
 /** The audit in lines, for the CLI and the agent: each service with its vulnerable packages, the worst first. */
 export function auditLines(a: Audit, only?: string): string[] {
   return Object.entries(a.services).filter(([s]) => !only || s === only).flatMap(([s, x]) => [
-    ...(only ? [] : [`${s}: ${x.packages.length ? `${x.packages.length} vulnerable of ${x.checked} checked` : `none of ${x.checked} checked is vulnerable`}${x.unresolved.length ? `; ${x.unresolved.length} with no version written here (${x.unresolved.map((d) => d.replace(/^dep:[^:]+:/, '')).join(', ')})` : ''}${x.tree ? `; versions from the tree its build resolved ${x.tree.slice(0, 16).replace('T', ' ')}` : ''}${x.treeFailed ? `; its ${x.treeFailed.tool === 'gradle' ? 'Gradle' : 'Maven'} could not resolve its tree (exit ${x.treeFailed.code}${x.treeFailed.said ? `: ${x.treeFailed.said}` : ''})` : ''}`]),
-    ...[...x.packages].sort((p, q) => worst(p) - worst(q)).map((p) => `- ${p.name} ${p.version}${p.direct ? '' : ' (transitive)'}: ${p.vulns.map((v) => `${v.id} ${v.severity}${v.fixed ? `, fixed in ${v.fixed}` : ''}`).join('; ')}`),
+    ...(only ? [] : [`${s}: ${x.packages.length ? `${x.packages.length} vulnerable of ${x.checked} checked` : `none of ${x.checked} checked is vulnerable`}${x.unresolved.length ? `; ${x.unresolved.length} with no version written here (${x.unresolved.map((d) => d.replace(/^dep:[^:]+:/, '')).join(', ')})${x.unresolved.some((d) => d.startsWith('dep:maven:')) && !x.tree ? ': laru deps audit --resolve reads them from its build' : ''}` : ''}${x.tree ? `; versions from the tree its build resolved ${x.tree.slice(0, 16).replace('T', ' ')}` : ''}${x.treeFailed ? `; its ${x.treeFailed.tool === 'gradle' ? 'Gradle' : 'Maven'} could not resolve its tree (exit ${x.treeFailed.code}${x.treeFailed.said ? `: ${x.treeFailed.said}` : ''})` : ''}`]),
+    ...[...x.packages].sort((p, q) => worst(p) - worst(q)).map((p) => `- ${p.name} ${p.version}${p.direct ? '' : ` (transitive${p.via?.length ? `, through ${p.via.join(', ')}` : ''})`}: ${p.vulns.map((v) => `${v.id} ${v.severity}${v.fixed ? `, fixed in ${v.fixed}` : ''}`).join('; ')}`),
   ]);
 }
 
@@ -282,33 +304,49 @@ export function lastAudit(ws: Pick<Workspace, 'root'>): Audit | null {
   try { return JSON.parse(readFileSync(auditFile(ws), 'utf8')) as Audit; } catch { return null; }
 }
 
+/** What an audit says as it goes: the phase it is in (with how far, when it counts), and each line its tools print. */
+export interface AuditProgress { step?: (phase: JobPhase, done?: number, total?: number) => void; line?: (text: string) => void }
+
+/** The version Spring Boot's plugin or parent (`spring-boot-dependencies 3.4.1`) gives one of Boot's own libraries that writes none. */
+export const bootVersion = (name: string, managedBy: unknown): string | undefined =>
+  name.startsWith('org.springframework.boot:') ? exact('Maven', /^spring-boot-(?:dependencies|starter-parent) (\S+)$/.exec(String(managedBy ?? ''))?.[1] ?? '') : undefined;
+
 /**
  * Every service's libraries against OSV: npm's as its lockfile resolved them (its dependencies' own too), Maven's and
  * Gradle's as their build says them, or as the tree their own tool resolved: `resolve` (every service, or these) has it
- * resolve that tree first, into Laru's state. A library whose version is not written (a range with no lockfile, a
- * property or a BOM that fixes it) is said, not guessed.
+ * resolve that tree first, into Laru's state; `needed`, only those that declare a library with no version of its own
+ * (a BOM or a parent fixes it) and have no tree newer than their build. A library whose version is still not known (a
+ * range with no lockfile, a property, a BOM whose tree could not be resolved) is said, not guessed; one of Spring Boot's
+ * own takes the version of Boot its build names.
  */
-export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: string; get?: Download; now?: number; resolve?: true | string[] } = {}): Promise<Audit> {
-  const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean }> = [];
+export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: string; get?: Download; now?: number; resolve?: true | 'needed' | string[] } & AuditProgress = {}): Promise<Audit> {
+  const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean; via?: string[] }> = [];
   const services: Record<string, ServiceAudit> = {};
   for (const s of g.ofType('service')) {
     const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => ({ ...g.nodes.get(f.o)!, attrs: declaredOf(g, f) })).filter((d) => d.id && OSV_ECOSYSTEM[d.kind ?? '']);
     if (!deps.length) continue;
-    const a: ServiceAudit = (services[s.id] = { packages: [], checked: 0, unresolved: [] });
+    const a: ServiceAudit = (services[s.id] = { packages: [], checked: 0, unresolved: [], versions: {} });
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
     for (const eco of [...new Set(deps.map((d) => OSV_ECOSYSTEM[d.kind!]))]) {
       const mine = deps.filter((d) => OSV_ECOSYSTEM[d.kind!] === eco), direct = new Set(mine.map((d) => normName(eco, d.name)));
       const dir = String(s.attrs?.dir ?? ''), tree = checkout && eco === 'Maven' ? treeFile(ws, s.repo!, dir) : undefined;
-      if (tree && (opts.resolve === true || opts.resolve?.includes(s.id))) { const failed = await resolveTree(s.repo!, checkout!, join(checkout!, dir), tree); if (failed) a.treeFailed = failed; }
+      const written = (d: (typeof mine)[number]) => exact(eco, String(d.attrs?.version ?? '').trim());
+      const resolve = !!tree && (opts.resolve === true || (Array.isArray(opts.resolve) && opts.resolve.includes(s.id)) || (opts.resolve === 'needed' && mine.some((d) => !written(d)) && !fresh(tree, join(checkout!, dir), checkout!)));
+      if (resolve) { const failed = await resolveTree(s.repo!, checkout!, join(checkout!, dir), tree, { ...opts, service: s.id }); if (failed) a.treeFailed = failed; }
       const lock = checkout ? lockedOf(eco, join(checkout, dir), checkout, tree) : null;
       if (tree && lock?.length) a.tree = new Date(statSync(tree).mtimeMs).toISOString();
-      for (const p of lock ?? []) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) && !p.nested });
+      const from: VersionFrom = eco === 'Maven' ? 'tree' : 'lock';
+      for (const p of lock ?? []) {
+        const name = normName(eco, p.name), own = direct.has(name) && !p.nested;
+        wanted.push({ service: s.id, eco, name, version: p.version, direct: own, ...(p.via && !own ? { via: p.via } : {}) });
+        if (own) for (const d of mine.filter((x) => normName(eco, x.name) === name)) a.versions![d.id] ??= { version: p.version, from };
+      }
       // a lockfile holds them all; a JVM tree (Gradle's runtime classpath) may lack what only its tests use, read as its build writes it
       if (lock?.length && eco !== 'Maven') continue;
       const held = new Set(lock?.map((p) => normName(eco, p.name)));
       for (const d of mine.filter((x) => !held.has(normName(eco, x.name)))) {
-        const v = exact(eco, String(d.attrs?.version ?? '').trim());
-        if (v) wanted.push({ service: s.id, eco, name: normName(eco, d.name), version: v, direct: true });
+        const v = written(d), boot = v ? undefined : eco === 'Maven' ? bootVersion(d.name, d.attrs?.managedBy) : undefined;
+        if (v ?? boot) { wanted.push({ service: s.id, eco, name: normName(eco, d.name), version: (v ?? boot)!, direct: true }); a.versions![d.id] = { version: (v ?? boot)!, from: v ? 'written' : 'spring-boot' }; }
         else a.unresolved.push(d.id);
       }
     }
@@ -321,6 +359,8 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
     const entries: OsvEntry[] = [];
     // ponytail: the whole zip in memory (npm's is ~220 MB); read it by parts if that ever weighs
     for (const z of zipEntries(readFileSync(zip))) {
+      // how far through the database, now and then: it is most of an audit's time
+      if (z.index % 2000 === 0) opts.step?.({ key: 'match', what: eco, libraries: names.size }, z.index, z.count);
       if (!z.name.endsWith('.json')) continue;
       const text = z.data().toString('utf8');
       // most entries name none of these packages: reading the names in the text spares parsing them
@@ -332,13 +372,29 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       const a = services[w.service];
       a.checked++;
       const vulns = entries.flatMap((e) => { const hit = affects(e, eco, w.name, w.version); return hit ? [{ id: e.id, summary: e.summary ?? e.details?.slice(0, 160) ?? '', severity: severityOf(e), ...(e.aliases?.length ? { aliases: e.aliases } : {}), ...(hit.fixed ? { fixed: hit.fixed } : {}) }] : []; });
-      if (vulns.length && !a.packages.some((p) => p.ecosystem === eco && p.name === w.name && p.version === w.version)) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns });
+      if (vulns.length && !a.packages.some((p) => p.ecosystem === eco && p.name === w.name && p.version === w.version)) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns, ...(w.via ? { via: w.via } : {}) });
     }
   }
   const audit: Audit = { at: new Date(opts.now ?? Date.now()).toISOString(), db, services };
   mkdirSync(stateDir(ws), { recursive: true });
   writeFileSync(auditFile(ws), JSON.stringify(audit));
   return audit;
+}
+
+/**
+ * The services whose libraries changed after the last audit: a lockfile or a JVM build file, from the service's folder
+ * up to its checkout, newer than it. An audit older than what it read says what was, not what is.
+ */
+export function auditStale(ws: Pick<Workspace, 'checkouts'>, g: Graph, a: Audit): string[] {
+  const at = Date.parse(a.at), files = [...JVM_BUILDS, 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', ...Object.values(LOCKS).flatMap((l) => l[0])];
+  return Object.keys(a.services).filter((id) => {
+    const s = g.nodes.get(id), checkout = s?.repo ? ws.checkouts?.[s.repo] : undefined;
+    if (!checkout) return false;
+    for (let d = join(checkout, String(s!.attrs?.dir ?? '')); ; d = dirname(d)) {
+      if (files.some((f) => { try { return statSync(join(d, f)).mtimeMs > at; } catch { return false; /* not there */ } })) return true;
+      if (d === checkout || dirname(d) === d || !d.startsWith(checkout)) return false;
+    }
+  });
 }
 
 /* --------------------------------------------------------------- images */

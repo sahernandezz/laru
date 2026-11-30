@@ -138,24 +138,25 @@ test('every ecosystem is audited by its own lockfile, names and versions as its 
   assert.deepEqual(Object.keys(a.db).sort(), ['Go', 'NuGet', 'Packagist', 'PyPI', 'RubyGems', 'crates.io']);
 });
 
-test('a JVM build\'s tree reads as Maven\'s dependency:tree or :list writes it and as Gradle prints it, each library once at the version it took', () => {
+test('a JVM build\'s tree reads as Maven\'s dependency:tree or :list writes it and as Gradle prints it, each library once at the version it took, and the declared one that brings it', () => {
   assert.deepEqual(jvmTree([
     'org.acme:shop:jar:1.0-SNAPSHOT', '+- org.acme:common:jar:1.0-SNAPSHOT:compile', '|  \\- com.google.guava:guava:jar:32.0.0-jre:compile', '\\- org.acme:opt:jar:2.1:runtime (optional)',
     '', 'The following files have been resolved:', '   org.yaml:snakeyaml:jar:1.33:compile -- module org.yaml.snakeyaml', '   io.netty:netty-transport-native-epoll:jar:linux-x86_64:4.1.100.Final:runtime', '   none',
     '+--- com.fasterxml.jackson.core:jackson-databind:2.13.0 -> 2.13.4', '|    \\--- org.yaml:snakeyaml:1.33 (*)', '+--- org.acme:pinned:{strictly 1.0} -> 1.0', '+--- org.acme:constraint:2.0 (c)',
     '+--- org.acme:absent:3.0 (n)', '\\--- project :common', '     \\--- org.acme:managed -> 4.1',
   ].join('\n')), [
-    { name: 'org.acme:common', version: '1.0-SNAPSHOT' }, { name: 'com.google.guava:guava', version: '32.0.0-jre' }, { name: 'org.acme:opt', version: '2.1' },
-    { name: 'org.yaml:snakeyaml', version: '1.33' }, { name: 'io.netty:netty-transport-native-epoll', version: '4.1.100.Final' }, { name: 'com.fasterxml.jackson.core:jackson-databind', version: '2.13.4' },
-    { name: 'org.acme:pinned', version: '1.0' }, { name: 'org.acme:managed', version: '4.1' },
+    { name: 'org.acme:common', version: '1.0-SNAPSHOT' }, { name: 'com.google.guava:guava', version: '32.0.0-jre', via: ['org.acme:common'] }, { name: 'org.acme:opt', version: '2.1' },
+    // :list says no parent; Gradle's tree, the library above it
+    { name: 'org.yaml:snakeyaml', version: '1.33', via: ['com.fasterxml.jackson.core:jackson-databind'] }, { name: 'io.netty:netty-transport-native-epoll', version: '4.1.100.Final' }, { name: 'com.fasterxml.jackson.core:jackson-databind', version: '2.13.4' },
+    { name: 'org.acme:pinned', version: '1.0' }, { name: 'org.acme:managed', version: '4.1', via: ['project :common'] },
   ]);
 });
 
-test('Gradle resolves the classpath its build runs with: Android\'s release variant, Kotlin Multiplatform\'s jvm target, else the java plugin\'s', () => {
+test('Gradle resolves every configuration of the java plugin (what it runs with, compiles with and tests with); Android\'s release variant, Kotlin Multiplatform\'s jvm target', () => {
   const root = mkdtempSync(join(tmpdir(), 'laru-tree-plan-'));
   const builds: Record<string, [string, string]> = { plain: ['build.gradle', 'plugins { id "java" }'], droid: ['build.gradle.kts', 'plugins { alias(libs.plugins.android.application) }'], lib: ['build.gradle', "apply plugin: 'com.android.library'"], kmp: ['build.gradle.kts', 'plugins { kotlin("multiplatform") }'] };
   for (const [d, [f, t]] of Object.entries(builds)) { mkdirSync(join(root, d)); writeFileSync(join(root, d, f), t); }
-  assert.deepEqual(Object.keys(builds).map((d) => treePlan('shop', root, join(root, d), 'to')!.steps[0].args.at(-1)), ['runtimeClasspath', 'releaseRuntimeClasspath', 'releaseRuntimeClasspath', 'jvmRuntimeClasspath']);
+  assert.deepEqual(Object.keys(builds).map((d) => treePlan('shop', root, join(root, d), 'to')!.steps[0].args.at(-1)), ['dependencies', 'releaseRuntimeClasspath', 'releaseRuntimeClasspath', 'jvmRuntimeClasspath']);
 });
 
 test('Maven\'s and Gradle\'s whole tree, resolved on demand by their own tool into Laru\'s state, audits what their libraries bring while it is newer than the build', async () => {
@@ -212,4 +213,70 @@ test('Maven\'s and Gradle\'s whole tree, resolved on demand by their own tool in
   // nor once Gradle's version catalog changes after it
   utimesSync(join(shop, 'gradle', 'libs.versions.toml'), later, later);
   assert.equal((await auditWorkspace(ws, g, opts)).services['svc:app'].tree, undefined);
+});
+
+/** A map of services that declare Maven libraries, as the audit reads it: each its folder in `shop`, each library with what its build says. */
+function jvmMap(plan: Record<string, Array<[string, Record<string, string>]>>): Graph {
+  const nodes = new Map<string, object>(Object.entries(plan).flatMap(([id, d]) => [[id, { id, type: 'service', repo: 'shop', attrs: { dir: id.slice(4) } }], ...d.map(([name, attrs]) => [`dep:maven:${name}@${id}`, { id: `dep:maven:${name}`, name, kind: 'maven', attrs }])] as Array<[string, object]>));
+  return { nodes, ofType: () => [...nodes.values()].filter((n) => (n as { type?: string }).type === 'service'), outOf: (id: string) => (plan[id] ?? []).map(([n]) => ({ s: id, p: 'depends-on', o: `dep:maven:${n}@${id}` })) } as unknown as Graph;
+}
+
+test('a build that lets Spring Boot\'s BOM set its versions has its tree resolved by the audit itself, once while it holds: each library with the version it took and where from, and what brings each vulnerable one', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-vulns-boot-')), shop = join(root, 'shop');
+  // what Gradle prints for every configuration of a Spring Boot build: Lombok only in its annotation processor's
+  const tree = [
+    "annotationProcessor - Annotation processors and their dependencies for source set 'main'.", '\\--- org.projectlombok:lombok -> 1.18.36', '',
+    "runtimeClasspath - Runtime classpath of source set 'main'.", '+--- org.springframework.boot:spring-boot-starter-thymeleaf -> 3.4.1', '|    \\--- org.thymeleaf:thymeleaf-spring6:3.1.3.RELEASE',
+    '|         \\--- org.thymeleaf:thymeleaf:3.1.3.RELEASE', '\\--- org.springframework.boot:spring-boot-starter-web -> 3.4.1', '     \\--- org.apache.tomcat.embed:tomcat-embed-core:10.1.34',
+  ];
+  const files: Record<string, string> = {
+    'boot/build.gradle': "plugins { id 'org.springframework.boot' version '3.4.1'; id 'io.spring.dependency-management' version '1.1.7' }\n",
+    'boot/gradlew': `case " $* " in *" dependencies "*) ;; *) exit 9;; esac\ncase " $* " in *" --configuration "*) exit 8;; esac\ncat <<'TREE'\n${tree.join('\n')}\nTREE\n`,
+    // a Maven build whose tree cannot be resolved: Boot's own libraries still take the Boot its parent names
+    'mvn/pom.xml': '<project/>', 'mvn/mvnw': 'echo "[ERROR] Non-resolvable parent POM"\nexit 1\n',
+    // and one whose Maven writes its dependency:tree where Laru asks it to
+    'mvnok/pom.xml': '<project/>',
+    'mvnok/mvnw': 'for a in "$@"; do case "$a" in -DoutputFile=*) out="${a#-DoutputFile=}";; esac; done\nprintf "com.shop:mvnok:jar:1.0\\n\\\\- org.springframework.boot:spring-boot-starter-web:jar:3.4.1:compile\\n   \\\\- org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.34:compile\\n" > "$out"\n',
+  };
+  for (const [f, t] of Object.entries(files)) { mkdirSync(join(shop, f, '..'), { recursive: true }); writeFileSync(join(shop, f), t); }
+  const boot = { managedBy: 'spring-boot-dependencies 3.4.1' }, parent = { managedBy: 'spring-boot-starter-parent 3.4.1' };
+  const g = jvmMap({
+    'svc:boot': [['org.springframework.boot:spring-boot-starter-thymeleaf', boot], ['org.springframework.boot:spring-boot-starter-web', boot], ['org.projectlombok:lombok', { ...boot, scope: 'provided' }]],
+    'svc:mvn': [['org.springframework.boot:spring-boot-starter-web', parent], ['com.acme:managed', parent]],
+    'svc:mvnok': [['org.springframework.boot:spring-boot-starter-web', parent]],
+  });
+  const ws = { root: join(root, 'ws'), checkouts: { shop } } as unknown as Workspace;
+  const db = zip({
+    'GHSA-thymeleaf.json': entry('GHSA-thymeleaf', 'Maven', 'org.thymeleaf:thymeleaf', [{ introduced: '0' }, { fixed: '3.1.4.RELEASE' }], { database_specific: { severity: 'CRITICAL' } }),
+    'GHSA-tomcat.json': entry('GHSA-tomcat', 'Maven', 'org.apache.tomcat.embed:tomcat-embed-core', [{ introduced: '10.1.0' }, { fixed: '10.1.35' }], { database_specific: { severity: 'HIGH' } }),
+  });
+  const steps: string[] = [], lines: string[] = [];
+  const opts = { dir: join(root, 'osv'), get: async (_url: string, to: string) => writeFileSync(to, db), resolve: 'needed' as const, step: (p: { key: string }, done?: number, total?: number) => steps.push(`${JSON.stringify(p)}${total ? ` ${done}/${total}` : ''}`), line: (l: string) => lines.push(l) };
+
+  const a = await auditWorkspace(ws, g, opts);
+  assert.deepEqual(a.services['svc:boot'].versions, {
+    'dep:maven:org.springframework.boot:spring-boot-starter-thymeleaf': { version: '3.4.1', from: 'tree' }, 'dep:maven:org.springframework.boot:spring-boot-starter-web': { version: '3.4.1', from: 'tree' },
+    'dep:maven:org.projectlombok:lombok': { version: '1.18.36', from: 'tree' },
+  }, 'every library its build declares, Lombok too: every configuration of the java plugin');
+  assert.deepEqual(a.services['svc:boot'].unresolved, []);
+  assert.deepEqual(a.services['svc:boot'].packages.map((p) => [p.name, p.version, p.direct, p.via]), [
+    ['org.thymeleaf:thymeleaf', '3.1.3.RELEASE', false, ['org.springframework.boot:spring-boot-starter-thymeleaf']],
+    ['org.apache.tomcat.embed:tomcat-embed-core', '10.1.34', false, ['org.springframework.boot:spring-boot-starter-web']],
+  ], 'each vulnerable library its starters bring, with the starter that brings it');
+  assert.deepEqual([a.services['svc:mvn'].versions, a.services['svc:mvn'].unresolved, a.services['svc:mvn'].treeFailed?.said], [
+    { 'dep:maven:org.springframework.boot:spring-boot-starter-web': { version: '3.4.1', from: 'spring-boot' } }, ['dep:maven:com.acme:managed'], '[ERROR] Non-resolvable parent POM',
+  ], 'its tree failed: Boot\'s starter takes the Boot of its parent, another library its parent sets stays unknown and says why');
+  assert.deepEqual([a.services['svc:mvnok'].versions, a.services['svc:mvnok'].packages.map((p) => [p.name, p.via])], [
+    { 'dep:maven:org.springframework.boot:spring-boot-starter-web': { version: '3.4.1', from: 'tree' } }, [['org.apache.tomcat.embed:tomcat-embed-core', ['org.springframework.boot:spring-boot-starter-web']]],
+  ], 'Maven\'s tree says the same');
+  assert.ok(steps.includes(JSON.stringify({ key: 'tree', service: 'svc:boot', tool: 'gradle' })) && steps.includes(JSON.stringify({ key: 'download', what: 'Maven' })), 'it says each phase as it goes');
+  assert.ok(steps.some((s) => s.startsWith(JSON.stringify({ key: 'match', what: 'Maven', libraries: 6 }))), `it says how many libraries it matches: ${steps.join(' | ')}`);
+  assert.ok(lines.includes('|         \\--- org.thymeleaf:thymeleaf:3.1.3.RELEASE') && lines.includes('[ERROR] Non-resolvable parent POM'), 'and the lines its tools print');
+  assert.match(auditLines(a).find((l) => l.startsWith('- org.thymeleaf'))!, /\(transitive, through org\.springframework\.boot:spring-boot-starter-thymeleaf\)/);
+  assert.match(auditLines(a).find((l) => l.startsWith('svc:mvn'))!, /1 with no version written here \(com\.acme:managed\): laru deps audit --resolve reads them from its build/);
+
+  // its tree still newer than its build: not resolved again; the one that failed is tried again
+  steps.length = 0;
+  const again = await auditWorkspace(ws, g, opts);
+  assert.deepEqual([steps.filter((s) => s.includes('"tree"')), again.services['svc:boot'].versions?.['dep:maven:org.projectlombok:lombok']], [[JSON.stringify({ key: 'tree', service: 'svc:mvn', tool: 'maven' })], { version: '1.18.36', from: 'tree' }]);
 });

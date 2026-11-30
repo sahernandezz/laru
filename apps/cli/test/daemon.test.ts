@@ -89,9 +89,11 @@ test('the local service started with --token: token once, cookie after, localhos
     assert.equal(JSON.parse(kept.body).video, 'video-luis.webm', 'what ffmpeg cannot read stays as it came');
     // «Reducir los vídeos»: in the background, the page asks how it goes
     assert.equal(JSON.parse((await send('/videos/optimize', 'application/json', Buffer.from('{}'))).body).running, true);
-    let job = { running: true };
+    let job: Record<string, unknown> = { running: true };
     for (let i = 0; i < 200 && job.running; i++) { await new Promise((r) => setTimeout(r, 25)); job = JSON.parse((await get(`${api}/videos/optimize`, { cookie })).body); }
-    assert.deepEqual(job, { running: false, videos: 0, before: 0, after: 0 }, 'run 7 holds no video ffmpeg reads: none encoded, none touched');
+    const { running, videos, before, after, done, total } = job;
+    assert.deepEqual({ running, videos, before, after }, { running: false, videos: 0, before: 0, after: 0 }, 'run 7 holds no video ffmpeg reads: none encoded, none touched');
+    assert.deepEqual([done, total], [2, 2], 'both of its videos gone through, as a job says it');
 
     // A flow's last result: the newest row that is not an error; a cached one points at the run with the evidence,
     // whose story is matched against today's map.
