@@ -212,7 +212,7 @@ test("a project's coverage runs all its tests with coverage, each build with its
   assert.deepEqual(by('shop:api').steps, [{ cmd: 'sh', args: [join(checkout, 'api/mvnw'), '-B', 'org.jacoco:jacoco-maven-plugin:0.8.13:prepare-agent', 'test', 'org.jacoco:jacoco-maven-plugin:0.8.13:report', '-Dmaven.test.failure.ignore=true'] }], 'JaCoCo by its coordinates: the pom is not touched');
   const gradle = by('shop:jobs');
   assert.deepEqual([gradle.steps[0], gradle.write?.path], [{ cmd: 'gradle', args: ['--init-script', join(checkout, 'jobs/.laru-jacoco.gradle'), 'test', '--continue'] }, join(checkout, 'jobs/.laru-jacoco.gradle')]);
-  assert.match(gradle.write!.text, /apply plugin: 'jacoco'[\s\S]*xml\.required = true/);
+  assert.match(gradle.write!.text, /allprojects \{ p -> p\.plugins\.withId\('java'\) \{ p\.apply plugin: 'jacoco'; p\.tasks\.named\('test'\)[\s\S]*xml\.required = true/, 'every call names its project: bare, Gradle resolves it on the script');
   const out = coverageDir(ws, 'shop', 'web');
   assert.ok(out.startsWith(stateDir(ws)), 'a JavaScript project\'s lcov goes to Laru\'s state, out of its code');
   assert.deepEqual(by('shop:web').steps.at(-1), { cmd: 'npx', args: ['vitest', 'run', '--coverage.enabled=true', '--coverage.provider=v8', '--coverage.reporter=lcov', `--coverage.reportsDirectory=${out}`] });

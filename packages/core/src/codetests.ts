@@ -415,7 +415,8 @@ const JACOCO = 'org.jacoco:jacoco-maven-plugin:0.8.13';
 /** Applied to every Gradle project that builds Java: JaCoCo, its report after the tests, in XML where Laru reads it. */
 const GRADLE_JACOCO = [
   '// Written by Laru to measure the coverage of these tests, and removed when they end.',
-  "allprojects { plugins.withId('java') { apply plugin: 'jacoco'; test { finalizedBy jacocoTestReport }; jacocoTestReport { reports { xml.required = true } } } }",
+  // each call names its project: bare, inside these closures, they resolve to the script's Gradle, not the Project
+  "allprojects { p -> p.plugins.withId('java') { p.apply plugin: 'jacoco'; p.tasks.named('test') { finalizedBy 'jacocoTestReport' }; p.tasks.named('jacocoTestReport') { reports { xml.required = true } } } }",
   '',
 ].join('\n');
 
@@ -581,8 +582,8 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
         const list = (xs: string[]) => `[${xs.map((x) => `'${x}'`).join(', ')}]`, script = join(project, '.laru-pitest.gradle');
         const conf = `pitest { targetClasses = ${list(classes)}; targetTests = ${list(tests)}; outputFormats = ['XML']; timestampedReports = false; failWhenNoMutations = false${/useJUnitPlatform|junit-jupiter/.test(scripts) ? `; junit5PluginVersion = '${PIT_JUNIT5}'` : ''} }`;
         const text = ['// Written by Laru to mutate what changed with PIT, and removed when it ends.',
-          ...(own ? [`allprojects { plugins.withId('info.solidsoft.pitest') { ${conf} } }`]
-            : [`initscript { repositories { gradlePluginPortal() }; dependencies { classpath '${GRADLE_PIT}' } }`, `allprojects { plugins.withId('java') { apply plugin: info.solidsoft.gradle.pitest.PitestPlugin; ${conf} } }`]), ''].join('\n');
+          ...(own ? [`allprojects { p -> p.plugins.withId('info.solidsoft.pitest') { p.${conf} } }`]
+            : [`initscript { repositories { gradlePluginPortal() }; dependencies { classpath '${GRADLE_PIT}' } }`, `allprojects { p -> p.plugins.withId('java') { p.apply plugin: info.solidsoft.gradle.pitest.PitestPlugin; p.${conf} } }`]), ''].join('\n');
         const wrapper = upward(project, checkout, 'gradlew'), args = ['--init-script', script, 'pitest', '--continue'];
         plans.push({ ...base_, ...javaEnv(project), tool: 'pit', write: { path: script, text }, mutation: mutation('pit', project), steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
       }
