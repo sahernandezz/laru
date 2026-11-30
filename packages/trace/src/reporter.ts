@@ -6,7 +6,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
-import type { ActionKind, RunnerEvent } from './trace.ts';
+import type { A11yViolation, ActionKind, RunnerEvent, Vitals } from './trace.ts';
 
 const FILE = process.env.KS_EVENTS ?? '/ks/out/events.jsonl';
 const write = (e: RunnerEvent) => { mkdirSync(dirname(FILE), { recursive: true }); appendFileSync(FILE, JSON.stringify(e) + '\n'); };
@@ -54,6 +54,25 @@ export function actionOf(test: string, step: Pick<TestStep, 'category' | 'title'
   };
 }
 
+/**
+ * What flow.ts measured on the page at a step's end (its `ks-quality` attachment, which Playwright keeps on the attach
+ * step inside it): axe-core's violations and the Web Vitals, kept only in their shape. The page is the app's: anything
+ * else it could leave there is dropped.
+ */
+export function qualityOf(step: Pick<TestStep, 'attachments' | 'steps'>): { a11y?: A11yViolation[]; vitals?: Vitals } {
+  const body = [...step.attachments, ...step.steps.flatMap((s) => s.attachments)].findLast((a) => a.name === 'ks-quality')?.body;
+  let q: { a11y?: unknown; vitals?: Record<string, unknown> };
+  try { q = JSON.parse(body?.toString('utf8') ?? 'null') ?? {}; } catch { return {}; }
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const IMPACT = ['minor', 'moderate', 'serious', 'critical'];
+  const a11y = Array.isArray(q.a11y) ? q.a11y.filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && typeof v.id === 'string').map((v): A11yViolation => ({
+    id: String(v.id).slice(0, 80), impact: (IMPACT.includes(String(v.impact)) ? v.impact : 'minor') as A11yViolation['impact'], help: String(v.help ?? '').slice(0, 300),
+    ...(typeof v.url === 'string' && /^https:\/\//.test(v.url) ? { url: v.url.slice(0, 200) } : {}), nodes: num(v.nodes) ?? 0, targets: (Array.isArray(v.targets) ? v.targets : []).slice(0, 5).map((t) => String(t).slice(0, 200)),
+  })) : undefined;
+  const v = q.vitals, vitals: Vitals | undefined = v && typeof v === 'object' ? { ...(num(v.lcp) !== undefined ? { lcp: Math.round(num(v.lcp)!) } : {}), ...(num(v.cls) !== undefined ? { cls: Math.round(num(v.cls)! * 1000) / 1000 } : {}), ...(num(v.inp) !== undefined ? { inp: Math.round(num(v.inp)!) } : {}), ...(v.nav === true ? { nav: true as const } : {}) } : undefined;
+  return { ...(a11y ? { a11y } : {}), ...(vitals && Object.keys(vitals).length ? { vitals } : {}) };
+}
+
 export default class LaruReporter implements Reporter {
   onTestBegin(test: TestCase) {
     // The spec file, not where test() was called: a story() is declared inside @laru/flow.
@@ -72,7 +91,7 @@ export default class LaruReporter implements Reporter {
     if (action) return write(action);
     if (step.category !== 'test.step' || step.parent) return;
     // a step that failed on a known deviation (a soft check marked `// app:`) says so: the play's failure is the first one that did not
-    write({ e: 'step-end', t: Date.now(), test: test.id, title: step.title, t0: step.startTime.getTime(), status: step.error ? 'failed' : 'passed', error: firstLine(step.error?.message), ...(step.error && onKnownDeviation(step.error) ? { known: true } : {}) });
+    write({ e: 'step-end', t: Date.now(), test: test.id, title: step.title, t0: step.startTime.getTime(), status: step.error ? 'failed' : 'passed', error: firstLine(step.error?.message), ...(step.error && onKnownDeviation(step.error) ? { known: true } : {}), ...qualityOf(step) });
   }
 
   /** Why a test was cut, in the words the interface shows: the limit it ran under, and where that comes from. */

@@ -280,7 +280,7 @@
       "count": 8
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 7
+      "count": 6
     },
     "react-hooks/exhaustive-deps": {
       "count": 6

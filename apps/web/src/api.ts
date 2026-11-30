@@ -14,6 +14,8 @@ export type { Impact, TopicContract, Fact, Finding, FindingType, Issue, MapNode,
 export type { Mounted, Address, Admission, Browse, Column, DestroyReport, DiskReport, EnvEvent, PruneReport, FaultRule, Filter, Level, MockSpec, RowUpdate, ServiceStatus, Table, TapRoute, TrafficRecord, VarIssue, VarRow, WorkspacesDisk };
 export type { Exchange, FlowLast, JournalEndpoint, JournalOther, KafkaLine, Pulse, LogLine, RunInfo, RunnerEvent, S3Entry, Sample, Seen, SeenEndpoint, SeenTopic, Step, Trace };
 export type { MockContract, MockOperation };
+import type { WebBudget } from '@laru/core';
+export type { WebBudget };
 export type { Fidelity, Scenario, ScenarioState };
 export type { FidelityRow, Verdict } from '@laru/runtime';
 export type { ContractCase, ContractRun } from '@laru/core';

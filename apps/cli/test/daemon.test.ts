@@ -54,6 +54,7 @@ test('the local service started with --token: token once, cookie after, localhos
     assert.equal((await get(`${api}/run-file?id=7&path=../../map.json`, { cookie })).status, 403);
     assert.equal((await get(`${api}/run-file?id=7&path=flows/x/video.webm`)).status, 401);
     assert.equal((await get(`${api}/run/events?id=7`)).status, 401, 'SSE needs the cookie');
+    assert.deepEqual(JSON.parse((await get(`${api}/run/trace?id=7&flow=x`, { cookie })).body).budget, { a11y: 'moderate', lcp: 2500, cls: 0.1, inp: 200 }, 'a run\'s trace comes with the budget its steps are marked against');
 
     // A screen recorded outside the runner hands its video in: the one POST that is not JSON, and only as video/webm.
     const send = (path: string, type: string, body: Buffer, headers: Record<string, string> = { cookie }) => new Promise<{ status: number; body: string }>((ok, fail) => {

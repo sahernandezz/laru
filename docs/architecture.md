@@ -123,9 +123,10 @@ lleva.
   `/ks/packages` **en solo lectura** y la carpeta `tap/` del entorno en `/ks/env`. Lleva los alias de cada servicio
   interceptado, reenvía cada intercambio sin cambiarlo y lo apunta, enmascarado, en `traffic.jsonl`. También aplica los
   fallos inyectados, responde por los mocks y atrapa el correo y los SMS.
-- **El runner**, uno por grupo de flujos de un run: la imagen `laru/runner:1.64.1` (`RUNNER_IMAGE` en
+- **El runner**, uno por grupo de flujos de un run: la imagen `laru/runner:1.64.1-axe4.14.0` (`RUNNER_IMAGE` en
   `runtime/src/runs.ts`), que `ensureRunner()` construye en la máquina desde `packages/runtime/runner/Dockerfile`.
-  Lleva Playwright y `@playwright/test`, y un `tsconfig.json` que resuelve `@laru/flow` a
+  Lleva Playwright, `@playwright/test`, axe-core (que `flow.ts` pasa por la página tras cada paso de una historia) y
+  un `tsconfig.json` que resuelve `@laru/flow` a
   `/ks/packages/trace/src/flow.ts`. `runnerArgs()` lo arranca así:
   - `packages/` en `/ks/packages` y el workspace en `/ks/ws`, los dos en solo lectura;
   - la carpeta de estado (`.laru`) tapada con un `tmpfs`, porque guarda `mask.json`, con cada secreto;
@@ -259,7 +260,7 @@ variables que Laru lee con `envOf()` aceptan también su nombre antiguo: `KEELSO
 
 ### En Docker
 
-Las imágenes de cada servicio, `laru/runner:<versión de Playwright>`, la caché del builder `laru`, los volúmenes de cada
+Las imágenes de cada servicio, `laru/runner:<versión de Playwright>-axe<versión de axe-core>`, la caché del builder `laru`, los volúmenes de cada
 entorno y los volúmenes de caché compartidos (`ks-<app>-cache-<volumen>`), que sobreviven a un `laru down` sin
 `--caches`.
 

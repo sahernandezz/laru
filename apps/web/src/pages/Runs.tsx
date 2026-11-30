@@ -28,6 +28,7 @@ import { langOf, statusClass } from '../lib/syntax.ts';
 import { actName, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
+import type { WebBudget } from '../api.ts';
 
 const fileUrl = (id: string, path: string) => apiUrl(`/api/run-file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
 /** A device's kind from its name: a phone, the test itself, another machine, else a browser. */
@@ -390,7 +391,7 @@ export function Studio({ parts, g }: { parts: string[]; g: Indexed | null }) {
 export interface Arch { lay: Layout<MapEdge>; pieces: MapNode[] }
 
 function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only, test: picked }: Evidence) {
-  const res = useApi<{ trace: Trace | null; variants: Trace[] }>(`/api/run/trace?id=${encodeURIComponent(run.id)}&flow=${encodeURIComponent(slug)}`);
+  const res = useApi<{ trace: Trace | null; variants: Trace[]; budget?: WebBudget }>(`/api/run/trace?id=${encodeURIComponent(run.id)}&flow=${encodeURIComponent(slug)}`);
   // the story and, when its flow.md has Variantes, each other play of it: the address names the one shown, by its variant
   const tests = useMemo(() => (res.data?.trace ? [res.data.trace, ...(res.data.variants ?? [])] : []), [res.data]);
   const arch = useMemo(() => {
@@ -444,7 +445,7 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
     <>
       {variants}
       <Player key={`${at}/${device}`} run={run} slug={slug} trace={shown!} story={test.story ?? true} flow={flow} g={g} view={view} onView={onView} k={k}
-        arch={arch} lit={arch?.lits[at]} address={address} stop={!device ? asked : undefined} devices={follow || undefined} studioFirst={studio} only={only} variants={pick || undefined} />
+        arch={arch} lit={arch?.lits[at]} address={address} stop={!device ? asked : undefined} devices={follow || undefined} studioFirst={studio} only={only} variants={pick || undefined} budget={res.data.budget} />
     </>
   );
 }
@@ -500,7 +501,7 @@ type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
 
-function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants }: Evidence & { trace: Trace; story: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
+function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants, budget }: Evidence & { /** the workspace's budget for what each step's page measured */ budget?: WebBudget; trace: Trace; story: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
   const layout = useMemo(() => layoutSeq(trace), [trace]);
   const ch = useMemo(() => chainOf(trace), [trace]);
   const ctx = useMemo(() => sayCtx({ trace, rows: layout.rows, chain: ch, map: g?.map, pieces: k?.pieces }), [trace, layout, ch, g, k]);
@@ -894,7 +895,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
             {side === 'msg' && inspector}
             {side === 'chain' && <ChainTab ctx={ctx} layout={layout} steps={trace.steps} cur={cur} go={go} hot={hot} showAll={showAll} setShowAll={setShowAll} unfolded={unfolded} toggleFold={toggleFold} actNo={actNo}
               failAct={layout.bad >= 0 ? ch.actOf.get(layout.rows[layout.bad].ex.id) : failAt !== null ? ch.acts.findLast((a) => a.t0 <= failAt)?.id : undefined} onWalk={(a) => enter({ kind: 'act', act: a })} />}
-            {side === 'steps' && <StepsTab run={run} slug={slug} steps={trace.steps} total={stepsTotal} cur={step?.n} flow={flow} go={goStep} to={(s) => stepGoal(s).t} />}
+            {side === 'steps' && <StepsTab run={run} slug={slug} steps={trace.steps} total={stepsTotal} cur={step?.n} flow={flow} go={goStep} to={(s) => stepGoal(s).t} budget={budget} />}
             {side === 'net' && <NetTab exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
             {side === 'logs' && <LogsTab logs={trace.logs} seek={logAt} approximate={trace.concurrent} />}
             {side === 'data' && <DataTab run={run} exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
@@ -1230,7 +1231,7 @@ export function Tracks({ layout, trace, noise, now, T, sel, onSeek, onPick, hidd
 
 const STEP_DOT: Record<Step['status'], DotState> = { passed: 'ok', failed: 'err', skipped: 'idle', todo: 'idle' };
 
-function StepsTab({ run, slug, steps, total, cur, flow, go, to }: { run: RunInfo; slug: string; steps: Step[]; total: number; cur?: number; flow?: FlowInfo; go: (s: Step) => void; to: (s: Step) => number }) {
+function StepsTab({ run, slug, steps, total, cur, flow, go, to, budget }: { run: RunInfo; slug: string; steps: Step[]; total: number; cur?: number; flow?: FlowInfo; go: (s: Step) => void; to: (s: Step) => number; budget?: WebBudget }) {
   const missing = Array.from({ length: Math.max(0, total - steps.length) }, (_, i) => steps.length + i + 1);
   if (!steps.length && !missing.length) return <p className="empty">{tr('Esta prueba no marcó pasos con')}{' '}<code>step()</code>.</p>;
   return (
@@ -1245,6 +1246,7 @@ function StepsTab({ run, slug, steps, total, cur, flow, go, to }: { run: RunInfo
           <span className="faint num">{secs(Math.max(0, s.t1 - s.t0))}</span>
           {s.error && <span className="why">{s.error}</span>}
           {s.screenshot && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
+          {(s.a11y || s.vitals) && <StepQuality s={s} budget={budget} />}
         </li>
       ))}
       {missing.map((n) => (
@@ -1255,6 +1257,47 @@ function StepsTab({ run, slug, steps, total, cur, flow, go, to }: { run: RunInfo
         </li>
       ))}
     </ol>
+  );
+}
+
+const IMPACTS = ['minor', 'moderate', 'serious', 'critical'];
+const IMPACT: Record<string, string> = { minor: tr('menor'), moderate: tr('moderado'), serious: tr('grave'), critical: tr('crítico') };
+const VITALS = ['lcp', 'cls', 'inp'] as const;
+const vital = (k: (typeof VITALS)[number], v: number) => (k === 'cls' ? v.toLocaleString(LOCALE, { maximumFractionDigits: 3 }) : secs(v));
+
+/**
+ * What a step's page measured: its Web Vitals, and axe-core's violations when the step loaded or changed the page. What
+ * goes past the workspace's budget (laru.yaml) says the mark it passed, in words as well as colour.
+ */
+function StepQuality({ s, budget }: { s: Step; budget?: WebBudget }) {
+  const v = s.vitals ?? {};
+  const over = (k: (typeof VITALS)[number]) => budget !== undefined && v[k] !== undefined && v[k] > budget[k];
+  const bad = (impact: string) => budget !== undefined && IMPACTS.indexOf(impact) > (budget.a11y === 'none' ? -1 : IMPACTS.indexOf(budget.a11y));
+  const worse = (s.a11y ?? []).filter((x) => bad(x.impact)).length;
+  return (
+    <div className="step-q">
+      {VITALS.filter((k) => v[k] !== undefined).map((k) => (
+        <span key={k} className={`chip${over(k) ? ' err' : ''}`} title={over(k) ? tr('Por encima del presupuesto del workspace: {budget}', { budget: vital(k, budget![k]) }) : undefined}>
+          {k.toUpperCase()} {vital(k, v[k]!)}{over(k) ? ` > ${vital(k, budget![k])}` : ''}
+        </span>
+      ))}
+      {s.a11y && !s.a11y.length && <span className="chip ok">{tr('Accesibilidad: sin incumplimientos')}</span>}
+      {s.a11y && s.a11y.length > 0 && (
+        <details className="q-a11y">
+          <summary>{tr('Accesibilidad: {plural}', { plural: plural(s.a11y.length, tr('regla incumplida'), tr('reglas incumplidas')) })}{worse ? tr(', {worse} por encima del presupuesto', { worse }) : ''}</summary>
+          <ul>
+            {s.a11y.map((x) => (
+              <li key={x.id}>
+                <span className={`chip${bad(x.impact) ? ' err' : ''}`}>{IMPACT[x.impact] ?? x.impact}</span>{' '}
+                {x.url ? <a className="rowlink mono" href={x.url} target="_blank" rel="noreferrer">{x.id}<span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a> : <code>{x.id}</code>}{' '}
+                <span>{x.help}</span>{' '}
+                <span className="faint">{plural(x.nodes, tr('elemento'), tr('elementos'))}{x.targets.length ? ': ' : ''}</span>{x.targets.map((t, i) => <Fragment key={i}>{i ? ', ' : ''}<code>{t}</code></Fragment>)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 

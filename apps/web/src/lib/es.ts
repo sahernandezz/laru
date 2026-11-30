@@ -303,6 +303,7 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
+  'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'),
 };
 export const SEVERITY: Record<string, { cls: 'high' | 'mid' | 'low'; label: string }> = { error: { cls: 'high', label: tr('Alta') }, warning: { cls: 'mid', label: tr('Media') }, info: { cls: 'low', label: tr('Baja') } };
 
@@ -319,6 +320,13 @@ export function findingText(f: { key: string; type: string; subject: string; mes
   switch (f.type) {
     case 'test-unstable': return (x = m.match(/^(.+?): (.+) changed result (\d+) times in its last (\d+) runs of the same code \((.*)\)$/)) ? `${x[1]}: «${x[2]}» cambió de resultado ${x[3]} veces en sus últimas ${x[4]} ejecuciones sin que cambiara su código (${x[5]}).` : m;
     case 'secret-in-code': return (x = m.match(/^(.+?):(\d+) holds a secret \(([\w-]+)\)/)) ? `${x[1]}:${x[2]} tiene un secreto escrito (${x[3]}): llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.` : m;
+    case 'a11y-violation': {
+      const IMPACT: Record<string, string> = { minor: 'menor', moderate: 'moderado', serious: 'grave', critical: 'crítico' };
+      return (x = m.match(/^(\S+), step (\d+) «(.*)»: (\S+) \((\w+)\), (.*); (\d+) element\(s\), first (.+?)(?:; also in steps (.+))?$/))
+      ? `${bare(x[1])}, paso ${x[2]} «${x[3]}»: incumple ${x[4]} (${IMPACT[x[5]] ?? x[5]}), ${x[6]}; ${x[7] === '1' ? '1 elemento' : `${x[7]} elementos`}, el primero ${x[8]}${x[9] ? `; también en los pasos ${x[9]}` : ''}.` : m;
+    }
+    case 'web-vital-over-budget': return (x = m.match(/^(\S+), step (\d+) «(.*)»: (\w+) (.+?), over the budget of (.+?) \((policies\.\w+)\)(?:; also in steps (.+))?$/))
+      ? `${bare(x[1])}, paso ${x[2]} «${x[3]}»: ${x[4]} de ${x[5]}, por encima del presupuesto de ${x[6]} (${x[7]})${x[8] ? `; también en los pasos ${x[8]}` : ''}.` : m;
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;
     case 'untested-endpoint': return `Ningún flujo recorre ${m.replace(/^no flow reaches /, '')}.`;

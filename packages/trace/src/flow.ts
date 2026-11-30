@@ -227,7 +227,8 @@ function observer(): Observed {
   };
 }
 
-let current: { page?: Page; info?: TestInfo; n: number } = { n: 0 };
+/** `doc`: the page a story's last step ended on (its vitals script's id), and `lcpOf` that page and the LCP last said */
+let current: { page?: Page; info?: TestInfo; n: number; doc?: number; lcpOf?: string } = { n: 0 };
 /** One counter per worker process; with the worker index, every test of every flow gets values no other test has. */
 let uniqCount = 0;
 
@@ -325,6 +326,94 @@ function drawCursor() {
       setTimeout(end, ms + 400); // a page whose frames stall still gets its action
     }),
   };
+}
+
+/**
+ * A story's page keeps its Web Vitals as it lives (LCP, CLS, INP) and counts what changes in its DOM, Laru's caption and
+ * cursor aside; `__ksVitals.read()` hands them to the step that ends (the changes since the last read). Top frame
+ * only; buffered, so what happened before this script ran counts too. The page's own timers as they were when it ran,
+ * and its own id: a story that installs Playwright's clock fakes both the timers and the time origin.
+ */
+function watchVitals() {
+  const w = window as unknown as { __ksVitals?: { read(): Promise<unknown> } };
+  if (window !== window.top || w.__ksVitals) return;
+  const later = window.setTimeout.bind(window), frame = window.requestAnimationFrame.bind(window), doc = Math.random();
+  type Entry = PerformanceEntry & { value?: number; hadRecentInput?: boolean; interactionId?: number };
+  let lcp: number | undefined, inp: number | undefined, cls = 0, burst = 0, first = 0, last = 0, dom = 0;
+  const seen: Array<[PerformanceObserver, (e: Entry) => void]> = [];
+  const on = (type: string, f: (e: Entry) => void, o: Record<string, unknown> = {}) => {
+    try {
+      const p = new PerformanceObserver((l) => l.getEntries().forEach((e) => f(e)));
+      p.observe({ type, buffered: true, ...o });
+      seen.push([p, f]);
+    } catch { /* a browser without this entry type measures the rest */ }
+  };
+  on('largest-contentful-paint', (e) => { lcp = e.startTime; });
+  // CLS: the largest burst of shifts no input caused, each under 1 s from the one before and 5 s at most
+  on('layout-shift', (e) => {
+    if (e.hadRecentInput) return;
+    burst = burst && e.startTime - last < 1000 && e.startTime - first < 5000 ? burst + (e.value ?? 0) : ((first = e.startTime), e.value ?? 0);
+    last = e.startTime;
+    cls = Math.max(cls, burst);
+  });
+  // ponytail: INP as the slowest interaction, not web-vitals' 98th percentile: a flow's few interactions make them one
+  on('event', (e) => { if (e.interactionId) inp = Math.max(inp ?? 0, e.duration); }, { durationThreshold: 16 });
+  const mine = (n: Node | null) => Boolean((n instanceof Element ? n : n?.parentElement)?.closest('#ks-caption,#ks-cursor'));
+  const count = (rs: MutationRecord[]) => {
+    // the cursor and its rings hang from <html>; the caption has its own id
+    for (const r of rs) if (!(r.type === 'childList' && r.target === document.documentElement) && !mine(r.target) && ![...r.addedNodes, ...r.removedNodes].some(mine)) dom++;
+  };
+  const mo = new MutationObserver(count);
+  mo.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  w.__ksVitals = {
+    // two frames on: what the browser reports once it has painted (a load's LCP, a click's event timing) is in by then
+    read: async () => {
+      for (let i = 0; i < 2; i++) await new Promise((done) => { frame(() => later(done, 20)); later(done, 200); });
+      for (const [p, f] of seen) p.takeRecords().forEach((e) => f(e));
+      count(mo.takeRecords());
+      const changed = dom;
+      dom = 0;
+      return { doc, lcp, cls, inp, changed };
+    },
+  };
+}
+
+/** axe-core in the runner's image (its Dockerfile installs it); KS_AXE names another copy. */
+const AXE = process.env.KS_AXE ?? '/ks/node_modules/axe-core/axe.min.js';
+let axeSource: string | null | undefined;
+/** WCAG 2.x A and AA, only what fails; frames are not entered (axe would wait for each one to answer). */
+const AXE_RUN = { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations'], iframes: false };
+type AxeResult = { violations: Array<{ id: string; impact?: string | null; help: string; helpUrl: string; nodes: Array<{ target: unknown[] }> }> };
+
+/**
+ * What a story's step left on its page: its Web Vitals and, when the step loaded or changed the page, what axe-core finds
+ * there (Laru's caption and cursor left out). Nothing when the page has no vitals script (a closed page, the marker)
+ * or does not answer in 1.5 s (its timers faked and paused before the script kept its own). A page axe does not answer
+ * in 15 s keeps only its vitals.
+ */
+async function measure(page: Page): Promise<{ a11y?: unknown[]; vitals: Record<string, unknown> } | undefined> {
+  const v = await within(page.evaluate(() => (window as unknown as { __ksVitals?: { read(): Promise<{ doc: number; lcp?: number; cls: number; inp?: number; changed: number }> } }).__ksVitals?.read()), 1500);
+  if (!v) return undefined;
+  const nav = v.doc !== current.doc;
+  current.doc = v.doc;
+  // a page's LCP on each step it changed on: the browser stops reporting larger ones at the first input
+  const lcp = v.lcp !== undefined && current.lcpOf !== `${v.doc} ${v.lcp}` ? ((current.lcpOf = `${v.doc} ${v.lcp}`), v.lcp) : undefined;
+  const vitals = { ...(lcp !== undefined ? { lcp } : {}), cls: v.cls, ...(v.inp !== undefined ? { inp: v.inp } : {}), ...(nav ? { nav: true } : {}) };
+  axeSource ??= existsSync(AXE) ? readFileSync(AXE, 'utf8') : null;
+  if ((!nav && !v.changed) || !axeSource) return { vitals };
+  const run = async () => {
+    if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(`${axeSource}\n;0`);
+    return page.evaluate((o) => (window as unknown as { axe: { run(c: unknown, o: unknown): Promise<AxeResult> } }).axe.run({ exclude: [['#ks-caption'], ['#ks-cursor']] }, o)
+      .then((r) => r.violations.map((x) => ({ id: x.id, impact: x.impact ?? 'minor', help: x.help, url: x.helpUrl, nodes: x.nodes.length, targets: x.nodes.slice(0, 5).map((n) => n.target.flat(3).join(' ')) }))), AXE_RUN);
+  };
+  const a11y = await within(run(), 15_000);
+  return { ...(a11y ? { a11y } : {}), vitals };
+}
+
+/** What `p` gives in `ms`, or undefined when it fails or takes longer. */
+async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: number | undefined;
+  return Promise.race([p, new Promise<undefined>((r) => { timer = setTimeout(r, ms); })]).catch(() => undefined).finally(() => clearTimeout(timer));
 }
 
 /** A recorded story's pages: a person's hand reaches what they act on first, and what they fill is typed key by key. */
@@ -464,6 +553,7 @@ export const test = base.extend<Fixtures>({
     // finds that frame in the video, so the trace and the video share one clock even when the video starts late.
     if (info.project.name === 'story') info.annotations.push({ type: 'marker', description: String(await drawMarker(page)) });
     await page.addInitScript(`(${drawCaption.toString()})(); document.addEventListener('DOMContentLoaded', () => (${drawCaption.toString()})());`);
+    if (info.project.name === 'story') await page.addInitScript(`(${watchVitals.toString()})()`);
     current = { page, info, n: 0 };
     await use(page);
     current = { n: 0 };
@@ -611,6 +701,10 @@ export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
       const out = await fn();
       // expect.soft does not throw: a step it failed still leaves its screenshot.
       if ((current.info?.errors.length ?? 0) > softBefore) await shot();
+      // what the step left on the page: its vitals and accessibility, for the reporter to put on the step's end
+      const { page, info } = current;
+      const q = page && info?.project.name === 'story' && !page.isClosed() ? await measure(page) : undefined;
+      if (q) await info!.attach('ks-quality', { body: JSON.stringify(q), contentType: 'application/json' });
       // a recorded story can hold each step's last screen still (stepHoldMs in ~/.laru/config.yaml), so its video can be followed
       if (STEP_HOLD_MS && current.info?.project.name === 'story') await new Promise((r) => setTimeout(r, STEP_HOLD_MS));
       return out;
