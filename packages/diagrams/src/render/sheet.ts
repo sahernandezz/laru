@@ -95,6 +95,8 @@ export const PAPER = '#16181D';
  * else PAPER, which is what an exported drawing keeps.
  */
 export const GROUND = `var(--pd-paper, ${PAPER})`;
+/** What knocks a text out of the line work it crosses: a rim of the ground behind its glyphs (`.pd-halo`, or a `style`). */
+export const HALO = `paint-order: stroke fill; stroke: ${GROUND}; stroke-width: 3.5; stroke-linejoin: round`;
 /** The graticule ruled on it: texture at 1.16:1, which is under the threshold of content. */
 export const GRATICULE = '#23262C';
 /** The furniture — neatline, corner ticks, the rule under the title. */
@@ -327,7 +329,7 @@ export function styleBlock(reg: Register, fontSrc?: string): string {
 
     // Anything that crosses line work is knocked out of it. `paint-order` is a presentation
     // property of the same document, so it survives the `data:` URI an export goes through.
-    ['.pd-halo', `paint-order: stroke fill; stroke: ${GROUND}; stroke-width: 3.5; stroke-linejoin: round`],
+    ['.pd-halo', HALO],
 
     ['.pd-edge-label', `fill: ${route}; font-weight: 600; letter-spacing: 0.015em`],
     ['.pd-boundary-label', 'font-weight: 600; letter-spacing: 0.12em'],

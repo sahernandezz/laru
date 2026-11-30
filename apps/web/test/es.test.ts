@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VarIssue } from '@laru/runtime';
-import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, lacksText, laruLine, pct, probeText, reasonText, runbooksText, twinText, workspaceError, faultText, findingText, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
+import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, lacksText, laruLine, pct, probeText, reasonText, runbooksText, twinText, workspaceError, faultText, findingText, findingTextAfter, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
 import { toSpanish } from '../src/lib/service-es.ts';
 
 const issue = (code: VarIssue['code'], key: string): VarIssue => ({ level: 'error', code, key, service: 'api', at: 'compose.yml:12', message: `${key}: english` });
@@ -40,6 +40,10 @@ test('findings read in Spanish from their key and message shapes', () => {
   assert.equal(f('untested-endpoint', 'ep:api-gateway:GET /api/admin/users', '', 'no flow reaches GET /api/admin/users'), 'Ningún flujo recorre GET /api/admin/users.');
   assert.equal(f('contract-drift', 'file-service', 'GET /api/files/{id} 500', 'GET /api/files/{id} answered 500, which ctr:api-de-ficheros does not list among its errors'), 'GET /api/files/{id} respondió 500, y ctr:api-de-ficheros no lo lista entre sus errores.');
   assert.equal(f('contract-drift', 'file-service', 'GET /x', 'GET /x reached file-service and none of its contracts declares it'), 'GET /x llegó a file-service, y ninguno de sus contratos lo declara.');
+  // beside the chip that already names its operation, the text does not say it again
+  const drift = { key: 'contract-drift:backend:OPTIONS /graphql', type: 'contract-drift', subject: 'backend', message: 'OPTIONS /graphql reached backend and none of its contracts declares it' };
+  assert.equal(findingTextAfter(drift, 'OPTIONS /graphql'), 'Llegó a backend, y ninguno de sus contratos lo declara.');
+  assert.equal(findingTextAfter(drift, 'GET /x'), 'OPTIONS /graphql llegó a backend, y ninguno de sus contratos lo declara.', 'another operation: the whole text');
   assert.equal(f('unused-var', 'var:KAFKA_BOOTSTRAP_SERVERS', '', 'KAFKA_BOOTSTRAP_SERVERS: set at app, but nothing in local reads it'), 'KAFKA_BOOTSTRAP_SERVERS tiene valor en aplicativo, y nada en local la lee.');
   assert.equal(f('undeclared-call', 'svc:a', 'svc:b', 'svc:a calls svc:b in runs, and nothing in the code says so'), 'a llama a b en los runs, y nada en el código lo dice.');
   assert.equal(f('table-multi-writer', 'tbl:x', '', 'tbl:x is written by a, b; its owner is a'), 'tbl:x la escriben a, b; su dueño es a.');

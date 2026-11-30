@@ -3,7 +3,7 @@
  * repository (`gitGraph`) and the classes of a piece of code (`classDiagram`). They are read and drawn here, in the same
  * ground, tones and face as every other sheet, so none of them falls back to a code block.
  */
-import { FONT, GROUND, TITLE_INK, TONES } from './sheet.ts';
+import { FONT, GROUND, HALO, TITLE_INK, TONES } from './sheet.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const INK2 = '#C1C4CB', LINE = '#3A3E46';
@@ -153,9 +153,10 @@ export function drawGitGraph(code: string, idPrefix = 'pd'): string {
   for (const c of commits) {
     const t = tone(c.branch);
     out += `<circle cx="${cx(c.i)}" cy="${lane(c.branch)}" r="9" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2.5"/>`;
-    // even commits label above their lane and keep a tag below; odd ones the other way round
+    // even commits label above their lane and keep a tag below; odd ones the other way round; a fork or a merge that
+    // crosses a label passes behind it (HALO), never through its letters
     const above = c.i % 2 === 0, y = lane(c.branch);
-    out += `<text x="${cx(c.i)}" y="${above ? y - 16 : y + 27}" font-size="11" fill="${INK2}" text-anchor="middle"><title>${esc(c.id)}</title>${esc(labels[c.i])}</text>`;
+    out += `<text x="${cx(c.i)}" y="${above ? y - 16 : y + 27}" font-size="11" fill="${INK2}" text-anchor="middle" style="${HALO}"><title>${esc(c.id)}</title>${esc(labels[c.i])}</text>`;
     if (c.tag) out += `<rect x="${cx(c.i) - 26}" y="${above ? y + 14 : y - 32}" width="52" height="18" rx="9" fill="${TONES.channel.fill}" stroke="${TONES.channel.stroke}"/><text x="${cx(c.i)}" y="${above ? y + 27 : y - 19}" font-size="11" fill="${TONES.channel.ink}" text-anchor="middle">${esc(c.tag)}</text>`;
   }
   // drawn at its own size (pd-git): its labels read at 11 px, and a history wider than its column scrolls sideways

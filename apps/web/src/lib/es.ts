@@ -413,6 +413,12 @@ export function findingText(f: { key: string; type: string; subject: string; mes
   }
 }
 
+/** A finding's text beside a chip that already says its operation: «Llegó a backend, y ninguno de sus contratos lo declara.» */
+export function findingTextAfter(f: { key: string; type: string; subject: string; message: string }, op: string): string {
+  const t = findingText(f);
+  return t.startsWith(`${op} `) ? t.charAt(op.length + 1).toUpperCase() + t.slice(op.length + 2) : t;
+}
+
 const WHY: Array<[RegExp, (x: RegExpMatchArray) => string]> = [
   [/^env-wide change: (.+)$/, (x) => `un cambio que afecta a todo el entorno: ${x[1]}`],
   [/^needs (.+)$/, (x) => `necesita ${x[1]}, que cambió`],

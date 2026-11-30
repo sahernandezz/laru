@@ -203,11 +203,11 @@ const FINDING_HOME: Record<string, string> = { 'untested-endpoint': href('map'),
 const SHEET_TAB: Record<string, string> = { 'untested-endpoint': 'contracts', 'contract-drift': 'contracts', 'undeclared-call': 'links', 'dead-declaration': 'links' };
 /**
  * Where a chip of findings goes: when all of them are about one service (an endpoint's, `backend` or `svc:backend`), that
- * service's sheet, on the tab that lists them; else the screen of the type, or the application's «Lo que debe».
+ * service's sheet, on the tab that lists them (its contracts with only the differences, for what strays from them); else the screen of the type, or the application's «Lo que debe».
  */
 export function findingHome(type: string, subjects: string[] | undefined, has: (id: string) => boolean): string {
   const svc = new Set((subjects ?? []).map((x) => (/^ep:/.test(x) ? `svc:${x.split(':')[1]}` : /^svc:/.test(x) ? x : has(`svc:${x}`) ? `svc:${x}` : '')));
   const [one] = svc;
-  if (svc.size === 1 && one && has(one) && (type.startsWith('dast-') || SHEET_TAB[type])) return type.startsWith('dast-') ? href('map', one) : href('map', one, 't', SHEET_TAB[type]);
+  if (svc.size === 1 && one && has(one) && (type.startsWith('dast-') || SHEET_TAB[type])) return type.startsWith('dast-') ? href('map', one) : href('map', one, 't', SHEET_TAB[type]) + (type === 'contract-drift' ? '?diff=1' : '');
   return FINDING_HOME[type] ?? (type.startsWith('dast-') ? href('map') : href('docs'));
 }

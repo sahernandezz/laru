@@ -399,10 +399,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .t tr.sel td { background: var(--accent-soft); }
 .t td.r, .t th.r { text-align: right; }
 .t td.wrap { white-space: normal; min-width: 14em; overflow-wrap: anywhere; padding-top: 6px; padding-bottom: 6px; height: auto; line-height: 1.4; }
-/* a piece's own tables, and the fidelity one: a column keeps room to read and a URL, a path or a name never breaks inside
-   itself; a table wider than its column scrolls inside it, as every wide table does */
-.field-view .t td.wrap, .md .md-table td.wrap, .t.fidelity td.wrap { min-width: 11em; overflow-wrap: break-word; }
-.field-view .t td.wrap code, .md .md-table td.wrap code, .t.fidelity td.wrap code { white-space: nowrap; }
+/* a piece's own tables, and the fidelity one: a URL, a path or a name never breaks inside itself, and a column of one
+   short word gives its room to the prose beside it; a table wider than its column scrolls inside it, as every wide table does */
+.field-view .t td.wrap, .md .md-table td.wrap, .t.fidelity td.wrap { min-width: 6em; overflow-wrap: break-word; }
+.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: nowrap; }
+/* the fidelity table's values: a column of room each; a value written as code wraps at its spaces, so the verdict fits */
+.t.fidelity td.wrap { min-width: 11em; }
 /* the fidelity table's aspect wraps («Modo (real, contrato, imitado…)»), so its verdict stays in sight beside the values */
 .t.fidelity td:nth-child(2) { white-space: normal; min-width: 8em; }
 /* a long path or name that only tells where: one line, cut with «…», whole on hover (title) */

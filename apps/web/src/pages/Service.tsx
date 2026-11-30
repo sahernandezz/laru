@@ -9,9 +9,9 @@ import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, strayDrift, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
-import { ago, FINDING, findingText, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
+import { ago, FINDING, findingText, findingTextAfter, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
-import { href } from '../lib/route.ts';
+import { href, queryOf } from '../lib/route.ts';
 import { appsOf, groupsOf, pieceOn } from '../lib/sysmap.ts';
 import { linkEnd, nodeParts, nodeTab, through } from '../lib/nodeTabs.ts';
 import { AddMenu, Anchors, FacetList, facetsOf, PieceFields, Stale } from './Docs.tsx';
@@ -810,7 +810,8 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
   // a contract of its own that documents none of these endpoints still says what it is, after those that do
   const groups = [...grouped, ...own.filter((c) => !grouped.some((x) => x.contract?.id === c.id)).map((c): ApiGroup => ({ key: `ctr ${c.id}`, kind: 'contract', contract: c, rows: [] }))];
   const o = useOpen();
-  const [diff, setDiff] = useState(false);
+  // a chip of what strays from the contracts opens here with only the differences (`?diff=1`), so they are in sight
+  const [diff, setDiff] = useState(() => queryOf(location.hash).get('diff') === '1');
   const seenOf = (r: ApiRow) => (r.ep ? seen.data?.endpoints[r.ep.id] : undefined);
   const said = new Map(services.map((s) => [s, contractsText(ops, s)]));
   const diffs = new Map(rows.map((r) => [r.key, diffsOf(r, seenOf(r), said.get(r.ep?.service ?? ''))]));
@@ -882,7 +883,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
             <p className="api-group-d faint">{tr('Lo que los runs vieron llegar a este servicio y no tienen ni su código ni sus contratos: escríbelo en un contrato, o acéptalo con su motivo.')}</p>
           </header>
           <ul className="owed-list">{strays.map((f) => (
-            <li key={f.key}><span className="owed-kind"><Drift>{f.op}</Drift></span><span className="owed-text"><Inline text={findingText(f)} /></span>
+            <li key={f.key}><span className="owed-kind"><Drift>{f.op}</Drift></span><span className="owed-text"><Inline text={findingTextAfter(f, f.op)} /></span>
               <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
           ))}</ul>
           {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => { setAccepting(null); onAccepted?.(); }} />}

@@ -49,8 +49,10 @@ test('a commit reads by its short hash and message, the whole on hover, and no t
   const code = ['---', 'config:', '  gitGraph:', '    mainBranchName: master', '---', 'gitGraph', ...ids.map((id) => `    commit id: "${id}"`), '    branch feature/test', '    commit id: "6fce955 configuración de Vitest"', '    checkout master', '    merge feature/test id: "80de4bb pull request 2"', '    commit id: "5f06212 arreglo directo del README"', '    commit id: "a88c412 licencia CC BY-NC 4.0"'].join('\n');
   const r = drawMermaid(code);
   assert.equal(r.error, undefined);
-  const labels = [...r.svg!.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="11" fill="[^"]+" text-anchor="middle"><title>([^<]*)<\/title>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), full: m[3], shown: m[4] }));
+  const labels = [...r.svg!.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="11" fill="[^"]+" text-anchor="middle" style="([^"]*)"><title>([^<]*)<\/title>([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), style: m[3], full: m[4], shown: m[5] }));
   assert.equal(labels.length, 8);
+  // a fork or a merge that crosses a label passes behind it: each has a rim of the ground behind its glyphs
+  for (const l of labels) assert.match(l.style, /paint-order: stroke fill; stroke: var\(--pd-paper, #16181D\); stroke-width: 3\.5/, l.shown);
   assert.deepEqual(labels.slice(0, 3).map((l) => [l.shown, l.full]), [['a7c4867 estructura inic…', 'a7c4867 estructura inicial'], ['ecd9194 casos de uso de…', 'ecd9194 casos de uso de catálogo'], ['c1e6a1e casos de uso de…', 'c1e6a1e casos de uso de usuarios y pedidos']]);
   assert.ok(labels.some((l) => l.shown === '80de4bb pull request 2'), 'a merge keeps the id it is given');
   for (const a of labels) for (const b of labels) {

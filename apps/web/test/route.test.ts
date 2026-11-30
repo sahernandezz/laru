@@ -130,7 +130,7 @@ test('a chip of findings opens the sheet that lists them: one service\'s DAST pa
   const has = (id: string) => ['svc:frontend', 'svc:backend', 'svc:api'].includes(id);
   assert.equal(findingHome('dast-csp', ['svc:frontend'], has), href('map', 'svc:frontend'));
   assert.equal(findingHome('untested-endpoint', ['ep:backend:GET /api/v1/profile', 'ep:backend:PUT /api/v1/profile'], has), href('map', 'svc:backend', 't', 'contracts'));
-  assert.equal(findingHome('contract-drift', ['backend'], has), href('map', 'svc:backend', 't', 'contracts'), 'a bare service name is its service');
+  assert.equal(findingHome('contract-drift', ['backend'], has), `${href('map', 'svc:backend', 't', 'contracts')}?diff=1`, 'a bare service name is its service, its contracts opened on their differences');
   assert.equal(findingHome('untested-endpoint', ['ep:backend:GET /a', 'ep:api:GET /b'], has), href('map'), 'two services: the map');
   assert.equal(findingHome('dast-hsts', ['env:qa'], has), href('map'));
   assert.equal(findingHome('fidelity-gap', ['env:local'], has), href('envs'));
