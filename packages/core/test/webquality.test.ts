@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { computeFindings, Graph, initWorkspace, knowledgeWrite, loadKnowledge, loadWorkspace, webBudget, webIssueLine, webIssues, webQualityLines, WEB_BUDGET, type QualityStep } from '../src/index.ts';
+import { computeFindings, Graph, initWorkspace, knowledgeWrite, loadKnowledge, loadWorkspace, webBudget, webIssueLine, webIssues, webQualityLines, WEB_BUDGET, worstWebIssues, type QualityStep } from '../src/index.ts';
 import { pieceSections } from '../src/knowledge/context.ts';
 import { makeFixture } from './fixture.ts';
 
@@ -47,6 +47,17 @@ test('what goes past the budget: a rule once at its worst, a vital on the step i
   ]);
 });
 
+test('across a flow\'s plays, each issue from the play it is worst in: a rule by its impact, then its elements; a vital by its value', () => {
+  const story = { variant: 'tarjeta', steps: [{ n: 1, title: 'Abrir', a11y: [contrast(2)], vitals: { lcp: 2600, nav: true as const } }] };
+  const cash = { variant: 'efectivo', steps: [{ n: 2, title: 'Pagar', a11y: [contrast(1, 'critical')], vitals: { lcp: 9000, nav: true as const } }] };
+  const more = { variant: 'bizum', steps: [{ n: 1, title: 'Abrir', a11y: [contrast(5)] }] };
+  assert.deepEqual(worstWebIssues([story, cash, more], WEB_BUDGET).map(({ issue, play }) => [issue.kind, issue.kind === 'a11y' ? issue.impact : issue.value, issue.step, play.variant]), [
+    ['a11y', 'critical', 2, 'efectivo'],
+    ['lcp', 9000, 2, 'efectivo'],
+  ]);
+  assert.deepEqual(worstWebIssues([story, more], WEB_BUDGET).map(({ issue, play }) => [issue.kind === 'a11y' && issue.nodes, play.variant]), [[5, 'bizum'], [false, 'tarjeta']], 'the same impact: the one with more elements');
+});
+
 test('a story\'s steps are findings of its flow, and its context says each step', async () => {
   const ws = initWorkspace(join(makeFixture().tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
   const w = (x: Parameters<typeof knowledgeWrite>[1]) => { const r = knowledgeWrite(ws, x); assert.ok(r.ok, JSON.stringify(r.issues)); };
@@ -56,16 +67,19 @@ test('a story\'s steps are findings of its flow, and its context says each step'
   const sd = join(ws.root, '.laru', 'runs');
   mkdirSync(join(sd, '4', 'flows', 'pagar'), { recursive: true });
   writeFileSync(join(sd, 'index.jsonl'), JSON.stringify({ run: '4', flow: 'pagar', status: 'passed', at: '2026-11-20' }) + '\n');
-  writeFileSync(join(sd, '4', 'flows', 'pagar', 'trace.json'), JSON.stringify({ flow: 'pagar', test: 'Pagar', status: 'passed', story: true, steps, exchanges: [] }));
-  // the same page in a variant: one finding each, not two
-  writeFileSync(join(sd, '4', 'flows', 'pagar', 'variants.json'), JSON.stringify([{ flow: 'pagar', test: 'Pagar · tarjeta', variant: 'tarjeta', status: 'passed', steps, exchanges: [] }]));
+  // a flow with Variantes, as a run keeps it: its first variant's play in trace.json, the others in variants.json
+  writeFileSync(join(sd, '4', 'flows', 'pagar', 'trace.json'), JSON.stringify({ flow: 'pagar', test: 'Pagar · tarjeta', variant: 'tarjeta', status: 'passed', story: true, steps, exchanges: [] }));
+  // the same page in another variant, its LCP worse: one finding each, not two, with the worst play's value
+  const cash = steps.map((s) => (s.n === 1 ? { ...s, vitals: { ...s.vitals, lcp: 9000 } } : s));
+  writeFileSync(join(sd, '4', 'flows', 'pagar', 'variants.json'), JSON.stringify([{ flow: 'pagar', test: 'Pagar · efectivo', variant: 'efectivo', status: 'passed', steps: cash, exchanges: [] }]));
 
   const f = (await computeFindings(ws, new Graph({ nodes: [], facts: [], repos: [] } as never), loadKnowledge(ws))).filter((x) => x.type === 'a11y-violation' || x.type === 'web-vital-over-budget');
   assert.deepEqual(f.map((x) => [x.key, x.severity, x.evidence]), [
-    ['a11y-violation:flow:pagar:color-contrast', 'error', 'run 4'],
-    ['web-vital-over-budget:flow:pagar:lcp', 'warning', 'run 4'],
-    ['web-vital-over-budget:flow:pagar:cls', 'warning', 'run 4'],
+    ['a11y-violation:flow:pagar:color-contrast', 'error', 'run 4 · tarjeta'],
+    ['web-vital-over-budget:flow:pagar:lcp', 'warning', 'run 4 · efectivo'],
+    ['web-vital-over-budget:flow:pagar:cls', 'warning', 'run 4 · tarjeta'],
   ]);
+  assert.match(f[1].message, /LCP 9000 ms/);
 
   const k = loadKnowledge(ws);
   const web = pieceSections(ws, k, null, k.byId.get('flow:pagar')!).sections.find((s) => s.title.startsWith('Accessibility'))!;

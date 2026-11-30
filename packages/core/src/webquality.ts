@@ -34,7 +34,7 @@ export const overA11y = (impact: string, b: WebBudget) => rank(impact) > (b.a11y
 
 /**
  * What a test's steps break of the budget: each axe-core rule past the impact allowed, once (its worst impact, the
- * step where it had the most elements); each vital over its mark, with its worst value. CLS and INP are the page's so
+ * step where it had the most elements); each vital over its mark, with its worst value. The vitals are the page's so
  * far, so a page over its mark counts on the step it crossed it, not on every step after.
  */
 export function webIssues(steps: QualityStep[], b: WebBudget): WebIssue[] {
@@ -64,6 +64,18 @@ export function webIssues(steps: QualityStep[], b: WebBudget): WebIssue[] {
     }
   }
   return [...rules.values(), ...vitals.values()];
+}
+
+/** A flow's issues across its plays (its story and its variants): each once, from the play it is worst in. */
+export function worstWebIssues<T extends { steps?: QualityStep[] }>(plays: T[], b: WebBudget): Array<{ issue: WebIssue; play: T }> {
+  const score = (i: WebIssue) => (i.kind === 'a11y' ? [rank(i.impact), i.nodes] : [i.value, 0]);
+  const worse = (x: WebIssue, y: WebIssue) => { const [a, c] = score(x), [d, e] = score(y); return a > d || (a === d && c > e); };
+  const worst = new Map<string, { issue: WebIssue; play: T }>();
+  for (const play of plays) for (const issue of webIssues(play.steps ?? [], b)) {
+    const key = issue.kind === 'a11y' ? issue.rule : issue.kind, had = worst.get(key);
+    if (!had || worse(issue, had.issue)) worst.set(key, { issue, play });
+  }
+  return [...worst.values()];
 }
 
 const unit = (k: Vital, v: number) => (k === 'cls' ? String(v) : `${v} ms`);

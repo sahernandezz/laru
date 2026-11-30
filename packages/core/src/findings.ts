@@ -12,7 +12,7 @@ import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
 import { unstableTests } from './codetests.ts';
-import { webBudget, webIssueLine, webIssues, type QualityStep } from './webquality.ts';
+import { webBudget, webIssueLine, worstWebIssues, type QualityStep } from './webquality.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
 export type FindingType = 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'deviation-fixed' | 'fidelity-gap';
@@ -185,10 +185,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   // A test of the code that flips with its file unchanged: accepting it is its quarantine, as a flow's.
   for (const t of unstableTests(ws)) add({ type: 'test-unstable', subject: t.file, detail: t.name, severity: 'warning', message: `${t.file}: ${t.name} changed result ${t.flips} times in its last ${t.statuses.length} runs of the same code (${t.statuses.join(' ')})` });
 
-  // What a story's pages broke of the workspace's budget: axe-core's rules past the impact allowed, vitals over their mark.
+  // What a story's pages broke of the workspace's budget: axe-core's rules past the impact allowed, vitals over their mark;
+  // once per flow, from the play (its story or a variant) it is worst in.
   const budget = webBudget(ws);
-  for (const t of traces) for (const i of webIssues(t.steps ?? [], budget)) {
-    const subject = `flow:${t.flow}`;
+  for (const [flow, plays] of Map.groupBy(traces, (t) => t.flow)) for (const { issue: i, play: t } of worstWebIssues(plays, budget)) {
+    const subject = `flow:${flow}`;
     add({ type: i.kind === 'a11y' ? 'a11y-violation' : 'web-vital-over-budget', subject, detail: i.kind === 'a11y' ? i.rule : i.kind, severity: i.kind === 'a11y' && i.impact === 'critical' ? 'error' : 'warning', message: webIssueLine(subject, i), evidence: `run ${t.run}${t.variant ? ` · ${t.variant}` : ''}` });
   }
 

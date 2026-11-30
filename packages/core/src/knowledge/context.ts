@@ -82,8 +82,9 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const vars = [...varFiles].map(([file, names]) => `- ${file}: ${names.join(', ')}`);
   const undeclared = [...new Set((live?.endpoints ?? []).filter((e) => !e.declared).map((e) => `- ${e.method} ${e.path}`))];
   const unbuilt = [...new Set((live?.declaredOnly ?? []).map((o) => `- ${o.method} ${o.path} (${o.contract})`))];
-  // a flow's story in its newest run: what each step's page measured, against the workspace's budget
-  const story = p.type === 'flow' ? lastTraces(ws, runIndex(ws).filter((r) => r.flow === p.id.replace(/^flow:/, ''))).find((t) => !t.variant) : undefined;
+  // a flow's story in its newest run (trace.json, its first variant's play when it has Variantes): what each step's page
+  // measured, against the workspace's budget
+  const story = p.type === 'flow' ? lastTraces(ws, runIndex(ws).filter((r) => r.flow === p.id.replace(/^flow:/, '')))[0] : undefined;
   const web = story?.steps?.some((s) => s.a11y || s.vitals) ? [`- run ${story.run}. ${budgetLine(webBudget(ws))}`, ...webQualityLines(story.steps, webBudget(ws))] : [];
   return {
     header,

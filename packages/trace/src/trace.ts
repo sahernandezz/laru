@@ -48,8 +48,8 @@ export interface Step {
 /** An axe-core rule the page breaks: its id, impact and what it asks, how many elements and the first five (CSS selectors). */
 export interface A11yViolation { id: string; impact: 'minor' | 'moderate' | 'serious' | 'critical'; help: string; url?: string; nodes: number; targets: string[] }
 /**
- * Web Vitals in ms (CLS has no unit): LCP once per page load, on the step it first shows on; CLS and INP of the page
- * so far (its largest burst of shifts, its slowest interaction). `nav`: the step ended on a page it loaded.
+ * Web Vitals in ms (CLS has no unit) of the page so far: LCP on each step it changed on (until the first input), CLS
+ * its largest burst of shifts, INP its slowest interaction. `nav`: the step ended on a page it loaded.
  */
 export interface Vitals { lcp?: number; cls?: number; inp?: number; nav?: true }
 
