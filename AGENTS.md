@@ -44,3 +44,8 @@ quality bar of this repository, with the command behind each rule. Never weaken 
 - Keep the layers: `detect`, `diagrams` and `trace` import no other Laru package, `core` never imports `runtime` or
   `trace`, and the web takes only types from `core` and `runtime`.
 - No real customer data anywhere: examples are neutral (`SHOP-123`, `shop-api`, `acme`).
+- A feature is done only when it was seen working on a real workspace (an isolated copy of one, never the person's own
+  state): what Laru shows as unknown for a common project setup («—», «no se puede revisar», «sin medir», a version it
+  could not read) is a defect of Laru to fix, not a state to show. When Laru can work the value out itself (resolve a
+  build's tree, measure, read again), it does so on the action that needs it; when it cannot, it says why and the exact
+  command that fixes it, as a check issue and in `context`, so an agent notices and runs it.
