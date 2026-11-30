@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { affects, auditLines, auditWorkspace, lastAudit, lockPackages, mavenCmp, semverCmp, zipEntries, type Graph, type Workspace } from '../src/index.ts';
 import { jvmTree, treeFile } from '../src/vulns.ts';
+import { treePlan } from '../src/codetests.ts';
 
 /** A zip as OSV publishes it: deflated entries, and with ZIP64 end records when asked (its npm zip has them). */
 function zip(files: Record<string, string>, zip64 = false): Buffer {
@@ -137,23 +138,36 @@ test('every ecosystem is audited by its own lockfile, names and versions as its 
   assert.deepEqual(Object.keys(a.db).sort(), ['Go', 'NuGet', 'Packagist', 'PyPI', 'RubyGems', 'crates.io']);
 });
 
-test('a JVM build\'s tree reads as Maven\'s dependency:list writes it and as Gradle prints it, each library once at the version it took', () => {
+test('a JVM build\'s tree reads as Maven\'s dependency:tree or :list writes it and as Gradle prints it, each library once at the version it took', () => {
   assert.deepEqual(jvmTree([
+    'org.acme:shop:jar:1.0-SNAPSHOT', '+- org.acme:common:jar:1.0-SNAPSHOT:compile', '|  \\- com.google.guava:guava:jar:32.0.0-jre:compile', '\\- org.acme:opt:jar:2.1:runtime (optional)',
     '', 'The following files have been resolved:', '   org.yaml:snakeyaml:jar:1.33:compile -- module org.yaml.snakeyaml', '   io.netty:netty-transport-native-epoll:jar:linux-x86_64:4.1.100.Final:runtime', '   none',
     '+--- com.fasterxml.jackson.core:jackson-databind:2.13.0 -> 2.13.4', '|    \\--- org.yaml:snakeyaml:1.33 (*)', '+--- org.acme:pinned:{strictly 1.0} -> 1.0', '+--- org.acme:constraint:2.0 (c)',
     '+--- org.acme:absent:3.0 (n)', '\\--- project :common', '     \\--- org.acme:managed -> 4.1',
   ].join('\n')), [
+    { name: 'org.acme:common', version: '1.0-SNAPSHOT' }, { name: 'com.google.guava:guava', version: '32.0.0-jre' }, { name: 'org.acme:opt', version: '2.1' },
     { name: 'org.yaml:snakeyaml', version: '1.33' }, { name: 'io.netty:netty-transport-native-epoll', version: '4.1.100.Final' }, { name: 'com.fasterxml.jackson.core:jackson-databind', version: '2.13.4' },
     { name: 'org.acme:pinned', version: '1.0' }, { name: 'org.acme:managed', version: '4.1' },
   ]);
+});
+
+test('Gradle resolves the classpath its build runs with: Android\'s release variant, Kotlin Multiplatform\'s jvm target, else the java plugin\'s', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-tree-plan-'));
+  const builds: Record<string, [string, string]> = { plain: ['build.gradle', 'plugins { id "java" }'], droid: ['build.gradle.kts', 'plugins { alias(libs.plugins.android.application) }'], lib: ['build.gradle', "apply plugin: 'com.android.library'"], kmp: ['build.gradle.kts', 'plugins { kotlin("multiplatform") }'] };
+  for (const [d, [f, t]] of Object.entries(builds)) { mkdirSync(join(root, d)); writeFileSync(join(root, d, f), t); }
+  assert.deepEqual(Object.keys(builds).map((d) => treePlan('shop', root, join(root, d), 'to')!.steps[0].args.at(-1)), ['runtimeClasspath', 'releaseRuntimeClasspath', 'releaseRuntimeClasspath', 'jvmRuntimeClasspath']);
 });
 
 test('Maven\'s and Gradle\'s whole tree, resolved on demand by their own tool into Laru\'s state, audits what their libraries bring while it is newer than the build', async () => {
   const root = mkdtempSync(join(tmpdir(), 'laru-vulns-tree-')), shop = join(root, 'shop');
   const files: Record<string, string> = {
     'api/pom.xml': '<project/>',
-    // the project's own wrapper: what Maven's dependency:list writes, where Laru asks it to
-    'api/mvnw': 'for a in "$@"; do case "$a" in -DoutputFile=*) out="${a#-DoutputFile=}";; esac; done\nprintf "\\nThe following files have been resolved:\\n   com.fasterxml.jackson.core:jackson-databind:jar:2.13.4:compile\\n   org.yaml:snakeyaml:jar:1.33:runtime\\n" > "$out"\n',
+    // the project's own wrapper: what Maven's dependency:tree writes, where Laru asks it to
+    'api/mvnw': 'for a in "$@"; do case "$a" in -DoutputFile=*) out="${a#-DoutputFile=}";; esac; done\ncase " $* " in *" dependency:tree "*) ;; *) exit 9;; esac\nprintf "com.shop:api:jar:1.0\\n+- com.fasterxml.jackson.core:jackson-databind:jar:2.13.4:compile\\n|  +- org.yaml:snakeyaml:jar:1.33:runtime\\n" > "$out"\n',
+    // a module of a reactor whose sibling is not installed: only the reactor root resolves it, with that sibling's own libraries
+    'multi/pom.xml': '<project><modules><!-- <module>old</module> --><module>common</module><module>./web/</module></modules></project>', 'multi/common/pom.xml': '<project/>', 'multi/web/pom.xml': '<project/>',
+    'multi/mvnw': 'for a in "$@"; do case "$a" in -DoutputFile=*) out="${a#-DoutputFile=}";; esac; done\ncase " $* " in *"/multi/pom.xml -pl web -am dependency:tree "*) ;; *) echo "[ERROR] Could not find artifact com.shop:common:jar:1.0"; exit 1;; esac\nprintf "com.shop:web:jar:1.0\\n+- com.shop:common:jar:1.0:compile\\n|  +- org.yaml:snakeyaml:jar:1.33:compile\\n" > "$out"\n',
+    'gradle/libs.versions.toml': '[versions]\njackson = "2.13.0"\n',
     'app/build.gradle': 'dependencies {\n  implementation "com.fasterxml.jackson.core:jackson-databind:2.13.0"\n  testImplementation "org.slf4j:slf4j-api:1.7.30"\n}\n',
     'app/gradlew': 'echo "runtimeClasspath - Runtime classpath of source set \'main\'."\necho "+--- com.fasterxml.jackson.core:jackson-databind:2.13.0 -> 2.13.4"\necho "|    \\\\--- org.yaml:snakeyaml:1.33"\necho "\\\\--- project :common"\n',
     'broken/pom.xml': '<project/>',
@@ -161,7 +175,7 @@ test('Maven\'s and Gradle\'s whole tree, resolved on demand by their own tool in
   };
   for (const [f, t] of Object.entries(files)) { mkdirSync(join(shop, f, '..'), { recursive: true }); writeFileSync(join(shop, f), t); }
   const jackson = 'com.fasterxml.jackson.core:jackson-databind', slf4j = 'org.slf4j:slf4j-api';
-  const plan: Record<string, Array<[string, string, string?]>> = { 'svc:api': [[jackson, '${jackson.version}']], 'svc:app': [[jackson, '2.13.0'], [slf4j, '1.7.30', 'test']], 'svc:broken': [[jackson, '2.13.4']] };
+  const plan: Record<string, Array<[string, string, string?]>> = { 'svc:api': [[jackson, '${jackson.version}']], 'svc:app': [[jackson, '2.13.0'], [slf4j, '1.7.30', 'test']], 'svc:broken': [[jackson, '2.13.4']], 'svc:multi/web': [['com.shop:common', '1.0']] };
   const nodes = new Map<string, object>(Object.entries(plan).flatMap(([id, d]) => [[id, { id, type: 'service', repo: 'shop', attrs: { dir: id.slice(4) } }], ...d.map(([name, version, scope]) => [`dep:maven:${name}@${id}`, { id: `dep:maven:${name}`, name, kind: 'maven', attrs: { version, scope } }])] as Array<[string, object]>));
   const g = { nodes, ofType: () => [...nodes.values()].filter((n) => (n as { type?: string }).type === 'service'), outOf: (id: string) => (plan[id] ?? []).map(([n]) => ({ s: id, p: 'depends-on', o: `dep:maven:${n}@${id}` })) } as unknown as Graph;
   const ws = { root: join(root, 'ws'), checkouts: { shop } } as unknown as Workspace;
@@ -180,6 +194,7 @@ test('Maven\'s and Gradle\'s whole tree, resolved on demand by their own tool in
   const a = await auditWorkspace(ws, g, { ...opts, resolve: true });
   assert.deepEqual([found(a, 'svc:api'), a.services['svc:api'].unresolved], [[`${jackson}@2.13.4`, 'org.yaml:snakeyaml@1.33*'], []], 'the tree says the version its property gave and what it brings');
   assert.deepEqual(found(a, 'svc:app'), [`${jackson}@2.13.4`, `${slf4j}@1.7.30`, 'org.yaml:snakeyaml@1.33*'], 'Gradle\'s version is the one it took; what only its tests use, outside its runtime classpath, as its build writes it');
+  assert.deepEqual([found(a, 'svc:multi/web'), a.services['svc:multi/web'].treeFailed], [['org.yaml:snakeyaml@1.33*'], undefined], 'what its sibling module brings, from the reactor root');
   assert.ok(a.services['svc:api'].tree && a.services['svc:app'].tree);
   assert.deepEqual(a.services['svc:broken'].treeFailed, { tool: 'maven', code: 1, said: '[ERROR] Failed to execute goal on project broken: Could not resolve dependencies' });
   assert.deepEqual(found(a, 'svc:broken'), [`${jackson}@2.13.4`], 'a tree that could not be resolved leaves the build\'s own versions');
@@ -194,4 +209,7 @@ test('Maven\'s and Gradle\'s whole tree, resolved on demand by their own tool in
   const after = await auditWorkspace(ws, g, opts);
   assert.deepEqual([found(after, 'svc:api'), after.services['svc:api'].unresolved, after.services['svc:api'].tree], [[], [`dep:maven:${jackson}`], undefined]);
   assert.equal(found(after, 'svc:app').length, 3, 'the other tree is still newer than its build');
+  // nor once Gradle's version catalog changes after it
+  utimesSync(join(shop, 'gradle', 'libs.versions.toml'), later, later);
+  assert.equal((await auditWorkspace(ws, g, opts)).services['svc:app'].tree, undefined);
 });

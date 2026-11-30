@@ -245,8 +245,8 @@ export function detectRust(path: string, src: string): Finding[] {
   const spans: Span[] = [], after = (x: RegExpExecArray | null) => (x ? x.index + x[0].length : -1);
   for (const m of src.matchAll(/\.nest\(\s*"([^"]*)"\s*,\s*/g)) {
     const arg = m.index + m[0].length, rest = src.slice(arg), fn = /^(?:[\w:]+::)?(\w+)\s*\(/.exec(rest)?.[1], name = /^(\w+)\s*[),]/.exec(rest)?.[1];
-    // where that router is built: right there (up to the nest's `)`), in its fn's body, or after its let's `=` (up to its `;`)
-    const from = /^Router::/.test(rest) ? arg : fn ? after(new RegExp(`\\bfn\\s+${fn}\\b[^{;]*\\{`).exec(src)) : name ? after(new RegExp(`\\blet\\s+(?:mut\\s+)?${name}\\b[^=;]*=`).exec(src)) : -1;
+    // where that router is built: right there (`Router::new()`, also `axum::Router::…`, up to the nest's `)`), in its fn's body, or after its let's `=` (up to its `;`)
+    const from = /^(?:[\w:]+::)?Router::/.test(rest) ? arg : fn ? after(new RegExp(`\\bfn\\s+${fn}\\b[^{;]*\\{`).exec(src)) : name ? after(new RegExp(`\\blet\\s+(?:mut\\s+)?${name}\\b[^=;]*=`).exec(src)) : -1;
     if (from >= 0) spans.push({ from, to: spanEnd(src, from, '"', !fn && name ? ';' : undefined), prefix: m[1], at: m.index });
   }
   // Axum: .route("/x", get(h).post(h2)); Actix: .route("/x", web::get().to(h))

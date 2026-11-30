@@ -108,8 +108,10 @@ test('a route takes the prefix of what it is nested in: Chi Route, Laravel group
   assert.deepEqual(said('src/routes.rs', [
     'fn refund_routes() -> Router<AppState> {', '    Router::new()', '        .route("/", get(list_refunds))', '        .route("/:id", get(get_refund))', '}', '',
     'pub fn app() -> Router {', '    let admin = Router::new().route("/users", get(users));', '    Router::new()', '        .route("/health", get(health))',
-    '        .nest("/api/refunds", refund_routes())', '        .nest("/admin", admin)', '        .nest("/v2", Router::new().route("/ping", get(ping)))', '}',
-  ].join('\n')), ['GET /api/refunds@3 list_refunds', 'GET /api/refunds/:id@4 get_refund', 'GET /admin/users@8 users', 'GET /health@10 health', 'GET /v2/ping@13 ping']);
+    '        .nest("/api/refunds", refund_routes())', '        .nest("/admin", admin)', '        .nest("/v2", Router::new().route("/ping", get(ping)))', '        .nest("/v3", axum::Router::new().route("/pong", get(pong)))', '}',
+    // a constructor named `new` is not the router a qualified `axum::Router::new()` builds
+    'impl S {', '    fn new() -> Self { let r = Router::new().route("/inner", get(inner)); S { r } }', '}',
+  ].join('\n')), ['GET /api/refunds@3 list_refunds', 'GET /api/refunds/:id@4 get_refund', 'GET /admin/users@8 users', 'GET /health@10 health', 'GET /v2/ping@13 ping', 'GET /v3/pong@14 pong', 'GET /inner@17 inner']);
 
   const mounts = (path: string, src: string) => detectFile(path, src).flatMap((f) => (f.kind === 'mount' ? [`${f.on} ⟵ ${f.module ?? '.'}#${f.router} at ${f.prefix}`] : f.kind === 'endpoint' ? [`${f.method} ${f.path}${f.router ? ` on ${f.router}` : ''}`] : []));
   assert.deepEqual(mounts('app/main.py', [

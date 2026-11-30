@@ -7,7 +7,7 @@
  * dependency brings counts too; Maven's and Gradle's the one their build says, or, once Laru had their own tool resolve
  * the whole tree (on demand), every one the tree holds.
  */
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -170,11 +170,11 @@ const LOCKS: Partial<Record<Ecosystem, [string[], (file: string, text: string) =
   Packagist: [['composer.lock'], (_f, t) => { const l = JSON.parse(t) as { packages?: Array<{ name: string; version: string }>; 'packages-dev'?: Array<{ name: string; version: string }> }; return [...(l.packages ?? []), ...(l['packages-dev'] ?? [])].map((x) => ({ name: x.name, version: x.version })); }],
   'crates.io': [['Cargo.lock'], (_f, t) => tomlPackages(t)],
 };
-/** A JVM build's resolved tree as Laru keeps it: Maven's dependency:list (`g:a:jar:1.0:compile`) or Gradle's dependencies (`+--- g:a:1.0 -> 1.1`). */
+/** A JVM build's resolved tree as Laru keeps it: Maven's dependency:tree (`+- g:a:jar:1.0:compile`; its first line, the project, has no scope) or :list, or Gradle's dependencies (`+--- g:a:1.0 -> 1.1`). */
 export function jvmTree(text: string): Locked {
   const out = new Map<string, { name: string; version: string }>();
   for (const l of text.split('\n')) {
-    const mvn = /^\s*([\w.-]+):([\w.-]+):[\w-]+(?::[\w.-]+)?:([\w.+-]+):(?:compile|runtime|provided|test|system)\b/.exec(l);
+    const mvn = /^[\s|+\\-]*([\w.-]+):([\w.-]+):[\w-]+(?::[\w.-]+)?:([\w.+-]+):(?:compile|runtime|provided|test|system)\b/.exec(l);
     // Gradle: the version it took (`-> 1.1`) over the one asked; a constraint (c) or what it did not resolve (n) is none
     const gr = mvn ? null : /^[|\s]*[+\\]--- ([\w.-]+):([\w.-]+)(?::([\w.+-]+))?(.*)$/.exec(l);
     const version = mvn?.[3] ?? (gr && !/\((c|n)\)|FAILED/.test(gr[4]) ? (/ -> ([\w.+-]+)/.exec(gr[4])?.[1] ?? gr[3]) : undefined);
@@ -185,13 +185,15 @@ export function jvmTree(text: string): Locked {
 }
 /** Where Laru keeps the tree a service's Maven or Gradle resolved: its state, out of the code. */
 export const treeFile = (ws: Pick<Workspace, 'root'>, repo: string, dir: string) => join(stateDir(ws), 'dependency-trees', repo, `${(dir.replace(/^\.$/, '') || '_').replace(/[\\/]/g, '~')}.txt`);
-const JVM_BUILDS = ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'];
+const JVM_BUILDS = ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle.properties'];
+// and Gradle's version catalogs (gradle/libs.versions.toml), where a modern build keeps its versions
+const buildsIn = (d: string) => [...JVM_BUILDS, ...(existsSync(join(d, 'gradle')) && statSync(join(d, 'gradle')).isDirectory() ? readdirSync(join(d, 'gradle')).filter((f) => f.endsWith('.versions.toml')).map((f) => join('gradle', f)) : [])];
 /** Whether a tree was resolved after every build file from the service's folder up to its checkout last changed. */
 function fresh(tree: string, dir: string, stop: string): boolean {
   if (!existsSync(tree)) return false;
   const at = statSync(tree).mtimeMs;
   for (let d = dir; ; d = dirname(d)) {
-    if (JVM_BUILDS.some((b) => existsSync(join(d, b)) && statSync(join(d, b)).mtimeMs > at)) return false;
+    if (buildsIn(d).some((b) => existsSync(join(d, b)) && statSync(join(d, b)).mtimeMs > at)) return false;
     if (d === stop || dirname(d) === d || !d.startsWith(stop)) return true;
   }
 }
