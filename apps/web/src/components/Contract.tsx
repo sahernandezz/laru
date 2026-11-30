@@ -9,14 +9,15 @@ import { Braces, ChevronRight, CircleAlert, CircleDashed, Play, Table } from 'lu
 import type { EndpointMatch } from '@laru/trace/assemble';
 import { endpointOf } from '@laru/trace/summarize';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, useApi, type ContractRun, type DocPiece, type EnvSummary, type Exchange, type Fact, type Indexed, type KnowledgeData, type MapNode, type MockContract, type MockOperation, type Sample, type Seen, type SeenEndpoint } from '../api.ts';
+import { useApi, type ContractRun, type DocPiece, type EnvSummary, type Exchange, type Fact, type Indexed, type KnowledgeData, type MapNode, type MockContract, type MockOperation, type Sample, type Seen, type SeenEndpoint } from '../api.ts';
 import { authCell, authText, detailOf, entitiesOf, errorsOf, eventsOf, graphqlOf, listed, noteParts, opKey, opOfCall, opOfEndpoint, opsOf, seenOfOp, successOf, unlisted, type ApiRow, type Auth, type Diff, type Ev, type Op } from '../lib/contracts.ts';
 import { ago, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { langOf, langOfPath } from '../lib/syntax.ts';
-import { ActionButton, CodeBlock, HttpStatus, Method, Origin, Segmented, Skeleton, Status, type DotState } from './ui.tsx';
+import { CodeBlock, HttpStatus, Method, Origin, Segmented, Skeleton, Status, type DotState } from './ui.tsx';
 import { fromService } from '../lib/service-es.ts';
+import { jobSpec, LiveAction, SummaryHead, useJob } from './Live.tsx';
 import { tr, trx } from '../lib/i18n.ts';
 
 /** What a screen has of a GET: its data, or why not. */
@@ -433,40 +434,57 @@ export function ContractReference({ k, g, p, seen, focus }: { k: KnowledgeData; 
 }
 
 const CASE: Record<string, [DotState, string]> = { passed: ['ok', tr('Cumple')], failed: ['err', tr('No cumple')], skipped: ['idle', tr('Sin enviar')] };
+/** What a verification gave, as its job says it. */
+type CheckResult = { env: string; passed: number; failed: number; skipped: number };
+/** How a verification's job marks each operation in its output (`✓ ctr:x GET /p → 200`). */
+const MARK = { passed: '✓', failed: '✕', skipped: '·' } as const;
 /**
  * The contract against an env that runs: «Verificar contra el entorno» sends each operation to its service there, with the
- * path and the body of its example, and says of each whether what it answered is what the contract declares. Until then,
- * its newest result on any env.
+ * path and the body of its example, and says of each whether what it answered is what the contract declares. On top, a
+ * ring of how its operations did, as the tests', turning and filling while a verification goes; under it, each one. Until
+ * one runs here, its newest result on any env.
  */
 export function ContractCheck({ p, envs }: { p: DocPiece; envs?: EnvSummary[] }) {
   const last = useApi<ContractRun | null>(`/api/contract-tests?id=${encodeURIComponent(p.id)}`);
+  const job = useJob<CheckResult>(jobSpec('contracts'), last.reload);
   const [picked, setPicked] = useState<string>();
-  const [run, setRun] = useState<ContractRun>();
   const ready = (envs ?? []).filter((e) => e.state === 'ready' && !e.url);
   const env = ready.find((e) => e.env === picked)?.env ?? ready[0]?.env;
-  const shown = run ?? last.data ?? undefined;
-  if (!opsOf([p]).length) return null;
+  const shown = last.data ?? undefined;
+  const ops = opsOf([p]).length;
+  if (!ops) return null;
+  // one verification goes at a time in a workspace: while it is this contract's, its ring counts what its output says of each
+  // ponytail: the output keeps its newest 80 lines, so a contract of more operations counts only its last 80 while it goes
+  const going = job.state === 'running' && (job.phase?.key !== 'operation' || job.phase.contract === p.id);
+  const states = going ? job.tail.filter((l) => l.split(' ')[1] === p.id).map((l) => (Object.keys(MARK) as Array<keyof typeof MARK>).find((k) => l.startsWith(MARK[k]))) : (shown?.cases ?? []).map((c) => c.status);
+  const t = { passed: states.filter((s) => s === 'passed').length, failed: states.filter((s) => s === 'failed').length, skipped: states.filter((s) => s === 'skipped').length };
+  const all = going ? job.total ?? ops : shown?.cases.length ?? ops;
+  // a result is this contract's when its newest run is from that job
+  const ours = Boolean(shown && job.data?.startedAt && shown.at >= Date.parse(job.data.startedAt));
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ctr-env-h">
       <header>
         <h3 id="ctr-env-h">{tr('Contra el entorno')}</h3>
         <div className="meta">
           {ready.length > 1 && <Segmented label={tr('Entorno')} value={env ?? ''} onChange={setPicked} options={ready.map((e) => ({ key: e.env, label: e.env }))} />}
-          <ActionButton icon={Play} sm disabled={!env} title={env ? undefined : tr('Levanta un entorno para verificar el contrato')} run={() => api<ContractRun>('/api/contract-tests', { method: 'POST', body: { env, contract: p.id } }).then(setRun)}>{tr('Verificar contra el entorno')}</ActionButton>
         </div>
       </header>
-      <p className="api-note">{tr('Envía cada operación a su servicio en el entorno, con la ruta y el cuerpo de su ejemplo, y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato.')}</p>
-      {!shown ? (last.loading ? <div className="body"><Skeleton lines={2} /></div> : <div className="empty">{env ? tr('Todavía no se ha verificado contra ningún entorno.') : trx('Ningún entorno está en marcha: levanta uno ({cmd}) para verificar el contrato.', { cmd: <code>laru up local</code> })}</div>) : (
-        <>
-          <ul className="plain body">{shown.cases.map((c) => (
-            <li key={`${c.method} ${c.path}`}>
-              <Status state={CASE[c.status][0]}>{CASE[c.status][1]}</Status>{' '}<Method m={c.method} />{' '}<span className="mono">{c.path}</span>{c.got ? <>{' → '}<HttpStatus n={c.got} /></> : null}
-              {c.problems.map((x) => <div key={x} className="faint">{fromService(x)}</div>)}
-            </li>
-          ))}</ul>
-          <p className="api-note faint">{tr('En {env}, {when}.', { env: shown.env, when: ago(new Date(shown.at).toISOString()) })}</p>
-        </>
+      {!shown && !going && last.loading ? <div className="body"><Skeleton lines={2} /></div> : (
+        <SummaryHead parts={[{ tone: 'ok', n: t.passed, label: t.passed === 1 ? tr('cumple') : tr('cumplen') }, { tone: 'err', n: t.failed, label: t.failed === 1 ? tr('no cumple') : tr('no cumplen') }, { tone: 'idle', n: t.skipped, label: tr('sin enviar') }]}
+          total={all} running={going} fresh={job.fresh && ours}
+          headline={going ? tr('Verificando sus {n} operaciones', { n: all }) : !shown ? tr('Sin verificar') : t.failed ? (t.failed === 1 ? tr('1 de {all} operaciones no cumple', { all }) : tr('{n} de {all} operaciones no cumplen', { n: t.failed, all })) : t.passed === all ? tr('Todas sus operaciones cumplen el contrato') : tr('{n} de {all} operaciones cumplen', { n: t.passed, all })}
+          sub={going ? undefined : shown ? tr('En {env}, {when}.', { env: shown.env, when: ago(new Date(shown.at).toISOString()) }) : env ? tr('Todavía no se ha verificado contra ningún entorno.') : <span>{trx('Ningún entorno está en marcha: levanta uno ({cmd}) para verificar el contrato.', { cmd: <code>laru up local</code> })}</span>}
+          action={<LiveAction job={job} icon={Play} label={tr('Verificar contra el entorno')} body={{ env, contract: p.id }} disabled={!env} title={env ? undefined : tr('Levanta un entorno para verificar el contrato')}
+            result={(r, fresh) => (fresh && ours ? tr('Verificado en {env}', { env: r.env }) : null)} />} />
       )}
+      <p className="api-note">{tr('Envía cada operación a su servicio en el entorno, con la ruta y el cuerpo de su ejemplo, y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato.')}</p>
+      {/* those that do not comply first, as the tests' failures */}
+      {shown && <ul className="plain body">{[...shown.cases].sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed')).map((c) => (
+        <li key={`${c.method} ${c.path}`}>
+          <Status state={CASE[c.status][0]}>{CASE[c.status][1]}</Status>{' '}<Method m={c.method} />{' '}<span className="mono">{c.path}</span>{c.got ? <>{' → '}<HttpStatus n={c.got} /></> : null}
+          {c.problems.map((x) => <div key={x} className="faint">{fromService(x)}</div>)}
+        </li>
+      ))}</ul>}
     </section>
   );
 }
