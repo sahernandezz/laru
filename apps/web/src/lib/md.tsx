@@ -7,13 +7,15 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from '../components/ui.tsx';
 import { pageOf } from './route.ts';
-import { inlineParts, refLinks, titles, type Part } from './titles.ts';
+import { codeBreaks, inlineParts, refLinks, titles, type Part } from './titles.ts';
 import { langNamed, langOf } from './syntax.ts';
 import { tr } from './i18n.ts';
 
 const ref = (id: string, key: string, shown: ReactNode = titles.get(id) ?? id) => <a key={key} className={titles.has(id) ? 'rowlink pref' : 'rowlink mono'} href={pageOf(id)} title={titles.has(id) ? id : undefined}>{shown}</a>;
 
-const parts = (ps: Part[], key = '0'): ReactNode[] => ps.map((p, i) => (typeof p === 'string' ? p : 'code' in p ? <code key={`${key}-${i}`}>{p.code}</code> : 'bold' in p ? <b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b> : ref(p.ref, `${key}-${i}`)));
+/** Code that may break only where codeBreaks says, with <wbr>: a long path wraps at its slashes in a narrow cell. */
+const Code = ({ text }: { text: string }) => <code>{codeBreaks(text).flatMap((s, i) => (i ? [<wbr key={i} />, s] : [s]))}</code>;
+const parts = (ps: Part[], key = '0'): ReactNode[] => ps.map((p, i) => (typeof p === 'string' ? p : 'code' in p ? <Code key={`${key}-${i}`} text={p.code} /> : 'bold' in p ? <b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b> : ref(p.ref, `${key}-${i}`)));
 
 /** A written diagram, drawn as a fixed SVG by the engine; what it cannot draw shows its text and says why. The source stays one click away. */
 export function Diagram({ code, kind }: { code: string; kind?: DiagramKind }) {
@@ -55,6 +57,8 @@ const COMPONENTS: Components = {
   },
   table: ({ children }) => <div className="scroll-x"><table className="t md-table">{children}</table></div>,
   td: ({ children, style }) => <td className="wrap" style={style}>{children}</td>,
+  // inline code (a fenced block's is read by pre above, from these same props)
+  code: ({ className, children }) => (className || typeof children !== 'string' ? <code className={className}>{children}</code> : <Code text={children} />),
   blockquote: ({ children }) => <blockquote className="md-quote">{children}</blockquote>,
   // a field's own headings sit under its section's title
   h1: heading('h3'), h2: heading('h3'), h3: heading('h4'), h4: heading('h5'), h5: heading('h5'), h6: heading('h5'),

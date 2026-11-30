@@ -33,3 +33,6 @@ export function inlineParts(text: string): Part[] {
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
+
+/** A long path or name written as code, cut after each `/`, `.` or `_`: where it may break in a narrow column, never inside a word. A short one stays whole. */
+export const codeBreaks = (code: string): string[] => (code.length < 30 ? [code] : code.split(/(?<=[/._])/));

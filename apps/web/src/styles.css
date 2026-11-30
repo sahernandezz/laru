@@ -402,7 +402,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 /* a piece's own tables, and the fidelity one: a URL, a path or a name never breaks inside itself, and a column of one
    short word gives its room to the prose beside it; a table wider than its column scrolls inside it, as every wide table does */
 .field-view .t td.wrap, .md .md-table td.wrap, .t.fidelity td.wrap { min-width: 6em; overflow-wrap: break-word; }
-.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: nowrap; }
+/* code in them breaks only at its own <wbr> (after a path's slashes): never inside a word */
+.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: nowrap; overflow-wrap: normal; }
+.field-view .t td.wrap code:has(wbr), .md .md-table td.wrap code:has(wbr) { white-space: normal; }
 /* the fidelity table's values: a column of room each; a value written as code wraps at its spaces, so the verdict fits */
 .t.fidelity td.wrap { min-width: 11em; }
 /* the fidelity table's aspect wraps («Modo (real, contrato, imitado…)»), so its verdict stays in sight beside the values */

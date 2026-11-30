@@ -1,7 +1,7 @@
 /** A piece named in a text of the documentation reads as its title: its id, bare or as [[id]], becomes Laru's own link; anything else stays as written. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inlineParts, knowPieces, refLinks } from '../src/lib/titles.ts';
+import { codeBreaks, inlineParts, knowPieces, refLinks } from '../src/lib/titles.ts';
 
 test('a known piece id, bare or between [[ ]], becomes a link of Laru; a word with a colon, a path, a URL or an unknown id does not', () => {
   knowPieces([{ id: 'flow:registro-e-inicio', title: 'Registro e inicio de sesión' }, { id: 'mod:carpetas', title: 'Carpetas' }]);
@@ -25,4 +25,11 @@ test('one-line text: code inside bold stays code, and a bold ends at its own ** 
   assert.deepEqual(inlineParts('**REST (`/api/v1/my-orders/**`).** Cae en `anyRequest()`'), [{ bold: ['REST (', { code: '/api/v1/my-orders/**' }, ').'] }, ' Cae en ', { code: 'anyRequest()' }]);
   assert.deepEqual(inlineParts('**según infra:produccion** y 5 * 3'), [{ bold: ['según ', { ref: 'infra:produccion' }] }, ' y 5 * 3']);
   assert.deepEqual(inlineParts('a ** b'), ['a ** b'], 'two asterisks alone are text');
+});
+
+test('a long path written as code may break after its slashes, dots and underscores, never inside a word; a short one stays whole', () => {
+  assert.deepEqual(codeBreaks('POST /graphql'), ['POST /graphql']);
+  const path = 'ecommerce-back-end/src/test/java/com/challenge/UserServiceTest.java';
+  assert.deepEqual(codeBreaks(path), ['ecommerce-back-end/', 'src/', 'test/', 'java/', 'com/', 'challenge/', 'UserServiceTest.', 'java']);
+  assert.equal(codeBreaks(path).join(''), path, 'nothing added or lost');
 });
