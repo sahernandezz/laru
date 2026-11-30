@@ -10,7 +10,9 @@ export interface EnvSpec {
   ignored?: string[];
   /** `closed`: what Laru builds sees only the env's own network; the tap alone goes out (measured on Docker Desktop: an internal network keeps a service off the internet and off this Mac, and the tap, on a second network too, still publishes its ports) */
   egress?: 'open' | 'closed';
-  /** the repo compose this environment transforms: `<repo>:<path>` */
+  /** managed services of a cloud run inside the env (LocalStack, the Pub/Sub and Firestore emulators, Azurite), its users pointed at them */
+  emulators?: Array<'aws' | 'gcp' | 'azure'>;
+  /** the repo compose this environment transforms: `<repo>:<path>`; a folder of Kubernetes manifests or a Helm chart is converted into one */
   from?: { repo: string; path: string };
   /** a joint env: the project envs it runs together, as one compose project with a network per project */
   join?: string[];

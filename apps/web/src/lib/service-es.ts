@@ -352,6 +352,12 @@ export const SERVICE_ES: Record<string, string> = {
   '{0}: expected {"key", "values"}': '{0}: se esperaba {"key", "values"}',
   '{0}: its setup failed\n{1}': '{0}: falló su preparación\n{1}',
   '{0}:{1} and {2}:{3} both publish host port {4}; they could not run side by side either': '{0}:{1} y {2}:{3} publican los dos el puerto {4} del host: tampoco podrían correr a la vez',
+  '`aws`, `gcp` or `azure`': '`aws`, `gcp` o `azure`',
+  'not in a joint env: set it in an env of one project': 'no se usa en un entorno conjunto: ponlo en el entorno de un proyecto',
+  '{0} has no Kubernetes workload Laru can run (a Deployment, StatefulSet or DaemonSet)': '{0} no tiene ningún workload de Kubernetes que Laru pueda correr (un Deployment, StatefulSet o DaemonSet)',
+  'no repo has Terraform: there is nothing to price': 'ningún repo tiene Terraform: no hay nada que calcular',
+  'infracost is not installed: install it (https://www.infracost.io/docs/) and run `infracost auth login`, which gives it its free API key; it sends infracost\'s pricing API the type, size and region of each resource, not your code': 'infracost no está instalado: instálalo (https://www.infracost.io/docs/) y ejecuta `infracost auth login`, que le da su clave gratuita; infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, no tu código',
+  'infracost has no API key yet: run `infracost auth login`, which gives it a free one; it sends infracost\'s pricing API the type, size and region of each resource, not your code': 'infracost aún no tiene su clave: ejecuta `infracost auth login`, que le da una gratuita; infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, no tu código',
 };
 
 const BLANK = /\{(\d+)\}/g;

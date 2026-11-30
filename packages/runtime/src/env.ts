@@ -10,7 +10,7 @@ import { stateDir, WorkspaceError, type Graph, type Workspace } from '@laru/core
 import { maskerOf, PROVIDER_HOSTS, readLearned, readMaskFile, type Masker } from '@laru/trace';
 import type { EnvSpec } from './types.ts';
 
-export const ENV_KEYS = new Set(['from', 'join', 'url', 'share', 'extends', 'refs', 'persistent', 'services', 'hybrid', 'cache', 'resources', 'health', 'seed', 'mocks', 'faults', 'intercept', 'overlay', 'hosts', 'egress']);
+export const ENV_KEYS = new Set(['from', 'join', 'url', 'share', 'extends', 'refs', 'persistent', 'services', 'hybrid', 'cache', 'resources', 'health', 'seed', 'mocks', 'faults', 'intercept', 'overlay', 'hosts', 'egress', 'emulators']);
 /** Env names, everywhere one is written: `envs/<env>.yaml`, the vault's `env.<env>` level. */
 export const ENV_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -107,6 +107,12 @@ export function specFrom(ws: Workspace, env: string, raw: Record<string, any>, s
     resources: raw.resources ?? {}, health: raw.health ?? {}, seed: raw.seed ?? {}, mocks: raw.mocks ?? {}, faults: raw.faults ?? {},
     intercept: { exclude: raw.intercept?.exclude ?? [], ports: raw.intercept?.ports ?? {} }, overlay: raw.overlay ?? {}, hosts: list('hosts'),
   };
+  if (raw.emulators !== undefined) {
+    const clouds = list('emulators');
+    clouds.forEach((c, i) => { if (!['aws', 'gcp', 'azure'].includes(c)) throw new WorkspaceError('`aws`, `gcp` or `azure`', at(`emulators[${i}]`)); });
+    if (members) throw new WorkspaceError('not in a joint env: set it in an env of one project', at('emulators'));
+    if (clouds.length) spec.emulators = [...new Set(clouds)] as EnvSpec['emulators'];
+  }
   if (raw.egress !== undefined) {
     if (raw.egress !== 'open' && raw.egress !== 'closed') throw new WorkspaceError('`open` or `closed`', at('egress'));
     if (raw.egress === 'closed') {
@@ -189,6 +195,8 @@ export function jointSpec(joint: EnvSpec, keys: string[], members: Array<{ repo:
     intercept: { exclude: members.flatMap((m) => m.spec.intercept.exclude), ports: Object.assign({}, ...members.map((m) => m.spec.intercept.ports)) },
     overlay: { services: Object.assign({}, ...members.map((m) => m.spec.overlay.services ?? {})), volumes: Object.assign({}, ...members.map((m) => Object.fromEntries(Object.entries(m.spec.overlay.volumes ?? {}).map(([v, d]) => [`${m.repo}-${v}`, d])))) },
   };
+  // ponytail: a joint env runs no emulators (each project has its own network); its members' are said, not run
+  for (const m of members) if (m.spec.emulators?.length) onDrop?.(`${m.env} levanta los emuladores de ${m.spec.emulators.join(', ')}; ${joint.name}, que es conjunto, no los levanta`);
   for (const k of keys) if (!['join', 'share', 'extends', 'refs', 'persistent', 'from'].includes(k)) out = { ...out, [k]: merge(out[k as keyof EnvSpec], joint[k as keyof EnvSpec]) };
   // A member's mock of a service another member runs: in the joint env it talks to the real one.
   for (const m of members) for (const mock of Object.keys(m.spec.mocks)) {

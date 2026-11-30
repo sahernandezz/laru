@@ -9,6 +9,8 @@ import type { Row } from './piece.ts';
 import { anchorCovers, anchorResolver, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './store.ts';
 import { isContainer, STANDARD } from './standard.ts';
 import { terraformOf, TF_KINDS } from '../terraform.ts';
+import { k8sOf } from '../k8s.ts';
+import { lastCost } from '../infracost.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { flagsOf } from '../flags.ts';
 import { changeText, openApiChanges, pieceChanges, type ContractChange } from '../breaking.ts';
@@ -61,6 +63,11 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const progress = p.type === 'specification' ? (({ state, reasons }) => reasons.map((r) => `- ${state} — ${r.text}`))(specProgress(ws, k, p)) : [];
   // what the code deploys, beside what the piece says: the cloud resources the checkouts' Terraform declares
   const deployed = p.type === 'infrastructure' ? terraformOf(ws).resources.filter((r) => TF_KINDS[r.type]).map((r) => `- ${r.type}.${r.name} (${TF_KINDS[r.type][1]}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}) in ${r.repo}:${r.file}`) : [];
+  // and what its Kubernetes manifests and Helm charts declare (a chart filled from its values.yaml)
+  const workloads = p.type !== 'infrastructure' ? [] : k8sOf(ws).map((o) => `- ${o.kind} ${o.namespace}/${o.name}${o.containers?.length ? ` (${o.containers.map((c) => `${c.image}${c.ports.length ? ` :${c.ports.join(',')}` : ''}`).join('; ')})` : ''}${o.backends?.length ? ` → ${o.backends.join(', ')}` : ''} in ${o.repo}:${o.file}${o.chart ? ` (chart ${o.chart})` : ''}`);
+  // what it costs a month, by the last `laru infra cost` (infracost)
+  const priced = p.type === 'infrastructure' ? lastCost(ws) : null;
+  const cost = priced ? [`- ${priced.total.toFixed(2)} ${priced.currency} a month in all, as of ${priced.at.slice(0, 10)}`, ...priced.resources.filter((r) => r.monthly).sort((a, b) => b.monthly! - a.monthly!).slice(0, 20).map((r) => `- ${r.name}: ${r.monthly!.toFixed(2)} ${priced.currency} (${r.repo}:${r.dir})`)] : [];
   // how a change reaches each environment, as the repos' pipelines say it, and where that disagrees with the piece
   const delivery = p.type === 'infrastructure' ? (({ pipelines, undocumented, undeployed }) => [
     ...pipelines.map((x) => `- ${x.repo}:${x.file} (${x.tool}, on ${x.triggers.join(', ') || 'what its tool decides'}): ${x.jobs.map((j) => `${j.name}${j.does.length ? ` [${j.does.join(', ')}]` : ''}${j.environment ? ` → ${j.environment}` : ''}`).join('; ')}`),
@@ -118,6 +125,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'What it owes', lines: owed },
       { title: 'Traceability: each acceptance criterion and use case, and what proves it', lines: trace, more: 'laru docs trace' },
       { title: 'Deployed, as the Terraform of the repos declares it (diagram: deployment)', lines: deployed },
+      { title: 'Deployed, as the Kubernetes manifests and Helm charts of the repos declare it (diagram: deployment)', lines: workloads },
+      { title: 'Monthly cost, by infracost (laru infra cost)', lines: cost },
       { title: 'Delivery, as the pipelines of the repos say it', lines: delivery },
       { title: 'Changes since its last version (a breaking one asks for a major)', lines: changed },
       { title: 'Feature flags in the code, against «Feature flags»', lines: flagged },

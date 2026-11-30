@@ -225,6 +225,16 @@ Laru no lo levanta ni lo cambia: lo abre en su navegador, y lo que ve ese navega
 Queda cada petición de la página, con su cuerpo y su respuesta, y lo que la página dice en su consola.
 Se graba en vivo, se convierte en flujo y sus pruebas corren contra esa dirección. Lo que pasa detrás, en sus servicios y sus bases, no se ve.
 
+### La nube, en local
+
+Si el aplicativo usa servicios gestionados de una nube, el entorno los levanta dentro con `emulators: [aws]` en `envs/<env>.yaml`
+(LocalStack: S3, SQS, SNS, DynamoDB, Kinesis y Secrets Manager), `gcp` (los emuladores de Pub/Sub y Firestore) o `azure` (Azurite).
+Los servicios que usan su SDK, en cualquier lenguaje, apuntan a ellos con una región y unas credenciales que ninguna cuenta real tiene
+(S3 va por ruta, así que el cliente necesita `forcePathStyle`, y `laru up` avisa de los SDK antiguos que no leen `AWS_ENDPOINT_URL`);
+`laru env init` lo ofrece cuando el código o el Terraform los usa. Un proyecto que se despliega en Kubernetes tiene también su entorno:
+`laru env init k8s --from-k8s api:deploy/k8s` corre sus Deployments con sus imágenes, puertos y ConfigMaps (o los de su chart de Helm),
+y el valor de cada Secret sale del vault.
+
 ## 4. Mantener viva la documentación
 
 ### Un estado de un vistazo
@@ -242,6 +252,8 @@ Lo que importa llega como aviso: un run que falló, Docker que dejó de responde
 Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde no coinciden:
 - **Infraestructura:**
   - El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
+  - También de sus manifiestos de Kubernetes y sus charts de Helm: un marco por namespace, con sus workloads y los Ingress delante. Un almacén del mapa que el Terraform despliega como gestionado (RDS, ElastiCache, SQS, S3…) lo dice en su ficha.
+  - Su coste al mes por recurso, cuando lo pides y con tu infracost (`laru infra cost`): infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código.
   - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
   - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
   - «Ver el estado del CI» (o `laru ci status`) dice el último run de cada pipeline en GitHub o GitLab, con su rama y su enlace, leído con tu `gh` o `glab` solo cuando lo pides; «Ejecutar en local» (o `laru ci local <repo>`) lo corre en tu máquina antes del push, con `act` o `gitlab-ci-local`; nunca un job que despliega.

@@ -21,6 +21,7 @@ export * from './video.ts';
 export * from './scenarios.ts';
 export * from './behavior.ts';
 export * from './fidelity.ts';
+export * from './emulators.ts';
 export * as kafka from './explore/kafka.ts';
 export * as storage from './explore/storage.ts';
 export * as sqs from './explore/sqs.ts';
