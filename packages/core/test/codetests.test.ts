@@ -40,6 +40,8 @@ test('a JUnit report says each case: passed, failed with its first line, an erro
   const v = parseJunit('<testsuites><testsuite name="src/a.spec.ts" timestamp="2026-11-20T10:00:00.000Z" tests="1"><testcase classname="src/a.spec.ts" name="Cart > adds when total > 0" time="0.003"></testcase></testsuite></testsuites>');
   assert.equal(v.at, Date.parse('2026-11-20T10:00:00.000Z'));
   assert.deepEqual(v.cases.map((c) => [c.classname, c.name, c.status]), [['src/a.spec.ts', 'Cart > adds when total > 0', 'passed']]);
+  assert.equal(parseJunit('<testsuite name="a" timestamp="2026-11-30T18:26:46"><testcase name="b"/></testsuite>').at, Date.parse('2026-11-30T18:26:46Z'), 'Gradle writes UTC with no zone: never read as local time');
+  assert.equal(parseJunit('<testsuite name="a" timestamp="2026-11-30T13:26:46-05:00"><testcase name="b"/></testsuite>').at, Date.parse('2026-11-30T18:26:46Z'));
 });
 
 test("Jest's JSON report says each case with its suites, and a pending one is skipped", () => {

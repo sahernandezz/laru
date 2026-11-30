@@ -36,3 +36,19 @@ export function inlineParts(text: string): Part[] {
 
 /** A long path or name written as code, cut after each `/`, `.` or `_`: where it may break in a narrow column, never inside a word. A short one stays whole. */
 export const codeBreaks = (code: string): string[] => (code.length < 30 ? [code] : code.split(/(?<=[/._])/));
+
+/**
+ * The folder a table's paths share (`e-commerce:…/ecommercebackend/`), cut at a `/`, so it is said once and each row
+ * keeps what tells it apart. Only `repo:path` values count; a side that would be left a bare glob (`…/modules/**`)
+ * keeps its last folder, so it reads «modules/**», never «**».
+ */
+export function pathBase(xs: string[]): string {
+  const paths = xs.filter((x) => /^[\w.-]+:\S*\//.test(x));
+  const up = (b: string) => b.slice(0, b.lastIndexOf('/', b.length - 2) + 1);
+  let b = paths.reduce((at, x) => { while (!x.startsWith(at)) at = up(at); return at; }, paths[0]?.slice(0, paths[0].lastIndexOf('/') + 1) ?? '');
+  while (b && paths.some((x) => !/[^*/]/.test(x.slice(b.length)))) b = up(b);
+  return b;
+}
+
+/** Whether a text names a piece: as [[id]], as code (`id`) or bare, each of which reads as a link to it; never inside another id or a path. */
+export const namesPiece = (text: string, id: string) => new RegExp(`(^|[^\\w/:.@-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`).test(text);

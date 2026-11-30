@@ -11,7 +11,7 @@ import { toast } from '../components/ui.tsx';
 import { issueText, KIND, META, pieceLabel, STATUS } from '../lib/es.ts';
 import { pageOf } from '../lib/route.ts';
 import { Diagram, Inline } from '../lib/md.tsx';
-import { noteLevel } from './Docs.tsx';
+import { CELL_WORDS, noteLevel } from './Docs.tsx';
 import { iconOf } from '../lib/pieceMenu.ts';
 import { tr, LANG } from '../lib/i18n.ts';
 
@@ -135,7 +135,7 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
 }
 
 const Row2 = ({ children }: { children: React.ReactNode }) => <div className="row2">{children}</div>;
-const Problems = ({ issues }: { issues: Issue[] }) => (issues.length ? <ul className="problems">{issues.map((i, n) => <li key={n} className={i.level}>{issueText(i)}</li>)}</ul> : null);
+const Problems = ({ issues }: { issues: Issue[] }) => (issues.length ? <ul className="problems">{issues.map((i, n) => <li key={n} className={i.level}><Inline text={issueText(i)} /></li>)}</ul> : null);
 
 function Input({ label, value, onChange, issues, hint, mono, placeholder, disabled }: { label: string; value: string; onChange: (v: string) => void; issues: Issue[]; hint?: React.ReactNode; mono?: boolean; placeholder?: string; disabled?: boolean }) {
   return (
@@ -190,9 +190,15 @@ function Rows({ columns, value, onChange, issues, name }: { columns: NonNullable
         <tbody>{value.map((r, i) => (
           <tr key={i}>{columns.map((c) => {
             const bad = cellIssues(i, c.name);
+            const label = tr('{heading}, fila {p1}', { heading: c.heading, p1: i + 1 }), v = r[c.name] ?? '';
             return <td key={c.name} className={bad.length ? 'bad' : undefined}>
-              <input className={c.ref || c.date ? 'mono' : undefined} value={r[c.name] ?? ''} placeholder={c.enum ? c.enum.join(' | ') : c.ref ? c.ref.join(' ') : c.date ? tr('AAAA-MM-DD') : ''} onChange={(e) => update(i, c.name, e.target.value)} aria-label={tr('{heading}, fila {p1}', { heading: c.heading, p1: i + 1 })} />
-              {bad.map((b, n) => <div key={n} className="cell-problem">{issueText(b)}</div>)}
+              {/* a column of a few values picks one of them, by its words; one written by hand outside them stays, to be changed */}
+              {c.enum ? <select className="seg-select" value={v} onChange={(e) => update(i, c.name, e.target.value)} aria-label={label}>
+                <option value="">—</option>
+                {[...c.enum, ...(v && !c.enum.includes(v) ? [v] : [])].map((o) => <option key={o} value={o}>{CELL_WORDS[c.name]?.[o] ?? o}</option>)}
+              </select>
+                : <input className={c.ref || c.date ? 'mono' : undefined} value={v} placeholder={c.ref ? c.ref.join(' ') : c.date ? tr('AAAA-MM-DD') : ''} onChange={(e) => update(i, c.name, e.target.value)} aria-label={label} />}
+              {bad.map((b, n) => <div key={n} className="cell-problem"><Inline text={issueText(b)} /></div>)}
             </td>;
           })}<td style={{ width: 36 }}><button className="icon-btn" aria-label={tr('Quitar la fila {p0}', { p0: i + 1 })} onClick={() => onChange(value.filter((_, n) => n !== i))}><Trash2 size={14} /></button></td></tr>
         ))}</tbody>

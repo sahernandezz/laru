@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { MapNode } from '@laru/core';
 import { endpointMatcher } from '@laru/trace/assemble';
 import type { DocPiece, SeenEndpoint } from '../src/api.ts';
-import { authCell, detailOf, diffsOf, errorsOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, strayDrift, unlisted } from '../src/lib/contracts.ts';
+import { authCell, detailOf, diffsOf, errorsOf, graphqlName, graphqlOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, seenOfOp, serviceApi, strayDrift, unlisted } from '../src/lib/contracts.ts';
 
 const contract = (id: string, operations: Array<Record<string, string>>, errors: Array<Record<string, string>> = []) =>
   ({ id, type: 'contract', title: id, status: 'implemented', summary: '', fields: { operations, errors } }) as unknown as DocPiece;
@@ -155,4 +155,40 @@ test('strayDrift: what the runs saw reach a service that no row of its contracts
   const fs = [drift('backend', 'OPTIONS /graphql'), drift('backend', 'POST /graphql 500'), drift('backend', 'GET /old', true), drift('other', 'GET /x'), { key: 'untested-endpoint:ep:backend:GET /a', type: 'untested-endpoint', subject: 'ep:backend:GET /a', message: '', severity: 'info' } as never];
   const got = strayDrift(fs, { id: 'svc:backend', name: 'backend' }, [{ method: 'POST', path: '/graphql' }]);
   assert.deepEqual(got.map((f) => f.op), ['OPTIONS /graphql'], 'its row says an unlisted status already; an accepted one is gone');
+});
+
+test('an endpoint several contracts document (POST /graphql) is a row of each operation, each in its contract\'s group', () => {
+  const gql = (id: string, ...names: string[]) => contract(id, names.map((n) => ({ method: 'POST', path: '/graphql', service: 'svc:backend', summary: `query ${n}` })));
+  const ops = opsOf([gql('ctr:catalogo', 'products', 'product'), gql('ctr:admin', 'getDashboardStats')]);
+  const rows = serviceApi('svc:backend', [ep('backend', 'POST', '/graphql')], ops);
+  assert.deepEqual(rows.map((r) => [r.op?.contract.id, r.op?.summary, r.ep?.id]), [['ctr:catalogo', 'query products', 'ep:backend:POST /graphql'], ['ctr:catalogo', 'query product', 'ep:backend:POST /graphql'], ['ctr:admin', 'query getDashboardStats', 'ep:backend:POST /graphql']]);
+  assert.equal(new Set(rows.map((r) => r.key)).size, 3, 'each row its own key');
+  assert.equal(rows[0].key, 'ep:backend:POST /graphql', 'the first keeps the endpoint\'s');
+  assert.deepEqual(groupApi(rows).map((x) => [x.contract?.id, x.rows.length]), [['ctr:catalogo', 2], ['ctr:admin', 1]]);
+});
+
+test('a GraphQL operation sees only its own requests on the endpoint all share, and its body reads as a query', () => {
+  const body = (q: string, extra: Record<string, unknown> = {}) => JSON.stringify({ query: q, variables: { email: 'a@b.c' }, ...extra });
+  const login = body('\n    mutation login($email: String!) {\n        login(input: {email: $email}) { token }\n    }\n');
+  const seen = { count: 187, statuses: { '200': 180, '400': 7 }, run: '32', at: '', flows: ['x'], drift: [], samples: {
+    '200': { run: '32', flow: 'x', test: 't', id: '1', req: { text: login } },
+    '400': { run: '31', flow: 'x', test: 't', id: '2', req: { text: body('query { getDashboardStats { users } }') } },
+  } } as unknown as SeenEndpoint;
+  assert.equal(graphqlName('query `getDashboardStats` — the stats'), 'getDashboardStats');
+  assert.equal(graphqlName('Lists the products'), undefined);
+  assert.deepEqual(Object.keys(seenOfOp(seen, 'query getDashboardStats')!.samples), ['400']);
+  assert.deepEqual(Object.keys(seenOfOp(seen, 'mutation login')!.samples), ['200']);
+  assert.deepEqual(Object.keys(seenOfOp(seen, 'query products')!.samples), [], 'never another operation\'s sample');
+  assert.equal(seenOfOp(seen, 'query products')!.count, 187, 'the counts stay the endpoint\'s');
+  assert.equal(seenOfOp(seen, 'Lists the products'), seen, 'an operation that names none is the endpoint\'s own');
+  assert.deepEqual(graphqlOf(login), { query: 'mutation login($email: String!) {\n    login(input: {email: $email}) { token }\n}', rest: JSON.stringify({ variables: { email: 'a@b.c' } }, null, 2) });
+  assert.equal(graphqlOf(body('query { a }', { operationName: 'A' }))?.name, 'A');
+  assert.equal(graphqlOf('{"name": "x"}'), undefined);
+  assert.equal(graphqlOf('not json'), undefined);
+});
+
+test('a contract\'s errors keep each row, and the operation it is for', () => {
+  const c = contract('ctr:x', [{ method: 'PUT', path: '/p', service: 'svc:a' }], [{ status: '403', when: 'Sin JWT' }, { status: '403', when: 'No es suyo', operation: 'PUT /p' }]);
+  assert.deepEqual(errorsOf(c, { method: 'PUT', path: '/p' }), [{ status: '403', when: 'Sin JWT', operation: '' }, { status: '403', when: 'No es suyo', operation: 'PUT /p' }]);
+  assert.equal(opsOf([contract('ctr:y', [{ method: 'GET', path: '/q', service: 'svc:a', example: '`/q?x=1`' }])])[0].example, '/q?x=1', 'its example, without the backticks it is written in');
 });

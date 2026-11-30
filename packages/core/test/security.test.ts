@@ -286,6 +286,13 @@ test('the threat model: the threats the map suggests, those its rows already cov
     context(g, ws, 'arch:arquitectura'),
     /## Threats to consider, from the map[^\n]*\n- svc:shop-api · spoofing: 1 endpoints of shop-api take calls with no auth in their code: DELETE \/refunds\/\{id\}/,
   );
+  const by = (element: string) =>
+    threatsToConsider(
+      { pieces: [{ type: 'architecture', fields: { threats: [{ element, stride: 'information-disclosure' }] } }] } as never,
+      g,
+    ).find((x) => x.key === 'threat-external')?.modeled;
+  assert.equal(by('svc:shop-api'), false, 'a row on the caller covers no external it calls');
+  assert.equal(by('ext:api.stripe.com'), true, 'a row on the far end covers the flow to it');
   assert.equal(threatsToConsider(loadKnowledge(ws), null).length, 0, 'no map, nothing to suggest');
 });
 

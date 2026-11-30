@@ -31,7 +31,9 @@ const said = (t: string) => t.split(/\n\s+at /)[0].trim().replace(/\n\s*\n/g, '\
 /** The cases of a JUnit XML report (Maven, Gradle, Vitest's junit reporter), and when it was written when it says. */
 export function parseJunit(xml: string): { at?: number; cases: Reported[] } {
   const suite = new RegExp(`<testsuite\\b${TAG}>`).exec(xml);
-  const at = suite ? Date.parse(attrs(suite[1]).timestamp ?? '') : NaN;
+  // Gradle and Maven write it in UTC with no zone: read as local time it lands hours off, in the future west of Greenwich
+  const ts = suite ? attrs(suite[1]).timestamp ?? '' : '';
+  const at = ts ? Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(ts) ? ts : `${ts}Z`) : NaN;
   const cases: Reported[] = [];
   for (const m of xml.matchAll(new RegExp(`<testcase\\b${TAG}(\\/>|>([\\s\\S]*?)<\\/testcase>)`, 'g'))) {
     const a = attrs(m[1]), body = m[3] ?? '';

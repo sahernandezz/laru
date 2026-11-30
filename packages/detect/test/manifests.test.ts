@@ -25,6 +25,8 @@ test('Go, .NET, Ruby, PHP, Rust and Gradle', () => {
     ['cargo serde 1.0.197', 'cargo tokio 1.37', 'cargo local', 'cargo insta 1.38.0 (dev)']);
   assert.deepEqual(libs('jobs/build.gradle.kts', 'plugins { java }\ndependencies {\n  implementation("com.fasterxml.jackson.core:jackson-databind:2.13.4")\n  api \'org.slf4j:slf4j-api:2.0.9\'\n  testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")\n  compileOnly("org.projectlombok:lombok")\n}\n'),
     ['maven com.fasterxml.jackson.core:jackson-databind 2.13.4', 'maven org.slf4j:slf4j-api 2.0.9', 'maven org.junit.jupiter:junit-jupiter 5.10.2 (test)', 'maven org.projectlombok:lombok (provided)']);
+  const boot = detectFile('api/build.gradle', "plugins {\n  id 'java'\n  id 'org.springframework.boot' version '3.4.1'\n  id 'io.spring.dependency-management' version '1.1.7'\n}\ndependencies {\n  implementation 'org.springframework.boot:spring-boot-starter-web'\n  implementation 'io.jsonwebtoken:jjwt-api:0.12.6'\n}\n").filter((f): f is Extract<Finding, { kind: 'dependency' }> => f.kind === 'dependency');
+  assert.deepEqual(boot.map((d) => d.managedBy), ['spring-boot-dependencies 3.4.1', undefined], 'Boot\'s BOM fixes a version not written');
   assert.ok(['a/requirements.txt', 'a/go.mod', 'b/X.csproj', 'Gemfile', 'composer.json', 'Cargo.toml', 'pyproject.toml'].every(isRelevant));
   assert.ok(!isRelevant('vendor/acme/lib/composer.json'), 'what is vendored is a dependency, not the project');
 });

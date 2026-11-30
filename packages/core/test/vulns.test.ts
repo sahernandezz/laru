@@ -55,7 +55,7 @@ test('versions compare as each ecosystem orders them', () => {
 test('every service\'s libraries against OSV, matched here: the lockfile\'s versions, the pom\'s, and what has none said', async () => {
   const root = mkdtempSync(join(tmpdir(), 'laru-vulns-')), shop = join(root, 'shop');
   mkdirSync(join(shop, 'web'), { recursive: true }); mkdirSync(join(shop, 'tool'), { recursive: true });
-  writeFileSync(join(shop, 'web', 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/lodash': { version: '4.17.20' }, 'node_modules/express': { version: '5.0.0' }, 'node_modules/express/node_modules/minimist': { version: '1.2.5' } } }));
+  writeFileSync(join(shop, 'web', 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/lodash': { version: '4.17.20' }, 'node_modules/express': { version: '5.0.0' }, 'node_modules/express/node_modules/minimist': { version: '1.2.5' }, 'node_modules/express/node_modules/lodash': { version: '4.17.10' } } }));
   const nodes = new Map<string, object>([
     ['svc:web', { id: 'svc:web', type: 'service', repo: 'shop', attrs: { dir: 'web' } }], ['svc:tool', { id: 'svc:tool', type: 'service', repo: 'shop', attrs: { dir: 'tool' } }],
     ['svc:api', { id: 'svc:api', type: 'service', repo: 'shop', attrs: { dir: 'api' } }], ['svc:bare', { id: 'svc:bare', type: 'service', repo: 'shop', attrs: { dir: 'bare' } }],
@@ -74,11 +74,11 @@ test('every service\'s libraries against OSV, matched here: the lockfile\'s vers
 
   const a = await auditWorkspace(ws, g, opts);
   const vulns = (svc: string) => a.services[svc].packages.map((p) => `${p.name}@${p.version}${p.direct ? '' : ' (transitive)'}: ${p.vulns.map((v) => `${v.id} ${v.severity}${v.fixed ? ` → ${v.fixed}` : ''}`).join(', ')}`);
-  assert.deepEqual(vulns('svc:web'), ['lodash@4.17.20: GHSA-lodash HIGH → 4.17.21', 'minimist@1.2.5 (transitive): GHSA-minimist CRITICAL → 1.2.6'], 'the lockfile\'s versions, a dependency\'s dependency too; a withdrawn entry says nothing');
+  assert.deepEqual(vulns('svc:web'), ['lodash@4.17.20: GHSA-lodash HIGH → 4.17.21', 'minimist@1.2.5 (transitive): GHSA-minimist CRITICAL → 1.2.6', 'lodash@4.17.10 (transitive): GHSA-lodash HIGH → 4.17.21'], 'the lockfile\'s versions, a dependency\'s dependency too (its own copy of a direct one is its, not the app\'s); a withdrawn entry says nothing');
   assert.deepEqual(vulns('svc:api'), ['com.fasterxml.jackson.core:jackson-databind@2.13.4: GHSA-jackson MEDIUM → 2.13.4.2'], 'slf4j 2.0.9 is past what its entry affects');
   assert.deepEqual(vulns('svc:tool'), ['left-pad@1.3.0: MAL-2026-1 MALICIOUS'], 'with no lockfile, an exact version is checked');
   assert.deepEqual([a.services['svc:tool'].unresolved, a.services['svc:api'].unresolved], [['dep:npm:chalk'], ['dep:maven:org.acme:internal']], 'a range with no lockfile, or a property, is said, not guessed');
-  assert.deepEqual([a.services['svc:web'].checked, a.services['svc:api'].checked], [3, 2]);
+  assert.deepEqual([a.services['svc:web'].checked, a.services['svc:api'].checked], [4, 2]);
   assert.ok(!a.services['svc:bare'], 'a service with no libraries is not audited');
   assert.deepEqual(Object.keys(a.db).sort(), ['Maven', 'npm']);
   assert.deepEqual(lastAudit(ws), a, 'the last audit is kept for the pages and the agent');
@@ -91,11 +91,11 @@ test('every service\'s libraries against OSV, matched here: the lockfile\'s vers
 test('a lockfile of any of the three tools gives the versions it resolved, from the service\'s folder up to its checkout', () => {
   const root = mkdtempSync(join(tmpdir(), 'laru-locks-'));
   for (const [d, f, text] of [
-    ['pnpm', 'pnpm-lock.yaml', "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.21:\n    resolution: {}\n  '@babel/core@7.24.0':\n    resolution: {}\n  react-dom@18.2.0(react@18.2.0):\n    resolution: {}\n"],
+    ['pnpm', 'pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters:\n  app:\n    dependencies:\n      lodash:\n        specifier: ^4.17.0\n        version: 4.17.21\npackages:\n  lodash@4.17.21:\n    resolution: {}\n  lodash@4.17.10:\n    resolution: {}\n  '@babel/core@7.24.0':\n    resolution: {}\n  react-dom@18.2.0(react@18.2.0):\n    resolution: {}\n"],
     ['yarn', 'yarn.lock', '# yarn lockfile v1\n\n"@babel/core@^7.0.0", "@babel/core@^7.1.0":\n  version "7.24.0"\n  resolved "x"\n\nlodash@^4.17.15:\n  version "4.17.21"\n'],
     ['old', 'package-lock.json', JSON.stringify({ lockfileVersion: 1, dependencies: { lodash: { version: '4.17.15' } } })],
   ]) { mkdirSync(join(root, d, 'app'), { recursive: true }); writeFileSync(join(root, d, f), text); }
-  assert.deepEqual(lockPackages(join(root, 'pnpm', 'app'), root), [{ name: 'lodash', version: '4.17.21' }, { name: '@babel/core', version: '7.24.0' }, { name: 'react-dom', version: '18.2.0' }]);
+  assert.deepEqual(lockPackages(join(root, 'pnpm', 'app'), root), [{ name: 'lodash', version: '4.17.21' }, { name: 'lodash', version: '4.17.10', nested: true }, { name: '@babel/core', version: '7.24.0' }, { name: 'react-dom', version: '18.2.0' }], 'another copy than the one its importer resolves is nested');
   assert.deepEqual(lockPackages(join(root, 'yarn', 'app'), root), [{ name: '@babel/core', version: '7.24.0' }, { name: 'lodash', version: '4.17.21' }]);
   assert.deepEqual(lockPackages(join(root, 'old', 'app'), root), [{ name: 'lodash', version: '4.17.15' }]);
   assert.equal(lockPackages(join(root, 'pnpm', 'app'), join(root, 'pnpm', 'app')), null, 'never above the checkout');

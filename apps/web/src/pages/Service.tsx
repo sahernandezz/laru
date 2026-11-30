@@ -8,8 +8,8 @@ import { api, useApi, type ImageAudit, type ImageScan, type Audit, type DbMigrat
 import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
-import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, strayDrift, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
-import { ago, FINDING, findingText, findingTextAfter, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
+import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, seenOfOp, serviceApi, strayDrift, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
+import { ago, FINDING, findingText, findingTextAfter, KIND, kindOf, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, queryOf } from '../lib/route.ts';
 import { appsOf, groupsOf, pieceOn } from '../lib/sysmap.ts';
@@ -17,7 +17,7 @@ import { linkEnd, nodeParts, nodeTab, through } from '../lib/nodeTabs.ts';
 import { AddMenu, Anchors, FacetList, facetsOf, PieceFields, Stale } from './Docs.tsx';
 import { failedOn, flowDot, Spark, walkers } from './Flows.tsx';
 import { LEVEL_WORD } from './Sheets.tsx';
-import { LOCALE, tr } from '../lib/i18n.ts';
+import { LOCALE, tr, trx } from '../lib/i18n.ts';
 import { TechIcon } from '../components/TechIcon.tsx';
 import { download } from '../components/Viewer.tsx';
 import { fromService } from '../lib/service-es.ts';
@@ -28,7 +28,6 @@ import { knownPurpose, readValue } from '../lib/vars.ts';
 const ICON: Record<string, LucideIcon> = { service: Server, datastore: Database, external: Globe };
 const where = (f: Fact) => (f.anchor ? `${f.anchor.path.split('/').pop()}${f.anchor.line ? `:${f.anchor.line}` : ''}` : '');
 const full = (f: Fact) => (f.anchor ? `${f.anchor.repo}:${f.anchor.path}${f.anchor.line ? `:${f.anchor.line}` : ''}` : '');
-const kindOf = (n: MapNode) => KIND[n.kind ?? ''] ?? n.kind ?? '';
 /** The managed service it is, with its engine and the size its Terraform or manifest gives it: `AWS Lambda (512 MB, 2 réplicas)`. */
 const deployedAs = (n: MapNode) => {
   const a = n.attrs ?? {}, size = [a.engine, a.memory, a.cpu, a.replicas && plural(Number(a.replicas), tr('réplica'), tr('réplicas'))].filter(Boolean).join(', ');
@@ -169,7 +168,7 @@ function Received({ id }: { id: string }) {
       <header><h3 id="dast-h"><ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{tr('Lo que el navegador recibió de él (DAST pasivo)')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <p className="api-note">{tr('Lo que las respuestas de este servicio en los últimos runs no deberían llevar, o les falta: cabeceras de seguridad, cookies, CORS, versiones, secretos en URLs y stack traces. Se lee de las trazas; a la aplicación no se le envía nada.')}</p>
       <ul className="owed-list">{hits.map((f) => (
-        <li key={f.key}><span className="owed-kind"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span></span><span className="owed-text">{FINDING[f.type] ?? f.type}: <Inline text={findingText(f)} /></span>
+        <li key={f.key}><span className="owed-kind"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span></span><span className="owed-text" title={FINDING[f.type] ?? f.type}><Inline text={findingText(f)} /></span>
           <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
       ))}</ul>
       {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => { setAccepting(null); fl.reload(); }} />}
@@ -474,7 +473,11 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
   // while an audit goes on, ask how it goes
   useEffect(() => { if (!running) return; const t = setTimeout(audit.reload, 2000); return () => clearTimeout(t); }, [running, audit.data, audit.reload]);
   const mine = last?.services[id], unresolved = new Set(mine?.unresolved ?? []);
-  const vulnsOf = (name: string) => mine?.packages.find((p) => p.direct && p.name === name);
+  // the copy its build declares (an audit of before Laru told nested copies apart may mark another as direct too)
+  const vulnsOf = (name: string, declared: string) => {
+    const all = mine?.packages.filter((p) => p.direct && p.name === name) ?? [], want = declared.replace(/^[\^~=v]+/, '');
+    return all.find((p) => p.version === want) ?? all.at(-1);
+  };
   const transitive = mine?.packages.filter((p) => !p.direct) ?? [];
   // how this service declares it: the library's node is shared by every service that does
   const how = (f: Fact) => f.attrs ?? g.nodes.get(f.o)?.attrs ?? {};
@@ -501,8 +504,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
         <section key={label} className="link-group" aria-label={label}>
           <h4>{label} <span className="faint">{fs.length}</span></h4>
           <p className="group-why">{why}</p>
-          <div className="scroll-x"><table className="t lib-t">
-            <thead><tr><th>{tr('Librería')}</th><th>{tr('Para qué sirve')}</th><th>{tr('Versión')}</th>{mine && <th>{tr('Vulnerabilidades')}</th>}</tr></thead>
+          <div className="scroll-x"><table className="t lib-t libs">
+            <thead><tr><th>{tr('Librería')}</th><th>{tr('Para qué sirve')}</th><th>{tr('Versión')}</th>{mine && <th className="vulns">{tr('Vulnerabilidades')}</th>}</tr></thead>
             <tbody>{fs.map((f) => {
               const n = g.nodes.get(f.o), coords = n?.name ?? f.o.replace(/^dep:[^:]+:/, ''), info = libInfo(coords), reason = whyOf(k, coords), reg = registryOf(coords, n?.kind);
               const a = how(f), v = String(a.version ?? ''), managed = a.managedBy ? managedName(String(a.managedBy)) : '', prop = a.property ? String(a.property) : '';
@@ -514,7 +517,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
                   <td className="two">{!v ? <><span>{managed ? managed.replace(/^.* /, '') : '—'}</span><span className="sub">{managed ? tr('la que fija {by}', { by: managed }) : tr('la que fije su build')}</span></>
                     : /^\$\{/.test(v) ? <><span className="mono">{v}</span><span className="sub">{tr('una propiedad que su build no define')}</span></>
                     : <><span className="mono">{v}</span>{prop && <span className="sub">{tr('de la propiedad {p}', { p: prop })}</span>}</>}</td>
-                  {mine && <td className="two"><VulnCell p={vulnsOf(n?.name ?? coords)} unresolved={unresolved.has(f.o)} declared={v} /></td>}
+                  {mine && <td className="two"><VulnCell p={vulnsOf(n?.name ?? coords, v)} unresolved={unresolved.has(f.o)} declared={v} jvm={n?.kind === 'maven'} /></td>}
                 </tr>
               );
             })}</tbody>
@@ -525,7 +528,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
         <section className="link-group" aria-label={tr('Vulnerables entre las dependencias de sus dependencias')}>
           <h4>{tr('Vulnerables entre las dependencias de sus dependencias')} <span className="faint">{transitive.length}</span></h4>
           <p className="group-why">{tr('No las declara su build: las trae otra librería, según su lockfile o el árbol que resolvió su build. Se arreglan subiendo la que las trae.')}</p>
-          <div className="scroll-x"><table className="t lib-t"><thead><tr><th>{tr('Librería')}</th><th>{tr('Versión')}</th><th>{tr('Vulnerabilidades')}</th></tr></thead>
+          <div className="scroll-x"><table className="t lib-t"><thead><tr><th>{tr('Librería')}</th><th className="ver">{tr('Versión')}</th><th className="vulns">{tr('Vulnerabilidades')}</th></tr></thead>
             <tbody>{transitive.map((p) => <tr key={`${p.name}@${p.version}`}><td className="two mono">{p.name}</td><td className="two mono">{p.version}</td><td className="two"><VulnCell p={p} /></td></tr>)}</tbody></table></div>
         </section>
       )}
@@ -551,7 +554,7 @@ function ServiceImages({ id }: { id: string }) {
       <ActionButton sm icon={ShieldCheck} disabled={running} run={() => api('/api/images', { method: 'POST', body: { service: id } }).then(a.reload)}>{scans.length ? tr('Revisar de nuevo la imagen') : tr('Revisar la imagen')}</ActionButton>
       {error && <div className="notice warn">{tr('La última revisión falló:')}{' '}{fromService(error)}</div>}
       {scans.length > 0 && <div className="scroll-x"><table className="t lib-t">
-        <thead><tr><th>{tr('Entorno')}</th><th>{tr('Imagen')}</th><th>{tr('Vulnerabilidades')}</th></tr></thead>
+        <thead><tr><th>{tr('Entorno')}</th><th>{tr('Imagen')}</th><th className="vulns">{tr('Vulnerabilidades')}</th></tr></thead>
         <tbody>{scans.map(({ env, x }) => (
           <tr key={env}>
             <td className="two">{env}<span className="sub">{tr('revisada {ago}', { ago: ago(x.at) })}</span></td>
@@ -582,15 +585,26 @@ function ImageVulnCell({ x }: { x: ImageScan }) {
 }
 
 const SEVERITY_WORD: Record<string, string> = { MALICIOUS: tr('maliciosa'), CRITICAL: tr('crítica'), HIGH: tr('alta'), MEDIUM: tr('media'), LOW: tr('baja@@gravedad'), UNKNOWN: tr('sin gravedad') };
-/** A library's known vulnerabilities: each by its id (to OSV's page) and how grave it is, and the version that fixes it. */
-function VulnCell({ p, unresolved, declared }: { p?: PackageVulns; unresolved?: boolean; declared?: string }) {
-  if (unresolved) return <span className="faint">{tr('Sin versión escrita aquí: no se puede revisar.')}</span>;
+const SEVERITY_RANK = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
+const rankOf = (s: string) => { const i = SEVERITY_RANK.indexOf(s); return i < 0 ? SEVERITY_RANK.length : i; };
+/**
+ * A library's known vulnerabilities: how many of each severity, the grave ones by id (to OSV's page, their summary on
+ * hover), the medium and low folded, and the version that fixes them all.
+ */
+function VulnCell({ p, unresolved, declared, jvm }: { p?: PackageVulns; unresolved?: boolean; declared?: string; jvm?: boolean }) {
+  if (unresolved) return <span className="faint">{jvm ? tr('Sin versión escrita aquí: «Resolver su árbol y revisar» la lee de su build.') : tr('Sin versión escrita aquí: no se puede revisar.')}</span>;
   if (!p) return <span className="faint">{tr('Ninguna conocida')}</span>;
   // the version that fixes them all: the highest of their fixes, compared by number (2.10 after 2.9)
   const fixed = p.vulns.map((v) => v.fixed).filter((v): v is string => !!v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
+  const sorted = [...p.vulns].sort((a, b) => rankOf(a.severity) - rankOf(b.severity) || a.id.localeCompare(b.id));
+  const grave = sorted.filter((v) => rankOf(v.severity) <= 2), rest = sorted.filter((v) => rankOf(v.severity) > 2);
+  const counts = SEVERITY_RANK.map((s) => [s, p.vulns.filter((v) => v.severity === s).length] as const).filter(([, n]) => n);
+  const chip = (v: PackageVulns['vulns'][number]) => <a key={v.id} className={`chip ${rankOf(v.severity) <= 2 ? 'err' : 'warn'}`} href={`https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`} target="_blank" rel="noreferrer" title={v.summary}>{v.id} · {SEVERITY_WORD[v.severity] ?? v.severity}</a>;
   return (
     <>
-      <span className="chips-inline">{p.vulns.map((v) => <a key={v.id} className={`chip ${['MALICIOUS', 'CRITICAL', 'HIGH'].includes(v.severity) ? 'err' : 'warn'}`} href={`https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`} target="_blank" rel="noreferrer" title={v.summary}>{v.id} · {SEVERITY_WORD[v.severity] ?? v.severity}</a>)}</span>
+      {p.vulns.length > 1 && <span>{counts.map(([s, n]) => { const c = SEVERITY_COUNT.find(([x]) => x === s); return c ? plural(n, c[1], c[2]) : `${n} ${SEVERITY_WORD[s] ?? s}`; }).join(' · ')}</span>}
+      {grave.length > 0 && <span className="chips-inline">{grave.map(chip)}</span>}
+      {rest.length > 0 && (grave.length ? <details><summary className="sub">{tr('Las medias y bajas ({n})', { n: rest.length })}</summary><span className="chips-inline">{rest.map(chip)}</span></details> : <span className="chips-inline">{rest.map(chip)}</span>)}
       {/* a range in the build: the version its lockfile installed is the one these are of */}
       {declared && declared !== p.version && <span className="sub">{tr('En la {v} que instala su lockfile', { v: p.version })}</span>}
       {fixed && <span className="sub">{tr('Corregida en {v}', { v: fixed })}</span>}
@@ -622,7 +636,7 @@ export function TestsPanel({ files: got, reload, eps, flows, mine, empty, title 
   return (
     <section className="panel" aria-labelledby="tests-h">
       <header><h3 id="tests-h">{title}</h3><div className="meta"><Origin of="extracted" />{got && <> · {plural(files.reduce((n, x) => n + x.count, 0), tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(files.length, tr('fichero'), tr('ficheros'))}</>}</div></header>
-      <Lead>{tr('Lo que comprueban sus pruebas automáticas y cómo les fue la última vez: según el informe de Maven o Gradle, o el que Laru pide al ejecutarlas desde aquí.')}{guessed ? ' ' + tr('Los casos sin @DisplayName se leen del nombre de su método.') : ''}</Lead>
+      <Lead>{tr('Lo que comprueban sus pruebas automáticas y cómo les fue la última vez: según el informe de su herramienta de pruebas (Maven, Gradle, Vitest, Jest…), o el que Laru pide al ejecutarlas desde aquí.')}{guessed ? ' ' + tr('Los casos sin @DisplayName se leen del nombre de su método.') : ''}</Lead>
       {note && <Lead>{note}</Lead>}
       {files.length > 0 && <TestsSummary files={files} runs={runs} />}
       <RunBox files={files} runs={runs} />
@@ -761,7 +775,7 @@ export function ServiceContracts({ g, node, k, seen, flows, env, title = tr('Con
     <ApiView g={g} k={k} seen={seen} flows={flows} rows={rows} services={[node.id]} title={title} env={env} write={href('docs', 'new', 'contract', piece?.id ?? '-')}
       own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)} apart loose={loose} strays={strayDrift(fl.data ?? [], node, rows)} onAccepted={fl.reload}
       lead={lead ?? tr('Lo que expone y lo que publica o consume, contrato a contrato: para qué sirve cada operación, qué recibe y sus estados —lo que su contrato dice de cada respuesta, lo que responde su código y lo que vieron los runs—, y cada evento con lo que lleva y lo que se vio de él.')}
-      empty={<Missing how={tr('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo services.<nombre>.endpoints y relee el mapa; otra mensajería, bajo services.<nombre>.publishes y consumes.')}>{tr('Ni su código ni sus contratos le dan endpoints HTTP o eventos a {name}.', { name: node.name })}</Missing>} />
+      empty={<Missing how={trx('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo {endpoints} y relee el mapa; otra mensajería, bajo {publishes} y {consumes}.', { endpoints: <code>{`services.<${tr('nombre')}>.endpoints`}</code>, publishes: <code>{`services.<${tr('nombre')}>.publishes`}</code>, consumes: <code>consumes</code> })}>{tr('Ni su código ni sus contratos le dan endpoints HTTP o eventos a {name}.', { name: node.name })}</Missing>} />
   );
 }
 
@@ -812,13 +826,17 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
   const o = useOpen();
   // a chip of what strays from the contracts opens here with only the differences (`?diff=1`), so they are in sight
   const [diff, setDiff] = useState(() => queryOf(location.hash).get('diff') === '1');
-  const seenOf = (r: ApiRow) => (r.ep ? seen.data?.endpoints[r.ep.id] : undefined);
+  // a GraphQL operation sees only its own requests on the endpoint it shares with the others
+  const seenOf = (r: ApiRow) => (r.ep ? seenOfOp(seen.data?.endpoints[r.ep.id], r.op?.summary) : undefined);
+  // an endpoint documented by several operations (POST /graphql) is one endpoint, in as many rows
+  const endpoints = (list: ApiRow[]) => new Set(list.flatMap((r) => (r.ep ? [r.ep.id] : []))).size;
   const said = new Map(services.map((s) => [s, contractsText(ops, s)]));
   const diffs = new Map(rows.map((r) => [r.key, diffsOf(r, seenOf(r), said.get(r.ep?.service ?? ''))]));
   const off = (r: ApiRow) => Boolean(r.drift) || Boolean(diffs.get(r.key)?.length);
   const nOff = rows.filter(off).length + strays.length;
   const [accepting, setAccepting] = useState<Finding | null>(null);
-  const nSeen = rows.filter((r) => seenOf(r)).length;
+  // seen is said of endpoints: the runs keep one example per status, so a GraphQL operation's own calls are not counted
+  const nSeen = endpoints(rows.filter((r) => seenOf(r)));
   const nEvents = (events ? groups.reduce((n, gr) => n + (gr.contract ? events(gr.contract).length : 0), 0) : 0) + loose.length;
   const shown = (list: ApiRow[]) => (diff ? list.filter(off) : list);
   return (
@@ -826,7 +844,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
       <header>
         <h3 id="api-h">{title}</h3>
         <div className="meta">
-          <span>{k ? [plural(rows.filter((r) => r.ep).length, tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: rows.filter((r) => r.ep && documented(r)).length }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
+          <span>{k ? [plural(endpoints(rows), tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: endpoints(rows.filter((r) => r.ep && documented(r))) }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
           {nOff > 0 && <button type="button" className="btn sm" aria-pressed={diff} onClick={() => setDiff((d) => !d)}>{tr('Solo diferencias ({n})', { n: nOff })}</button>}
           {rows.length > 0 && <AllButton o={o} keys={rows.map((r) => r.key)} />}
           {action}
@@ -839,14 +857,14 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
         if (!list.length && (diff || gr.rows.length)) return null;
         // its authentication in two lines: the text as one paragraph, without the marks of its lists
         const c = gr.contract, auth = c && typeof c.fields.auth === 'string' ? c.fields.auth.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '').replace(/\s*\n+\s*/g, ' ').trim() : '';
-        const seenHere = gr.rows.filter((r) => seenOf(r)).length;
+        const seenHere = endpoints(gr.rows.filter((r) => seenOf(r))), eps = endpoints(gr.rows), shared = eps > 0 && eps < gr.rows.length;
         return (
           <section key={gr.key} className={`api-group ${gr.kind}`} aria-label={c ? c.title : gr.prefix ?? tr('Reenvíos')}>
             <header className="api-group-h">
               <div className="api-group-t">
                 <h4 className={`ttl${gr.kind === 'resource' ? ' mono' : ''}`}>{c ? <a className="rowlink" href={href('docs', c.id)}><Braces />{c.title}</a> : gr.kind === 'forward' ? tr('Reenvía a otros servicios') : gr.prefix}</h4>
                 {c ? <Status state={c.status === 'deprecated' ? 'idle' : c.status === 'active' ? 'ok' : 'queue'}>{STATUS[c.status] ?? c.status}</Status> : gr.kind === 'resource' ? <Drift>{tr('Sin contrato')}</Drift> : null}
-                <span className="faint">{[gr.rows.length ? plural(gr.rows.length, tr('endpoint'), tr('endpoints')) : '', evs.length ? plural(evs.length, tr('evento'), tr('eventos')) : '', gr.rows.length && seen.data ? seenText(seenHere, env) : ''].filter(Boolean).join(' · ')}</span>
+                <span className="faint">{[gr.rows.length ? (shared ? tr('{ops} en {eps}', { ops: plural(gr.rows.length, tr('operación'), tr('operaciones')), eps: plural(eps, tr('endpoint'), tr('endpoints')) }) : plural(gr.rows.length, tr('endpoint'), tr('endpoints'))) : '', evs.length ? plural(evs.length, tr('evento'), tr('eventos')) : '', gr.rows.length && seen.data ? seenText(seenHere, env) : ''].filter(Boolean).join(' · ')}</span>
               </div>
               {c ? <p className="api-group-d"><Inline text={c.summary} /></p> : gr.kind === 'forward' ? <p className="api-group-d faint">{tr('Pasan las llamadas a otros servicios: el contrato de cada una es el de lo que alcanza, que se ve al abrirla.')}</p> : <p className="api-group-d faint">{tr('Ningún contrato los documenta todavía.')}</p>}
               {auth && <p className="api-group-auth" title={auth}><span className="faint">{tr('Autenticación:')}</span>{' '}<Inline text={auth} /></p>}
@@ -872,7 +890,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
               );
             })}</div>
             {evs.length > 0 && <ul className="evs">{evs.map((e, i) => <EventRow key={i} e={e} g={g} seen={seen.data} shapes={shapes} self={apart} apart={apart} />)}</ul>}
-            {!gr.rows.length && !evs.length && <div className="empty">{tr('Todavía no declara operaciones ni eventos: escríbelos en su pieza de contrato.')}{gr.contract && <>{' '}<a className="rowlink" href={href('docs', gr.contract.id, 'edit')}>{tr('Editar')}</a></>}</div>}
+            {!gr.rows.length && !evs.length && !ops.some((x) => x.contract.id === gr.contract?.id) && <div className="empty">{tr('Todavía no declara operaciones ni eventos: escríbelos en su pieza de contrato.')}{gr.contract && <>{' '}<a className="rowlink" href={href('docs', gr.contract.id, 'edit')}>{tr('Editar')}</a></>}</div>}
           </section>
         );
       })}

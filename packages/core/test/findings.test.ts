@@ -83,13 +83,14 @@ test('contract drift reads what the service sheet reads: cases, a cached result\
   writeFileSync(join(runs, '6', 'flows', 'devolver', 'trace.json'), JSON.stringify({ flow: 'devolver', test: 'Devolver', exchanges: [http('a', 'POST', '/refunds', 201)] }));
   writeFileSync(join(runs, '6', 'flows', 'devolver', 'variants.json'), JSON.stringify([{ flow: 'devolver', test: 'Una pendiente', exchanges: [
     http('b', 'GET', '/refunds/pending', 200), http('c', 'GET', '/refunds/9', 503), http('d', 'GET', '/refunds/9', 404),
+    http('e', 'OPTIONS', '/refunds', 204),
   ] }]));
 
   const drift = (await computeFindings(ws, g, loadKnowledge(ws), { match })).filter((x) => x.type === 'contract-drift');
   assert.deepEqual(drift.map((x) => [x.key, x.evidence]), [
     ['contract-drift:billing-api:GET /refunds/pending', 'run 6 devolver · Una pendiente'],
     ['contract-drift:billing-api:GET /refunds/{id} 404', 'run 6 devolver · Una pendiente'],
-  ], 'a 503 is listed as 5xx');
+  ], 'a 503 is listed as 5xx; a CORS preflight is no operation of a contract');
   const plain = (await computeFindings(ws, g, loadKnowledge(ws))).filter((x) => x.type === 'contract-drift').map((x) => x.key);
   assert.deepEqual(plain, ['contract-drift:billing-api:GET /refunds/{id} 404'], 'with no map endpoint for it, the templates decide');
   // an endpoint a run reached is not «sin probar», even when the trace carries no endpoint and only the matcher knows it

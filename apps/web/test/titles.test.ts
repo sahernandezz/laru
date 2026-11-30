@@ -1,7 +1,7 @@
 /** A piece named in a text of the documentation reads as its title: its id, bare or as [[id]], becomes Laru's own link; anything else stays as written. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeBreaks, inlineParts, knowPieces, refLinks } from '../src/lib/titles.ts';
+import { codeBreaks, inlineParts, knowPieces, namesPiece, pathBase, refLinks } from '../src/lib/titles.ts';
 
 test('a known piece id, bare or between [[ ]], becomes a link of Laru; a word with a colon, a path, a URL or an unknown id does not', () => {
   knowPieces([{ id: 'flow:registro-e-inicio', title: 'Registro e inicio de sesión' }, { id: 'mod:carpetas', title: 'Carpetas' }]);
@@ -32,4 +32,18 @@ test('a long path written as code may break after its slashes, dots and undersco
   const path = 'ecommerce-back-end/src/test/java/com/challenge/UserServiceTest.java';
   assert.deepEqual(codeBreaks(path), ['ecommerce-back-end/', 'src/', 'test/', 'java/', 'com/', 'challenge/', 'UserServiceTest.', 'java']);
   assert.equal(codeBreaks(path).join(''), path, 'nothing added or lost');
+});
+
+test('the folder a table of paths shares is said once; a side that would be left a bare glob keeps its last folder', () => {
+  const m = 'shop:api/src/main/java/acme/modules';
+  assert.equal(pathBase([`${m}/**`, `${m}/product/**`, `${m}/*/web/**`]), 'shop:api/src/main/java/acme/', 'modules/** reads as such, not as **');
+  assert.equal(pathBase([`${m}/admin/**`, `${m}/product/**`]), `${m}/`);
+  assert.equal(pathBase(['mod:catalogo', `${m}/admin/**`, `${m}/order/**`]), `${m}/`, 'a piece id is no path');
+  assert.equal(pathBase(['shop:a/x.ts', 'web:b/y.ts']), '', 'two projects share nothing');
+  assert.equal(pathBase([]), '');
+});
+
+test('a text names a piece as [[id]], as code or bare, never inside a longer id or a path', () => {
+  for (const t of ['ver [[mod:cuentas]]', '(ver `mod:cuentas`)', 'mod:cuentas, y más', 'mod:cuentas.']) assert.ok(namesPiece(t, 'mod:cuentas'), t);
+  for (const t of ['mod:cuentas-v2', 'ext:smtp.gmail.com', '/api/mod:cuentas', 'xmod:cuentas']) assert.ok(!namesPiece(t, t.startsWith('ext') ? 'ext:smtp' : 'mod:cuentas'), t);
 });

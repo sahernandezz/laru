@@ -402,11 +402,20 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 /* a piece's own tables, and the fidelity one: a URL, a path or a name never breaks inside itself, and a column of one
    short word gives its room to the prose beside it; a table wider than its column scrolls inside it, as every wide table does */
 .field-view .t td.wrap, .md .md-table td.wrap, .t.fidelity td.wrap { min-width: 6em; overflow-wrap: break-word; }
-/* code in them breaks only at its own <wbr> (after a path's slashes): never inside a word */
-.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: nowrap; overflow-wrap: normal; }
-.field-view .t td.wrap code:has(wbr), .md .md-table td.wrap code:has(wbr) { white-space: normal; }
+/* code in them breaks at its spaces and at its own <wbr> (a path after its slashes, never inside a segment); code with
+   no such place (`@PreAuthorize("hasRole('ADMIN')")`) may break where it must, so it never sets a column's minimum and
+   pushes the table past its box */
+.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: normal; overflow-wrap: normal; }
+.field-view .t td.wrap code:not(:has(wbr)), .md .md-table td.wrap code:not(:has(wbr)) { overflow-wrap: anywhere; }
+/* each cell of a row starts at its top, so the columns of a row read side by side; a heading wraps at its spaces */
+.field-view .t td.wrap, .md .md-table td.wrap { vertical-align: top; }
+.field-view .t th { white-space: normal; }
+/* what a cell says under its value (a threat's category and state, under its element) */
+.field-view .t td.wrap > .sub { display: block; margin-top: 3px; font-size: var(--t-12); color: var(--ink-3); }
 /* the fidelity table's values: a column of room each; a value written as code wraps at its spaces, so the verdict fits */
 .t.fidelity td.wrap { min-width: 11em; }
+/* who says production's value, when another piece does */
+.t.fidelity td.wrap > .sub { display: block; margin-top: 3px; color: var(--ink-3); }
 /* the fidelity table's aspect wraps («Modo (real, contrato, imitado…)»), so its verdict stays in sight beside the values */
 .t.fidelity td:nth-child(2) { white-space: normal; min-width: 8em; }
 /* a long path or name that only tells where: one line, cut with «…», whole on hover (title) */
@@ -441,7 +450,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 /* ---------- overview ---------- */
 /* each tile takes the room its text asks, the rest shared: a long name gets more than a number */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); border: 1px solid var(--line-1); border-radius: var(--r-lg); margin-bottom: 16px; }
-.stat { padding: 14px 16px; border-right: 1px solid var(--line-1); display: grid; gap: 2px; }
+/* its rows from the top: a shorter tile beside a taller one never spreads its name, value and note apart */
+.stat { padding: 14px 16px; border-right: 1px solid var(--line-1); display: grid; gap: 2px; align-content: start; }
 .stat:last-child { border-right: 0; }
 .stat .k { font-size: var(--t-13); color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
 .stat .v { font-size: var(--t-24); line-height: 32px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -1332,6 +1342,8 @@ a.stat:hover { background: var(--bg-200); }
 .fault-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; flex-wrap: wrap; font-size: var(--t-13); }
 .t td.req { min-width: 260px; overflow-wrap: anywhere; font-size: 12.5px; }
 .t td .chip:not(:first-child) { margin-left: 6px; }
+/* those of a .chips-inline already keep apart by its gap: a margin too would push all but the first off their column */
+.t td .chips-inline .chip { margin-left: 0; }
 
 /* queues */
 .lags { display: inline-flex; flex-wrap: wrap; gap: 6px; }
@@ -1587,6 +1599,9 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .resps > li { border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-100); min-width: 0; }
 .resp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; font-size: var(--t-13); }
 .resp-when { color: var(--ink-2); min-width: 0; flex: 1 1 100%; order: 3; }
+/* a status several rows of the contract declare: each reason on its own line */
+.resp-whens { display: grid; gap: 4px; min-width: 0; flex: 1 1 100%; order: 3; }
+.resp-when > .sub { display: block; margin-top: 2px; font-size: var(--t-12); color: var(--ink-3); }
 .resp-marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-left: auto; font-size: var(--t-12); }
 .resp-ex > summary { padding: 6px 12px; font-size: var(--t-12); color: var(--ink-2); cursor: pointer; border-top: 1px solid var(--line-1); }
 .resp-ex > summary:hover { color: var(--ink-1); }
@@ -1712,10 +1727,13 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .t td.two > .sub.path { overflow-wrap: normal; }
 .t td.two > .sub.why { display: flex; gap: 6px; align-items: baseline; color: var(--ink-2); }
 .lib-name, .var-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--ink-1); }
-.lib-t th:nth-child(1), .var-t th:nth-child(1) { width: 30%; }
-.lib-t th:nth-child(3), .var-t th:nth-child(3) { width: 22%; }
+.libs th:nth-child(1), .var-t th:nth-child(1) { width: 30%; }
+.var-t th:nth-child(3) { width: 22%; }
+/* a library's vulnerabilities take the room their chips need; its version («16.1.1») sizes itself, and the rest is the prose's */
+.lib-t th.vulns { width: 34%; }
+.lib-t th.ver { width: 1%; }
 .var-value { color: var(--ink-1); }
-.lib-t td:nth-child(2), .var-t td:nth-child(2) { color: var(--ink-2); }
+.libs td:nth-child(2), .var-t td:nth-child(2) { color: var(--ink-2); }
 .linkish.inline { margin: 0 0 0 6px; font-size: var(--t-12); }
 /* a connection in a sentence, how the map deduced it, and its calls */
 .link-sum { margin: 4px 0 6px; color: var(--ink-2); font-size: var(--t-13); line-height: 1.5; }

@@ -151,7 +151,7 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
             {high ? (
               <ul className="feed">{d.findings.errors.map((f) => <li key={f.key}><span className={`sev ${SEVERITY[f.severity].cls}`}><i />{SEVERITY[f.severity].label}</span><span className="main" title={findingText(f)}>{findingText(f)}</span></li>)}</ul>
             ) : Object.keys(d.findings.byType).length ? (
-              <div className="body ov-chips">{Object.entries(d.findings.byType).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).map(([t, n]) => <a key={t} className="chip" href={findingHome(t, d.findings.subjects?.[t as keyof typeof d.findings.byType], (id) => Boolean(g?.nodes.has(id)))}>{FINDING[t] ?? t}<b className="num">{n}</b></a>)}</div>
+              <div className="body ov-chips">{chipsOf(d.findings).map(([t, n, subjects, label]) => <a key={t} className="chip" href={findingHome(t, subjects, (id) => Boolean(g?.nodes.has(id)))}>{label}<b className="num">{n}</b></a>)}</div>
             ) : <div className="empty">{tr('Nada abierto: el código, la documentación y los runs coinciden.')}</div>}
           </section>
           {d.stale.length > 0 && (
@@ -164,6 +164,17 @@ export function Overview({ title, g }: { title?: string; g: Indexed | null }) {
       </div>
     </div>
   );
+}
+
+/**
+ * The open findings by type, the most first; the passive DAST's (a header missing, a version in sight) as one chip, since
+ * they are about one subject and land on one panel, which says them header by header.
+ */
+function chipsOf(f: Data['findings']): Array<[string, number, string[] | undefined, string]> {
+  const all = Object.entries(f.byType).map(([t, n]) => [t, n ?? 0, f.subjects?.[t as keyof typeof f.byType], FINDING[t] ?? t] as [string, number, string[] | undefined, string]);
+  const dast = all.filter(([t]) => t.startsWith('dast-'));
+  const merged = dast.length > 1 ? [[dast[0][0], dast.reduce((n, x) => n + x[1], 0), [...new Set(dast.flatMap((x) => x[2] ?? []))], tr('DAST pasivo')] as [string, number, string[], string]] : dast;
+  return [...all.filter(([t]) => !t.startsWith('dast-')), ...merged].sort((a, b) => b[1] - a[1]);
 }
 
 /** The overview's own shape while it loads: four numbers, then two columns of panels. */

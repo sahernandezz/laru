@@ -92,9 +92,13 @@ export function detectCargo(src: string): Finding[] {
   return served([...tomlDeps(table(src, 'dependencies')).map(([n, v]) => dep('cargo', n, v)), ...tomlDeps(table(src, 'dev-dependencies')).map(([n, v]) => dep('cargo', n, v, 'dev'))], 'rust', /^name\s*=\s*"([^"]+)"/m.exec(table(src, 'package'))?.[1]);
 }
 
-/** Gradle's `implementation 'g:a:v'`, `api("g:a:v")`, `testImplementation …`: what only tests use is test scope. */
+/**
+ * Gradle's `implementation 'g:a:v'`, `api("g:a:v")`, `testImplementation …`: what only tests use is test scope. With
+ * Spring Boot's plugin and io.spring.dependency-management, one without a version takes it from Boot's BOM.
+ */
 export function gradleDeps(src: string): Finding[] {
+  const boot = /io\.spring\.dependency-management/.test(src) ? /\bid\s*\(?\s*['"]org\.springframework\.boot['"]\s*\)?\s*version\s*\(?\s*['"]([^'"]+)/.exec(src)?.[1] : undefined;
   return [...src.matchAll(/^\s*(\w+)\s*\(?\s*['"]([\w.-]+):([\w.-]+)(?::([^'"@]+))?['"]/gm)]
     .filter((m) => /^(implementation|api|compile|runtimeOnly|compileOnly|testImplementation|testRuntimeOnly|testCompile|kapt|annotationProcessor)$/.test(m[1]))
-    .map((m) => dep('maven', `${m[2]}:${m[3]}`, m[4], /^test/.test(m[1]) ? 'test' : /compileOnly|annotationProcessor|kapt/.test(m[1]) ? 'provided' : undefined));
+    .map((m) => ({ ...dep('maven', `${m[2]}:${m[3]}`, m[4], /^test/.test(m[1]) ? 'test' : /compileOnly|annotationProcessor|kapt/.test(m[1]) ? 'provided' : undefined), ...(!m[4] && boot ? { managedBy: `spring-boot-dependencies ${boot}` } : {}) }));
 }

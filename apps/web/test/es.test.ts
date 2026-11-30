@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VarIssue } from '@laru/runtime';
-import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, lacksText, laruLine, pct, probeText, reasonText, runbooksText, twinText, workspaceError, faultText, findingText, findingTextAfter, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
+import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, gateFailureText, issueText, lacksText, laruLine, pct, probeText, reasonText, runbooksText, secs, twinText, workspaceError, faultText, findingText, findingTextAfter, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
 import { toSpanish } from '../src/lib/service-es.ts';
 
 const issue = (code: VarIssue['code'], key: string): VarIssue => ({ level: 'error', code, key, service: 'api', at: 'compose.yml:12', message: `${key}: english` });
@@ -69,16 +69,30 @@ test('findings read in Spanish from their key and message shapes', () => {
 
 test('every passive DAST finding reads in Spanish', () => {
   const f = (type: string, subject: string, detail: string, message: string) => findingText({ key: `${type}:${subject}${detail ? `:${detail}` : ''}`, type, subject, message });
-  assert.equal(f('dast-csp', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without Content-Security-Policy'), 'portal responde GET / (una página HTML) sin Content-Security-Policy.');
-  assert.equal(f('dast-frame', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without X-Frame-Options or a CSP frame-ancestors: another site can frame it (clickjacking)'), 'portal responde GET / (una página HTML) sin X-Frame-Options ni frame-ancestors en su CSP: otro sitio puede enmarcarla (clickjacking).');
-  assert.equal(f('dast-referrer', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without Referrer-Policy'), 'portal responde GET / (una página HTML) sin Referrer-Policy.');
-  assert.equal(f('dast-hsts', 'env:qa', '', 'env:qa answers GET / over HTTPS without Strict-Transport-Security'), 'env:qa responde GET / por HTTPS sin Strict-Transport-Security.');
-  assert.equal(f('dast-nosniff', 'svc:api', '', 'svc:api answers GET /refunds without X-Content-Type-Options: nosniff'), 'api responde GET /refunds sin X-Content-Type-Options: nosniff.');
+  assert.equal(f('dast-csp', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without Content-Security-Policy'), 'portal responde GET / (una página HTML) sin `Content-Security-Policy`.');
+  assert.equal(f('dast-frame', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without X-Frame-Options or a CSP frame-ancestors: another site can frame it (clickjacking)'), 'portal responde GET / (una página HTML) sin `X-Frame-Options` ni `frame-ancestors` en su CSP: otro sitio puede enmarcarla (clickjacking).');
+  assert.equal(f('dast-referrer', 'svc:portal', '', 'svc:portal answers GET / (an HTML page) without Referrer-Policy'), 'portal responde GET / (una página HTML) sin `Referrer-Policy`.');
+  assert.equal(f('dast-hsts', 'env:qa', '', 'env:qa answers GET / over HTTPS without Strict-Transport-Security'), 'env:qa responde GET / por HTTPS sin `Strict-Transport-Security`.');
+  assert.equal(f('dast-nosniff', 'svc:api', '', 'svc:api answers GET /refunds without X-Content-Type-Options: nosniff'), 'api responde GET /refunds sin `X-Content-Type-Options: nosniff`.');
   assert.equal(f('dast-cookie', 'svc:api', 'theme:HttpOnly', 'svc:api sets the cookie theme without HttpOnly (POST /refunds)'), 'api pone la cookie theme sin HttpOnly (POST /refunds).');
   assert.equal(f('dast-cors', 'svc:api', '', 'svc:api answers POST /refunds with Access-Control-Allow-Origin: * and Access-Control-Allow-Credentials: true'), 'api responde POST /refunds con Access-Control-Allow-Origin: * y Access-Control-Allow-Credentials: true.');
-  assert.equal(f('dast-version', 'svc:portal', 'server', 'svc:portal says what it runs in server: nginx/1.25.3 (GET /)'), 'portal dice lo que corre en server: nginx/1.25.3 (GET /).');
+  assert.equal(f('dast-version', 'svc:portal', 'server', 'svc:portal says what it runs in server: nginx/1.25.3 (GET /)'), 'portal dice lo que corre en `server: nginx/1.25.3` (GET /).');
   assert.equal(f('dast-url-secret', 'svc:api', 'GET /refunds access_token', 'GET /refunds to svc:api carries access_token in its URL'), 'GET /refunds a api lleva access_token en su URL: queda en el historial, en los logs y en el Referer.');
   assert.equal(f('dast-stacktrace', 'svc:api', 'GET /refunds/{id}', 'svc:api answered GET /refunds/{id} 500 with a stack trace (Java) in its body'), 'api respondió GET /refunds/{id} con un 500 y un stack trace (Java) en su cuerpo.');
+});
+
+test('what fails a gate reads in Spanish: a finding as the findings say it, a library by its vulnerabilities counted', () => {
+  assert.equal(gateFailureText('svc:frontend answers GET / (an HTML page) without Content-Security-Policy (dast-csp:svc:frontend)'), 'frontend responde GET / (una página HTML) sin `Content-Security-Policy`.');
+  assert.equal(gateFailureText('svc:frontend says what it runs in x-powered-by: Next.js (GET /) (dast-version:svc:frontend:x-powered-by)'), 'frontend dice lo que corre en `x-powered-by: Next.js` (GET /).');
+  assert.equal(gateFailureText('svc:frontend: next 16.1.1: GHSA-a CRITICAL, fixed in 16.4.1; GHSA-b HIGH; GHSA-c CRITICAL, fixed in 16.4.5'), 'frontend: next 16.1.1, 2 críticas, 1 alta; la 16.4.5 las corrige.');
+  assert.equal(gateFailureText('svc:api: minimist 1.2.5 (transitive): GHSA-m MEDIUM'), 'api: minimist 1.2.5 (transitiva), 1 media.');
+  assert.equal(gateFailureText('something else'), 'something else');
+});
+
+test('a broken dependency rule says what imports what and which rule, without the reason its row shows; a bare threat, beside its row, does not quote it', () => {
+  assert.equal(issueText({ key: 'architecture-rule', message: '', params: { file: 'shop:api/web/A.java:3', target: 'shop:api/db/B.java', kind: 'forbidden', from: 'mod:web', to: 'mod:db', reason: 'por los servicios' } }),
+    '`shop:api/web/A.java:3` importa `shop:api/db/B.java`, y `mod:web` no puede depender de `mod:db`.');
+  assert.equal(issueText({ key: 'threat-unmitigated', message: '', params: { threat: 'x', element: 'svc:a', stride: 'spoofing' } }), 'Sin mitigación: di cómo se mitiga, o márcala aceptada si el riesgo se asume a propósito.');
 });
 
 test('impact reasons, faults and sizes', () => {
@@ -89,6 +103,7 @@ test('impact reasons, faults and sizes', () => {
   assert.equal(faultText({ status: 503, p: 0.2, method: 'POST', path: '^/api' }), 'responde 503; solo POST, ruta ~ ^/api; al 20 %');
   assert.equal(faultText({ bandwidth: 16384 }), '16 KB/s');
   assert.deepEqual([size(594), size(12 * 1024), size(3.4 * 2 ** 20)], ['594 B', '12 KB', '3,4 MB']);
+  assert.deepEqual([secs(850), secs(2400), secs(92_000), secs(60_000)], ['850 ms', '2,4 s', '1 min 32 s', '1 min'], 'a whole minute says no «0 s»');
 });
 
 test('a flow’s last result in a few words: a cached run passed, as the run it came from did', () => {
@@ -219,7 +234,8 @@ test('a finding about a file of a project goes with that project when it is docu
 
 test('what a piece lacks is one sentence with its own pieces, and a share is written with a decimal comma', () => {
   assert.equal(lacksText(['test-plan']), 'Le falta su plan de pruebas.');
-  assert.equal(lacksText(['plan'], 'planificar'), 'Para planificar le falta su plan.');
+  assert.equal(lacksText(['plan'], 'planificar'), 'Para planificar le falta un Plan.', 'a Plan is a kind of piece, not «su plan» of anything');
+  assert.equal(lacksText(['plan']), 'Le falta un Plan.');
   assert.equal(lacksText(['plan', 'test-plan'], 'probar'), 'Para probar le faltan su plan y su plan de pruebas.');
   assert.equal(runbooksText('ds:postgres-replica', 'operar'), 'Para operar le falta el runbook de ds:postgres-replica.');
   assert.equal(runbooksText('ds:a, ds:b', 'operar'), 'Para operar le faltan los runbooks de ds:a y ds:b.');

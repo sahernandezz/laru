@@ -105,7 +105,7 @@ const WRITES = new Set(['POST', 'PUT', 'PATCH', 'ANY']);
 const some = (xs: string[], n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ', …' : '');
 const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
 
-/** What a threat model should consider, from the map and the Secrets pieces; `modeled` when a row of an Architecture's «Modelo de amenazas» has its element (or an end of its flow) and category. */
+/** What a threat model should consider, from the map and the Secrets pieces; `modeled` when a row of an Architecture's «Modelo de amenazas» has its element (or the far end of its flow) and category. */
 export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null): ThreatHint[] {
   if (!g) return [];
   const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => (p.fields.threats ?? []) as Row[]);
@@ -119,7 +119,10 @@ export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null)
       params,
       modeled: rows.some(
         (r) =>
-          r.stride === stride && (arrow(r.element) === element || element.split(' -> ').includes(arrow(r.element))),
+          // a flow counts by a row for itself or for its far end: a row on the caller covers no other external it calls
+          r.stride === stride &&
+          (arrow(r.element) === element ||
+            (element.includes(' -> ') && arrow(r.element) === element.split(' -> ')[1])),
       ),
     });
 

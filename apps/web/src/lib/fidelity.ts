@@ -6,7 +6,7 @@ export const FIDELITY_WORDS: Record<string, string> = {
 };
 
 /** The contrast's verdict, said in the interface's language (the service writes it in Spanish). */
-export const VERDICT_WORDS: Record<string, string> = { igual: tr('igual'), distinto: tr('distinto'), aceptado: tr('aceptado'), 'sin referencia': tr('sin referencia'), 'no aplica': tr('no aplica') };
+export const VERDICT_WORDS: Record<string, string> = { igual: tr('igual'), distinto: tr('distinto'), aceptado: tr('aceptado'), 'sin referencia': tr('sin referencia'), 'no aplica': tr('no aplica'), 'sin dato': tr('sin dato') };
 
 /** What the contrast says an env or production does (in its own Spanish words), in the interface's language; anything else as it came. */
 export function fidelityText(s: string): string {

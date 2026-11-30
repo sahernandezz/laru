@@ -6,12 +6,12 @@
 import {
   Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
-import { ArchitectureRules, DebtPanel, RULE } from '../components/Quality.tsx';
+import { ArchitectureRules, DebtPanel, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
@@ -36,7 +36,7 @@ import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
 import { Ring, tally, type LiveTest, type TestRun } from '../components/TestList.tsx';
 import { Review } from '../components/Review.tsx';
 import type { FlowView } from './Runs.tsx';
-import { tr, trx } from '../lib/i18n.ts';
+import { LANG, LOCALE, tr, trx } from '../lib/i18n.ts';
 import { ask } from '../lib/ask.ts';
 import { hit, marks, search, words, type Field } from '../lib/search.ts';
 import { FileCode } from 'lucide-react';
@@ -435,11 +435,11 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type === 'application' && tab === 'p-secrets' && <AppVars />}
             {p.type === 'module' && tab === 'built' && <PieceFields k={k} p={p} only={['built', 'design', 'submodules']} empty={tr('Todavía no se ha escrito cómo está construido.')} />}
             {p.type === 'module' && tab === 'flows' && <><h2 className="section-h">{tr('Escenarios')}</h2><FacetList k={k} facets={facets.filter((f) => f.type === 'scenario')} inherited={[]} /><h2 className="section-h" style={{ marginTop: 20 }}>{tr('Flujos')}</h2><Estado key={p.id} k={k} g={g} p={p} flows={flows} envs={envs} toCode={toCode} /></>}
-            {p.type === 'module' && tab === 'code' && <><CodePanel p={p} g={g} />{(p.anchors?.length ?? 0) > 0 && <DebtPanel id={p.id} />}</>}
-            {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <><ContractCheck p={p} envs={envs} /><ContractReference k={k} g={g} p={p} seen={seen} focus={op} /></>
+            {p.type === 'module' && tab === 'code' && <><CodePanel p={p} g={g} />{(p.anchors?.length ?? 0) > 0 && <><ArchBreaks k={k} p={p} /><DebtPanel id={p.id} /></>}</>}
+            {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <><ContractCheck p={p} envs={envs} /><ContractReference k={k} g={g} p={p} seen={seen} focus={op} /><PieceFields k={k} p={p} skip={['purpose', 'operations', 'events', 'errors']} /><div style={{ height: 16 }} /><ContractChanges id={p.id} /><div style={{ height: 16 }} /><ReferencedBy k={k} p={p} /></>
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive id={p.id} />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'guide' && <RunbookLive id={p.id} />}{p.type === 'postmortem' && <PostmortemLive id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'specification' && <SpecWork id={p.id} />}{p.type === 'architecture' && <><ArchitectureRules id={p.id} /><ThreatsLive /></>}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive id={p.id} />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'guide' && <RunbookLive id={p.id} />}{p.type === 'postmortem' && <PostmortemLive id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'specification' && <SpecWork id={p.id} />}{p.type === 'architecture' && <><ArchitectureRules k={k} id={p.id} /><ThreatsLive /></>}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : p.type === 'architecture' ? ['rules'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} here={p.id} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -685,15 +685,29 @@ function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
   const mine = (fl.data ?? []).filter((f) => !f.accepted && ownerOf(f.subject, ids, appId) === p.id).sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity]);
   const items: OwedItem[] = p.sheet?.items ?? p.note.owed.map((o) => ({ key: `doc-${o.key}`, kind: 'structure' as const, at: o.at, weight: o.weight, ok: false, params: o.params, action: 'complete' as const }));
   const owed = items.filter((i) => !i.ok), done = items.filter((i) => i.ok && i.accepted);
-  if (!owed.length && !done.length && !mine.length) return null;
+  // an Architecture's contrast, from what its page already reads: each rule the imports break, each threat left bare
+  const arch = useApi<ArchitectureCheck[]>(p.type === 'architecture' ? '/api/architecture' : null).data?.find((a) => a.piece === p.id);
+  const broken = arch?.rules.map((r) => ({ r, n: arch.violations.filter((v) => v.index === r.index).length })).filter((x) => x.n) ?? [];
+  const { rel } = rulePaths(arch);
+  const bare = p.type === 'architecture' ? ((p.fields.threats ?? []) as Rows).filter((t) => String(t.threat ?? '').trim() && !String(t.mitigation ?? '').trim() && t.status !== 'accepted') : [];
+  const toRules = () => { const h = document.getElementById('arch-rules-h'); if (h) h.scrollIntoView({ block: 'start' }); else location.hash = href('docs', p.id); };
+  if (!owed.length && !done.length && !mine.length && !broken.length && !bare.length) return null;
   const go = (i: OwedItem) => i.action === 'create' && i.create ? <a className="btn sm" href={href('docs', 'new', i.create, p.id)}>{tr('Crear')}</a>
     : i.action === 'run' ? <button className="btn sm" onClick={() => document.getElementById('estado-h')?.scrollIntoView({ block: 'start' })}>{tr('Ejecutar')}</button>
     : i.action === 'review' ? <a className="btn sm" href={href('docs', p.id, 'edit')}>{tr('Revisar')}</a>
     : i.action === 'complete' ? <a className="btn sm" href={href('docs', p.id, 'edit')}>{tr('Completar')}</a> : null;
   return (
     <details className="owed">
-      <summary id="owed-h" title={tr('Cada cosa que falta baja una de las dos notas')}>{tr('Lo que debe (')}{owed.length + mine.length}){' '}<NoteChip note={p.note} shown={p.sheet?.shown} /></summary>
+      <summary id="owed-h" title={tr('Cada cosa que falta baja una de las dos notas')}>{tr('Lo que debe (')}{owed.length + mine.length + broken.length + bare.length}){' '}<NoteChip note={p.note} shown={p.sheet?.shown} /></summary>
       <ul className="owed-list">
+        {broken.map(({ r, n }) => (
+          <li key={`rule-${r.index}`}><span className="owed-kind">{tr('Contraste')}</span><span className="owed-text"><code>{rel(r.from)}</code> → <code>{rel(r.to)}</code>: {plural(n, tr('importación la rompe'), tr('importaciones la rompen'))}</span>
+            <span className="owed-btns"><button className="btn sm" onClick={toRules}>{tr('Ver')}</button></span></li>
+        ))}
+        {bare.map((t, n) => (
+          <li key={`threat-${n}`}><span className="owed-kind">{tr('Contraste')}</span><span className="owed-text">{tr('Sin mitigación:')}{' '}<Inline text={String(t.threat)} /></span>
+            <span className="owed-btns"><a className="btn sm" href={href('docs', p.id, 'edit')}>{tr('Completar')}</a></span></li>
+        ))}
         {owed.map((i, n) => (
           <li key={n}><span className="owed-kind">{i.kind === 'structure' ? tr('Estructura') : tr('Contraste')}</span><span className="owed-text"><Inline text={owedItemText(k, p, i)} /></span>
             <span className="owed-btns">{go(i)}{i.accept && <button className="btn sm" onClick={() => setAccepting(i)}>{tr('Aceptar con motivo')}</button>}</span></li>
@@ -711,6 +725,37 @@ function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
       {acceptingFinding && <Accept f={{ key: acceptingFinding.key, title: tr('el hallazgo'), text: `${FINDING[acceptingFinding.type] ?? acceptingFinding.type}. ${findingText(acceptingFinding)}` }} onClose={() => setAcceptingFinding(null)} onDone={() => { setAcceptingFinding(null); fl.reload(); }} />}
       {accepting && <Accept f={{ key: accepting.accept!, title: pieceLabel(p.type).toLowerCase(), text: owedItemText(k, p, accepting) }} onClose={() => setAccepting(null)} onDone={() => location.reload()} />}
     </details>
+  );
+}
+
+/** A module whose code breaks a dependency rule of an Architecture piece says so beside its code, with the way to it. */
+function ArchBreaks({ k, p }: { k: KnowledgeData; p: DocPiece }) {
+  const all = useApi<ArchitectureCheck[]>('/api/architecture').data ?? [];
+  const mine = all.flatMap((a) => a.violations.filter((v) => { const [repo, path] = v.file.split(/:(.+)/); return (p.anchors ?? []).some((an) => anchorMatches(an, repo, path ?? '', '')); }).map((v) => ({ a, v })));
+  if (!mine.length) return null;
+  const rules = new Set(mine.map(({ a, v }) => `${a.piece} ${v.index}`)).size, at = mine[0].a;
+  return (
+    <div className="notice warn" style={{ marginTop: 16 }}><CircleAlert /><div>
+      {trx('Su código rompe {rules} de {piece}: {imports}.', { rules: plural(rules, tr('regla de dependencias'), tr('reglas de dependencias')), piece: <a className="rowlink" href={`${href('docs', at.piece)}`} onClick={() => requestAnimationFrame(() => document.getElementById('arch-rules-h')?.scrollIntoView({ block: 'start' }))}>{k.pieces.find((x) => x.id === at.piece)?.title ?? at.title}</a>, imports: plural(mine.length, tr('importación'), tr('importaciones')) })}
+    </div></div>
+  );
+}
+
+/** A contract against its file at the workspace's last tag: what changed since, breaking or not («incompatibles» gates on it). */
+function ContractChanges({ id }: { id: string }) {
+  const r = useApi<{ since?: string; changes: Array<{ breaking: boolean; en: string; es: string }> }>(`/api/contract-changes?id=${encodeURIComponent(id)}`);
+  const d = r.data, broken = d?.changes.filter((c) => c.breaking).length ?? 0;
+  return (
+    <section className="panel" aria-labelledby="ctr-changes-h">
+      <header><h3 id="ctr-changes-h">{tr('Cambios desde su última versión')}</h3><div className="meta"><Origin of="derived" />{d?.since && <> · <span className="faint">{tr('desde {tag}', { tag: d.since })}</span></>}</div></header>
+      {r.error ? <div className="empty">{fromService(r.error)}</div> : !d ? <div className="body"><Skeleton lines={2} /></div>
+        : !d.since ? <div className="empty">{tr('Sin una versión anterior con la que compararlo: el workspace no tiene ninguna etiqueta, o este contrato no estaba en la última.')}</div>
+        : !d.changes.length ? <div className="empty">{tr('Nada ha cambiado desde {tag}.', { tag: d.since })}</div>
+        : <>
+          <p className="api-note">{broken ? tr('{n} rompen a quien ya lo llama: piden una versión mayor.', { n: broken }) : tr('Ninguno rompe a quien ya lo llama.')}</p>
+          <ul className="feed">{d.changes.map((c, i) => <li key={i}><span className={`chip ${c.breaking ? 'err' : 'ok'}`}>{c.breaking ? tr('Incompatible') : tr('Compatible')}</span>{' '}<Inline text={LANG === 'en' ? c.en : c.es} /></li>)}</ul>
+        </>}
+    </section>
   );
 }
 
@@ -739,8 +784,8 @@ function UseCases({ p, flows }: { p: DocPiece; flows?: FlowInfo[] }) {
       <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Caso')}</th><th>{tr('Actor')}</th><th>{tr('Flujo')}</th><th>{tr('Último run')}</th></tr></thead><tbody>
         {rows.map((r, i) => {
           const f = flowOf(r);
-          return <tr key={i}><td className="wrap">{r.case}</td><td>{r.actor}</td>
-            <td>{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{f?.title ?? r.flow}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
+          return <tr key={i}><td className="wrap"><Inline text={r.case} /></td><td>{r.actor}</td>
+            <td className="wrap">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{f?.title ?? r.flow}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
             <td>{!r.flow ? '—' : !f ? tr('cargando…') : f.last ? <span className="uc-last" title={tr('Run {run}, {when}', { run: f.last.run, when: ago(f.last.at) })}><Status state={flowDot(f)}>{lastText(f.last)}</Status><Spark history={f.history} /></span> : <span className="faint">{tr('sin ejecutar')}</span>}</td></tr>;
         })}
       </tbody></table></div></section>
@@ -956,9 +1001,11 @@ export function facetsOf(k: KnowledgeData, p: DocPiece) {
 
 const hasValue = (v: unknown) => v !== undefined && (Array.isArray(v) ? v.length > 0 : String(v).trim() !== '');
 
-const STRIDE_NAME: Record<string, string> = { spoofing: 'Spoofing', tampering: 'Tampering', repudiation: 'Repudiation', 'information-disclosure': 'Information disclosure', 'denial-of-service': 'Denial of service', 'elevation-of-privilege': 'Elevation of privilege' };
+/** STRIDE's categories in the interface's language; their industry names in English stay in sight on hover. */
+const STRIDE_NAME: Record<string, string> = { spoofing: tr('Suplantación'), tampering: tr('Manipulación'), repudiation: tr('Repudio'), 'information-disclosure': tr('Revelación de información'), 'denial-of-service': tr('Denegación de servicio'), 'elevation-of-privilege': tr('Elevación de privilegios') };
+const STRIDE_EN: Record<string, string> = { spoofing: 'Spoofing', tampering: 'Tampering', repudiation: 'Repudiation', 'information-disclosure': 'Information disclosure', 'denial-of-service': 'Denial of service', 'elevation-of-privilege': 'Elevation of privilege' };
 /** The words of a column's enum values, by the column's name: `forbidden` reads «Prohibida», `out` «sale». */
-const CELL_WORDS: Record<string, Record<string, string>> = {
+export const CELL_WORDS: Record<string, Record<string, string>> = {
   aspect: FIDELITY_WORDS, rule: RULE, stride: STRIDE_NAME,
   status: { open: tr('Abierta'), mitigated: tr('Mitigada'), accepted: tr('Aceptada') },
   direction: { out: tr('sale'), in: tr('entra'), both: tr('en los dos sentidos'), exposes: tr('expone'), consumes: tr('consume'), publishes: tr('publica') },
@@ -968,18 +1015,33 @@ const CELL_WORDS: Record<string, Record<string, string>> = {
 function Cell({ column, value }: { column: string; value: string }) {
   const word = CELL_WORDS[column]?.[value];
   if (word) return <>{word}</>;
+  // a flow between two elements (`svc:backend -> ext:smtp`): each end by its name, joined as the map draws it
+  if (column === 'element' && /\s(?:->|→)\s/.test(value)) return <>{value.split(/\s*(?:->|→)\s*/).map((e, i) => <Fragment key={i}>{i ? ' → ' : ''}<Cell column="" value={e} /></Fragment>)}</>;
   if (/^(svc|mod|proc|ds|ext|repo|flow|ctr|dm|dec|conv|guide|rb|tp|plan|scn|gls|infra|arch|ver|stack|sec):\S+$/.test(value)) return <a className="rowlink" href={pageOf(value)} title={value}>{titles.get(value) ?? value}</a>;
+  // a number as the interface writes them (99,5); never rounded: 99.95 is not 100
+  if (/^\d+\.\d+$/.test(value)) return <>{Number(value).toLocaleString(LOCALE, { maximumFractionDigits: 3 })}</>;
   return <Inline text={value} />;
 }
 
+/** A threat model's category and state read under its element, so its prose (the threat, its mitigation) has the room. */
+const UNDER_ELEMENT = ['stride', 'status'];
 export function FieldView({ value, columns, ordered }: { value: unknown; columns?: Array<{ name: string; heading: string }>; ordered?: boolean }) {
   if (typeof value === 'string') return <Markdown text={value} />;
-  if (columns) return (
-    <div className="scroll-x"><table className="t">
-      <thead><tr>{columns.map((c) => <th key={c.name}>{c.heading}</th>)}</tr></thead>
-      <tbody>{(value as Array<Record<string, string>>).map((r, i) => <tr key={i}>{columns.map((c) => <td key={c.name} className="wrap"><Cell column={c.name} value={r[c.name] ?? ''} /></td>)}</tr>)}</tbody>
-    </table></div>
-  );
+  if (columns) {
+    const rows = value as Array<Record<string, string>>;
+    const under = columns.some((c) => c.name === 'element') ? UNDER_ELEMENT.filter((n) => columns.some((c) => c.name === n)) : [];
+    // a column no row fills says nothing, and takes room from those that do
+    const shown = columns.filter((c) => !under.includes(c.name) && rows.some((r) => String(r[c.name] ?? '').trim()));
+    return (
+      <div className="scroll-x"><table className="t">
+        <thead><tr>{shown.map((c) => <th key={c.name}>{c.heading}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}>{shown.map((c) => {
+          const subs = c.name === 'element' ? under.filter((n) => r[n]) : [];
+          return <td key={c.name} className="wrap"><Cell column={c.name} value={r[c.name] ?? ''} />{subs.length > 0 && <span className="sub">{subs.map((n, j) => <Fragment key={n}>{j ? ' · ' : ''}<Cell column={n} value={r[n]} /></Fragment>)}</span>}</td>;
+        })}</tr>)}</tbody>
+      </table></div>
+    );
+  }
   // steps are a sequence: numbered, so «el paso 3» can be pointed at
   const items = (value as string[]).map((x, i) => <li key={i}><Markdown text={x} /></li>);
   return ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
@@ -1112,7 +1174,7 @@ function TestPlanLoad({ id }: { id: string }) {
       <div className="empty">{trx('Sin pruebas de carga: añade la sección «Carga» (el objetivo, su carga en VU o rps, cuánto dura y su presupuesto de p95 y de errores) con «Editar»; se corren con {cmd}.', { cmd: <code>laru test load &lt;env&gt; --plan {id}</code> })}</div>
     </section>
   );
-  const budget = (b: number | undefined, unit: string) => (b === undefined ? null : <span className="sub">{tr('presupuesto {b}', { b: `${b} ${unit}` })}</span>);
+  const budget = (b: number | undefined, unit: string) => (b === undefined ? null : <span className="sub">{tr('presupuesto {b}', { b: `${num(b)} ${unit}` })}</span>);
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tpl-h">
       <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
@@ -1123,12 +1185,12 @@ function TestPlanLoad({ id }: { id: string }) {
           const x = r.result, bad = (m: 'p95' | 'errors') => (r.over.includes(m) ? 'chip err' : 'chip ok');
           return (
             <tr key={r.key}>
-              <td className="two"><span className="mono">{r.target}</span>{r.service && <span className="sub mono">{r.service}</span>}</td>
+              <td className="two">{named(r.target)}{r.service && <span className="sub">{named(r.service)}</span>}</td>
               <td className="two">{r.vus ? tr('{n} usuarios', { n: r.vus }) : tr('{n} por segundo', { n: r.rps ?? 0 })}<span className="sub">{secs(r.durationMs)}</span></td>
               {r.invalid ? <td className="two faint" colSpan={4}>{LOAD_INVALID[r.invalid]}</td>
                 : !x ? <><td className="two">—{budget(r.p95, 'ms')}</td><td className="two">—{budget(r.errors, '%')}</td><td className="two">—</td><td className="two faint">{tr('Sin correr todavía')}</td></>
                 : x.error ? <><td className="two faint" colSpan={3}>{fromService(x.error)}</td><td className="two faint">{ago(x.at)} · {x.env}</td></>
-                : <><td className="two"><span className={bad('p95')}>{x.p95} ms</span>{budget(r.p95, 'ms')}</td><td className="two"><span className={bad('errors')}>{x.errorRate === undefined ? '—' : dec(x.errorRate)} %</span>{budget(r.errors, '%')}</td><td className="two">{x.rps}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
+                : <><td className="two"><span className={bad('p95')}>{x.p95 === undefined ? '—' : num(x.p95)} ms</span>{budget(r.p95, 'ms')}</td><td className="two"><span className={bad('errors')}>{x.errorRate === undefined ? '—' : dec(x.errorRate)} %</span>{budget(r.errors, '%')}</td><td className="two">{x.rps === undefined ? '—' : num(x.rps)}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
             </tr>
           );
         })}</tbody>
@@ -1164,9 +1226,9 @@ function SecretsLive() {
   );
 }
 
-const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('build'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint'), 'no-tests': tr('sin pruebas') };
-/** What a job does, in words: a build that skips its tests says so beside it, «build (sin pruebas)». */
-const doesText = (does: string[]) => does.filter((d) => d !== 'no-tests' || !does.includes('build')).map((d) => (d === 'build' && does.includes('no-tests') ? tr('build (sin pruebas)') : DOES[d] ?? d)).join(', ');
+const DOES: Record<string, string> = { laru: 'Laru', test: tr('pruebas'), build: tr('compilación'), image: tr('imagen'), infra: tr('infraestructura'), deploy: tr('despliegue'), security: tr('seguridad'), lint: tr('lint'), 'no-tests': tr('sin pruebas') };
+/** What a job does, in words: a build that skips its tests says so beside it, «compilación (sin pruebas)». */
+const doesText = (does: string[]) => does.filter((d) => d !== 'no-tests' || !does.includes('build')).map((d) => (d === 'build' && does.includes('no-tests') ? tr('compilación (sin pruebas)') : DOES[d] ?? d)).join(', ');
 const CI_TOOL: Record<string, string> = { github: 'GitHub Actions', gitlab: 'GitLab CI', jenkins: 'Jenkins', azure: 'Azure Pipelines', bitbucket: 'Bitbucket Pipelines' };
 /** A pipeline's last run as its forge says it, in a word and the chip that colors it. */
 const CI_STATE: Record<string, [string, string]> = { passed: [tr('pasó'), 'ok'], failed: [tr('falló'), 'err'], running: [tr('en curso'), 'accent'], queued: [tr('en cola'), ''], canceled: [tr('cancelado'), ''], skipped: [tr('omitido'), ''] };
@@ -1206,6 +1268,10 @@ function PipelineCi({ p, last, run, skipped, onLocal }: { p: Pipeline; last?: No
 }
 
 const SLO_ASPECTS: Array<['p95' | 'p99' | 'errors' | 'availability', string]> = [['p95', ' ms'], ['p99', ' ms'], ['errors', ' %'], ['availability', ' %']];
+/** A measure as the interface writes numbers (267,49), never rounded past what it says: dec() would make 99,95 a 100. */
+const num = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
+/** An objective by what it is: a piece or a node of the map by its name, linked; an operation (`POST /refunds`) as written. */
+const named = (t: string) => (/^[a-z]+:\S+$/.test(t) ? <a className="rowlink" href={pageOf(t)} title={t}>{titles.get(t) ?? t.replace(/^\w+:/, '')}</a> : <span className="mono">{t}</span>);
 /** Each SLO of the piece against what the last runs measured through the tap: what it asks, what they saw and what it breaks. */
 function SloLive({ id }: { id: string }) {
   const rows = useApi<SloResult[]>(`/api/slo?id=${encodeURIComponent(id)}`).data;
@@ -1224,18 +1290,18 @@ function SloLive({ id }: { id: string }) {
           <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Latencia p95')}</th><th>{tr('Latencia p99')}</th><th>{tr('Tasa de errores')}</th><th>{tr('Disponibilidad')}</th><th>{tr('Peticiones')}</th>{rows.some((r) => r.load) && <th>{tr('Bajo carga')}</th>}</tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.target}>
-              <td className="two"><span className="mono">{r.target}</span>{r.service && <span className="sub mono">{r.service}</span>}{r.unknown && <span className="sub">{tr('Ni un servicio del mapa ni una operación de un contrato')}</span>}</td>
+              <td className="two">{named(r.target)}{r.service && r.service !== r.target && <span className="sub">{named(r.service)}</span>}{r.unknown && <span className="sub">{tr('Ni un servicio del mapa ni una operación de un contrato')}</span>}</td>
               {SLO_ASPECTS.map(([a, unit]) => (
                 <td key={a} className="two num">{r.want[a] === undefined ? '—' : <>
-                  {r.got?.[a] !== undefined ? `${r.got[a]}${unit}` : '—'}
-                  <span className="sub">{a === 'availability' ? '≥' : '≤'} {r.want[a]}{unit}</span>
+                  {r.got?.[a] !== undefined ? `${num(r.got[a])}${unit}` : '—'}
+                  <span className="sub">{a === 'availability' ? '≥' : '≤'} {num(r.want[a])}{unit}</span>
                   {r.breached.includes(a) && <span className="chip err">{tr('No se cumple')}</span>}
                 </>}</td>
               ))}
               <td className="two num">{r.got ? tr('{n} en {runs} runs', { n: r.got.requests, runs: r.got.runs }) : <span className="faint">{tr('Ningún run le llegó')}</span>}</td>
               {rows.some((x) => x.load) && <td className="two">{(r.load ?? []).map((l) => (
                 <span key={l.target} className="sub">
-                  <span className="mono">{l.target}</span> {tr('p95 {ms} ms, {pct} % fallidas', { ms: l.p95 ?? '—', pct: l.errorRate === undefined ? '—' : dec(l.errorRate) })} · {ago(l.at)}
+                  {named(l.target)} {tr('p95 {ms} ms, {pct} % fallidas', { ms: l.p95 === undefined ? '—' : num(l.p95), pct: l.errorRate === undefined ? '—' : dec(l.errorRate) })} · {ago(l.at)}
                   {l.breached.length > 0 && <span className="chip err">{tr('No se cumple')}</span>}
                 </span>
               ))}</td>}
@@ -1270,7 +1336,7 @@ function InfraLive({ id }: { id: string }) {
       {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (
         <>
           {ci.undocumented.map((e) => <div key={e} className="notice warn"><CircleAlert /><div>{tr('Un pipeline despliega a {env} y esta pieza no lo nombra entre sus entornos.', { env: e })}</div></div>)}
-          {ci.undeployed.map((e) => <div key={e} className="notice info"><CircleDashed /><div>{tr('{env} está entre sus entornos y ningún pipeline de los repos lo despliega: si es a mano o desde otro sitio, dilo en «Entrega».', { env: e })}</div></div>)}
+          {ci.undeployed.map((e) => <div key={e} className="notice info"><CircleDashed /><div>{tr('{env} está entre sus entornos y ningún pipeline de los repos lo despliega: si es a mano o desde otro sitio, dilo en su «Quién despliega».', { env: e })}</div></div>)}
           {status?.filter((r) => r.skipped).map((r) => <div key={r.repo} className="notice warn"><CircleAlert /><div><b>{r.repo}</b>: {CI_SKIP[r.skipped!.key] ?? r.skipped!.why}</div></div>)}
           <ul className="feed">{ci.pipelines.map((p) => (
             <li key={`${p.repo}:${p.file}`} className="feed-2 piece-row">
@@ -1352,10 +1418,13 @@ function InfraCostPanel({ priceable }: { priceable?: boolean }) {
   );
 }
 
-/** STRIDE's categories, by their industry names in both languages. */
 /** A threat the map suggests, said from its key and values; one this page does not know says the core's text. */
 function threatText(t: ThreatHint): string {
-  const v = t.params;
+  // each element by the name its label on the left gives it; a list cut short ends in words, not «…, ….»; a secret
+  // named in prose («Contraseña inicial…») reads in lower case mid-sentence, an identifier (POSTGRES_PASSWORD) as it is
+  const lower = (x: string) => (/^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
+  const [from, to] = t.element.split(' -> ');
+  const v = { ...t.params, endpoints: String(t.params.endpoints ?? '').replace(/, …$/, tr(' y otros')), service: titles.get(from) ?? t.params.service, store: titles.get(t.element) ?? t.params.store, external: (to && titles.get(to)) ?? t.params.external, secrets: lower(String(t.params.secrets ?? '')) };
   switch (t.key) {
     case 'threat-no-auth': return tr('{count} endpoints de {service} reciben llamadas sin auth en su código: {endpoints}. ¿Quién puede llamarlos, y cómo sabe quién llama?', v);
     case 'threat-upload': return tr('{count} endpoints de {service} reciben ficheros: {endpoints}. Su tamaño, su tipo y su contenido los pone quien llama: ¿qué los limita y los revisa antes de guardarlos o leerlos?', v);
@@ -1377,7 +1446,7 @@ function ThreatsLive() {
         <>
           {open > 0 && <div className="notice warn"><CircleAlert /><div>{tr('{n} sin una fila en el modelo de amenazas.', { n: open })}</div></div>}
           <ul className="owed-list">{list.map((t) => (
-            <li key={`${t.element} ${t.key}`}><span className="owed-kind" title={t.element}>{t.element.split(' -> ').map((e) => titles.get(e) ?? e.replace(/^\w+:/, '')).join(' → ')}</span><span className="owed-text"><span className="chip">{STRIDE_NAME[t.stride] ?? t.stride}</span> {threatText(t)}</span>
+            <li key={`${t.element} ${t.key}`}><span className="owed-kind" title={t.element}>{t.element.split(' -> ').map((e) => titles.get(e) ?? e.replace(/^\w+:/, '')).join(' → ')}</span><span className="owed-text"><span className="chip" title={STRIDE_EN[t.stride]}>{STRIDE_NAME[t.stride] ?? t.stride}</span> <Inline text={threatText(t)} /></span>
               <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <span className="chip err">{tr('Por modelar')}</span>}</span></li>
           ))}</ul>
         </>

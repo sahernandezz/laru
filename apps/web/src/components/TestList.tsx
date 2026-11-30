@@ -21,7 +21,7 @@ export type TestRun = { id: number; name: string; tool: string; files: string[];
 export const LEVEL: Record<string, string> = { unit: tr('Unitarias'), integration: tr('De integración'), e2e: tr('De punta a punta') };
 /** What a level of tests is, for whoever reads it: what it starts and what a failure there says. */
 const LEVEL_WHY: Record<string, string> = {
-  unit: tr('Prueban una clase sola, sin arrancar la aplicación: son rápidas y, si fallan, señalan la pieza exacta.'),
+  unit: tr('Prueban una pieza sola (una clase, un módulo, un hook), sin arrancar la aplicación: son rápidas y, si fallan, señalan la pieza exacta.'),
   integration: tr('Arrancan la aplicación, o parte de ella, y la usan como lo haría otro servicio: por sus endpoints, con su seguridad y su base de datos.'),
   e2e: tr('Un navegador recorre la aplicación entera, como una persona.'),
 };

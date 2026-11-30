@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, Download, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
 import { api, useApi, type AppCoverage, type DiffCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
-import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
+import { KIND, kindOf, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
 import { ago, dec, ENV_STATE, pct, size } from '../lib/es.ts';
@@ -14,6 +14,7 @@ import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
 import { Ring, type TestRun } from '../components/TestList.tsx';
+import { TechIcon } from '../components/TechIcon.tsx';
 import { download } from '../components/Viewer.tsx';
 
 const ROLE: Record<string, string> = { service: tr('Servicio'), frontend: tr('Front'), library: tr('Librería'), infra: tr('Infraestructura'), docs: tr('Documentación') };
@@ -184,6 +185,8 @@ function AddProject({ onClose, onDone }: { onClose: () => void; onDone: () => vo
  * project's own, as a service's is: written from here, read by the agents with the rest.
  */
 const TOOL: Record<string, string> = { jacoco: 'JaCoCo', lcov: 'lcov', cobertura: 'Cobertura', goprofile: 'go test', clover: 'Clover', simplecov: 'SimpleCov' };
+/** A build Laru could not measure, and why (the service's key, and its English). */
+type CoverageSkip = { name: string; key: string; why: string };
 /** Why Laru could not measure a build, by its code. */
 const SKIPPED: Record<string, string> = {
   'vitest-no-coverage': tr('Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.'),
@@ -195,19 +198,21 @@ const SKIPPED: Record<string, string> = {
 };
 
 /** What its own tests run of its code, by the report each of its builds left: lines and branches, and the least covered files. */
-function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string; reload: () => void }) {
+function CoveragePanel({ cov, known, repo, reload }: { cov?: RepoCoverage; known?: CoverageSkip[]; repo: string; reload: () => void }) {
   const runs = useApi<TestRun[]>('/api/tests/runs');
   const mine = (runs.data ?? []).filter((r) => r.coverage === repo), going = mine.filter((r) => r.code === undefined);
   // the last measurement of each build, when it did not end well: what it said
   const failed = [...new Map(mine.filter((r) => r.code !== undefined).map((r) => [r.name, r])).values()].filter((r) => r.code !== 0 && !going.some((g) => g.name === r.name));
-  const [skipped, setSkipped] = useState<Array<{ name: string; key: string; why: string }>>([]);
+  const [measured, setSkipped] = useState<CoverageSkip[]>([]);
+  // the builds Laru cannot measure are said from the start (the service reads their manifests), not only after «Medir»
+  const skipped = measured.length ? measured : known ?? [];
   // while it measures, ask how it goes; when a measurement ends, read the reports again
   const busy = going.length > 0;
   useEffect(() => { if (!busy) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [busy, runs.reload]);
   const ended = mine.length - going.length, seen = useRef(ended);
   useEffect(() => { if (ended > seen.current) reload(); seen.current = ended; }, [ended, reload]);
   const diff = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo)}`).data;
-  const measure = () => api<{ skipped: Array<{ name: string; key: string; why: string }> }>('/api/coverage/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); runs.reload(); });
+  const measure = () => api<{ skipped: CoverageSkip[] }>('/api/coverage/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); runs.reload(); });
   return (
     <section className="panel" aria-labelledby="cov-h">
       <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Gauge} disabled={busy} run={measure}>{tr('Medir la cobertura')}</ActionButton></div></header>
@@ -225,6 +230,7 @@ function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string
           </ul>
         </section>
       )}
+      {diff && !diff.lines.total && !diff.unmeasured.length && <p className="api-note">{tr('Nada ha cambiado desde {base}: la cobertura de lo cambiado (mínimo {m} %) no tiene líneas que medir.', { base: diff.base.slice(0, 7), m: diff.minimum })}</p>}
       {!cov ? <div className="body"><Skeleton lines={3} /></div>
         : !cov.reports.length ? <div className="empty">{tr('Ningún build de este proyecto ha dejado un informe de cobertura. «Medir la cobertura» corre sus pruebas con ella, o la de su propio build aparece aquí.')}</div>
         : cov.reports.map((r) => (
@@ -232,7 +238,7 @@ function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string
             <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{TOOL[r.tool]} · {r.byLaru ? tr('medida por Laru') : r.path} · {ago(new Date(r.at).toISOString())}</span></h4>
             <div className="facts"><div><b className="num">{pct(r.lines)} %</b><span>{tr('de {n} líneas', { n: r.lines.total })}</span></div>{r.branches && <div><b className="num">{pct(r.branches)} %</b><span>{tr('de {n} ramas', { n: r.branches.total })}</span></div>}<div><b className="num">{r.files}</b><span>{tr('ficheros')}</span></div></div>
             {r.worst.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Los ficheros menos cubiertos')}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
-              <tbody>{r.worst.map((f) => <tr key={f.file}><td className="mono">{f.file}</td><td className="num">{f.covered} / {f.total} · {pct(f)} %</td></tr>)}</tbody></table></div>}
+              <tbody>{r.worst.map((f) => <tr key={f.file}><td className="mono" title={f.file}><span className="faint">{f.file.slice(0, f.file.lastIndexOf('/') + 1)}</span>{f.file.split('/').pop()}</td><td className="num">{f.covered} / {f.total} · {pct(f)} %</td></tr>)}</tbody></table></div>}
           </section>
         ))}
     </section>
@@ -271,7 +277,7 @@ function MutationPanel({ repo }: { repo: string }) {
   return (
     <section className="panel" aria-labelledby="mut-h">
       <header><h3 id="mut-h">{tr('Pruebas de mutación de lo cambiado')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Bug} disabled={busy} run={run}>{tr('Mutar lo cambiado')}</ActionButton></div></header>
-      <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting y mutant. Cada mutante que sobrevive es una prueba por escribir.')}</p>
+      <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, Stryker.NET, PIT, mutmut, Infection, cargo-mutants, mutant y, en Go, gremlins o go-mutesting. Cada mutante que sobrevive es una prueba por escribir.')}</p>
       {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Mutando {name} con {tool}…', { name: r.name, tool: MUTATION_TOOL[r.tool] ?? r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {MUTATION_SKIPPED[s.key] ?? s.why}</div></div>)}
       {unplanned.length > 0 && <div className="notice info"><TriangleAlert /><div>{tr('Sin mutar, porque ningún build de un lenguaje que Laru muta lo tiene:')}{' '}<span className="mono">{unplanned.join(', ')}</span></div></div>}
@@ -302,7 +308,7 @@ const REPO_TABS = ['doc', 'features', 'coverage', 'code'];
 
 function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed; k?: KnowledgeData; repo: RepoStatus; snapshots: DiskReport['snapshots']; refresh: ReactNode; tab?: string }) {
   const tree = useApi<{ dirs: string[]; commit: string }>(`/api/repo-tree?repo=${encodeURIComponent(repo.name)}`);
-  const covApi = useApi<AppCoverage>(`/api/coverage?repo=${encodeURIComponent(repo.name)}`), cov = covApi.data?.repos[0];
+  const covApi = useApi<AppCoverage & { skipped?: CoverageSkip[] }>(`/api/coverage?repo=${encodeURIComponent(repo.name)}`), cov = covApi.data?.repos[0];
   const tab = REPO_TABS.includes(asked ?? '') ? asked! : 'doc';
   const setTab = (t: string) => { location.hash = t === 'doc' ? href('repos', repo.name) : href('repos', repo.name, 't', t); };
   const node = g.nodes.get(`repo:${repo.name}`);
@@ -315,7 +321,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
   const sum = (p: string) => services.reduce((n, s) => n + g.out(s.id).filter((f) => f.p === p).length, 0);
   const tests = services.reduce((n, s) => n + Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0), 0);
   const roots = new Map(services.map((s) => [String(s.attrs?.dir), s]));
-  const facts: Array<[number | string, string]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')], [cov?.reports.length ? `${pct(cov.lines)} %` : '—', tr('Cobertura')]];
+  const facts: Array<[number | string, string]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')], [cov?.reports.length ? `${pct(cov.lines)} %${covApi.data?.skipped?.length ? ` · ${cov.reports.map((r) => r.project.split('/').pop() || '.').join(', ')}` : ''}` : '—', tr('Cobertura')]];
   const anchor = `repo:${repo.name}@${String(node.attrs?.commit).slice(0, 7)}`;
   const kinds = [...new Set(facets.map((f) => f.type))];
   const write = href('docs', 'new', 'project', app?.id ?? '-', node.id);
@@ -373,7 +379,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
           ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
-      {tab === 'coverage' && <><CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} /><div style={{ height: 16 }} /><MutationPanel repo={repo.name} /></>}
+      {tab === 'coverage' && <><CoveragePanel cov={cov} known={covApi.data?.skipped} repo={repo.name} reload={covApi.reload} /><div style={{ height: 16 }} /><MutationPanel repo={repo.name} /></>}
       {tab === 'code' && (
         <section className="panel" aria-labelledby="code-h">
           <header><h3 id="code-h">{tr('Su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Download} title={tr('CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base')} run={() => api(`/api/sbom?id=${encodeURIComponent(node.id)}`).then((b) => download(`${repo.name}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton></div></header>
@@ -395,7 +401,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
                 <tbody>{services.map((s) => (
                   <tr key={s.id}>
                     <td><a className="rowlink" href={href('map', s.id)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Server />{s.name}</a></td>
-                    <td>{s.kind}</td>
+                    <td><span className="lib-name"><TechIcon g={g} node={s} size={14} fallback={Server} />{kindOf(s)}</span></td>
                     <td className="r num">{g.out(s.id).filter((f) => f.p === 'exposes').length}</td>
                     <td className="r num">{Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0) || <span className="faint">0</span>}</td>
                   </tr>

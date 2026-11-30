@@ -24,8 +24,10 @@ const PIECES: Record<string, string> = {
   flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), postmortem: tr('Postmortems'), glossary: tr('Glosarios'),
 };
 export const pieceLabel = (t: string) => PIECE[t] ?? t;
-/** What a piece lacks, said with its own: «Le falta su plan de pruebas.», «Para planificar le falta su plan.» (a name in capitals stays: «su ADR»). */
+/** What a piece lacks, said with its own: «Le falta su plan de pruebas.», «Para planificar le falta un Plan.» (a name in capitals stays: «su ADR»). */
 export function lacksText(types: string[], stage?: string): string {
+  // a Plan is a kind of piece, not «su plan» of anything: said by its name
+  if (types.length === 1 && types[0] === 'plan') return stage ? tr('Para {stage} le falta un {piece}.', { stage, piece: pieceLabel('plan') }) : tr('Le falta un {piece}.', { piece: pieceLabel('plan') });
   const word = (t: string) => { const l = pieceLabel(t); return /^\p{Lu}\p{Ll}/u.test(l) ? l[0].toLowerCase() + l.slice(1) : l; };
   const what = new Intl.ListFormat(LOCALE, { type: 'conjunction' }).format(types.map((t) => tr('su {piece}', { piece: word(t) })));
   if (stage) return types.length > 1 ? tr('Para {stage} le faltan {what}.', { stage, what }) : tr('Para {stage} le falta {what}.', { stage, what });
@@ -45,6 +47,8 @@ export const KIND: Record<string, string> = {
 };
 /** What a front is made with, and where a mobile one runs. */
 export const STACK: Record<string, string> = { next: 'Next.js', react: 'React', angular: 'Angular', vue: 'Vue', svelte: 'Svelte', solid: 'Solid', vite: 'Vite', expo: 'Expo', 'react-native': 'React Native', nativescript: 'NativeScript', flutter: 'Flutter', android: 'Android nativo', ios: 'iOS nativo' };
+/** What a piece of the map is, in words: a front by what it is made with (Next.js), else its kind (`docker` is a container). */
+export const kindOf = (n: { kind?: string; attrs?: Record<string, unknown> }) => STACK[String(n.attrs?.stack ?? '')] ?? KIND[n.kind ?? ''] ?? (n.kind === 'docker' ? tr('contenedor') : n.kind ?? '');
 export const PLATFORM: Record<string, string> = { ios: 'iOS', android: 'Android', cross: tr('iOS y Android') };
 export const STATUS: Record<string, string> = {
   draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptado'), superseded: tr('Sustituido'), rejected: tr('Rechazado'), implemented: tr('Implementado'),
@@ -107,10 +111,12 @@ const ISSUE: Record<string, (p: P) => string> = {
   'flag-gone': (p) => `El feature flag ${p?.flag} está en «Feature flags» y ya no lo lee ningún código: quita su fila.`,
   'flag-overdue': (p) => `El feature flag ${p?.flag} debía quitarse antes del ${p?.date} y ${p?.services} aún lo lee.`,
   'auth-mismatch': (p) => `${p?.op}: el contrato dice auth ${p?.said} y su código pide ${p?.code} (${p?.via}). Ponlos de acuerdo, en el código o en el contrato.`,
-  'threat-unmitigated': (p) => `«${p?.threat}» (${p?.element}, ${p?.stride}) no tiene mitigación: di cómo se mitiga, o márcala aceptada si el riesgo se asume a propósito.`,
+  // said in the row it is about: the threat beside it needs no quoting
+  'threat-unmitigated': () => 'Sin mitigación: di cómo se mitiga, o márcala aceptada si el riesgo se asume a propósito.',
   'slo-breached': (p) => `${p?.target}: ${({ p95: 'su latencia p95', p99: 'su latencia p99', errors: 'su tasa de errores', availability: 'su disponibilidad' } as Record<string, string>)[String(p?.aspect)] ?? p?.aspect} es ${p?.got}${p?.aspect === 'p95' || p?.aspect === 'p99' ? ' ms' : ' %'} ${p?.load ? `en la prueba de carga de ${p.load}` : 'en los últimos runs'}, y su SLO pide ${p?.aspect === 'availability' ? 'al menos' : 'como mucho'} ${p?.want}${p?.aspect === 'p95' || p?.aspect === 'p99' ? ' ms' : ' %'}.`,
   'entity-no-migration': (p) => `${p?.entity}: ninguna migración crea su tabla ${p?.table}.`,
-  'architecture-rule': (p) => `${p?.file} importa ${p?.target}: ${p?.kind === 'forbidden' ? `${p?.from} no puede depender de ${p?.to}` : `${p?.from} solo puede depender de ${p?.to}`}${p?.reason ? ` (${p.reason})` : ''}.`,
+  // the rule's row says why: here, what imports what and which rule it breaks
+  'architecture-rule': (p) => `\`${p?.file}\` importa \`${p?.target}\`, y ${p?.kind === 'forbidden' ? `\`${p?.from}\` no puede depender de \`${p?.to}\`` : `\`${p?.from}\` solo puede depender de \`${p?.to}\``}.`,
   'architecture-rule-unresolved': (p) => `«${p?.value}» no nombra ningún fichero del código: un módulo, un proyecto, \`repo:ruta/**\` o un glob de rutas.`,
   'diagram-missing': () => 'Dibújalo: un bloque ```mermaid.',
   'diagram-unknown': () => 'Este diagrama no es de ninguna clase que Laru conozca: flowchart, secuencia, C4, ER, estado…',
@@ -284,8 +290,8 @@ export function bindingMatch(type: string | undefined, key: string): { label: st
   return key ? null : { label: tr('(vacía)'), hint: tr('Solo le llegan los mensajes publicados con la clave vacía') };
 }
 
-/** 850 ms, 2,4 s, 1 min 32 s */
-export const secs = (ms = 0) => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${nf.format(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+/** 850 ms, 2,4 s, 1 min 32 s, 1 min */
+export const secs = (ms = 0) => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${nf.format(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min${Math.round((ms % 60_000) / 1000) ? ` ${Math.round((ms % 60_000) / 1000)} s` : ''}`);
 const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
 /** hace 5 min, ayer, hace 3 días */
 export function ago(iso: string, now = Date.now()): string {
@@ -366,12 +372,12 @@ export function findingText(f: { key: string; type: string; subject: string; mes
     case 'web-vital-over-budget': return (x = m.match(/^(\S+), step (\d+) «(.*)»: (\w+) (.+?), over the budget of (.+?) \((policies\.\w+)\)(?:; also in steps (.+))?$/))
       ? `${bare(x[1])}, paso ${x[2]} «${x[3]}»: ${x[4]} de ${x[5]}, por encima del presupuesto de ${x[6]} (${x[7]})${x[8] ? `; también en los pasos ${x[8]}` : ''}.` : m;
     case 'dast-csp': case 'dast-frame': case 'dast-referrer': case 'dast-hsts': case 'dast-nosniff': {
-      const LACKS: Record<string, string> = { 'dast-csp': 'Content-Security-Policy', 'dast-frame': 'X-Frame-Options ni frame-ancestors en su CSP: otro sitio puede enmarcarla (clickjacking)', 'dast-referrer': 'Referrer-Policy', 'dast-hsts': 'Strict-Transport-Security', 'dast-nosniff': 'X-Content-Type-Options: nosniff' };
+      const LACKS: Record<string, string> = { 'dast-csp': '`Content-Security-Policy`', 'dast-frame': '`X-Frame-Options` ni `frame-ancestors` en su CSP: otro sitio puede enmarcarla (clickjacking)', 'dast-referrer': '`Referrer-Policy`', 'dast-hsts': '`Strict-Transport-Security`', 'dast-nosniff': '`X-Content-Type-Options: nosniff`' };
       return (x = m.match(/^(\S+) answers (.+?) (\(an HTML page\) )?(over HTTPS )?without /)) ? `${bare(x[1])} responde ${x[2]}${x[3] ? ' (una página HTML)' : ''}${x[4] ? ' por HTTPS' : ''} sin ${LACKS[f.type]}.` : m;
     }
     case 'dast-cookie': return (x = m.match(/^(\S+) sets the cookie (\S+) without (\w+) \((.+)\)$/)) ? `${bare(x[1])} pone la cookie ${x[2]} sin ${x[3]} (${x[4]}).` : m;
     case 'dast-cors': return (x = m.match(/^(\S+) answers (.+?) with Access-Control/)) ? `${bare(x[1])} responde ${x[2]} con Access-Control-Allow-Origin: * y Access-Control-Allow-Credentials: true.` : m;
-    case 'dast-version': return (x = m.match(/^(\S+) says what it runs in (\S+): (.+) \((.+)\)$/)) ? `${bare(x[1])} dice lo que corre en ${x[2]}: ${x[3]} (${x[4]}).` : m;
+    case 'dast-version': return (x = m.match(/^(\S+) says what it runs in (\S+): (.+) \((.+)\)$/)) ? `${bare(x[1])} dice lo que corre en \`${x[2]}: ${x[3]}\` (${x[4]}).` : m;
     case 'dast-url-secret': return (x = m.match(/^(.+) to (\S+) carries (\S+) in its URL$/)) ? `${x[1]} a ${bare(x[2])} lleva ${x[3]} en su URL: queda en el historial, en los logs y en el Referer.` : m;
     case 'dast-stacktrace': return (x = m.match(/^(\S+) answered (.+) (\d{3}) with a stack trace \((.+)\) in its body$/)) ? `${bare(x[1])} respondió ${x[2]} con un ${x[3]} y un stack trace (${x[4]}) en su cuerpo.` : m;
     case 'fidelity-gap': {
@@ -414,6 +420,27 @@ export function findingText(f: { key: string; type: string; subject: string; mes
 }
 
 /** A finding's text beside a chip that already says its operation: «Llegó a backend, y ninguno de sus contratos lo declara.» */
+const VULN_SEV: Record<string, [string, string]> = { MALICIOUS: ['maliciosa', 'maliciosas'], CRITICAL: ['crítica', 'críticas'], HIGH: ['alta', 'altas'], MEDIUM: ['media', 'medias'], LOW: ['baja', 'bajas'], UNKNOWN: ['sin gravedad', 'sin gravedad'] };
+/**
+ * What fails a quality gate, in Spanish: a finding (`… (dast-csp:svc:portal)`) as the findings say it, a library with its
+ * vulnerabilities counted by severity and the version that fixes them all (each id is on its service's libraries), and
+ * the rest as the service says it.
+ */
+export function gateFailureText(line: string): string {
+  const key = / \(((?:dast|secret|test|flow|a11y|web|visual|contract)-[\w-]+:[^()]+)\)$/.exec(line)?.[1];
+  const message = key ? line.slice(0, -(key.length + 3)) : line;
+  if (LANG === 'en') return message;
+  if (key) { const [type, a, b] = key.split(':'); return findingText({ key, type, subject: b ? `${a}:${b}` : a, message }); }
+  const lib = /^(\S+): (\S+) (\S+)( \(transitive\))?: ((?:\S+ [A-Z]+(?:, fixed in [^;]+)?(?:; |$))+)$/.exec(line);
+  if (lib) {
+    const vs = lib[5].split('; ').map((x) => /^(\S+) ([A-Z]+)(?:, fixed in (.+))?$/.exec(x)).filter((x): x is RegExpExecArray => Boolean(x));
+    const counts = Object.keys(VULN_SEV).map((sev) => [sev, vs.filter((v) => v[2] === sev).length] as const).filter(([, n]) => n).map(([sev, n]) => `${n} ${VULN_SEV[sev][n === 1 ? 0 : 1]}`);
+    const fixed = vs.map((v) => v[3]).filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
+    return `${lib[1].replace(/^svc:/, '')}: ${lib[2]} ${lib[3]}${lib[4] ? ' (transitiva)' : ''}, ${counts.join(', ')}${fixed ? `; la ${fixed} las corrige` : ''}.`;
+  }
+  return fromService(line);
+}
+
 export function findingTextAfter(f: { key: string; type: string; subject: string; message: string }, op: string): string {
   const t = findingText(f);
   return t.startsWith(`${op} `) ? t.charAt(op.length + 1).toUpperCase() + t.slice(op.length + 2) : t;

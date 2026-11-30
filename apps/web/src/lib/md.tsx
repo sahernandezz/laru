@@ -13,9 +13,12 @@ import { tr } from './i18n.ts';
 
 const ref = (id: string, key: string, shown: ReactNode = titles.get(id) ?? id) => <a key={key} className={titles.has(id) ? 'rowlink pref' : 'rowlink mono'} href={pageOf(id)} title={titles.has(id) ? id : undefined}>{shown}</a>;
 
-/** Code that may break only where codeBreaks says, with <wbr>: a long path wraps at its slashes in a narrow cell. */
-const Code = ({ text }: { text: string }) => <code>{codeBreaks(text).flatMap((s, i) => (i ? [<wbr key={i} />, s] : [s]))}</code>;
-const parts = (ps: Part[], key = '0'): ReactNode[] => ps.map((p, i) => (typeof p === 'string' ? p : 'code' in p ? <Code key={`${key}-${i}`} text={p.code} /> : 'bold' in p ? <b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b> : ref(p.ref, `${key}-${i}`)));
+const broken = (text: string) => codeBreaks(text).flatMap((s, i) => (i ? [<wbr key={i} />, s] : [s]));
+/** Code that may break only where codeBreaks says, with <wbr>: a long path wraps at its slashes in a narrow cell. A piece's id written as code (`mod:x`) is that piece, as [[mod:x]] is. */
+const Code = ({ text }: { text: string }) => (titles.has(text) ? ref(text, text) : <code>{broken(text)}</code>);
+/** A text's bare URLs break at their slashes as code does: `http://frontend.ecommerce.localhost:4180` never sets a column's width. */
+const urlBreaks = (text: string, key: string): ReactNode[] => text.split(/(https?:\/\/\S+)/).map((x, i) => (i % 2 ? <span key={`${key}-u${i}`}>{broken(x)}</span> : x));
+const parts = (ps: Part[], key = '0'): ReactNode[] => ps.flatMap((p, i): ReactNode[] => (typeof p === 'string' ? urlBreaks(p, `${key}-${i}`) : 'code' in p ? [<Code key={`${key}-${i}`} text={p.code} />] : 'bold' in p ? [<b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b>] : [ref(p.ref, `${key}-${i}`)]));
 
 /** A written diagram, drawn as a fixed SVG by the engine; what it cannot draw shows its text and says why. The source stays one click away. */
 export function Diagram({ code, kind }: { code: string; kind?: DiagramKind }) {
@@ -49,7 +52,7 @@ const COMPONENTS: Components = {
     return <CodeBlock className="md-code" text={code} lang={langNamed(named) ?? langOf(code)} />;
   },
   a: ({ href, children }) => {
-    if (!href?.startsWith('laru:')) return <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>;
+    if (!href?.startsWith('laru:')) return <a href={href} target="_blank" rel="noreferrer noopener">{typeof children === 'string' && children === href ? broken(children) : children}</a>;
     // a piece's id; one written by hand that does not decode stays text, never breaking the page around it
     const id = decoded(href.slice(5));
     // written as its id, it reads as its title; a link with words of its own keeps them

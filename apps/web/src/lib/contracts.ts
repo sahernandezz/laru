@@ -9,12 +9,12 @@ type Row = Record<string, string>;
 const rows = (p: DocPiece, f: string) => ((p.fields[f] ?? []) as Row[]);
 
 /** An operation as its contract documents it: what it is for (`summary`), what it takes (`request`) and what it answers (`response`). */
-export interface Op { contract: DocPiece; method: string; path: string; service: string; summary?: string; request?: string; response?: string; auth?: string }
+export interface Op { contract: DocPiece; method: string; path: string; service: string; summary?: string; request?: string; response?: string; auth?: string; example?: string }
 export interface Ev { contract: DocPiece; topic: string; direction: string; service: string; summary?: string; payload?: string; key?: string }
 export interface Entity { model: DocPiece; entity: string; table?: string; owner?: string; notes?: string }
 
 export const opsOf = (pieces: DocPiece[]): Op[] => pieces.filter((p) => p.type === 'contract').flatMap((c) => rows(c, 'operations').filter((r) => r.method && r.path)
-  .map((r) => ({ contract: c, method: r.method.toUpperCase(), path: r.path, service: r.service ?? '', summary: r.summary, request: r.request, response: r.response, ...(r.auth ? { auth: r.auth } : {}) })));
+  .map((r) => ({ contract: c, method: r.method.toUpperCase(), path: r.path, service: r.service ?? '', summary: r.summary, request: r.request, response: r.response, ...(r.auth ? { auth: r.auth } : {}), ...(r.example?.trim() ? { example: r.example.trim().replace(/^`|`$/g, '') } : {}) })));
 export const eventsOf = (pieces: DocPiece[]): Ev[] => pieces.filter((p) => p.type === 'contract').flatMap((c) => rows(c, 'events').filter((r) => r.topic)
   .map((r) => ({ contract: c, topic: r.topic, direction: r.direction ?? '', service: r.service ?? '', summary: r.summary, payload: r.payload, key: r.key })));
 /**
@@ -25,7 +25,7 @@ export const errorsOf = (c: DocPiece, op?: { method: string; path: string }) => 
   if (!op) return true;
   const said = namedOps(r.operation ?? '').length ? namedOps(r.operation ?? '') : namedOps(r.when ?? '');
   return !said.length || said.includes(`${op.method} ${norm(op.path)}`);
-}).map((r) => ({ status: String(r.status).trim(), when: r.when ?? '' }));
+}).map((r) => ({ status: String(r.status).trim(), when: r.when ?? '', operation: r.operation ?? '' }));
 export const entitiesOf = (pieces: DocPiece[]): Entity[] => pieces.filter((p) => p.type === 'data-model').flatMap((m) => rows(m, 'entities').filter((r) => r.entity)
   .map((r) => ({ model: m, entity: r.entity, table: r.table, owner: r.owner, notes: r.notes })));
 
@@ -115,7 +115,7 @@ export function strayDrift(fs: Finding[], service: Pick<MapNode, 'id' | 'name'>,
  */
 export function serviceApi(svc: string, endpoints: MapNode[], ops: Op[], forwardsOf: (ep: MapNode) => string[] = () => []): ApiRow[] {
   const mine = ops.filter((o) => o.service === svc);
-  return [...endpoints.map((ep) => rowOf(ep, mine, forwardsOf)), ...missing(mine, endpoints)];
+  return [...endpoints.flatMap((ep) => rowsOf(ep, mine, forwardsOf)), ...missing(mine, endpoints)];
 }
 
 /**
@@ -126,13 +126,20 @@ export function serviceApi(svc: string, endpoints: MapNode[], ops: Op[], forward
 export function moduleApi(endpoints: MapNode[], all: MapNode[], ops: Op[], own: Set<string>, forwardsOf: (ep: MapNode) => string[] = () => []): ApiRow[] {
   const mine = ops.filter((o) => own.has(o.contract.id));
   const eps = [...new Set([...endpoints, ...all.filter((ep) => mine.some((o) => opOfEndpoint(ep, [o])))])];
-  return [...eps.map((ep) => rowOf(ep, ops, forwardsOf)), ...missing(mine, all)];
+  return [...eps.flatMap((ep) => rowsOf(ep, ops, forwardsOf)), ...missing(mine, all)];
 }
 
-function rowOf(ep: MapNode, ops: Op[], forwardsOf: (ep: MapNode) => string[]): ApiRow {
-  const op = opOfEndpoint(ep, ops), forward = forwardsOf(ep);
+/**
+ * An endpoint's rows: one per operation that documents it, so each contract that does keeps its own (`POST /graphql`
+ * is a dozen GraphQL operations of several contracts); one with its drift when none does.
+ */
+function rowsOf(ep: MapNode, ops: Op[], forwardsOf: (ep: MapNode) => string[]): ApiRow[] {
+  const matches = ops.filter((o) => opOfEndpoint(ep, [o])), forward = forwardsOf(ep);
+  const base = { method: String(ep.attrs?.method), path: String(ep.attrs?.path), ep, ...(forward.length ? { forward } : {}) };
+  // the first keeps the endpoint's own key, which an address opens
+  if (matches.length) return matches.map((op, i) => ({ key: i ? `${ep.id} ${op.contract.id} ${op.summary ?? i}` : ep.id, ...base, op }));
   // a wildcard route (`/**`) is no operation: a pass-through, or a fallback
-  return { key: ep.id, method: String(ep.attrs?.method), path: String(ep.attrs?.path), ep, op, ...(forward.length ? { forward } : {}), drift: !op && !forward.length && !ep.attrs?.contract && !String(ep.attrs?.path).endsWith('/**') ? 'no-contract' : undefined };
+  return [{ key: ep.id, ...base, op: undefined, drift: !forward.length && !ep.attrs?.contract && !String(ep.attrs?.path).endsWith('/**') ? 'no-contract' : undefined }];
 }
 const missing = (ops: Op[], endpoints: MapNode[]): ApiRow[] => ops.filter((o) => !endpoints.some((ep) => opOfEndpoint(ep, [o])))
   .map((o) => ({ key: `${o.contract.id} ${opKey(o)}`, method: o.method, path: o.path, op: o, drift: 'not-in-code' }));
@@ -238,4 +245,28 @@ export function diffsOf(r: ApiRow, seen?: SeenEndpoint, said?: string): Diff[] {
   if (own && asks && (own.need !== asks.need || roleSet(own) !== roleSet(asks))) out.push({ key: 'auth-differs', said: authText(own), code: authText(asks), via: asks.via ?? '' });
   for (const text of seen?.drift ?? []) out.push({ key: 'mock', text });
   return out;
+}
+
+/** The GraphQL operation an operation's summary names (`query getDashboardStats`, `mutation \`login\``), when it names one. */
+export const graphqlName = (summary?: string) => /^(?:query|mutation|subscription)\s+`?(\w+)`?/.exec(summary?.trim() ?? '')?.[1];
+/** A GraphQL request's body: its query as written (indented as in the code, without its \n), and the rest (variables, operationName) apart. */
+export function graphqlOf(text?: string): { query: string; rest?: string; name?: string } | undefined {
+  let b: unknown;
+  try { b = JSON.parse(text ?? ''); } catch { return undefined; /* not JSON: no GraphQL body */ }
+  if (!b || typeof b !== 'object' || typeof (b as { query?: unknown }).query !== 'string') return undefined;
+  const { query, ...rest } = b as { query: string } & Record<string, unknown>;
+  const lines = query.replace(/^\s*\n/, '').trimEnd().split('\n');
+  const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
+  return { query: lines.map((l) => l.slice(indent)).join('\n'), ...(Object.keys(rest).length ? { rest: JSON.stringify(rest, null, 2) } : {}), ...(typeof rest.operationName === 'string' ? { name: rest.operationName } : {}) };
+}
+/**
+ * What the runs saw of one GraphQL operation of an endpoint they all share: only the samples whose request is that one
+ * (its operationName, or its query calling it), so another operation's never stands for it. Its counts stay the
+ * endpoint's (`shared`). An operation that names none is the endpoint's own.
+ */
+export function seenOfOp(seen: SeenEndpoint | undefined, summary?: string): (SeenEndpoint & { shared?: true }) | undefined {
+  const name = graphqlName(summary);
+  if (!seen || !name) return seen;
+  const its = (text?: string) => { const g = graphqlOf(text); return Boolean(g && (g.name === name || new RegExp(`\\b${name}\\s*[({]`).test(g.query))); };
+  return { ...seen, samples: Object.fromEntries(Object.entries(seen.samples).filter(([, x]) => its(x.req?.text))), shared: true };
 }

@@ -199,7 +199,7 @@ test('the dependency rules of the Architecture piece are checked against the imp
     rules: [
       { from: 'mod:web', to: 'mod:db', rule: 'forbidden', reason: 'la web pasa por los servicios' },
       { from: 'mod:refunds', to: 'mod:db', rule: 'allowed' },
-      { from: 'mod:web', to: 'shop:nothing/**', rule: 'forbidden' },
+      { from: 'mod:web', to: '`shop:nothing/**`', rule: 'forbidden' },
     ],
   } });
   const k = loadKnowledge(ws);
@@ -216,6 +216,7 @@ test('the dependency rules of the Architecture piece are checked against the imp
   ], 'one in each language; the test that reads the table breaks nothing');
   assert.deepEqual(a.violations.filter((v) => v.index === 1).map((v) => [v.kind, v.file.slice(5), v.target.slice(5)]), [['allowed', 'api/src/main/java/acme/refunds/RefundService.java', 'api/src/main/java/acme/web/Dto.java']], 'refunds may use the data and not the web');
   assert.deepEqual(a.rules[2].files[1], 0);
+  assert.equal(a.rules[2].to, 'shop:nothing/**', 'a side written as code is said without its backticks');
 
   const issues = (await checkWorkspace(ws, g)).issues;
   assert.equal(issues.filter((i) => i.key === 'architecture-rule').length, 9);

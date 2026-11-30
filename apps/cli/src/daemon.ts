@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck } from '@laru/core';
 import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
@@ -652,7 +652,12 @@ let testRunIds = 0;
     // its code's data classes by name: what its messages and bodies carry, field by field
     'GET /api/service-shapes': async (_req, url) => { const g = graph(ws()); return g ? serviceShapes(ws(), g, url.searchParams.get('id') ?? '') : {}; },
     // how much of each project's code its own tests run, from the reports its build left (and the application's, all of them)
-    'GET /api/coverage': async (_req, url) => appCoverage(ws(), url.searchParams.get('repo') ?? undefined),
+    // a project's own also says which of its builds Laru cannot measure and why (it only reads their manifests)
+    'GET /api/coverage': async (_req, url) => {
+      const w = ws(), repo = url.searchParams.get('repo') ?? undefined, cov = appCoverage(w, repo);
+      if (!repo || !w.checkouts[repo]) return cov;
+      try { return { ...cov, skipped: coveragePlan(w, repo).skipped }; } catch { return cov; /* not cloned: nothing to say of its builds */ }
+    },
     // the known vulnerabilities of every service's libraries: the last audit, and a new one (OSV's database, matched here)
     // in the background: the first time it downloads OSV's databases (npm's is a couple of hundred MB); the page asks how it goes
     'GET /api/vulnerabilities': async () => { const w = ws(); return { last: lastAudit(w), running: audits.get(w.root)?.running ?? false, error: audits.get(w.root)?.error }; },
@@ -756,6 +761,11 @@ let testRunIds = 0;
     'GET /api/slo': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'infrastructure') throw new WorkspaceError('no such infrastructure piece', 'id'); return sloContrast(w, k, graph(w), p); },
     // the Architecture piece's dependency rules against the imports of the code; a module's debt, or (no id) the application's worst
     'GET /api/architecture': async () => { const w = ws(); return architectureOf(w, loadKnowledge(w), graph(w)); },
+    // a contract piece against its file at the workspace's last tag: what changed, breaking or not, said in both languages
+    'GET /api/contract-changes': async (_req, url) => {
+      const w = ws(), d = pieceChanges(w, loadKnowledge(w)).find((x) => x.id === url.searchParams.get('id'));
+      return d ? { since: d.since, changes: d.changes.map((c) => ({ breaking: c.breaking, en: changeText(c), es: changeText(c, 'es') })) } : { changes: [] };
+    },
     'GET /api/debt': async (_req, url) => { const w = ws(), k = loadKnowledge(w), id = url.searchParams.get('id'); if (!id) return appDebt(w, k); if (!k.byId.has(id)) throw new WorkspaceError('no such piece', 'id'); return debtOf(w, k).get(id) ?? null; },
     // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },

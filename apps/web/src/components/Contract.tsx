@@ -10,7 +10,7 @@ import type { EndpointMatch } from '@laru/trace/assemble';
 import { endpointOf } from '@laru/trace/summarize';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, useApi, type ContractRun, type DocPiece, type EnvSummary, type Exchange, type Fact, type Indexed, type KnowledgeData, type MapNode, type MockContract, type MockOperation, type Sample, type Seen, type SeenEndpoint } from '../api.ts';
-import { authText, detailOf, entitiesOf, errorsOf, eventsOf, listed, noteParts, opKey, opOfCall, opOfEndpoint, opsOf, successOf, unlisted, type ApiRow, type Auth, type Diff, type Ev, type Op } from '../lib/contracts.ts';
+import { authCell, authText, detailOf, entitiesOf, errorsOf, eventsOf, graphqlOf, listed, noteParts, opKey, opOfCall, opOfEndpoint, opsOf, seenOfOp, successOf, unlisted, type ApiRow, type Auth, type Diff, type Ev, type Op } from '../lib/contracts.ts';
 import { ago, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
@@ -62,6 +62,8 @@ export interface OpProps {
   seen?: SeenEndpoint;
   /** the errors of the contract that documents it; none when no contract does (then nothing can be off-contract) */
   errors?: Array<{ status: string; when: string }>;
+  /** its contract's «Ejemplo» (`/returns {"orderId": "o-1"}`): shown while no run has called it */
+  example?: string;
   /** an OpenAPI mock's own operation: its request and response examples */
   mock?: MockOperation;
   facts?: Array<[string, ReactNode]>;
@@ -72,7 +74,7 @@ export interface OpProps {
 }
 
 /** One operation: a line that opens into its reference. The line is a button; the links on it sit beside it. */
-export function Operation({ id, method, path, summary, chips, seen, errors, mock, facts, body, open, onToggle, grouped }: OpProps) {
+export function Operation({ id, method, path, summary, chips, seen, errors, example, mock, facts, body, open, onToggle, grouped }: OpProps) {
   return (
     <div className={`op${open ? ' open' : ''}`} id={id}>
       <div className="op-line">
@@ -86,7 +88,7 @@ export function Operation({ id, method, path, summary, chips, seen, errors, mock
           {facts?.length ? <dl className="op-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : null}
           {body ?? <>
             <h5>{tr('Petición')}</h5>
-            <Request method={method} path={path} sample={best(seen)} mock={mock} />
+            <Request method={method} path={path} sample={best(seen)} mock={mock} example={example} />
             <h5>{tr('Respuestas y errores')}</h5>
             <Responses seen={seen} errors={errors} mock={mock} />
           </>}
@@ -99,9 +101,13 @@ export function Operation({ id, method, path, summary, chips, seen, errors, mock
 /** The env whose interceptor saw it, when what was seen comes from one env's journal and not from the runs. */
 const envOf = (s: SeenEndpoint) => Object.values(s.samples).find((x) => x.env)?.env ?? '';
 /** How often it was seen and when last: in the runs (the last one and its flows) or in one env. */
-export const seenLine = (s: SeenEndpoint) => (s.run
-  ? trx('{calls}, la última en el {run} · {flows}', { calls: plural(s.count, tr('llamada'), tr('llamadas')), run: <a className="rowlink" href={href('runs', s.run)}>run {s.run}</a>, flows: s.flows.join(', ') })
-  : tr('{calls} en {env}, la última {ago}', { calls: plural(s.count, tr('llamada'), tr('llamadas')), env: envOf(s), ago: ago(s.at) }));
+export const seenLine = (s: SeenEndpoint & { shared?: true }, of?: string) => {
+  // one GraphQL operation of an endpoint they all share: the count is the endpoint's, and says so
+  const calls = s.shared && of ? tr('{calls} a {op}, entre todas sus operaciones', { calls: plural(s.count, tr('llamada'), tr('llamadas')), op: of }) : plural(s.count, tr('llamada'), tr('llamadas'));
+  return s.run
+    ? trx('{calls}, la última en el {run} · {flows}', { calls, run: <a className="rowlink" href={href('runs', s.run)}>run {s.run}</a>, flows: s.flows.join(', ') })
+    : tr('{calls} en {env}, la última {ago}', { calls, env: envOf(s), ago: ago(s.at) });
+};
 
 /** The example request: a 2xx call with a body, else any with a body, else any. */
 function best(seen?: SeenEndpoint): Sample | undefined {
@@ -115,23 +121,28 @@ const Source = ({ s }: { s: Sample }) => (
   <p className="op-src"><Origin of="observed" label={false} />{s.run ? <>{tr('Ejemplo real:')}{' '}<a className="rowlink" href={href('runs', s.run, s.flow)}>run {s.run}</a> · {s.flow}</> : tr('Ejemplo del interceptor de {env}, {ago}', { env: s.env ?? '', ago: s.t ? ago(new Date(s.t).toISOString()) : '' })}</p>
 );
 
-function Request({ method, path, sample, mock }: { method: string; path: string; sample?: Sample; mock?: MockOperation }) {
+function Request({ method, path, sample, mock, example }: { method: string; path: string; sample?: Sample; mock?: MockOperation; example?: string }) {
   if (sample) {
     const head = [`${sample.method ?? method} ${sample.path ?? path}${sample.query ? `?${sample.query}` : ''}`, sample.reqType && `content-type: ${sample.reqType}`].filter(Boolean).join('\n');
+    // a GraphQL body is its query as written, and its variables apart: never one escaped string
+    const gql = graphqlOf(sample.req?.text);
     return (
       <>
         <Source s={sample} />
         <CodeBlock text={head} lang="http" label={tr('Petición de ejemplo')} />
-        {sample.req?.text && <CodeBlock text={sample.req.text} lang={langOf(sample.req.text, sample.reqType)} format label={tr('Cuerpo de la petición de ejemplo')} />}
+        {gql ? <><CodeBlock text={gql.query} lang="text" label={tr('Consulta GraphQL de ejemplo')} />{gql.rest && <CodeBlock text={gql.rest} lang="json" label={tr('Variables de la consulta de ejemplo')} />}</>
+          : sample.req?.text && <CodeBlock text={sample.req.text} lang={langOf(sample.req.text, sample.reqType)} format label={tr('Cuerpo de la petición de ejemplo')} />}
         {sample.req?.note ? <p className="faint op-note">{sample.req.note}</p> : !sample.req?.text && <p className="faint op-note">{tr('Sin cuerpo.')}</p>}
       </>
     );
   }
   if (mock?.request) return <><p className="op-src"><Origin of="declared" label={false} />{tr('Ejemplo del contrato del mock')}</p><CodeBlock text={mock.request} lang="json" format label={tr('Cuerpo de la petición según el mock')} /></>;
+  if (example) return <><p className="op-src"><Origin of="declared" label={false} />{tr('Ejemplo del contrato: ningún run la ha llamado todavía')}</p><CodeBlock text={`${method} ${example}`} lang="http" label={tr('Petición de ejemplo del contrato')} /></>;
   return <p className="faint op-note">{mock ? tr('El contrato del mock no describe un cuerpo.') : tr('Ningún run la ha llamado todavía: no hay un ejemplo real.')}</p>;
 }
 
-interface Resp { status: string; when?: string; declared?: boolean; code?: boolean; count?: number; sample?: Sample; example?: string }
+/** `whens`: what the contract says of the status, each row that declares it (three 403 rows are three reasons, none lost) */
+interface Resp { status: string; whens?: string[]; declared?: boolean; code?: boolean; count?: number; sample?: Sample; example?: string }
 
 /**
  * Each state an operation has: what the contract says of each status (its success and its errors) or the mock's, whether
@@ -141,9 +152,10 @@ interface Resp { status: string; when?: string; declared?: boolean; code?: boole
 function Responses({ seen, errors, mock, success, code }: { seen?: SeenEndpoint; errors?: Array<{ status: string; when: string }>; mock?: MockOperation; success?: { status: string; when: string }; code?: string[] }) {
   const by = new Map<string, Resp>();
   const at = (s: string) => by.get(s) ?? by.set(s, { status: s }).get(s)!;
-  if (success) Object.assign(at(success.status), { when: success.when, declared: true });
-  for (const r of mock?.responses ?? []) Object.assign(at(r.status), { when: r.description, declared: true, example: r.example });
-  for (const e of errors ?? []) Object.assign(at(e.status), { when: e.when, declared: true });
+  const say = (st: string, when?: string) => { const r = at(st); r.declared = true; if (when) r.whens = [...(r.whens ?? []), when]; return r; };
+  if (success) say(success.status, success.when);
+  for (const r of mock?.responses ?? []) say(r.status, r.description).example = r.example;
+  for (const e of errors ?? []) say(e.status, e.when);
   for (const st of code ?? []) at(st).code = true;
   for (const [s, n] of Object.entries(seen?.statuses ?? {})) Object.assign(at(s), { count: n, sample: seen!.samples[s] });
   const rows = order([...by.keys()]).map((s) => by.get(s)!);
@@ -158,7 +170,7 @@ function Responses({ seen, errors, mock, success, code }: { seen?: SeenEndpoint;
           <li key={r.status}>
             <div className="resp-h">
               {statusOf(r.status)}
-              <span className="resp-when"><Inline text={r.when || (r.status === 'error' ? tr('La llamada no obtuvo respuesta.') : '')} /></span>
+              {r.whens?.length ? <span className="resp-whens">{r.whens.map((w, n) => <span key={n} className="resp-when"><Inline text={w} /></span>)}</span> : <span className="resp-when"><Inline text={r.status === 'error' ? tr('La llamada no obtuvo respuesta.') : ''} /></span>}
               <span className="resp-marks">
                 {r.declared && <Origin of="declared" />}
                 {r.code && <Origin of="extracted" />}
@@ -265,8 +277,9 @@ const Diffs = ({ list }: { list: Diff[] }) => <ul className="ep-diffs">{list.map
  * written. `env`: one env's name when what was seen is that env's interceptor's, not the runs'.
  */
 export function EndpointBody({ r, seen, diffs, write, reaches, to, shapes, env }: { r: ApiRow; seen: Loaded<Seen>; diffs: Diff[]; write: string; reaches?: Array<{ ep: MapNode; service?: MapNode; op?: Op }>; to?: string[]; shapes?: Record<string, Shape>; env?: string }) {
-  const s = r.ep ? seen.data?.endpoints[r.ep.id] : undefined;
   const op = r.op, a = r.ep?.attrs ?? {};
+  // a GraphQL operation sees only its own requests on the endpoint it shares
+  const s = r.ep ? seenOfOp(seen.data?.endpoints[r.ep.id], op?.summary) : undefined;
   const params = (a.params ?? []) as CodeParam[], returns = a.returns as string | undefined, statuses = (a.statuses ?? []) as number[];
   const errors = op ? errorsOf(op.contract, op) : [];
   const detail = op ? detailOf(op.contract, op) : '';
@@ -310,17 +323,17 @@ export function EndpointBody({ r, seen, diffs, write, reaches, to, shapes, env }
           <Part label={tr('Petición')}>
             {op?.request ? <p className="ep-p"><Inline text={op.request} /></p> : op && !detail ? <Missing how={fill}>{tr('El contrato no dice qué recibe.')}</Missing> : null}
             {takes}
-            {s ? <div className="ep-ex"><Request method={r.method} path={r.path} sample={best(s)} /></div> : null}
+            {s && best(s) ? <div className="ep-ex"><Request method={r.method} path={r.path} sample={best(s)} /></div> : op?.example ? <div className="ep-ex"><Request method={r.method} path={r.path} example={op.example} /></div> : null}
           </Part>
           {(op?.response || gives) && <Part label={tr('Respuesta')}>{op?.response && <p className="ep-p"><Inline text={op.response} /></p>}{gives}</Part>}
-          {(op?.auth || asks) && <Part label={tr('Autenticación')}>{op?.auth && <p className="ep-p"><code>{op.auth}</code></p>}{asks ? <Code>{trx('pide {auth}', { auth: <code>{authText(asks)}</code> })} <span className="faint">{asks.via}</span></Code> : r.ep && <Code><span className="faint">{tr('no dice nada de auth: puede pedirla un filtro global o un gateway')}</span></Code>}</Part>}
+          {(op?.auth || asks) && <Part label={tr('Autenticación')}>{op?.auth && <p className="ep-p">{authWord(op.auth)}</p>}{asks ? <Code>{trx('pide {auth}', { auth: <code>{authText(asks)}</code> })} <span className="faint">{asks.via}</span></Code> : r.ep && <Code><span className="faint">{tr('no dice nada de auth: puede pedirla un filtro global o un gateway')}</span></Code>}</Part>}
         </>
       )}
       <Part label={tr('Estados')}>
         {seen.error ? <p className="ep-p err-ink">{env ? tr('No se pudo leer lo que vio el interceptor:') : tr('No se pudo leer lo que vieron los runs:')}{' '}{seen.error}</p>
           : !seen.data ? <Skeleton lines={2} />
           : !r.ep ? <Missing>{tr('El código no lo tiene: nadie puede llamarlo hasta que exista.')}</Missing>
-          : <p className="ep-p ep-seen"><Origin of="observed" label={false} />{s ? seenLine(s) : none}</p>}
+          : <p className="ep-p ep-seen"><Origin of="observed" label={false} />{s ? seenLine(s, `${r.method} ${r.path}`) : none}</p>}
         <Responses seen={s} errors={op ? errors : undefined} success={success} code={statuses.map(String)} />
         {op && !errors.length && <p className="ep-p faint">{tr('El contrato no le asigna errores: cualquier 4xx o 5xx que respondan su código o lo visto sale como diferencia.')}</p>}
       </Part>
@@ -329,6 +342,13 @@ export function EndpointBody({ r, seen, diffs, write, reaches, to, shapes, env }
       {detail && <details className="ep-detail" open={!op?.request || !op?.response}><summary>{tr('Lo que el contrato explica de esta operación')}</summary><div className="md-box"><Markdown text={detail} /></div></details>}
     </div>
   );
+}
+
+/** An operation's «Auth» in words: `required` is a Bearer token, `roles: admin` who may call it; other text as written. */
+const AUTH_WORD: Record<string, string> = { none: tr('Ninguna: es pública'), required: tr('Obligatoria (Authorization: Bearer)'), optional: tr('Opcional') };
+export function authWord(cell: string): ReactNode {
+  const a = authCell(cell), w = AUTH_WORD[cell.trim().toLowerCase()];
+  return w ?? (a?.need === 'roles' ? tr('Solo con el rol {roles}', { roles: a.roles?.join(', ') ?? '' }) : <Inline text={cell} />);
 }
 
 /* -------------------------------- a contract -------------------------------- */
@@ -377,16 +397,17 @@ export function ContractReference({ k, g, p, seen, focus }: { k: KnowledgeData; 
           <section key={path} className="api-path" aria-label={tr('Ruta {path}', { path })}>
             <h4 className="mono">{path}</h4>
             {list.map((x) => {
-              const ep = endpointOfOp(g, x), s = ep ? seen.data?.endpoints[ep.id] : undefined, svc = g?.nodes.get(x.service);
+              const ep = endpointOfOp(g, x), s = ep ? seenOfOp(seen.data?.endpoints[ep.id], x.summary) : undefined, svc = g?.nodes.get(x.service);
               const facts: Array<[string, ReactNode]> = [
                 [tr('Petición'), x.request ? <Inline text={x.request} /> : <Missing>{tr('El contrato no dice qué recibe.')}</Missing>],
                 [tr('Respuesta'), x.response ? <Inline text={x.response} /> : <Missing>{tr('El contrato no dice qué responde.')}</Missing>],
+                [tr('Autenticación'), x.auth ? authWord(x.auth) : <span className="faint">{tr('El contrato no lo dice')}</span>],
                 [tr('Servicio'), svc ? <a className="rowlink" href={href('map', svc.id)}>{svc.name}</a> : <span className="mono">{x.service || '—'}</span>],
                 [tr('En el código'), !g ? <span className="faint">{tr('Sin mapa: pulsa «Releer el código» en Proyectos.')}</span> : ep ? <><Origin of="extracted" label={false} /> <span className="mono" title={ep.anchor ? `${ep.anchor.repo}:${ep.anchor.path}` : undefined}>{String(ep.attrs?.handler ?? ep.name)} {where(ep)}</span></> : <Drift>{tr('Ningún endpoint de')}{' '}{svc?.name ?? x.service}{' '}{tr('responde')}{' '}{opKey(x)}</Drift>],
-                [tr('Visto en los runs'), s ? <>{plural(s.count, tr('llamada'), tr('llamadas'))}{tr(', la última en el')}{' '}<a className="rowlink" href={href('runs', s.run)}>run {s.run}</a> · {s.flows.join(', ')}</> : <span className="faint">{seen.data ? tr('Ningún flujo la ha llamado en su último run.') : seen.error ? '—' : tr('Leyendo…')}</span>],
+                [tr('Visto en los runs'), s ? seenLine(s, opKey(x)) : <span className="faint">{seen.data ? tr('Ningún flujo la ha llamado en su último run.') : seen.error ? '—' : tr('Leyendo…')}</span>],
                 ...(s?.drift.length ? [[tr('El mock vio'), <ul className="plain">{s.drift.map((d) => <li key={d} className="mono">{d}</li>)}</ul>] as [string, ReactNode]] : []),
               ];
-              return <Operation key={opKey(x)} id={`op-${slug(opKey(x))}`} method={x.method} path={x.path} summary={x.summary} seen={s} errors={errorsOf(p, x)} facts={facts}
+              return <Operation key={`${opKey(x)} ${x.summary ?? ''}`} id={`op-${slug(opKey(x))}`} method={x.method} path={x.path} summary={x.summary} seen={s} errors={errorsOf(p, x)} example={x.example} facts={facts}
                 chips={g && !ep ? <Drift>{tr('No está en el código')}</Drift> : null} open={o.has(opKey(x))} onToggle={() => o.toggle(opKey(x))} grouped />;
             })}
           </section>
@@ -397,9 +418,9 @@ export function ContractReference({ k, g, p, seen, focus }: { k: KnowledgeData; 
         <header><h3 id="ref-err-h">{tr('Errores')}</h3><div className="meta">{tr('Los que debe tratar quien llama')}</div></header>
         {!errors.length && !off.length ? <div className="empty">{tr('El contrato no declara errores: cualquier 4xx o 5xx que vean los runs saldrá como diferencia.')}</div> : (
           <ul className="resps errs">
-            {errors.map((e) => {
+            {errors.map((e, i) => {
               const n = stats.filter(([st]) => listed(st, [e])).reduce((a, [, c]) => a + c, 0);
-              return <li key={e.status}><div className="resp-h">{statusOf(e.status)}<span className="resp-when"><Inline text={e.when} /></span><span className="resp-marks"><Origin of="declared" />{n ? <span className="faint num"><Origin of="observed" label={false} />{plural(n, tr('vez'), tr('veces'))}</span> : <span className="faint">{tr('no visto en los runs')}</span>}</span></div></li>;
+              return <li key={`${e.status}-${i}`}><div className="resp-h">{statusOf(e.status)}<span className="resp-when"><Inline text={e.when} />{e.operation && <span className="sub mono">{e.operation}</span>}</span><span className="resp-marks"><Origin of="declared" />{n ? <span className="faint num"><Origin of="observed" label={false} />{plural(n, tr('vez'), tr('veces'))}</span> : <span className="faint">{tr('no visto en los runs')}</span>}</span></div></li>;
             })}
             {off.map(([st, list]) => (
               <li key={st}><div className="resp-h">{statusOf(st)}<span className="resp-when">{tr('Lo respondió')}{' '}{list.map((x, i) => <span key={x}>{i ? ', ' : ''}<span className="mono">{x}</span></span>)}</span><span className="resp-marks"><span className="faint num"><Origin of="observed" label={false} />{plural(stats.filter(([s]) => s === st).reduce((a, [, c]) => a + c, 0), tr('vez'), tr('veces'))}</span><Drift>{tr('No está en el contrato')}</Drift></span></div></li>

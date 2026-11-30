@@ -174,7 +174,8 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   for (const t of traces) for (const e of t.exchanges) {
     const evidence = `run ${t.run} ${t.flow}${t.test ? ` · ${t.test}` : ''}`;
     for (const d of e.drift ?? []) if (!d.startsWith('not validated')) add({ type: 'contract-drift', subject: e.to, detail: d, severity: 'warning', message: `${e.from}→${e.to} ${e.label}: ${d}`, evidence });
-    if (e.kind !== 'http' || e.asset || !e.method || !e.path) continue;
+    // a CORS preflight is the browser's, answered by the framework: never a contract operation
+    if (e.kind !== 'http' || e.asset || !e.method || !e.path || e.method === 'OPTIONS') continue;
     const mine = contracts.flatMap((c) => ((c.fields.operations ?? []) as Row[]).filter((op) => op.service === `svc:${e.to}`).map((op) => ({ c, op })));
     if (!mine.length) continue;
     const ops = mine.filter(({ op }) => String(op.method).toUpperCase() === e.method);

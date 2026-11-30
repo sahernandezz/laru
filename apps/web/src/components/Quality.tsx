@@ -4,23 +4,37 @@
  * application's. All of it is read from the code (any language, tests aside); none of it is typed by hand. And the
  * workspace's quality gates, as laru gate measures them.
  */
-import { useApi, type AppDebt, type ArchitectureCheck, type Debt, type DebtFunction, type GatesData } from '../api.ts';
-import { plural } from '../lib/es.ts';
+import { Fragment } from 'react';
+import { useApi, type AppDebt, type ArchitectureCheck, type Debt, type DebtFunction, type GatesData, type KnowledgeData } from '../api.ts';
+import { dec, gateFailureText, plural } from '../lib/es.ts';
+import { Inline } from '../lib/md.tsx';
+import { pathBase } from '../lib/titles.ts';
 import { LOCALE, tr } from '../lib/i18n.ts';
 import { pageOf } from '../lib/route.ts';
 import { Origin, Skeleton, slashed, Status } from './ui.tsx';
 
 export const RULE: Record<string, string> = { forbidden: tr('Prohibida'), allowed: tr('Permitida') };
 
+/** The folder every side of the rules shares, said once, and a path without it (whole when it is not under it). */
+export function rulePaths(a?: ArchitectureCheck) {
+  const base = a ? pathBase(a.rules.flatMap((r) => [r.from, r.to])) : '';
+  return { base, rel: (x: string) => (base && x.startsWith(base) ? x.slice(base.length) : x) };
+}
+
 /** The Architecture piece's «Reglas de dependencias»: each rule, whether the code keeps it, and each import that breaks one. */
-export function ArchitectureRules({ id }: { id: string }) {
+export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
   const all = useApi<ArchitectureCheck[]>('/api/architecture');
   const a = all.data?.find((x) => x.piece === id);
   const shown = a?.violations.slice(0, 100) ?? [];
+  const { base, rel } = rulePaths(a);
+  // a side that is a module's anchor is that module
+  const moduleOf = (side: string) => k.pieces.find((m) => m.type === 'module' && m.anchors?.includes(side));
+  const side = (x: string) => { const m = moduleOf(x); return <td className="two mono" title={x}>{slashed(rel(x))}{m && <a className="sub rowlink" href={pageOf(m.id)}>{m.title}</a>}</td>; };
+  const broke = (from: string, to: string, kind: string) => (kind === 'forbidden' ? tr('{from} no puede depender de {to}', { from: rel(from), to: rel(to) }) : tr('{from} solo puede depender de {to}', { from: rel(from), to: rel(to) }));
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="arch-rules-h">
       <header><h3 id="arch-rules-h">{tr('Reglas de dependencias, contra el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Las importaciones de cada fichero, en cualquier lenguaje y sin contar las pruebas, llevadas a los ficheros del workspace y a los módulos que los anclan.')}</p>
+      <p className="api-note">{tr('Las importaciones de cada fichero, en cualquier lenguaje y sin contar las pruebas, llevadas a los ficheros del workspace y a los módulos que los anclan.')}{base && <>{' '}{tr('Rutas bajo')}{' '}<code>{base}</code>.</>}</p>
       {all.error ? <div className="empty">{all.error}</div> : !all.data ? <div className="body"><Skeleton lines={2} /></div> : !a ? <div className="empty">{tr('Sin reglas: añade la sección «Reglas de dependencias» (Desde · Hacia · Regla · Motivo) con «Editar»; laru check las contrasta con las importaciones del código.')}</div> : (
         <>
           <div className="scroll-x"><table className="t">
@@ -29,23 +43,28 @@ export function ArchitectureRules({ id }: { id: string }) {
               const n = a.violations.filter((v) => v.index === r.index).length;
               return (
                 <tr key={r.index}>
-                  <td className="two mono">{r.from}</td>
-                  <td className="two mono">{r.to}</td>
-                  <td className="two">{RULE[r.rule] ?? r.rule}{r.reason && <span className="sub">{r.reason}</span>}</td>
+                  {side(r.from)}
+                  {side(r.to)}
+                  <td className="two">{RULE[r.rule] ?? r.rule}{r.reason && <span className="sub"><Inline text={r.reason} /></span>}</td>
                   <td className="two">{!r.files[0] || !r.files[1] ? <span className="chip warn">{tr('No nombra ningún fichero')}</span> : n ? <span className="chip err">{plural(n, tr('importación la rompe'), tr('importaciones la rompen'))}</span> : <span className="chip ok">{tr('Se cumple')}</span>}</td>
                 </tr>
               );
             })}</tbody>
           </table></div>
           {shown.length > 0 && (
-            <div className="scroll-x"><table className="t">
-              <thead><tr><th>{tr('Fichero')}</th><th>{tr('Importa')}</th><th>{tr('Rompe')}</th></tr></thead>
-              <tbody>{shown.map((v) => (
-                <tr key={`${v.index}|${v.file}|${v.line}|${v.target}`}>
-                  <td className="two mono">{v.file}:{v.line}</td>
-                  <td className="two mono">{v.target}<span className="sub">{v.spec}</span></td>
-                  <td className="two faint">{v.kind === 'forbidden' ? tr('{from} no puede depender de {to}', { from: v.from, to: v.to }) : tr('{from} solo puede depender de {to}', { from: v.from, to: v.to })}</td>
-                </tr>
+            <div className="scroll-x"><table className="t arch-v">
+              <thead><tr><th>{tr('Fichero')}</th><th>{tr('Importa')}</th></tr></thead>
+              {/* the imports come by rule: each rule's once, over its own */}
+              <tbody>{[...Map.groupBy(shown, (v) => v.index)].map(([index, vs]) => (
+                <Fragment key={index}>
+                  <tr className="grp"><th colSpan={2} scope="colgroup">{broke(vs[0].from, vs[0].to, vs[0].kind)}<span className="faint"> · {plural(a.violations.filter((v) => v.index === index).length, tr('importación'), tr('importaciones'))}</span></th></tr>
+                  {vs.map((v) => (
+                    <tr key={`${v.index}|${v.file}|${v.line}|${v.target}`}>
+                      <td className="two mono" title={`${v.file}:${v.line}`}>{slashed(rel(v.file))}:{v.line}</td>
+                      <td className="two mono" title={v.spec}>{slashed(rel(v.target))}</td>
+                    </tr>
+                  ))}
+                </Fragment>
               ))}</tbody>
             </table></div>
           )}
@@ -194,10 +213,10 @@ function gateLabel(name: string, p: GatesData['policies']): string {
     case 'imagenes': return tr('Ninguna imagen de los entornos con una vulnerabilidad {above}', { above: above(p.imagenes) });
     case 'secretos': return tr('Ningún secreto escrito en el código sin aceptar');
     case 'inestables': return tr('Ninguna prueba ni flujo inestable sin aceptar');
-    case 'visual': return tr('Cada flujo se ve como sus capturas aprobadas (hasta un {n} % de píxeles distintos por paso)', { n: p.visual });
+    case 'visual': return tr('Cada flujo se ve como sus capturas aprobadas (hasta un {n} % de píxeles distintos por paso)', { n: p.visual === undefined ? '' : dec(p.visual) });
     case 'a11y': return p.a11y === 'none' ? tr('Ninguna violación de accesibilidad (axe-core) en las páginas de los flujos') : tr('Ninguna violación de accesibilidad (axe-core) de impacto mayor que {impact}', { impact: impact(p.a11y) });
     case 'lcp': return tr('El LCP de cada página, hasta {n} ms', { n: p.lcp });
-    case 'cls': return tr('El CLS de cada página, hasta {n}', { n: p.cls });
+    case 'cls': return tr('El CLS de cada página, hasta {n}', { n: p.cls === undefined ? '' : dec(p.cls) });
     case 'inp': return tr('El INP de cada página, hasta {n} ms', { n: p.inp });
     case 'incompatibles': return tr('Ningún cambio incompatible en los contratos desde su última etiqueta');
     case 'carga': return tr('Cada fila de «Carga» dentro de su presupuesto');
@@ -231,6 +250,17 @@ function unmeasuredText(key = ''): string {
   }
 }
 
+/** What fails a gate, by its own noun: «2 librerías lo incumplen», «5 hallazgos lo incumplen». */
+const FAILS: Record<string, [string, string]> = {
+  check: [tr('error'), tr('errores')], documento: [tr('documento'), tr('documentos')], hoja: [tr('hoja'), tr('hojas')], vulnerabilidades: [tr('librería'), tr('librerías')],
+  imagenes: [tr('imagen'), tr('imágenes')], secretos: [tr('secreto'), tr('secretos')], dast: [tr('hallazgo'), tr('hallazgos')], incompatibles: [tr('cambio'), tr('cambios')],
+  carga: [tr('fila'), tr('filas')], slo: ['SLO', 'SLO'], contratos: [tr('operación'), tr('operaciones')], visual: [tr('flujo'), tr('flujos')], a11y: [tr('flujo'), tr('flujos')],
+  lcp: [tr('flujo'), tr('flujos')], cls: [tr('flujo'), tr('flujos')], inp: [tr('flujo'), tr('flujos')],
+};
+const failsText = (gate: string, n: number) => { const [one, many] = FAILS[gate] ?? [tr('cosa'), tr('cosas')]; return n === 1 ? tr('{what} lo incumple', { what: plural(n, one, many) }) : tr('{what} lo incumplen', { what: plural(n, one, many) }); };
+/** The failing first, then what was not measured, then what passes: what to act on is never buried. */
+const rank = (g: GatesData['gates'][number]) => (g.skipped ? 1 : g.ok ? 2 : 0);
+
 /** The quality gates a change is held to (laru gate, and the pipeline): each passed, failed with what fails it, or not measured here and why. */
 export function GatesPanel() {
   const r = useApi<GatesData>('/api/gates'), d = r.data, failed = d?.gates.filter((g) => !g.ok && !g.skipped).length ?? 0;
@@ -240,11 +270,11 @@ export function GatesPanel() {
       {r.error ? <div className="empty">{r.error}</div> : !d ? <div className="body"><Skeleton lines={3} /></div> : (
         <>
           <p className="api-note">{tr('Las que dice laru gate y a las que el pipeline somete cada cambio: los errores de la documentación y cada política de laru.yaml (policies), con lo último que se midió en esta máquina.')}</p>
-          <ul className="feed">{d.gates.map((g) => (
+          <ul className="feed">{[...d.gates].sort((a, b) => rank(a) - rank(b)).map((g) => (
             <li key={g.name} className="feed-2 piece-row">
               <span className="piece-row-h"><Status state={g.skipped ? 'idle' : g.ok ? 'ok' : 'err'}>{g.skipped ? tr('Sin medir') : g.ok ? tr('Pasa') : tr('Falla')}</Status><span className="main">{gateLabel(g.name, d.policies)}</span></span>
-              <span className="piece-row-d faint">{g.skipped ? unmeasuredText(g.unmeasured) : g.ok ? tr('Lo medido lo cumple.') : plural(g.failures.length, tr('cosa lo incumple'), tr('cosas lo incumplen'))}</span>
-              {!g.ok && !g.skipped && g.failures.length > 0 && <details><summary className="linkish">{tr('Lo que falla')}</summary><pre className="trun-tail">{g.failures.slice(0, 50).join('\n')}</pre></details>}
+              <span className="piece-row-d faint">{g.skipped ? unmeasuredText(g.unmeasured) : g.ok ? tr('Lo medido lo cumple.') : failsText(g.name, g.failures.length)}</span>
+              {!g.ok && !g.skipped && g.failures.length > 0 && <details><summary className="linkish">{tr('Lo que falla')}</summary><ul className="plain gate-fails">{g.failures.slice(0, 50).map((f, i) => <li key={i}><Inline text={gateFailureText(f)} /></li>)}</ul></details>}
             </li>
           ))}</ul>
           {!Object.keys(d.policies).length && <div className="empty">{tr('laru.yaml no fija ninguna política: añade policies (por ejemplo cobertura: 80, vulnerabilidades: medium, dast: true) para que el pipeline exija más que una documentación sin errores.')}</div>}

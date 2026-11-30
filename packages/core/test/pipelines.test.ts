@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { deliveryOf, pipelinesOf, runsOnPush } from '../src/index.ts';
+import { deliveryOf, jenkins, pipelinesOf, runsOnPush } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -33,9 +33,9 @@ test('each tool\'s pipeline reads the same: what starts it, its jobs in order, w
   assert.deepEqual(ps.map((p) => p.jobs.map((j) => j.pushes)), [[['main'], ['main']], [[], []], [[], [], []], [undefined, undefined], [['main']], [['*', '!main'], ['main']]],
     'the pushes that run each job: Jenkins does not say');
 
-  const k = { pieces: [{ type: 'infrastructure', fields: { envs: [{ env: 'prod' }, { env: 'dr' }] } }] } as unknown as Parameters<typeof deliveryOf>[1];
+  const k = { pieces: [{ type: 'infrastructure', fields: { envs: [{ env: 'prod' }, { env: 'dr' }, { env: 'local', deploys: 'laru up local' }] } }] } as unknown as Parameters<typeof deliveryOf>[1];
   const d = deliveryOf({ checkouts: { api, web, old } }, k);
-  assert.deepEqual([d.undocumented, d.undeployed], [['staging', 'qa'], ['dr']], 'production is prod; staging and qa are deployed and not documented; dr is documented and no pipeline deploys it');
+  assert.deepEqual([d.undocumented, d.undeployed], [['staging', 'qa'], ['dr']], 'production is prod; staging and qa are deployed and not documented; dr is documented and no pipeline deploys it; local says who deploys it');
 });
 
 test('a build that skips its tests runs none: -x test, -DskipTests and -Dmaven.test.skip say so', () => {
@@ -43,6 +43,7 @@ test('a build that skips its tests runs none: -x test, -DskipTests and -Dmaven.t
   put(dir, { Jenkinsfile: "pipeline {\n  stages {\n    stage('Build Backend') { steps { sh './gradlew clean build -x test' } }\n    stage('Package') { steps { sh 'mvn -B verify -DskipTests' } }\n    stage('Skip') { steps { sh 'mvn package -Dmaven.test.skip=true' } }\n    stage('Test') { steps { sh './gradlew test' } }\n  }\n}\n" });
   const [p] = pipelinesOf({ checkouts: { dir } });
   assert.deepEqual(p.jobs.map((j) => [j.name, j.does]), [['Build Backend', ['build', 'no-tests']], ['Package', ['build', 'no-tests']], ['Skip', ['build', 'no-tests']], ['Test', ['test']]]);
+  assert.deepEqual(jenkins("pipeline {\n  stages {\n    stage('Images') { steps { sh 'docker-compose build' } }\n    stage('Push') { steps { sh 'docker compose push' } }\n  }\n}\n").jobs.map((j) => j.does), [['build', 'image'], ['image']], 'compose builds and pushes images too');
 });
 
 test('which pushes run a deploy: not one filtered to tags, by hand, on another branch or only on some paths', () => {

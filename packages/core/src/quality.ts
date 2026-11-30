@@ -277,7 +277,9 @@ export function architectureOf(ws: Workspace, k: Knowledge, g: Graph | null): Ar
   const edges = importEdges([...facts].map(([key, f]) => ({ ...split(key), imports: f.i, declares: f.d })), trees).filter((e) => !TEST_CODE.test(split(e.from).path));
   const scope = scopeResolver(ws, k, g);
   return pieces.map((p) => {
-    const rows = (p.fields.rules as Row[]).map((r, index) => ({ index, from: r.from?.trim() ?? '', to: r.to?.trim() ?? '', rule: r.rule?.trim() ?? '', reason: r.reason?.trim() || undefined, F: scope(r.from ?? ''), T: scope(r.to ?? '') }));
+    // a side written as code (`repo:path/**`) is said without its backticks, as scope() reads it
+    const bare = (s?: string) => s?.trim().replace(/^`|`$/g, '') ?? '';
+    const rows = (p.fields.rules as Row[]).map((r, index) => ({ index, from: bare(r.from), to: bare(r.to), rule: r.rule?.trim() ?? '', reason: r.reason?.trim() || undefined, F: scope(r.from ?? ''), T: scope(r.to ?? '') }));
     const violations: ArchViolation[] = [], seen = new Set<string>();
     const add = (v: ArchViolation) => { const key = `${v.index}|${v.file}|${v.line}|${v.target}`; if (!seen.has(key)) { seen.add(key); violations.push(v); } };
     for (const r of rows.filter((x) => x.rule === 'forbidden' && x.F.size && x.T.size)) for (const e of edges) {

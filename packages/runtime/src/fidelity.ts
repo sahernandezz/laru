@@ -24,7 +24,7 @@ export type Aspect = 'image' | 'profile' | 'memory' | 'cpus' | 'protocol' | 'aut
 export interface ProdRef { participant: string; aspect: Aspect; value: string; source: string }
 export type FidelityKind = 'service' | 'dependency' | 'external' | 'network' | 'resources' | 'security' | 'limits';
 /** What a row says once production and this env are put side by side. */
-export type Verdict = 'igual' | 'distinto' | 'aceptado' | 'sin referencia' | 'no aplica';
+export type Verdict = 'igual' | 'distinto' | 'aceptado' | 'sin referencia' | 'no aplica' | 'sin dato';
 export interface FidelityRow {
   kind: FidelityKind;
   /** a participant, or an edge `a → b` */
@@ -283,7 +283,8 @@ export function fidelity(ws: Workspace, env: string): Fidelity {
   const rows: FidelityRow[] = [];
   const row = (kind: FidelityKind, name: string, local: string, aspect: Aspect, value?: string) => {
     const r = ref(name, aspect);
-    rows.push({ kind, name, aspect, local, prod: r?.value ?? null, source: r?.source ?? null, ...(r && value !== undefined && !same(aspect, value, r.value) ? { gap: true } : {}) });
+    // production says it and this env says nothing comparable (no auth seen, a profile from the vault): not «igual»
+    rows.push({ kind, name, aspect, local, prod: r?.value ?? null, source: r?.source ?? null, ...(r && value === undefined ? { verdict: 'sin dato' as const } : r && value !== undefined && !same(aspect, value, r.value) ? { gap: true } : {}) });
   };
 
   for (const { name, s } of svcs) {

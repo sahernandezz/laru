@@ -12,7 +12,7 @@ import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { AppDebtPanel, GatesPanel } from '../components/Quality.tsx';
 import { askFirst } from '../lib/ask.ts';
-import { admissionText, ago, ENV_STATE, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
+import { admissionText, ago, dec, ENV_STATE, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { noteLevel, PieceFields } from './Docs.tsx';
@@ -21,6 +21,7 @@ import { flowDot, lastWord } from './Flows.tsx';
 import { Session, Start, type Preset } from './Live.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
+import { namesPiece, titles } from '../lib/titles.ts';
 
 /**
  * The application's first page: what it is (purpose, users, scope), how it is doing (flows, environments, what the
@@ -68,7 +69,7 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
   );
 }
 
-const span = (h?: number) => (h === undefined ? '—' : h < 48 ? tr('{n} h', { n: h }) : tr('{n} días', { n: Math.round(h / 2.4) / 10 }));
+const span = (h?: number) => (h === undefined ? '—' : h < 48 ? tr('{n} h', { n: dec(h) }) : tr('{n} días', { n: dec(Math.round(h / 2.4) / 10) }));
 /** The four DORA metrics of the last 90 days, from git and the documentation: nothing typed by hand, and what cannot be told says why. */
 function DoraStats() {
   const d = useApi<Dora>('/api/dora').data;
@@ -77,11 +78,11 @@ function DoraStats() {
   const none = d.repos.every((r) => r.source === 'none'), pipes = d.repos.flatMap((r) => r.pipelines);
   return (
     <div className="stats" title={tr('Los últimos {days} días, desde git y la documentación', { days: d.days })}>
-      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span><span className="v">{none ? '—' : <>{d.perWeek}<span className="faint"> {tr('a la semana')}</span></>}</span>
+      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span><span className="v">{none ? '—' : <>{dec(d.perWeek)}<span className="faint"> {tr('a la semana')}</span></>}</span>
         <span className="s">{none ? (pipes.length ? tr('{pipelines} despliega, pero no en cada push a su rama, y no hay etiquetas en {days} días: etiqueta cada versión (git tag v1.2.0)', { pipelines: pipes.join(', '), days: d.days }) : tr('ninguna etiqueta ni pipeline que despliegue en cada push en {days} días: etiqueta cada versión (git tag v1.2.0)', { days: d.days })) : <>{tr('{n} en {days} días', { n: d.deployments, days: d.days })} · {pushes && !tags ? tr('los pushes que despliega un pipeline') : tr('las etiquetas de cada proyecto')}</>}</span></div>
       <div className="stat"><span className="k" title={tr('Lead time for changes')}><Timer />{tr('Tiempo hasta producción')}</span><span className="v">{span(d.leadTimeHours)}</span>
         <span className="s">{d.leadTimeHours === undefined ? tr('sin etiquetas en la ventana') : tr('mediana, del commit a la primera etiqueta que lo contiene')}</span></div>
-      <div className="stat"><span className="k" title={tr('Change failure rate')}><TriangleAlert />{tr('Tasa de fallos por cambio')}</span><span className="v">{d.changeFailureRate === undefined ? '—' : `${d.changeFailureRate} %`}</span>
+      <div className="stat"><span className="k" title={tr('Change failure rate')}><TriangleAlert />{tr('Tasa de fallos por cambio')}</span><span className="v">{d.changeFailureRate === undefined ? '—' : `${dec(d.changeFailureRate)} %`}</span>
         <span className="s">{d.changeFailureRate === undefined ? (d.failureSource === 'postmortems' ? tr('ningún despliegue') : tr('sin versiones etiquetadas')) : d.failureSource === 'postmortems' ? tr('{f} de {r} despliegues seguidos de un postmortem', { f: d.failed, r: d.releases }) : tr('{f} de {r} versiones seguidas de un fix o un revert', { f: d.failed, r: d.releases })}</span></div>
       <div className="stat"><span className="k" title={tr('Time to restore')}><LifeBuoy />{tr('Tiempo de recuperación')}</span><span className="v">{span(d.restoreHours)}</span>
         <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó: escribe un Postmortem con su inicio y su recuperación') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span></div>
@@ -185,7 +186,7 @@ export function Traceability({ k }: { k: KnowledgeData }) {
             <thead><tr><th>{tr('Criterio')}</th><th>{tr('Pieza')}</th><th>{tr('Flujo')}</th><th>{tr('Estado')}</th>{tested && <th>{tr('Pruebas del código')}</th>}</tr></thead>
             <tbody>{all.filter((r) => show === 'all' || r.status === show).map((r, i) => (
               <tr key={i}>
-                <td className="two">{r.criterion}<span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
+                <td className="two"><Inline text={r.criterion} /><span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
                 <td className="two"><a className="rowlink" href={pageOf(r.piece)}>{title(r.piece)}</a></td>
                 <td className="two">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
                 <td className="two"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub nowrap"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
@@ -224,7 +225,8 @@ export function ProjectsEnvs({ k, g, envs }: { k: KnowledgeData; g: Indexed | nu
 
 /** «Lo referencian»: the pieces that name this one, in a field, a relation or a link. */
 export function ReferencedBy({ k, p }: { k: KnowledgeData; p: DocPiece }) {
-  const has = (v: unknown): boolean => typeof v === 'string' ? v === p.id || v.includes(`[[${p.id}]]`) : Array.isArray(v) ? v.some(has) : v && typeof v === 'object' ? Object.values(v).some(has) : false;
+  // named as [[id]], as code (`id`) or bare in its prose: each reads as a link to it
+  const has = (v: unknown): boolean => typeof v === 'string' ? namesPiece(v, p.id) : Array.isArray(v) ? v.some(has) : v && typeof v === 'object' ? Object.values(v).some(has) : false;
   const from = k.pieces.filter((x) => x.id !== p.id && (has(x.fields) || has(x.meta) || has(x.relations)));
   return (
     <section className="panel"><header><h3>{tr('Lo referencian')}</h3><div className="meta"><Origin of="derived" /></div></header>
@@ -389,13 +391,13 @@ export const LEVEL_WORD: Record<string, string> = { compose: tr('el compose'), a
 
 export { noteLevel };
 
-const VERDICT_DOT: Record<string, DotState> = { igual: 'ok', aceptado: 'idle', distinto: 'err', 'sin referencia': 'queue', 'no aplica': 'idle' };
+const VERDICT_DOT: Record<string, DotState> = { igual: 'ok', aceptado: 'idle', distinto: 'err', 'sin referencia': 'queue', 'no aplica': 'idle', 'sin dato': 'queue' };
 
 /**
  * An env against what the infrastructure declares of production: each aspect with its verdict. A difference accepted on
  * purpose shows its reason; what no source says is marked as having no reference, never as equal.
  */
-export function FidelityTable({ env, compact }: { env: string; compact?: boolean }) {
+export function FidelityTable({ env, compact, here }: { env: string; compact?: boolean; here?: string }) {
   const f = useApi<Fidelity>(`/api/fidelity?env=${encodeURIComponent(env)}`);
   if (f.loading && !f.data) return <div className="body"><Skeleton lines={3} /></div>;
   if (f.error || !f.data) return <div className="empty">{/never been started/.test(f.error ?? '') ? tr('{env} todavía no se ha levantado: su fidelidad se lee de lo que corre.', { env }) : f.error}</div>;
@@ -406,7 +408,7 @@ export function FidelityTable({ env, compact }: { env: string; compact?: boolean
     <div className="body scroll-x"><table className="t fidelity">
       <thead><tr><th>{tr('Quién')}</th><th>{tr('Aspecto')}</th><th>{tr('Producción')}</th><th>{tr('Este entorno')}</th><th>{tr('Veredicto')}</th></tr></thead>
       <tbody>{rows.map((r, i) => (
-        <tr key={i}><td className="mono" style={{ overflowWrap: 'normal', whiteSpace: 'nowrap' }}>{r.name}</td><td>{FIDELITY_WORDS[r.aspect ?? ''] ?? r.aspect ?? r.kind}</td><td className="wrap">{r.prod !== null && r.prod !== undefined ? <Inline text={fidelityText(r.prod)} /> : <span className="faint">{tr('sin referencia')}</span>}</td><td className="wrap"><Inline text={fidelityText(r.local)} /></td>
+        <tr key={i}><td className="mono" style={{ overflowWrap: 'normal', whiteSpace: 'nowrap' }}>{r.name}</td><td>{FIDELITY_WORDS[r.aspect ?? ''] ?? r.aspect ?? r.kind}</td><td className="wrap">{r.prod !== null && r.prod !== undefined ? <><Inline text={fidelityText(r.prod)} />{r.source && r.source !== here && <span className="sub">{tr('lo dice')}{' '}{titles.has(r.source) ? <a className="rowlink" href={pageOf(r.source)} title={r.source}>{titles.get(r.source)}</a> : <span className="mono">{r.source}</span>}</span>}</> : <span className="faint">{tr('sin referencia')}</span>}</td><td className="wrap"><Inline text={fidelityText(r.local)} /></td>
           <td><Status state={VERDICT_DOT[r.verdict ?? 'sin referencia']}>{VERDICT_WORDS[r.verdict ?? ''] ?? r.verdict}</Status>{r.accepted && <div className="faint small">{r.accepted.reason}{r.accepted.until ? tr('. Hasta el {until}', { until: r.accepted.until }) : ''}</div>}</td></tr>
       ))}</tbody>
     </table>{noRef > 0 && <p className="faint small" style={{ marginTop: 8 }}>{plural(noRef, tr('aspecto de este entorno'), tr('aspectos de este entorno'))}{' '}{tr('sin referencia de producción: no se comparan hasta que la infraestructura los declare.')}</p>}</div>
@@ -414,12 +416,13 @@ export function FidelityTable({ env, compact }: { env: string; compact?: boolean
 }
 
 /** The infrastructure sheet's contrast: every env that has run, one table each. */
-export function FidelityByEnv({ envs }: { envs?: EnvSummary[] }) {
-  const ran = (envs ?? []).filter((e) => e.state !== 'absent');
+export function FidelityByEnv({ envs, here }: { envs?: EnvSummary[]; here?: string }) {
+  // a flow's own env (f-<flow>) is a copy of another: its table would repeat that one's
+  const ran = (envs ?? []).filter((e) => e.state !== 'absent' && !e.env.startsWith('f-'));
   return (
     <section className="panel"><header><h3>{tr('Fidelidad')}</h3><div className="meta"><Origin of="derived" />{' '}{tr('· cada aspecto declarado frente a cada entorno')}</div></header>
       {!envs ? <div className="body"><Skeleton lines={3} /></div> : !ran.length ? <div className="empty">{tr('Ningún entorno se ha levantado:')}{' '}<code>laru up</code>.</div>
-        : ran.map((e) => <div key={e.env}><h4 style={{ margin: '12px 16px 0' }}>{e.env}</h4><FidelityTable env={e.env} /></div>)}
+        : ran.map((e) => <div key={e.env}><h4 style={{ margin: '12px 16px 0' }}>{e.env}</h4><FidelityTable env={e.env} here={here} /></div>)}
     </section>
   );
 }

@@ -26,7 +26,7 @@ const DOES: Array<[string, RegExp]> = [
   ['laru', /\blaru\s+(?:-C\s+\S+\s+)?(check|test|docs|up|ci|gate)\b/],
   ['test', /\b(test|tests|vitest|jest|pytest|go\s+test|mvnw?\b[^\n]*\b(verify|test)\b|gradlew?\b[^\n]*\btest\b|playwright)\b/i],
   ['build', /\b(build|compile|package|assemble|tsc|webpack)\b/i],
-  ['image', /\b(docker\s+(build|push)|buildx|build-push-action|kaniko|jib|podman\s+build)\b/i],
+  ['image', /\b(docker(?:-compose|\s+compose)?\s+(build|push)|buildx|build-push-action|kaniko|jib|podman\s+build)\b/i],
   ['infra', /\b(terraform\s+(plan|apply)|pulumi\s+up|cdk\s+deploy|tofu\s+apply)\b/i],
   ['deploy', /\b(deploy|kubectl\s+(apply|rollout|set\s+image)|helm\s+(upgrade|install)|ecs\s+update-service|gcloud\s+run\s+deploy|az\s+webapp|argocd|serverless\s+deploy|release)\b/i],
   ['security', /\b(trivy|snyk|osv-scanner|gitleaks|semgrep|codeql|dependency-check|npm\s+audit|sonar\w*|zap)\b/i],
@@ -182,15 +182,16 @@ const envKey = (s: string) => ({ production: 'prod', prd: 'prod', staging: 'stag
 
 /**
  * The pipelines beside what the infrastructure piece says: the environments they deploy to that it does not name,
- * and the ones it names that no pipeline deploys (by hand, or from somewhere Laru does not read).
+ * and the ones it names that no pipeline deploys and nobody says who does (by hand, or from somewhere Laru does not read).
  */
 export function deliveryOf(ws: Pick<Workspace, 'checkouts'>, k: Pick<Knowledge, 'pieces'>): { pipelines: Pipeline[]; undocumented: string[]; undeployed: string[] } {
   const pipelines = pipelinesOf(ws);
-  const documented = k.pieces.filter((p) => p.type === 'infrastructure').flatMap((p) => ((p.fields.envs ?? []) as Row[]).map((r) => r.env)).filter(Boolean);
+  const rows = k.pieces.filter((p) => p.type === 'infrastructure').flatMap((p) => (p.fields.envs ?? []) as Row[]).filter((r) => r.env);
   const deployed = [...new Set(pipelines.flatMap((p) => p.jobs.map((j) => j.environment)).filter((e): e is string => !!e))];
   return {
     pipelines,
-    undocumented: deployed.filter((e) => !documented.some((d) => envKey(d) === envKey(e))),
-    undeployed: documented.filter((d) => !deployed.some((e) => envKey(d) === envKey(e))),
+    undocumented: deployed.filter((e) => !rows.some((r) => envKey(r.env) === envKey(e))),
+    // a row whose «Quién despliega» is written already says how it gets there
+    undeployed: rows.filter((r) => !String(r.deploys ?? '').trim() && !deployed.some((e) => envKey(r.env) === envKey(e))).map((r) => r.env),
   };
 }

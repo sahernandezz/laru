@@ -79,7 +79,7 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const delivery = p.type === 'infrastructure' ? (({ pipelines, undocumented, undeployed }) => [
     ...pipelines.map((x) => `- ${x.repo}:${x.file} (${x.tool}, on ${x.triggers.join(', ') || 'what its tool decides'}): ${x.jobs.map((j) => `${j.name}${j.does.length ? ` [${j.does.join(', ')}]` : ''}${j.environment ? ` → ${j.environment}` : ''}`).join('; ')}`),
     ...undocumented.map((e) => `- A pipeline deploys to ${e}, and this piece does not name it among its environments.`),
-    ...undeployed.map((e) => `- ${e} is among its environments and no pipeline of the repos deploys it (by hand, or from somewhere else: say so in «Entrega»).`),
+    ...undeployed.map((e) => `- ${e} is among its environments and no pipeline of the repos deploys it, nor does its «Quién despliega» say who (by hand, or from somewhere else: say so there).`),
   ])(deliveryOf(ws, k)) : [];
   // a contract against its last version: its own file at the workspace's last tag, and the OpenAPI files of its services' projects (its operations only)
   const changed = p.type === 'contract' ? (() => {

@@ -8,7 +8,7 @@
  * the whole tree (on demand), every one the tree holds.
  */
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
@@ -126,8 +126,11 @@ const severityOf = (e: OsvEntry) => (e.id.startsWith('MAL-') ? 'MALICIOUS' : (e.
 
 /* ------------------------------------------------------------- lockfiles */
 
-/** What a lockfile resolved; `dev` when the lockfile says only the tests and the build bring it in. */
-type Locked = Array<{ name: string; version: string; dev?: true }>;
+/**
+ * What a lockfile resolved; `dev` when the lockfile says only the tests and the build bring it in, `nested` when it is
+ * another package's own copy and not the one the project itself installs (Next's postcss 8.4.31 beside the app's 8.5.6).
+ */
+type Locked = Array<{ name: string; version: string; dev?: true; nested?: true }>;
 const devOnly = (dev: unknown) => (dev === true ? { dev: true as const } : {});
 
 /** Every package a lockfile resolved, with its version: package-lock.json, pnpm-lock.yaml or yarn.lock, the first found. */
@@ -138,13 +141,17 @@ export function lockPackages(dir: string, stop: string): Locked | null {
     try {
       if (existsSync(at('package-lock.json'))) {
         const l = JSON.parse(readFileSync(at('package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string; name?: string; dev?: boolean }>; dependencies?: Record<string, { version?: string; dev?: boolean }> };
-        if (l.packages) return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version!, ...devOnly(v.dev) }));
+        if (l.packages) return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version!, ...devOnly(v.dev), ...(k.indexOf('node_modules/') !== k.lastIndexOf('node_modules/') ? { nested: true as const } : {}) }));
         return Object.entries(l.dependencies ?? {}).filter(([, v]) => v.version).map(([name, v]) => ({ name, version: v.version!, ...devOnly(v.dev) }));
       }
       if (existsSync(at('pnpm-lock.yaml'))) {
         // up to lockfile 6 a package says `dev`; 9 says it only per importer
-        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, { dev?: boolean } | null> };
-        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/.exec(k); return m ? [{ name: m[1], version: m[2], ...devOnly(v?.dev) }] : []; });
+        type Deps = Record<string, string | { version?: string }>;
+        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, { dev?: boolean } | null>; importers?: Record<string, Record<string, Deps>> } & Record<string, Deps>;
+        // the versions the project itself resolves, by its importer (at the top up to lockfile 5): another version of one of them is a nested copy
+        const own = new Map<string, string>(), importer = l.importers?.[relative(d, dir) || '.'] ?? l.importers?.['.'] ?? l;
+        for (const deps of ['dependencies', 'devDependencies', 'optionalDependencies'].map((x) => importer[x])) for (const [n, v] of Object.entries(deps ?? {})) { const ver = typeof v === 'string' ? v : v?.version; if (ver) own.set(n, ver.replace(/\(.*$/, '')); }
+        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/.exec(k); return m ? [{ name: m[1], version: m[2], ...devOnly(v?.dev), ...(own.has(m[1]) && own.get(m[1]) !== m[2] ? { nested: true as const } : {}) }] : []; });
       }
       if (existsSync(at('yarn.lock'))) {
         const out: Locked = [];
@@ -295,7 +302,7 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       if (tree && (opts.resolve === true || opts.resolve?.includes(s.id))) { const failed = await resolveTree(s.repo!, checkout!, join(checkout!, dir), tree); if (failed) a.treeFailed = failed; }
       const lock = checkout ? lockedOf(eco, join(checkout, dir), checkout, tree) : null;
       if (tree && lock?.length) a.tree = new Date(statSync(tree).mtimeMs).toISOString();
-      for (const p of lock ?? []) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) });
+      for (const p of lock ?? []) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) && !p.nested });
       // a lockfile holds them all; a JVM tree (Gradle's runtime classpath) may lack what only its tests use, read as its build writes it
       if (lock?.length && eco !== 'Maven') continue;
       const held = new Set(lock?.map((p) => normName(eco, p.name)));
