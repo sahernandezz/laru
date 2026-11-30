@@ -86,6 +86,39 @@ test('Express routes with a mounted router, env vars and calls through an env va
   assert.deepEqual(pick(fs, 'outbound').map((o) => `${o.method} ${o.path} ${o.envVar}`), ['GET /orders/${req.params.id}/payment BILLING_API_URL', 'POST /refunds BILLING_API_URL']);
 });
 
+test('a router of another file is said for the core: Express use, Hono route, Fastify register, by its import and how that file exports it', () => {
+  const said = (path: string, src: string) => detectFile(path, src).flatMap((f) => (f.kind === 'mount' ? [`${f.on} ⟵ ${f.module}#${f.router} at ${f.prefix}`] : f.kind === 'endpoint' ? [`${f.method} ${f.path} on ${f.router}`] : []));
+  assert.deepEqual(said('portal/src/app.ts', `
+    import express from 'express';
+    import refunds from './routes/refunds';
+    import { ordersRouter as orders } from './routes/orders.js';
+    import * as admin from '../lib/admin';
+    const { users } = require('./routes/users');
+    const app = express();
+    const api = express.Router();
+    app.use('/api', api);
+    api.use('/refunds', requireAuth, refunds);
+    api.use('/orders', orders(svc));
+    app.use('/admin', admin.router);
+    app.use('/users', users);
+    app.use('/legacy', require('./routes/legacy'));
+    app.use(require('./routes/root'));
+    app.use('/static', express.static('public'));
+    app.use('/f', makeFiles(deps));
+    api.get('/ping', (req, res) => res.end());`), [
+    'app ⟵ portal/src/routes/refunds#default at /api/refunds', 'app ⟵ portal/src/routes/orders#ordersRouter at /api/orders', 'app ⟵ portal/lib/admin#router at /admin',
+    'app ⟵ portal/src/routes/users#users at /users', 'app ⟵ portal/src/routes/legacy#default at /legacy', 'app ⟵ portal/src/routes/root#default at /', 'GET /api/ping on app',
+  ], 'a router mounted in its file is served as what it is mounted on; a package (express) or a name imported from nowhere is no router of the workspace');
+  assert.deepEqual(said('portal/src/routes/refunds.ts', "import { Router } from 'express';\nconst router = Router();\nrouter.get('/:id', (req, res) => res.json({}));\nexport default router;\n"), ['GET /:id on default']);
+  assert.deepEqual(said('portal/src/routes/orders.ts', "export function ordersRouter(svc: Svc): Router {\n  const r = Router();\n  r.post('/', (req, res) => res.status(201).end());\n  return r;\n}\n"), ['POST / on ordersRouter'], 'a factory names the router it makes');
+  assert.deepEqual(said('portal/src/routes/legacy.js', "const router = require('express').Router();\nrouter.get('/x', h);\nmodule.exports = router;\n"), ['GET /x on default']);
+  assert.deepEqual(said('portal/src/routes/users.js', "const users = require('express').Router();\nusers.get('/:id', h);\nmodule.exports = { users };\n"), ['GET /:id on users']);
+  assert.deepEqual(said('api/src/server.ts', "const app = Fastify();\napp.register(import('./routes/refunds'), { prefix: '/refunds' });\napp.register(require('./routes/health'));\napp.register(cors, { origin: true });\n"),
+    ['app ⟵ api/src/routes/refunds#default at /refunds', 'app ⟵ api/src/routes/health#default at /']);
+  assert.deepEqual(said('api/src/routes/refunds.ts', "export default async function (fastify: FastifyInstance) {\n  fastify.get('/:id', async () => ({}));\n}\n"), ['GET /:id on default'], 'a plugin names the routes on its parameter');
+  assert.deepEqual(said('books/src/index.ts', "import books from './books';\nconst app = new Hono();\napp.route('/books', books);\n"), ['app ⟵ books/src/books#default at /books']);
+});
+
 test('Angular HttpClient through a class constant is a relative call', () => {
   const fs = detectFile('frontend/src/app/files/file.service.ts', `
     @Injectable({ providedIn: 'root' })

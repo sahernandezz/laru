@@ -87,6 +87,10 @@ export function annotationValue(args: string | undefined, ...names: string[]): s
 export const normalizePath = (p: string): string =>
   ('/' + p).replace(/\/+/g, '/').replace(/\$\{[^}]*\}|\{[^}]*\}|:[A-Za-z_]\w*/g, '{}').replace(/(.)\/$/, '$1');
 
+/** A file the importer names relative to its own folder, with `.` and `..` folded: `src/app` and `../lib/x` are `lib/x`. */
+export const relativeTo = (dir: string, spec: string): string =>
+  `${dir}/${spec}`.split('/').reduce<string[]>((acc, s) => (s === '..' ? acc.slice(0, -1) : s && s !== '.' ? [...acc, s] : acc), []).join('/');
+
 /** MicroProfile / Spring relaxed binding: `stripe.webhook-secret` → `STRIPE_WEBHOOK_SECRET`. */
 export const envName = (key: string): string => key.replace(/[^A-Za-z0-9]/g, '_').toUpperCase();
 

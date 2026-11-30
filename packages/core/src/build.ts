@@ -286,18 +286,26 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       for (const k of [name, name.includes('#') ? `${name.split('#')[0]}#*` : '', '*']) { const hit = guards.findLast((x) => x.symbol === k); if (hit) return hit.auth; }
       return undefined;
     };
-    // a router another file mounts (FastAPI's include_router) is under that mount's prefix, after the ones where its own is mounted
+    // a router another file mounts (FastAPI's include_router, Express's use, Axum's nest…) is under that mount's prefix, after the ones where its own is mounted
     const mounts = s.findings.filter((f): f is Located<FindingOf<'mount'>> => f.kind === 'mount');
-    const stem = (file: string) => `/${file.replace(/(\/__init__)?\.py$/, '')}`;
-    const mountedAt = (file: string, router: string, depth = 0): string[] => {
-      const ms = depth > 5 ? [] : mounts.filter((m) => m.router === router && (m.module !== undefined ? stem(file).endsWith(`/${m.module}`) : m.file === file));
-      return ms.length ? ms.flatMap((m) => mountedAt(m.file, m.on, depth + 1).map((p) => `${p}/${m.prefix}`)) : [''];
+    // the file a mount's module names: by its path without extension, or its folder's for an `__init__.py`, a `mod.rs`, an `index.ts`;
+    // a Go package is its folder, the same package's by that folder, an imported one by its import path, which ends in the folder under the go.mod
+    const isModule = (file: string, module: string) => {
+      if (!file.endsWith('.go')) return [file.replace(/\.\w+$/, ''), file.replace(/\/(?:__init__\.py|mod\.rs|index\.[cm]?[jt]sx?)$/, '')].some((x) => `/${x}`.endsWith(`/${module}`));
+      const dir = posix.dirname(file).replace(/^\.$/, ''), rel = s.dir ? posix.relative(s.dir, dir) : dir;
+      return module === dir || (rel !== '' && !rel.startsWith('..') && `/${module}`.endsWith(`/${rel}`));
+    };
+    const mountedAt = (file: string, router: string, depth = 0): Array<[string, boolean]> => {
+      const ms = depth > 5 ? [] : mounts.filter((m) => m.router === router && (m.module !== undefined ? isModule(file, m.module) : m.file === file));
+      return ms.length ? ms.flatMap((m) => mountedAt(m.file, m.on, depth + 1).map(([p]): [string, boolean] => [`${p}/${m.prefix}`, !!m.replaces])) : [['', false]];
     };
     for (const f of s.findings) {
       if (f.kind !== 'endpoint') continue;
       const auth = f.auth ?? (guards.length ? guardOf(f) : undefined);
-      for (const mount of f.router ? mountedAt(f.file, f.router) : ['']) {
-        const path = ('/' + root + '/' + mount + '/' + f.path).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
+      for (const [mount, replaces] of f.router ? mountedAt(f.file, f.router) : [['', false] as [string, boolean]]) {
+        // a mount that replaces its router's own prefix takes it off (Flask's register_blueprint url_prefix)
+        const own = replaces && f.base && f.path.startsWith(f.base) ? f.path.slice(f.base.length) : f.path;
+        const path = ('/' + root + '/' + mount + '/' + own).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
         const id = `ep:${s.name}:${f.method} ${path}`;
         // what its code says it takes, returns and answers, and what it asks of a caller: the start of its contract when nobody has written one
         const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}), ...(auth ? { auth } : {}) };
