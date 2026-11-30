@@ -323,7 +323,7 @@ export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform =
 
   const workloads = k8s.filter((o) => WORKLOADS.has(o.kind)), ingresses = k8s.filter((o) => o.kind === 'Ingress');
   if (!workloads.length) return m;
-  const cloud = safe('cloud_kubernetes'), kid = (o: K8sObject) => safe(`k8s_${o.namespace}_${o.kind}_${o.name}`), nsId = (ns: string) => safe(`k8s_ns_${ns}`);
+  const cloud = safe('cloud_kubernetes'), kid = (o: K8sObject) => safe(`k8s_${o.repo}_${o.namespace}_${o.kind}_${o.name}`), nsId = (ns: string) => safe(`k8s_ns_${ns}`);
   if (!m.nodes.some((n) => n.id === cloud)) m.nodes.push({ id: cloud, shape: 'group', name: 'Kubernetes', x: 0, y: 0 });
   for (const ns of [...new Set([...workloads, ...ingresses].map((o) => o.namespace))]) m.nodes.push({ id: nsId(ns), shape: 'group', name: `Namespace · ${ns}`, parent: cloud, x: 0, y: 0 });
   // the workloads a Service of that namespace selects

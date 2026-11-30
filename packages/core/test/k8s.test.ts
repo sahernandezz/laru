@@ -1,10 +1,10 @@
 /** What the checkouts' Kubernetes manifests and Helm charts declare, and the compose an env runs of them. */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { k8sCompose, k8sOf, parseK8s, renderHelm } from '../src/index.ts';
+import { deriveDeployment, k8sCompose, k8sOf, parseK8s, renderHelm } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -156,4 +156,89 @@ spec:
   const all = k8sOf({ checkouts: { web: repo } });
   assert.deepEqual(all.map((o) => `${o.kind} ${o.name} ${o.file}${o.chart ? ` (${o.chart})` : ''}`).sort(), ['Deployment shop deploy/chart/templates/deployment.yaml (shop)', 'Service orders deploy/k8s/orders.yaml', 'StatefulSet orders deploy/k8s/orders.yaml'], 'a chart rendered, the manifests read, the rest of the YAML and node_modules not');
   assert.equal(all.find((o) => o.chart)!.replicas, undefined, 'with autoscaling on, the chart writes no replicas');
+});
+
+test('a command keeps its own $ from compose, and has its $(NAME) filled from the container\'s environment as Kubernetes does', () => {
+  const { services, warnings } = k8sCompose(parseK8s(`apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api }
+spec:
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      containers:
+        - name: api
+          image: shop/api:1
+          command: [sh, -c, "exec java $JAVA_OPTS -jar /app.jar --port=\${PORT}"]
+          args: ["--level=$(LEVEL)", "--literal=$$(LEVEL)", "--token=$(TOKEN)"]
+          env: [{ name: LEVEL, value: debug }, { name: TOKEN, valueFrom: { secretKeyRef: { name: t, key: t } } }]
+`));
+  assert.deepEqual(services.api.entrypoint, ['sh', '-c', 'exec java $$JAVA_OPTS -jar /app.jar --port=$${PORT}'], 'compose interpolates nothing of it: the shell of the container does');
+  assert.deepEqual(services.api.command, ['--level=debug', '--literal=$$(LEVEL)', '--token=$$(TOKEN)']);
+  assert.ok(warnings.some((w) => /api: its command reads \$\(TOKEN\)/.test(w)), 'what the env cannot fill is said');
+});
+
+test('a named targetPort is its container\'s port, and an address with no port goes to the Service\'s 80', () => {
+  const { services, warnings } = k8sCompose(parseK8s(`apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orders }
+spec:
+  template:
+    metadata: { labels: { app: orders } }
+    spec: { containers: [{ name: orders, image: shop/orders:1, ports: [{ name: http, containerPort: 8080 }] }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orders }
+spec: { selector: { app: orders }, ports: [{ port: 80, targetPort: http }, { port: 9000, targetPort: metrics }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web }
+spec:
+  template:
+    metadata: { labels: { app: web } }
+    spec: { containers: [{ name: web, image: shop/web:1, env: [{ name: A, value: "http://orders/api" }, { name: B, value: "http://orders:80/api" }, { name: C, value: "http://orders-v2/api" }] }] }
+`));
+  assert.deepEqual(services.web.environment, { A: 'http://orders:8080/api', B: 'http://orders:8080/api', C: 'http://orders-v2/api' });
+  assert.deepEqual(warnings, ['orders: its Service listens on 80 and its container on 8080; in the env it is reached on 8080', 'orders: its Service sends its port 9000 to one named metrics, which no container of it declares']);
+});
+
+test('the checkout\'s manifests: one Laru cannot read loses only itself, a patch is no object, the same object counts once', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'laru-k8s-'));
+  const deploy = (name: string, image: string, extra = '') => `apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: ${name} }\nspec:\n  template:\n    metadata: { labels: { app: ${name} } }\n    spec: { containers: [{ name: ${name}, image: "${image}"${extra} }] }\n`;
+  put(repo, {
+    'k8s/a.yaml': deploy('a', 'shop/a:1', ', env: { A: b }, ports: { http: 80 }'),
+    'k8s/b.yaml': deploy('b', 'shop/b:1'),
+    'kz/base/api.yaml': deploy('api', 'shop/api:1.0'),
+    'kz/overlays/prod/kustomization.yaml': 'resources: [../../base]\npatches:\n  - path: replicas.yaml\n',
+    'kz/overlays/prod/replicas.yaml': deploy('worker', 'shop/worker:patched'),
+    'kz/overlays/stage/api.yaml': deploy('api', 'shop/api:1.0-stage'),
+  });
+  symlinkSync(join(repo, 'nowhere'), join(repo, 'k8s', 'broken.yaml'));
+  const objs = k8sOf({ checkouts: { shop: repo } });
+  assert.deepEqual(objs.map((o) => `${o.name} ${o.containers![0].image}`), ['a shop/a:1', 'b shop/b:1', 'api shop/api:1.0'], 'an env written as a map and a broken link lose nothing else; the overlay\'s patch and its second api are left out');
+  assert.deepEqual(objs[0].containers![0].env, {});
+  const ws = { title: 'Shop', docsLanguage: 'en', checkouts: {} } as unknown as Parameters<typeof deriveDeployment>[0];
+  const ids = deriveDeployment(ws, null, { resources: [], regions: {} }, [...objs, ...objs.map((o) => ({ ...o, repo: 'other' }))]).nodes.map((n) => n.id);
+  assert.equal(new Set(ids).size, ids.length, 'two repos declaring one workload are two boxes, each with its own id');
+});
+
+test('Helm: tpl fills its string, and an umbrella chart renders its subcharts with their part of its values', () => {
+  const text = renderHelm('image: {{ tpl .Values.image . }}\nenv:\n  {{- tpl (toYaml .Values.extraEnv) . | nindent 2 }}\n', { image: '{{ .Values.registry }}/api:1', registry: 'shop', extraEnv: [{ name: 'A', value: '{{ .Values.registry }}' }] }, { name: 'api' });
+  assert.equal(text, 'image: shop/api:1\nenv:\n  - name: A\n    value: "shop"\n', 'not the JSON of the whole context');
+
+  const repo = mkdtempSync(join(tmpdir(), 'laru-k8s-'));
+  const tpl = 'apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: {{ .Release.Name }}-{{ .Chart.Name }} }\nspec:\n  template:\n    metadata: { labels: { app: {{ .Chart.Name }} } }\n    spec: { containers: [{ name: app, image: "{{ .Values.image }}:{{ .Values.global.tag }}" }] }\n';
+  put(repo, {
+    'chart/Chart.yaml': 'apiVersion: v2\nname: shop\nversion: 1.0.0\ndependencies:\n  - { name: orders, version: 0.1.0 }\n  - { name: refunds, version: 0.1.0, condition: refunds.enabled }\n',
+    'chart/values.yaml': 'global: { tag: "2" }\norders: { image: shop/orders }\nrefunds: { enabled: false }\n',
+    'chart/charts/orders/Chart.yaml': 'apiVersion: v2\nname: orders\nversion: 0.1.0\n',
+    'chart/charts/orders/values.yaml': 'image: nobody/orders\nglobal: { tag: "1" }\n',
+    'chart/charts/orders/templates/deployment.yaml': tpl,
+    'chart/charts/refunds/Chart.yaml': 'apiVersion: v2\nname: refunds\nversion: 0.1.0\n',
+    'chart/charts/refunds/templates/deployment.yaml': tpl,
+  });
+  const objs = k8sOf({ checkouts: { shop: repo } });
+  assert.deepEqual(objs.map((o) => `${o.name} ${o.containers![0].image} (${o.chart})`), ['shop-orders shop/orders:2 (orders)'], 'the parent\'s values over the subchart\'s, its globals too; a subchart its condition turns off is not rendered');
 });

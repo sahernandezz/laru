@@ -15,7 +15,7 @@ import { addEmulators, emulatorsOf, envDir, setVar, specFrom, up, type ComposeDo
 
 const FAKE = `#!${process.execPath}
 const a = process.argv.slice(2);
-if (a[0] === 'compose' && a[3] === 'config') {
+if (a[0] === 'compose' && a.includes('config')) {
   const context = require('node:path').join(require('node:path').dirname(a[2]), 'api');
   console.log(JSON.stringify({ name: 'shop', services: { api: { build: { context, dockerfile: 'Dockerfile' }, environment: { AWS_SECRET_ACCESS_KEY: '\${AWS_SECRET_ACCESS_KEY}', BUCKET: 'receipts' } }, db: { image: 'postgres:16', ports: [{ target: 5432 }] } } }));
 } else if ((a[0] === 'compose' && a.includes('build')) || a[0] === 'pull') process.exit(1);
@@ -43,7 +43,7 @@ kind: ConfigMap
 metadata: { name: refunds }
 data: { QUEUE: refunds }
 `;
-  for (const [p, c] of Object.entries({ 'docker-compose.yml': 'services:\n  api:\n    build: ./api\n', 'api/Dockerfile': 'FROM scratch\n', 'deploy/k8s/refunds.yaml': k8s })) {
+  for (const [p, c] of Object.entries({ 'docker-compose.yml': 'services:\n  api:\n    build: ./api\n', 'docker-compose.infra.yml': 'services:\n  db:\n    image: postgres:16\n', 'api/Dockerfile': 'FROM scratch\n', 'deploy/k8s/refunds.yaml': k8s })) {
     mkdirSync(dirname(join(work, p)), { recursive: true });
     writeFileSync(join(work, p), c);
   }
@@ -74,6 +74,13 @@ test('the emulators join a compose: pinned, their users pointed at them with val
 
   const own: ComposeDoc = { services: { api: { build: { context: '.' } }, aws: { image: 'localstack/localstack:3' } } };
   assert.deepEqual(addEmulators(own, ['aws'], null), { added: [], users: {}, warnings: ['emulators: aws: the compose already runs aws; Laru adds no other'] });
+
+  const legacy = new Graph({ nodes: [{ id: 'svc:api', type: 'service', name: 'api' }, { id: 'dep:npm:aws-sdk', type: 'dependency', name: 'aws-sdk' }], facts: [{ s: 'svc:api', p: 'depends-on', o: 'dep:npm:aws-sdk', origin: 'extracted' }] } as unknown as SystemMap);
+  const old: ComposeDoc = { services: { api: { build: { context: '.' } } } };
+  const w = addEmulators(old, ['aws'], legacy).warnings;
+  assert.match(w.join('\n'), /api uses an AWS SDK that does not read AWS_ENDPOINT_URL/, 'the JS v2 SDK reaches no emulator by itself: said');
+  assert.equal((old.services.api.environment as Record<string, string>).AWS_REGION, 'laru-local-1', 'and it still gets a region no account has');
+  assert.match(String(emulatorsOf('aws').note), /path-style/, 'how S3 is reached there is said when the env comes up');
 });
 
 test('emulators in an env file: the clouds Laru emulates, in an env of one project', () => {
@@ -119,5 +126,10 @@ test('an env with emulators and an env of Kubernetes manifests, with a fake dock
     assert.ok(compose('k8s').services.refunds === undefined && readFileSync(join(envDir(ws, 'k8s'), 'tap', 'routes.json'), 'utf8').includes('"proto": "http"'), 'its HTTP probe makes the tap read it as HTTP');
     writeFileSync(join(ws.root, 'envs', 'nothing.yaml'), 'from: shop:api\n');
     await assert.rejects(up(ws, { env: 'nothing' }), /envs\/nothing\.yaml: from: api has no Kubernetes workload/);
+  });
+
+  await t.test('a from of several compose files is still read as compose files', async () => {
+    writeFileSync(join(ws.root, 'envs', 'two.yaml'), 'from: shop:docker-compose.yml,docker-compose.infra.yml\n');
+    await assert.rejects(up(ws, { env: 'two' }), /AWS_SECRET_ACCESS_KEY: shop:docker-compose\.yml \(api\) interpolates it/, 'past the import, at the vault: no folder is looked for');
   });
 });

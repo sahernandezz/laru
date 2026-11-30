@@ -366,8 +366,8 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       for (const m of members) {
         for (const f of m.files) if (!existsSync(join(m.snap.dir, f))) throw new WorkspaceError(`${f} is not in ${m.repo}@${m.snap.id.slice(0, 7)}`, `envs/${m.env}.yaml: from`);
         // a folder of Kubernetes manifests (or a Helm chart): its workloads as the compose, read at the env's ref like a compose file
-        if (statSync(join(m.snap.dir, m.path)).isDirectory()) {
-          const k = k8sCompose(k8sIn(join(m.snap.dir, m.path), m.snap.dir, m.repo));
+        if (m.files.length === 1 && statSync(join(m.snap.dir, m.files[0])).isDirectory()) {
+          const k = k8sCompose(k8sIn(join(m.snap.dir, m.files[0]), m.snap.dir, m.repo));
           if (!Object.keys(k.services).length) throw new WorkspaceError(`${m.path} has no Kubernetes workload Laru can run (a Deployment, StatefulSet or DaemonSet)`, `envs/${m.env}.yaml: from`);
           Object.assign(m, { doc: { services: k.services }, k8s: true });
           unread.push(...k.warnings.map((w) => `${m.repo}:${m.path}: ${w}`));
@@ -404,7 +404,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       const emulated = addEmulators(normalized, spec.emulators ?? [], g);
       unread.push(...emulated.warnings);
       for (const w of emulated.warnings) emit({ kind: 'log', source: 'laru', line: `warning: ${w}` });
-      for (const cloud of spec.emulators ?? []) { const users = emulated.users[cloud] ?? [], to = Object.keys(emulatorsOf(cloud).services).filter((n) => emulated.added.includes(n)); if (users.length && to.length) emit({ kind: 'log', source: 'laru', line: `${cloud}: ${users.join(', ')} ${users.length === 1 ? 'talks' : 'talk'} to ${to.join(', ')} in the env` }); }
+      for (const cloud of spec.emulators ?? []) { const e = emulatorsOf(cloud), users = emulated.users[cloud] ?? [], to = Object.keys(e.services).filter((n) => emulated.added.includes(n)); if (users.length && to.length) emit({ kind: 'log', source: 'laru', line: `${cloud}: ${users.join(', ')} ${users.length === 1 ? 'talks' : 'talk'} to ${to.join(', ')} in the env${e.note ? `; ${e.note}` : ''}` }); }
       const included = closure(normalized, spec.services);
       const memberOf = (svc: string) => members.find((m) => m.repo === (joined.repoOf[svc] ?? members[0].repo))!;
       phase('import');

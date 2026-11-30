@@ -21,11 +21,12 @@ const REGION = fake('laru', 'local', '1'), PROJECT = fake('laru', 'local'), ACCO
 const health = (url: string) => ({ test: ['CMD-SHELL', `curl -fsS ${url} >/dev/null`], interval: '3s', timeout: '3s', retries: 40, start_period: '60s', start_interval: '2s' });
 
 /** A cloud's emulators as compose services, and what the services that use them are given. */
-export function emulatorsOf(cloud: Cloud): { services: Record<string, Service>; env: Record<string, string>; image: RegExp } {
+export function emulatorsOf(cloud: Cloud): { services: Record<string, Service>; env: Record<string, string>; image: RegExp; note?: string } {
   if (cloud === 'aws') return {
     image: /localstack|moto/,
     services: { localstack: { image: LOCALSTACK, environment: { ALLOW_NONSTANDARD_REGIONS: '1' }, ports: [{ target: 4566, protocol: 'tcp' }], healthcheck: health('http://127.0.0.1:4566/_localstack/health') } },
-    // ponytail: S3 goes path-style (`localstack:4566/bucket`); a client that asks for virtual hosts needs `forcePathStyle`
+    // a bucket's own host (`receipts.localstack`) resolves nowhere on the env's network
+    note: 'S3 there is path-style (http://localstack:4566/<bucket>): a client that asks for virtual hosts needs forcePathStyle (JS v3, Java v2) or addressing_style=path (Python)',
     env: { AWS_ENDPOINT_URL: 'http://localstack:4566', AWS_REGION: REGION, AWS_DEFAULT_REGION: REGION, AWS_ACCESS_KEY_ID: fake('laru', 'local'), AWS_SECRET_ACCESS_KEY: fake('laru', 'local', 'not', 'a', 'secret') },
   };
   if (cloud === 'gcp') return {
@@ -44,6 +45,9 @@ export function emulatorsOf(cloud: Cloud): { services: Record<string, Service>; 
     env: { AZURE_STORAGE_CONNECTION_STRING: `DefaultEndpointsProtocol=http;AccountName=${ACCOUNT};AccountKey=${key};BlobEndpoint=${at(10000)};QueueEndpoint=${at(10001)};TableEndpoint=${at(10002)};` },
   };
 }
+
+/** AWS SDKs that do not read AWS_ENDPOINT_URL, by their map ids: JS v2, Java v1, Go v1, rusoto. */
+const NO_ENDPOINT_ENV = /^dep:(npm:aws-sdk|maven:com\.amazonaws:aws-java-sdk.*|go:github\.com\/aws\/aws-sdk-go|cargo:rusoto_.*)$/;
 
 /** The services of the compose that use a cloud: those whose code depends on its SDK; with none known, every one that is not a store. */
 export function emulatorUsers(g: Graph | null, doc: ComposeDoc, cloud: Cloud): string[] {
@@ -76,6 +80,9 @@ export function addEmulators(doc: ComposeDoc, clouds: Cloud[], g: Graph | null):
       s.depends_on = { ...(s.depends_on ?? {}), ...Object.fromEntries(Object.keys(e.services).filter((n) => out.added.includes(n)).map((n) => [n, { condition: 'service_healthy', required: true }])) };
     }
     out.users[cloud] = users;
+    // still given the fake region and keys: what misses the emulator reaches no account
+    const old = cloud === 'aws' ? users.filter((u) => g?.outOf(`svc:${u}`).some((f) => f.p === 'depends-on' && NO_ENDPOINT_ENV.test(f.o))) : [];
+    if (old.length) out.warnings.push(`emulators: aws: ${old.join(', ')} ${old.length === 1 ? 'uses an AWS SDK' : 'use AWS SDKs'} that ${old.length === 1 ? 'does' : 'do'} not read AWS_ENDPOINT_URL (JS v2, Java v1, Go v1, rusoto): ${old.length === 1 ? 'its' : 'their'} calls reach neither LocalStack nor a real account until ${old.length === 1 ? 'its client is' : 'their clients are'} given http://localstack:4566`);
   }
   return out;
 }

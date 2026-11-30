@@ -24,6 +24,8 @@ test('a store of the map is the managed one the Terraform deploys: by name, else
   const map = withManagedStores({ nodes }, tf);
   assert.deepEqual(map.nodes[0].attrs, { image: 'postgres:16', cloud: 'AWS RDS', engine: 'postgres', terraform: 'aws_db_instance.main (infra:main.tf)' });
   assert.equal(map.nodes[1].attrs?.cloud, undefined);
+  const odd = parseTerraform('resource "aws_db_instance" "main" {\n  engine = "postgres"\n}\nresource "aws_s3_bucket" "backups" {\n  bucket = "postgres"\n}\nresource "aws_sqs_queue" "redis" {\n  name = "redis"\n}\n', 'infra', 'main.tf');
+  assert.deepEqual(managedStores([store('postgres', 'postgres:16'), store('redis', 'redis:7')], odd).map(([n, r]) => `${n.name}=${r.type}.${r.name}`), ['postgres=aws_db_instance.main'], 'a bucket named postgres is no postgres, a queue named redis no redis');
 });
 
 test('what an env can emulate: the managed services the SDKs of any language and the Terraform use, and who uses them', () => {
@@ -44,6 +46,9 @@ test('what an env can emulate: the managed services the SDKs of any language and
   assert.deepEqual(cloudNeeds(one('boto3'), { resources: [], regions: {} }), [{ cloud: 'aws', managed: ['the AWS SDK'], services: ['svc:py'] }], 'a whole SDK names no service, and may use any');
   assert.deepEqual(cloudNeeds(one('aws-sdk-sqs'), { resources: [], regions: {} })[0].managed, ['SQS'], 'the gem of one service');
   assert.deepEqual(cloudNeeds(one('@aws-sdk/client-cognito-identity-provider'), { resources: [], regions: {} }), [], 'a service no emulator stands for');
+  const azure = (type: string) => cloudNeeds(null, parseTerraform(`resource "${type}" "orders" {\n  name = "orders"\n}\n`));
+  assert.deepEqual(azure('azurerm_servicebus_queue'), [], 'Azurite does not emulate Service Bus');
+  assert.deepEqual(azure('azurerm_storage_queue')[0].managed, ['Queue Storage']);
 });
 
 test('the deployment draws Kubernetes: a frame per namespace, its workloads, the Ingress in front, the calls their environment names', () => {

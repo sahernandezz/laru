@@ -143,7 +143,8 @@ export function managedStores(nodes: MapNode[], tf: Terraform): Array<[MapNode, 
   const local = (n: MapNode, r: TfResource) => standsFor(r)!.test(String(n.attrs?.image ?? '').toLowerCase());
   const out: Array<[MapNode, TfResource]> = [];
   for (const n of stores) {
-    const named = managed.find((r) => nameOf(r).includes(n.name));
+    // a name alone does not make a postgres an S3 bucket: a store with an image takes a resource that image stands for
+    const named = managed.find((r) => nameOf(r).includes(n.name) && (!n.attrs?.image || local(n, r)));
     const alike = managed.filter((r) => local(n, r));
     const r = named ?? (alike.length === 1 && stores.filter((x) => local(x, alike[0])).length === 1 ? alike[0] : undefined);
     if (r) out.push([n, r]);
@@ -167,11 +168,13 @@ export const CLOUD_SDK: Record<Cloud, RegExp> = {
   gcp: /^(@google-cloud\/(pubsub|firestore)|firebase-admin|com\.google\.cloud:(google-cloud-(pubsub|firestore)|spring-cloud-gcp-(starter-)?(pubsub|data-firestore))|google-cloud-(pubsub|firestore)|cloud\.google\.com\/go\/(pubsub|firestore)|google\.cloud\.(pubsub|firestore)|google\/cloud-(pubsub|firestore)|gcloud-sdk$)/i,
   azure: /^(@azure\/(storage-(blob|queue)|data-tables)|com\.azure:azure-(storage-(blob|queue)|data-tables)|azure-storage-(blob|queue)|azure-data-tables|github\.com\/azure\/azure-sdk-for-go\/sdk\/(storage\/(azblob|azqueue)|data\/aztables)|azure\.(storage\.(blobs|queues)|data\.tables)|microsoft\/azure-storage-(blob|queue)|azure_storage_(blobs|queues)|azure_data_tables)/i,
 };
-/** The managed services each emulator stands for, as a library or a Terraform type names them. */
-const EMULATED: Array<[Cloud, string, RegExp]> = [
-  ['aws', 'S3', /s3/i], ['aws', 'SQS', /sqs/i], ['aws', 'SNS', /sns/i], ['aws', 'DynamoDB', /dynamo/i], ['aws', 'Kinesis', /kinesis/i], ['aws', 'Secrets Manager', /secrets-?manager/i],
-  ['gcp', 'Pub/Sub', /pubsub/i], ['gcp', 'Firestore', /firestore|firebase/i],
-  ['azure', 'Blob Storage', /blob|storage_(account|container)$/i], ['azure', 'Queue Storage', /queue/i], ['azure', 'Table Storage', /tables|storage_table$/i],
+/** The managed services each emulator stands for, as a library names them and as a Terraform type does (its provider left out). */
+const EMULATED: Array<[Cloud, string, RegExp, RegExp]> = [
+  ['aws', 'S3', /s3/i, /^s3_bucket/], ['aws', 'SQS', /sqs/i, /^sqs_queue/], ['aws', 'SNS', /sns/i, /^sns_topic/], ['aws', 'DynamoDB', /dynamo/i, /^dynamodb_table/],
+  ['aws', 'Kinesis', /kinesis/i, /^kinesis_stream$/], ['aws', 'Secrets Manager', /secrets-?manager/i, /^secretsmanager_secret/],
+  ['gcp', 'Pub/Sub', /pubsub/i, /^pubsub_/], ['gcp', 'Firestore', /firestore|firebase/i, /^firestore_/],
+  // Azurite is storage only: a Service Bus queue is not a Queue Storage one
+  ['azure', 'Blob Storage', /blob/i, /^storage_(account|container|blob)$/], ['azure', 'Queue Storage', /queue/i, /^storage_queue$/], ['azure', 'Table Storage', /tables/i, /^storage_table$/],
 ];
 const TF_CLOUD: Record<string, Cloud> = { aws: 'aws', google: 'gcp', azurerm: 'azure' };
 /** An SDK of every service in one library (boto3, the gem and npm package `aws-sdk`, PHP's, Go's v1): it names none of them. */
@@ -201,7 +204,7 @@ export function cloudNeeds(g: Graph | null, tf: Terraform, repo?: string): Array
   for (const r of tf.resources) {
     const c = TF_CLOUD[providerOf(r.type)];
     if (!c || (repo && r.repo !== repo)) continue;
-    for (const [x, m, re] of EMULATED) if (x === c && re.test(r.type.slice(r.type.indexOf('_') + 1))) need(c).managed.add(m);
+    for (const [x, m, , re] of EMULATED) if (x === c && re.test(r.type.slice(r.type.indexOf('_') + 1))) need(c).managed.add(m);
   }
   // a service that uses a cloud's SDK for none of what its emulator stands for, and nothing in the Terraform: not a need;
   // a whole SDK may use any of them
