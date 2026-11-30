@@ -68,7 +68,7 @@ export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus,
 export { authCell, authMismatches, authText, threatsToConsider, type AuthMismatch, type Stride, type ThreatHint } from './knowledge/security.ts';
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
-export { deliveryOf, jenkins, pipelinesOf, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
+export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
 export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
 export { ciFlows, ciJunit, ciPassed, ciPipeline, ciSummary, gates, planEnv, type CiReport, type CiTool, type Gate } from './gates.ts';
 export { exportEvidence } from './evidence.ts';
@@ -76,6 +76,8 @@ export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type C
 export { flagsOf, type Flag, type FlagRow, type Flags } from './flags.ts';
 export { inOrder, lastOf, migrationLines, migrationsOf, storeMigrations, unmigrated, versionCmp, type DbMigration } from './migrations.ts';
 export { dialectOf, synthesize, synthSql, type Dialect } from './synth.ts';
+export { closeIssue, gh, githubOf, issueState, openPr, prBody, specRepo, specTicket, ticketOf, type Gh, type IssueState, type PrBody, type Ticket } from './planning.ts';
+export { dora, doraLines, incidentOf, type DeploySource, type Dora, type DoraRepo } from './dora.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
 export { mutationLines, mutationScore, parseCargoMutants, parseGoMutesting, parseGremlinsJson, parseInfectionJson, parseMutantOutput, parseMutmutMeta, parsePitXml, parseStrykerJson, planMutation, recordMutation, repoMutation, type Mutant, type MutantStatus, type MutationCounts, type MutationReport, type RepoMutation, type Survivor } from './mutation.ts';
 export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationPlan, mutationDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';

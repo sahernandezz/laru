@@ -3,10 +3,10 @@
  * projects and environments), a flow's start and its computed lists, and what a scenario holds. Each part says where it
  * comes from (declared, extracted, observed, calculated) and nothing here is a number typed by hand.
  */
-import { ArrowLeftRight, Container, Database, Gauge, HardDrive, KeyRound, Monitor, Play, Plus, Radio, Server, Smartphone, Trash2, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Container, Database, Gauge, HardDrive, KeyRound, LifeBuoy, Monitor, Play, Plus, Radio, Rocket, Server, Smartphone, Timer, Trash2, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
-import { api, useApi, type TraceRow, type TraceStatus, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
+import { api, useApi, type Dora, type TraceRow, type TraceStatus, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
 import { ActionButton, Dot, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
@@ -49,6 +49,8 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
               {f.exists && <a className="btn sm" href={href('docs', f.id, 't', 'live')}><Radio />{tr('Probar en vivo')}</a>}</li>;
           })}</ul></section>
       )}
+      <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Cómo entrega (DORA)')}</h2>
+      <DoraStats />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Dónde corre cada servicio')}</h2>
       <section className="panel"><header><h3>{tr('Servicios por entorno')}</h3><div className="meta"><Origin of="observed" /> · <a className="rowlink" href={href('envs')}>{tr('Entornos ›')}</a></div></header><ServiceEnvMap g={g} envs={envs} limit={12} /></section>
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Módulos')}</h2>
@@ -56,6 +58,26 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
       <div style={{ height: 16 }} />
       <ReferencedBy k={k} p={p} />
     </>
+  );
+}
+
+const span = (h?: number) => (h === undefined ? '—' : h < 48 ? tr('{n} h', { n: h }) : tr('{n} días', { n: Math.round(h / 2.4) / 10 }));
+/** The four DORA metrics of the last 90 days, from git and the documentation: nothing typed by hand, and what cannot be told says why. */
+function DoraStats() {
+  const d = useApi<Dora>('/api/dora').data;
+  if (!d) return <div className="stats"><div className="stat"><Skeleton lines={2} /></div></div>;
+  const tags = d.repos.filter((r) => r.source === 'tags').length, pushes = d.repos.filter((r) => r.source === 'pushes').length;
+  return (
+    <div className="stats" title={tr('Los últimos {days} días, desde git y la documentación', { days: d.days })}>
+      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span><span className="v">{d.perWeek}<span className="faint"> {tr('a la semana')}</span></span>
+        <span className="s">{tr('{n} en {days} días', { n: d.deployments, days: d.days })} · {!d.deployments ? tr('ninguna etiqueta ni pipeline que despliegue en cada push') : pushes && !tags ? tr('los pushes que despliega un pipeline') : tr('las etiquetas de cada proyecto')}</span></div>
+      <div className="stat"><span className="k"><Timer />{tr('Lead time for changes')}</span><span className="v">{span(d.leadTimeHours)}</span>
+        <span className="s">{d.leadTimeHours === undefined ? tr('sin etiquetas en la ventana') : tr('mediana, del commit a la primera etiqueta que lo contiene')}</span></div>
+      <div className="stat"><span className="k"><TriangleAlert />{tr('Change failure rate')}</span><span className="v">{d.changeFailureRate === undefined ? '—' : `${d.changeFailureRate} %`}</span>
+        <span className="s">{d.changeFailureRate === undefined ? (d.failureSource === 'postmortems' ? tr('ningún despliegue') : tr('sin versiones etiquetadas')) : d.failureSource === 'postmortems' ? tr('{f} de {r} despliegues seguidos de un postmortem', { f: d.failed, r: d.releases }) : tr('{f} de {r} versiones seguidas de un fix o un revert', { f: d.failed, r: d.releases })}</span></div>
+      <div className="stat"><span className="k"><LifeBuoy />{tr('Time to restore')}</span><span className="v">{span(d.restoreHours)}</span>
+        <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span></div>
+    </div>
   );
 }
 

@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
@@ -678,6 +678,10 @@ let testRunIds = 0;
       }
       return { running: true };
     },
+    // a Spec's ticket (its state only when asked: the person's gh), its pull request's description, and the DORA metrics
+    'GET /api/spec-ticket': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return { ticket: specTicket(w, k, p) ?? null, ...(url.searchParams.get('state') ? { issue: await issueState(w, k, p) } : {}) }; },
+    'GET /api/pr-body': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return prBody(w, k, graph(w), p); },
+    'GET /api/dora': async (_req, url) => { const w = ws(); return dora(w, loadKnowledge(w), { days: Number(url.searchParams.get('days')) || undefined }); },
     'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
     // the last run of each pipeline, from the person's own gh or glab: a POST, asked only when they press it
     'POST /api/ci/status': async () => ciStatus(ws()),

@@ -3,6 +3,7 @@ import { Activity, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma,
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { api, WS, type ApiError, type Fact } from '../api.ts';
 import { Cancelled, setAskHost } from '../lib/ask.ts';
+import { writeLater } from '../lib/clipboard.ts';
 import { highlight, statusClass, toLines, type Lang, type Token } from '../lib/syntax.ts';
 import { tr } from '../lib/i18n.ts';
 
@@ -32,6 +33,8 @@ export function toast(message: string) {
 }
 
 export const copy = (value: string, done = tr('Copiado')) => navigator.clipboard.writeText(value).then(() => toast(done), () => toast(tr('No se pudo copiar')));
+/** Copies what is still being fetched (call it within the click, before any await): the fetch's error is the service's. */
+export const copyLater = (value: Promise<string>, done = tr('Copiado')) => writeLater(value).then((ok) => toast(ok ? done : tr('No se pudo copiar')));
 
 export function CopyButton({ value, label = tr('Copiar'), done }: { value: string; label?: string; done?: string }) {
   return <button className="copy" aria-label={label} title={label} onClick={() => copy(value, done)}><Copy /></button>;
