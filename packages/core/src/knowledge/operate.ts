@@ -26,10 +26,11 @@ export const LARU_COMMANDS: Record<string, string[] | null> = {
   env: ['init', 'list', 'status'], up: null, down: null, logs: null, start: null, exec: null, run: null,
   db: ['list', 'schema', 'query', 'conn', 'password'], mongo: ['dbs', 'collections', 'find', 'get', 'conn'], redis: ['keys', 'get', 'del'], snapshot: null, reset: null,
   flow: ['list', 'scaffold', 'env'], test: null, impact: null, deps: ['audit'], images: ['audit'], sbom: null, infra: ['cost'], gate: null, ci: ['init', 'status', 'local'], tests: ['diff-coverage', 'coverage', 'run', 'mutation'], findings: ['accept'],
-  hook: ['pre-edit', 'post-edit', 'pre-bash', 'stop'], calibrate: null, behavior: ['show', 'diff', 'approve'], fidelity: null, scenario: ['list', 'apply', 'provision'],
+  hook: ['pre-edit', 'post-edit', 'pre-bash', 'stop'], calibrate: null, behavior: ['show', 'diff', 'approve'], fidelity: null, scenario: ['list', 'apply', 'provision', 'synth'],
   session: ['start', 'mark', 'show', 'stop', 'to-flow', 'to-scenario', 'browser'], runs: ['list', 'show', 'cancel', 'compare', 'share'], fault: ['list', 'set', 'clear', 'save'],
   mail: ['list', 'status', 'read', 'wait', 'clear', 'enable'], sms: ['status', 'reply'], mock: null, queue: ['topics', 'peek', 'publish'], storage: ['ls', 'cat'],
   vars: ['list', 'set', 'unset', 'reveal', 'import'], vault: ['key'], where: null, prune: ['runs', 'snapshots', 'images', 'shadow'], doctor: null, mcp: null, serve: null, open: null, help: null,
+  spec: ['ticket', 'close'], pr: ['body', 'open'], dora: null,
 };
 
 export type RunbookKind = 'link' | 'command' | 'env' | 'service' | 'variable' | 'topic' | 'table' | 'store' | 'external';

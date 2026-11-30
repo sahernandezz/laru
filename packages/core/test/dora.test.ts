@@ -54,6 +54,9 @@ test('DORA from tags: how often, how long from commit to release, how many neede
   const p = await dora(ws, { pieces: [pm(ago(8, now), ago(8 - 2 / 24, now)), pm(ago(4, now), ago(4 - 6 / 24, now)), pm('not a date')] }, { now });
   assert.deepEqual([p.failureSource, p.failed, p.releases, p.changeFailureRate, p.restoreHours, p.incidents], ['postmortems', 2, 5, 40, 4, 2], 'each incident is blamed on the last deployment before it');
   assert.deepEqual(incidentOf({ meta: {}, fields: { detected: '2026-11-01T10:00:00Z', resolved: '2026-11-01T12:00:00Z' } }), { start: Date.parse('2026-11-01T10:00:00Z'), end: Date.parse('2026-11-01T12:00:00Z') });
+  const timeline = [{ time: '2026-11-03T09:40:00Z', event: 'Support reports it' }, { time: '2026-11-03T09:12:00Z', event: 'It starts' }, { time: '2026-11-03T11:22:00Z', event: 'Recovered' }];
+  assert.deepEqual(incidentOf({ meta: {}, fields: { timeline } }), { start: Date.parse('2026-11-03T09:12:00Z'), end: Date.parse('2026-11-03T11:22:00Z') }, 'a postmortem as the standard writes it: its timeline, from when it started to the recovery');
+  assert.deepEqual(incidentOf({ meta: {}, fields: { timeline: timeline.slice(0, 1) } }), { start: Date.parse('2026-11-03T09:40:00Z') }, 'one row says when, not how long');
   const text = doraLines(d).join('\n');
   assert.match(text, /- Deployment frequency: 5 \(0\.4 a week\)\n {2}- shop: 3 tags\n {2}- web: 2 pushes a pipeline deploys; deploys with \.github\/workflows\/deploy\.yml: deploy → production/);
   assert.match(text, /- Lead time for changes: 24 h \(median/);

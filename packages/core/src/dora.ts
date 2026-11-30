@@ -39,14 +39,21 @@ const hours = (ms?: number) => (ms === undefined ? undefined : Math.round((ms / 
 const isFix = (subject: string) => commitKind(subject) === 'fix' || /^revert\b/i.test(subject);
 const lines = (s: string | null) => (s ?? '').split('\n').filter(Boolean);
 
-/** When an incident began and ended, as its postmortem says (meta or sections): started or detected, restored or resolved. */
+/**
+ * When an incident began and ended, as its postmortem says (meta or sections): started or detected, restored or
+ * resolved; else its «Línea de tiempo», which goes from when it started to the recovery.
+ */
 export function incidentOf(p: Pick<Loaded, 'meta' | 'fields'>): { start: number; end?: number } | undefined {
+  const time = (v: unknown) => (typeof v === 'string' ? Date.parse(v.trim()) : NaN);
   const at = (...names: string[]) => {
-    for (const n of names) { const v = p.meta?.[n] ?? p.fields[n]; const t = typeof v === 'string' ? Date.parse(v.trim()) : NaN; if (!Number.isNaN(t)) return t; }
+    for (const n of names) { const t = time(p.meta?.[n] ?? p.fields[n]); if (!Number.isNaN(t)) return t; }
     return undefined;
   };
   const start = at('started', 'start', 'detected', 'began');
-  return start === undefined ? undefined : { start, end: at('restored', 'resolved', 'ended', 'end') };
+  if (start !== undefined) return { start, end: at('restored', 'resolved', 'ended', 'end') };
+  const rows = Array.isArray(p.fields.timeline) ? p.fields.timeline : [];
+  const times = rows.map((r) => time(typeof r === 'object' && r ? (r as Record<string, unknown>).time : undefined)).filter((t) => !Number.isNaN(t));
+  return times.length ? { start: Math.min(...times), ...(times.length > 1 ? { end: Math.max(...times) } : {}) } : undefined;
 }
 
 /** The DORA metrics of the last `days` (90), each project from the reference branch the map read. */
