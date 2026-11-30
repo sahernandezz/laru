@@ -11,7 +11,7 @@ import { detectCsTests, detectGoTests, detectKtTests, detectPhpTests, detectPyTe
 import { detectCargo, detectComposer, detectCsproj, detectGemfile, detectGoMod, detectPyproject, detectRequirements, gradleDeps } from './manifests.ts';
 import { detectCompose, detectDockerfile, detectEnvFile, detectGradle, detectNginx, detectOpenApi, detectPackageJson, detectPom, detectPrisma, detectProxyConf, detectPubspec, detectSql, detectXcode } from './files.ts';
 
-export type { Ecosystem, Finding, FindingOf, Param, Tech } from './types.ts';
+export type { Auth, Ecosystem, Finding, FindingOf, Param, Tech } from './types.ts';
 export { envName, normalizePath, topLevel } from './text.ts';
 
 /** Bump when a detector changes what it emits: cached findings from an older version are re-read. */

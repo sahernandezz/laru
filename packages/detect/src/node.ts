@@ -2,8 +2,8 @@
  * JavaScript and TypeScript: Express/Fastify/Koa routes, Nest controllers, `process.env`, and the calls
  * a file makes — `fetch`, axios and Angular's HttpClient — with the base URL followed through constants.
  */
-import type { Finding, Param } from './types.ts';
-import { enclosed, EXCEPTION_STATUS, flagReads, lineIndex, stripComments, topLevel } from './text.ts';
+import type { Auth, Finding, Param } from './types.ts';
+import { authOfNames, enclosed, EXCEPTION_STATUS, flagReads, lineIndex, strings, stripComments, topLevel } from './text.ts';
 
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 const SERVER_CTOR = /\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:express\s*\(|express\.Router\s*\(|Router\s*\(|fastify\s*\(|Fastify\s*\(|new\s+Koa\s*\(|new\s+Hono\s*\()/g;
@@ -26,9 +26,19 @@ function jsHandler(path: string, handler: string): { params: Param[]; statuses: 
     for (const x of handler.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*${R}\\.${key}\\b`, 'g'))) for (const part of x[1].split(',')) { const k = part.trim().split(/[:=\s]/)[0]; if (/^\w+$/.test(k)) add(where, k); }
   }
   for (const x of handler.matchAll(new RegExp(`${R}\\.(?:get|header)\\(\\s*['"]([^'"]+)['"]`, 'g'))) add('header', x[1]);
+  // a file taken by multer before the handler: `upload.single('receipt')`
+  for (const x of handler.matchAll(/\b\w*(?:upload|multer)\w*(?:\([^)]*\))?\.(?:single|array)\(\s*['"]([\w-]+)['"]/gi)) params.push({ in: 'form', name: x[1], type: 'file' });
   const statuses = new Set([...handler.matchAll(/\b(?:res|response|reply)\.(?:status|sendStatus|code)\(\s*(\d{3})\s*\)/g)].map((x) => Number(x[1])));
   if (![...statuses].some((s) => s < 300)) statuses.add(200);
   return { params, statuses: [...statuses].sort((a, b) => a - b) };
+}
+
+/** A Nest controller's or handler's decorators: `@Public()` lets anyone in, `@Roles('admin')` names its roles, `@UseGuards(JwtAuthGuard)` asks for a signed-in caller. */
+function nestAuth(decorators: string): Auth | undefined {
+  if (/@(?:Public|AllowAnonymous|SkipAuth|IsPublic)\(/.test(decorators)) return { need: 'none', via: '@Public' };
+  const roles = [...decorators.matchAll(/@Roles\(([^)]*)\)/g)].flatMap((m) => [...strings(m[1]), ...[...m[1].matchAll(/\b\w+\.(\w+)/g)].map((x) => x[1])]);
+  if (roles.length) return { need: 'roles', roles, via: '@Roles' };
+  return authOfNames([...decorators.matchAll(/@UseGuards\(((?:[^()]|\([^()]*\))*)\)/g)].flatMap((m) => topLevel(m[1])));
 }
 
 const NEST_IN: Record<string, Param['in']> = { Param: 'path', Query: 'query', Body: 'body', Headers: 'header', UploadedFile: 'form', UploadedFiles: 'form' };
@@ -140,23 +150,40 @@ export function detectJs(path: string, raw: string): Finding[] {
   const servers = new Set(['app', 'router', 'server', 'fastify']);
   for (const m of src.matchAll(SERVER_CTOR)) servers.add(m[1]);
   const prefix = new Map<string, string>(); // router → mount prefix, when mounted in this same file
-  for (const m of src.matchAll(/\b(\w+)\.use\(\s*['"`]([^'"`]+)['"`]\s*,\s*(\w+)\s*\)/g)) if (servers.has(m[1])) prefix.set(m[3], m[2]);
+  // what asks for a caller before a route's own middlewares: a router mounted behind one (`app.use('/admin', requireAuth, admin)`),
+  // and one used on its receiver, which rules what it serves after it, under its path (`router.use(requireAuth)`, Hono's `app.use('/auth/*', jwt(…))`)
+  const guards: Array<{ recv: string; at: number; under: string; auth: Auth }> = [];
+  for (const m of src.matchAll(/\b(\w+)\.use\(/g)) {
+    if (!servers.has(m[1])) continue;
+    const args = topLevel(callArgs(src, m.index + m[0].length - 1));
+    const under = /^['"`]([^'"`]+)['"`]$/.exec(args[0] ?? '')?.[1], mws = under === undefined ? args : args.slice(1), last = mws.at(-1) ?? '';
+    if (under !== undefined && /^\w+$/.test(last)) prefix.set(last, under);
+    const routed = under !== undefined && servers.has(last), auth = authOfNames(routed ? mws.slice(0, -1) : mws);
+    if (auth) guards.push(routed ? { recv: last, at: -1, under: '/', auth } : { recv: m[1], at: m.index, under: `${(under ?? '').replace(/\/?\*+$/, '')}/`.replace(/\/+$/, '/'), auth });
+  }
   for (const m of src.matchAll(new RegExp(`\\b(\\w+)\\.(${VERBS.join('|')}|all)\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) {
     if (!servers.has(m[1])) continue;
     const p = ((prefix.get(m[1]) ?? '') + '/' + m[3]).replace(/\/+/g, '/');
-    const shape = jsHandler(m[3], callArgs(src, m.index + m[0].indexOf('(')));
-    out.push({ kind: 'endpoint', method: m[2] === 'all' ? 'ANY' : m[2].toUpperCase(), path: p.length > 1 ? p.replace(/\/$/, '') : p, line: lineOf(m.index), source: 'code', ...(shape.params.length ? { params: shape.params } : {}), statuses: shape.statuses });
+    const args = callArgs(src, m.index + m[0].indexOf('('));
+    const shape = jsHandler(m[3], args);
+    // its own middlewares, between its path and its handler (Fastify's in its options), else what its receiver was given before
+    const auth = authOfNames(topLevel(args).slice(1, -1)) ?? guards.findLast((x) => x.recv === m[1] && x.at < m.index && `${m[3]}/`.startsWith(x.under))?.auth;
+    out.push({ kind: 'endpoint', method: m[2] === 'all' ? 'ANY' : m[2].toUpperCase(), path: p.length > 1 ? p.replace(/\/$/, '') : p, line: lineOf(m.index), source: 'code', ...(shape.params.length ? { params: shape.params } : {}), statuses: shape.statuses, ...(auth ? { auth } : {}) });
   }
 
   // Nest controllers.
   const ctrl = src.match(/@Controller\(\s*(?:['"`]([^'"`]*)['"`])?/);
   if (ctrl) {
+    // the class's own decorators, around its @Controller: they rule every handler that says nothing of its own
+    const at = ctrl.index ?? 0, cls = src.slice(at).search(/\bclass\s+\w/), head = src.slice(Math.max(src.lastIndexOf(';', at), src.lastIndexOf('}', at)) + 1, cls < 0 ? at : at + cls);
     for (const m of src.matchAll(/@(Get|Post|Put|Patch|Delete)\(\s*(?:['"`]([^'"`]*)['"`])?\s*\)((?:\s*@\w+\([^)]*\))*)\s*(?:(?:public|private|protected)\s+)?(?:async\s+)?(\w+)?/g)) {
       const p = ('/' + (ctrl[1] ?? '') + '/' + (m[2] ?? '')).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
       const open = m[4] ? src.indexOf('(', m.index + m[0].length) : -1;
       // its decorators: those after the verb's and those between the previous member's end and it
-      const shape = open >= 0 ? nestHandler(src, open, NEST_VERB[m[1]], src.slice(Math.max(src.lastIndexOf('}', m.index), src.lastIndexOf(';', m.index)) + 1, m.index) + m[3]) : undefined;
-      out.push({ kind: 'endpoint', method: NEST_VERB[m[1]], path: p, line: lineOf(m.index), symbol: m[4], source: 'code', ...(shape?.params.length ? { params: shape.params } : {}), ...(shape?.returns ? { returns: shape.returns } : {}), ...(shape ? { statuses: shape.statuses } : {}) });
+      const decorators = src.slice(Math.max(src.lastIndexOf('}', m.index), src.lastIndexOf(';', m.index)) + 1, m.index) + m[3];
+      const shape = open >= 0 ? nestHandler(src, open, NEST_VERB[m[1]], decorators) : undefined;
+      const own = nestAuth(decorators), auth = own?.need === 'none' ? own : nestAuth(head + decorators);
+      out.push({ kind: 'endpoint', method: NEST_VERB[m[1]], path: p, line: lineOf(m.index), symbol: m[4], source: 'code', ...(shape?.params.length ? { params: shape.params } : {}), ...(shape?.returns ? { returns: shape.returns } : {}), ...(shape ? { statuses: shape.statuses } : {}), ...(auth ? { auth } : {}) });
     }
   }
 

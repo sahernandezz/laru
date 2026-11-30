@@ -37,7 +37,7 @@ export const HINT_ES: Record<string, string> = {
   'decision.alternatives': 'Qué más se consideró y por qué perdió.',
   'decision.tradeoffs': 'El precio de la decisión. Una decisión sin precio no se ha entendido.',
   'contract.purpose': 'Quién usa esta interfaz y para qué.',
-  'contract.operations': 'Una fila por cada endpoint que expone el servicio, todos: un endpoint del servicio en ningún contrato queda debiéndose. Resumen: para qué sirve, el objetivo de quien llama en una frase. Petición: sus parámetros de ruta, de consulta y de cabecera con su tipo y si es opcional, y su cuerpo por sus campos o por su tipo con nombre (`ninguno` si no recibe nada). Respuesta: el estado de éxito y lo que trae su cuerpo. Lee el handler: `context` sobre el endpoint dice lo que su código recibe, devuelve y responde. Se contrasta con los endpoints extraídos en los dos sentidos, y con lo que vieron los runs. Ejemplo: la petición que `laru test contracts` envía a un entorno de prueba, su ruta con sus parámetros puestos y su cuerpo JSON detrás (`/returns/r-1`, `/returns {"orderId": "o-1", "reason": "roto"}`); sin él, una operación con parámetros de ruta o con cuerpo no se envía.',
+  'contract.operations': 'Una fila por cada endpoint que expone el servicio, todos: un endpoint del servicio en ningún contrato queda debiéndose. Resumen: para qué sirve, el objetivo de quien llama en una frase. Petición: sus parámetros de ruta, de consulta y de cabecera con su tipo y si es opcional, y su cuerpo por sus campos o por su tipo con nombre (`ninguno` si no recibe nada). Respuesta: el estado de éxito y lo que trae su cuerpo. Auth: lo que necesita quien llama, `none`, `required` (con sesión) o `roles: admin, support` (un rol, un permiso o un scope). Lee el handler: `context` sobre el endpoint dice lo que su código recibe, devuelve, responde y pide a quien llama. Se contrasta con los endpoints extraídos en los dos sentidos, su Auth con lo que pide su código (`auth-mismatch`), y con lo que vieron los runs. Ejemplo: la petición que `laru test contracts` envía a un entorno de prueba, su ruta con sus parámetros puestos y su cuerpo JSON detrás (`/returns/r-1`, `/returns {"orderId": "o-1", "reason": "roto"}`); sin él, una operación con parámetros de ruta o con cuerpo no se envía.',
   'contract.events': 'Topics que publica o consume.',
   'contract.errors': 'Respuestas de error que quien llama debe manejar, cada una con las operaciones que la responden (`GET /ruta`, varias separadas por comas; vacío si puede cualquiera). Los estados de error de los runs se contrastan con ellas, operación por operación.',
   'data-model.purpose': 'Qué describe este modelo y a qué distancia: todo el sistema, una funcionalidad, un almacén.',
@@ -171,8 +171,8 @@ export const EXAMPLE_ES: Record<string, Example> = {
       purpose: 'El portal pide una devolución y sigue su estado.',
       auth: 'El portal envía el token del cliente; solo el dueño del pedido puede pedir su devolución.',
       operations: [
-        { method: 'POST', path: '/returns', service: 'svc:shop-api', summary: 'Pedir la devolución de un pedido pagado', request: 'Cuerpo `{ orderId: UUID, reason: string, lines?: [{ sku, qty }] }` (sin líneas: el pedido entero)', response: '201 con la devolución `{ id, state: requested, refund: importe }`' },
-        { method: 'GET', path: '/returns/{id}', service: 'svc:shop-api', summary: 'Seguir el estado de una devolución', request: 'Ruta `id` (UUID de la devolución); sin cuerpo', response: '200 con la devolución `{ id, state: requested | approved | rejected | refunded, refund }`', example: '/returns/r-1' },
+        { method: 'POST', path: '/returns', service: 'svc:shop-api', summary: 'Pedir la devolución de un pedido pagado', request: 'Cuerpo `{ orderId: UUID, reason: string, lines?: [{ sku, qty }] }` (sin líneas: el pedido entero)', response: '201 con la devolución `{ id, state: requested, refund: importe }`', auth: 'required' },
+        { method: 'GET', path: '/returns/{id}', service: 'svc:shop-api', summary: 'Seguir el estado de una devolución', request: 'Ruta `id` (UUID de la devolución); sin cuerpo', response: '200 con la devolución `{ id, state: requested | approved | rejected | refunded, refund }`', auth: 'required', example: '/returns/r-1' },
       ],
       errors: [{ status: '409', when: 'El pedido ya fue devuelto', operation: 'POST /returns' }, { status: '404', when: 'Ninguna devolución con ese id es del cliente', operation: 'GET /returns/{id}' }],
     },
@@ -239,6 +239,7 @@ export const EXAMPLE_ES: Record<string, Example> = {
       views: '```mermaid\nC4Container\n  title Tienda, contenedores\n  Person(customer, "Cliente")\n  System_Boundary(shop, "Tienda") {\n    Container(api, "shop-api", "Spring Boot", "Pedidos y pagos")\n    ContainerDb(db, "postgres", "PostgreSQL", "Pedidos")\n  }\n  System_Ext(stripe, "Stripe", "Pagos con tarjeta")\n  Rel(customer, api, "Pide y paga", "HTTPS")\n  Rel(api, db, "Lee y escribe", "JDBC")\n  Rel(api, stripe, "Cobra", "REST")\n```',
       decisions: ['dec:refunds-are-asynchronous'],
       risks: [{ risk: 'Una sola base de datos para todos los servicios', mitigation: 'Un esquema por servicio' }],
+      threats: [{ element: 'svc:shop-api -> ext:stripe', stride: 'information-disclosure', threat: 'Los números de tarjeta podrían pasar por shop-api camino de Stripe', mitigation: 'La tarjeta se escribe en Stripe Elements: shop-api solo ve su token', status: 'mitigated' }],
     },
   },
   versioning: {

@@ -9,12 +9,12 @@ type Row = Record<string, string>;
 const rows = (p: DocPiece, f: string) => ((p.fields[f] ?? []) as Row[]);
 
 /** An operation as its contract documents it: what it is for (`summary`), what it takes (`request`) and what it answers (`response`). */
-export interface Op { contract: DocPiece; method: string; path: string; service: string; summary?: string; request?: string; response?: string }
+export interface Op { contract: DocPiece; method: string; path: string; service: string; summary?: string; request?: string; response?: string; auth?: string }
 export interface Ev { contract: DocPiece; topic: string; direction: string; service: string; summary?: string; payload?: string; key?: string }
 export interface Entity { model: DocPiece; entity: string; table?: string; owner?: string; notes?: string }
 
 export const opsOf = (pieces: DocPiece[]): Op[] => pieces.filter((p) => p.type === 'contract').flatMap((c) => rows(c, 'operations').filter((r) => r.method && r.path)
-  .map((r) => ({ contract: c, method: r.method.toUpperCase(), path: r.path, service: r.service ?? '', summary: r.summary, request: r.request, response: r.response })));
+  .map((r) => ({ contract: c, method: r.method.toUpperCase(), path: r.path, service: r.service ?? '', summary: r.summary, request: r.request, response: r.response, ...(r.auth ? { auth: r.auth } : {}) })));
 export const eventsOf = (pieces: DocPiece[]): Ev[] => pieces.filter((p) => p.type === 'contract').flatMap((c) => rows(c, 'events').filter((r) => r.topic)
   .map((r) => ({ contract: c, topic: r.topic, direction: r.direction ?? '', service: r.service ?? '', summary: r.summary, payload: r.payload, key: r.key })));
 /**
@@ -161,7 +161,20 @@ export type Diff =
   | { key: 'code-status-unlisted'; statuses: string[] }
   | { key: 'success-differs'; status: string; declared: string; from: 'runs' | 'code' }
   | { key: 'unnamed'; side: 'query' | 'request' | 'response' | 'code'; names: string[] }
+  | { key: 'auth-differs'; said: string; code: string; via: string }
   | { key: 'mock'; text: string };
+
+/** What an endpoint's code or an operation's «Auth» asks of a caller, as the core's `authCell` reads it. */
+export interface Auth { need: 'none' | 'required' | 'roles'; roles?: string[]; via?: string }
+/** A contract's `none`, `required` or `roles: admin, support`; undefined when it says something else. */
+export function authCell(cell = ''): Auth | undefined {
+  const c = cell.trim(), roles = /^roles\s*:\s*(.*\S)$/i.exec(c)?.[1];
+  if (/^(none|required)$/i.test(c)) return { need: c.toLowerCase() as 'none' | 'required' };
+  return roles ? { need: 'roles', roles: roles.split(',').map((r) => r.trim()).filter(Boolean) } : undefined;
+}
+/** As a contract writes it; `ROLE_ADMIN` is `admin`, as the core compares them. */
+export const authText = (a: Auth) => (a.need === 'roles' ? `roles: ${a.roles?.length ? a.roles.join(', ') : '—'}` : a.need);
+const roleSet = (a: Auth) => [...new Set((a.roles ?? []).map((r) => r.toLowerCase().replace(/^role_/, '')))].sort().join();
 
 /** Everything a piece says, as plain text: its summary, its sections, its lists and its tables' cells. */
 const textOf = (p: DocPiece) => [p.summary, ...Object.values(p.fields).flatMap((v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : Object.values(x as Row).join(' '))) : []))].join('\n');
@@ -208,6 +221,9 @@ export function diffsOf(r: ApiRow, seen?: SeenEndpoint, said?: string): Diff[] {
   if (res.length) out.push({ key: 'unnamed', side: 'response', names: res });
   const params = names(((r.ep.attrs?.params ?? []) as Array<{ in: string; name: string; type?: string }>).filter((x) => !(x.in === 'body' && x.type)).map((x) => x.name));
   if (params.length) out.push({ key: 'unnamed', side: 'code', names: params });
+  // its «Auth» against what its code asks; code that says nothing (a global filter, a gateway) is not judged, as `check` does
+  const own = authCell(op.auth), asks = r.ep.attrs?.auth as Auth | undefined;
+  if (own && asks && (own.need !== asks.need || roleSet(own) !== roleSet(asks))) out.push({ key: 'auth-differs', said: authText(own), code: authText(asks), via: asks.via ?? '' });
   for (const text of seen?.drift ?? []) out.push({ key: 'mock', text });
   return out;
 }

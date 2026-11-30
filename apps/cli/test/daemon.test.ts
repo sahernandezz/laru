@@ -40,6 +40,8 @@ test('the local service started with --token: token once, cookie after, localhos
     assert.equal((await get(`${api}/workspace`, { cookie, host: 'evil.example:4100' })).status, 421, 'a rebinding host is refused');
     const map = JSON.parse((await get(`${api}/map`, { cookie })).body);
     assert.ok(map.nodes.some((n: { id: string }) => n.id === 'svc:billing-api'));
+    const threats = JSON.parse((await get(`${api}/threats`, { cookie })).body) as Array<{ element: string; key: string; modeled: boolean }>;
+    assert.ok(threats.some((t) => t.element === 'svc:billing-api' && t.key === 'threat-no-auth' && !t.modeled), 'the threats the map suggests, none modeled yet');
     assert.equal((await get(`${api}/context?target=billing-api`, { cookie })).status, 404, 'the interface no longer copies context; the CLI and MCP do');
 
     // Run files: ranges for the video, nothing outside the run's directory, streams only with the cookie.

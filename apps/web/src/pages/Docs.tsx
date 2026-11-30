@@ -9,7 +9,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ActionButton, copy, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, findingText, lastText, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
@@ -434,7 +434,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <><ContractCheck p={p} envs={envs} /><ContractReference k={k} g={g} p={p} seen={seen} focus={op} /></>
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'versioning' && <ReleaseLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'architecture' && <ThreatsLive />}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -1198,6 +1198,41 @@ function InfraCostPanel() {
           <tfoot><tr><th colSpan={2}>{tr('Total')}</th><th className="r num">{money(last.total)}</th></tr></tfoot>
         </table></div>
       ))}
+    </section>
+  );
+}
+
+/** STRIDE's categories, by their industry names in both languages. */
+const STRIDE_NAME: Record<string, string> = { spoofing: 'Spoofing', tampering: 'Tampering', repudiation: 'Repudiation', 'information-disclosure': 'Information disclosure', 'denial-of-service': 'Denial of service', 'elevation-of-privilege': 'Elevation of privilege' };
+/** A threat the map suggests, said from its key and values; one this page does not know says the core's text. */
+function threatText(t: ThreatHint): string {
+  const v = t.params;
+  switch (t.key) {
+    case 'threat-no-auth': return tr('{count} endpoints de {service} reciben llamadas sin auth en su código: {endpoints}. ¿Quién puede llamarlos, y cómo sabe quién llama?', v);
+    case 'threat-upload': return tr('{count} endpoints de {service} reciben ficheros: {endpoints}. Su tamaño, su tipo y su contenido los pone quien llama: ¿qué los limita y los revisa antes de guardarlos o leerlos?', v);
+    case 'threat-external': return tr('{service} llama a {external}: lo que envía sale del sistema y lo que responde viene de fuera. ¿Va por TLS, con qué credenciales, y qué le llega de los datos de las personas?', v);
+    case 'threat-secrets-store': return tr('{store} guarda {secrets}, según «{piece}»: ¿quién puede leerlo, está cifrado y qué abre una fuga?', v);
+    default: return t.text;
+  }
+}
+
+/** The threats the map suggests the threat model consider, STRIDE by STRIDE, each marked when a row of «Modelo de amenazas» already does. */
+function ThreatsLive() {
+  const list = useApi<ThreatHint[]>('/api/threats').data;
+  const open = list?.filter((t) => !t.modeled).length ?? 0;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="threats-h">
+      <header><h3 id="threats-h">{tr('Amenazas a considerar, según el mapa')}</h3><div className="meta"><Origin of="extracted" /></div></header>
+      <p className="api-note">{tr('Endpoints sin auth en su código, llamadas a sistemas externos, almacenes que guardan secretos según la pieza Secretos y endpoints que reciben ficheros. Escribe cada una en «Modelo de amenazas» con su mitigación, o acéptala como un riesgo asumido.')}</p>
+      {!list ? <div className="body"><Skeleton lines={2} /></div> : !list.length ? <div className="empty">{tr('El mapa no sugiere ninguna amenaza: o no hay mapa todavía, o nada de lo que lee la pide.')}</div> : (
+        <>
+          {open > 0 && <div className="notice warn"><CircleAlert /><div>{tr('{n} sin una fila en el modelo de amenazas.', { n: open })}</div></div>}
+          <ul className="owed-list">{list.map((t) => (
+            <li key={`${t.element} ${t.key}`}><span className="owed-kind mono">{t.element}</span><span className="owed-text"><span className="chip">{STRIDE_NAME[t.stride] ?? t.stride}</span> {threatText(t)}</span>
+              <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <span className="chip err">{tr('Por modelar')}</span>}</span></li>
+          ))}</ul>
+        </>
+      )}
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { MapNode } from '@laru/core';
 import { endpointMatcher } from '@laru/trace/assemble';
 import type { DocPiece, SeenEndpoint } from '../src/api.ts';
-import { detailOf, diffsOf, errorsOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, unlisted } from '../src/lib/contracts.ts';
+import { authCell, detailOf, diffsOf, errorsOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, unlisted } from '../src/lib/contracts.ts';
 
 const contract = (id: string, operations: Array<Record<string, string>>, errors: Array<Record<string, string>> = []) =>
   ({ id, type: 'contract', title: id, status: 'implemented', summary: '', fields: { operations, errors } }) as unknown as DocPiece;
@@ -129,6 +129,20 @@ test('diffsOf: what the runs and the code say that the operation does not', () =
   const created = { ...row, op: { ...row.op!, response: '201 con el fichero' } };
   assert.deepEqual(diffsOf(created, { ...seen, statuses: { 200: 2 }, samples: {}, drift: [] }).filter((d) => d.key === 'success-differs'), [{ key: 'success-differs', status: '200', declared: '201', from: 'runs' }]);
   assert.deepEqual(diffsOf({ ...row, op: undefined }, seen), [{ key: 'mock', text: 'GET /api/files/{id} without the header' }], 'without an operation there is nothing to differ from');
+});
+
+test('diffsOf: an operation\'s Auth against what its code asks, as check reads it', () => {
+  assert.deepEqual([authCell('none'), authCell('Required'), authCell('roles: admin, support'), authCell('admins')], [{ need: 'none' }, { need: 'required' }, { need: 'roles', roles: ['admin', 'support'] }, undefined]);
+  const c = contract('ctr:refunds', [{ method: 'POST', path: '/refunds', service: 'svc:shop', auth: 'roles: support' }, { method: 'GET', path: '/refunds', service: 'svc:shop', auth: 'none' }, { method: 'DELETE', path: '/refunds/{id}', service: 'svc:shop', auth: 'required' }]);
+  const rows = serviceApi('svc:shop', [
+    ep('shop', 'POST', '/refunds', { auth: { need: 'roles', roles: ['ROLE_SUPPORT'], via: '@Secured' } }),
+    ep('shop', 'GET', '/refunds', { auth: { need: 'required', via: 'requireAuth' } }),
+    ep('shop', 'DELETE', '/refunds/{id}'),
+  ], opsOf([c]));
+  const auth = (method: string) => diffsOf(rows.find((r) => r.method === method)!).filter((d) => d.key === 'auth-differs');
+  assert.deepEqual(auth('POST'), [], 'ROLE_SUPPORT is support');
+  assert.deepEqual(auth('GET'), [{ key: 'auth-differs', said: 'none', code: 'required', via: 'requireAuth' }]);
+  assert.deepEqual(auth('DELETE'), [], 'code that says nothing is not judged: a global filter may ask for it');
 });
 
 test('noteParts: a note cut at its commas, a type whole', () => {

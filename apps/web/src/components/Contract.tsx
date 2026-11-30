@@ -10,7 +10,7 @@ import type { EndpointMatch } from '@laru/trace/assemble';
 import { endpointOf } from '@laru/trace/summarize';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, useApi, type ContractRun, type DocPiece, type EnvSummary, type Exchange, type Fact, type Indexed, type KnowledgeData, type MapNode, type MockContract, type MockOperation, type Sample, type Seen, type SeenEndpoint } from '../api.ts';
-import { detailOf, entitiesOf, errorsOf, eventsOf, listed, noteParts, opKey, opOfCall, opOfEndpoint, opsOf, successOf, unlisted, type ApiRow, type Diff, type Ev, type Op } from '../lib/contracts.ts';
+import { authText, detailOf, entitiesOf, errorsOf, eventsOf, listed, noteParts, opKey, opOfCall, opOfEndpoint, opsOf, successOf, unlisted, type ApiRow, type Auth, type Diff, type Ev, type Op } from '../lib/contracts.ts';
 import { ago, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
@@ -251,6 +251,7 @@ function diffText(d: Diff): ReactNode {
       if (d.side === 'response') return trx('Las respuestas de los runs traen {names}, que el contrato no nombra.', v);
       return trx('Su código lee {names}, que el contrato no nombra.', v);
     }
+    case 'auth-differs': return trx('Su código pide {code} ({via}) y su Auth dice {said}.', { code: <code>{d.code}</code>, via: <code>{d.via}</code>, said: <code>{d.said}</code> });
     case 'mock': return trx('Un mock lo vio fuera de su contrato: {text}', { text: <code>{d.text}</code> });
   }
 }
@@ -275,6 +276,7 @@ export function EndpointBody({ r, seen, diffs, write, reaches, to, shapes, env }
   const takes = r.ep && (params.length ? <Code><CodeParams params={params} />{bodyType && <TypeFields type={bodyType} shapes={shapes} />}</Code> : a.handler ? <Code><span className="faint">{tr('no lee parámetros de la petición')}</span></Code> : null);
   const gives = r.ep && returns ? <Code>{trx('devuelve {returns}', { returns: <code>{returns}</code> })}<TypeFields type={returns} shapes={shapes} /></Code> : null;
   const said = op?.summary ?? (typeof a.summary === 'string' ? a.summary : undefined);
+  const asks = a.auth as Auth | undefined;
   const success = op && successOf(op.response) ? { status: successOf(op.response)!, when: op.response! } : undefined;
   const none = env ? tr('El interceptor de {env} no lo ha visto llamar todavía.', { env }) : tr('Ningún run lo ha llamado todavía.');
   return (
@@ -311,6 +313,7 @@ export function EndpointBody({ r, seen, diffs, write, reaches, to, shapes, env }
             {s ? <div className="ep-ex"><Request method={r.method} path={r.path} sample={best(s)} /></div> : null}
           </Part>
           {(op?.response || gives) && <Part label={tr('Respuesta')}>{op?.response && <p className="ep-p"><Inline text={op.response} /></p>}{gives}</Part>}
+          {(op?.auth || asks) && <Part label={tr('Auth')}>{op?.auth && <p className="ep-p"><code>{op.auth}</code></p>}{asks ? <Code>{trx('pide {auth}', { auth: <code>{authText(asks)}</code> })} <span className="faint">{asks.via}</span></Code> : r.ep && <Code><span className="faint">{tr('no dice nada de auth: puede pedirla un filtro global o un gateway')}</span></Code>}</Part>}
         </>
       )}
       <Part label={tr('Estados')}>
