@@ -86,7 +86,7 @@ export function runRows(ws: Pick<Workspace, 'root'>): RunRow[] {
     let r;
     try { r = JSON.parse(readFileSync(f, 'utf8')); } catch { return []; }
     return [{
-      id, env: r.env, status: r.status, startedAt: r.startedAt, flows: (r.flows ?? []).length, slugs: r.flows ?? [], running: r.status === 'running' && alive(r.pid), bytes: dirBytes(join(dir, id)),
+      id, env: r.env, status: r.status, startedAt: r.startedAt, flows: (r.flows ?? []).length, slugs: r.flows ?? [], running: r.phase !== 'done' && alive(r.pid), bytes: dirBytes(join(dir, id)),
       raw: rawMedia(join(dir, id)), media: files(join(dir, id), 'flows', /^(video\.(webm|mp4)|s\d+\.png|trace(-\d+)?\.zip|[\w.-]+\.part\.mp4)$/),
       results: r.results ?? {}, ...(r.pruned ? { pruned: r.pruned } : {}),
     }];

@@ -139,6 +139,16 @@ test('images: beyond the newest of each service, never one a container uses, by 
   assert.deepEqual(staleImages(two, ['ks-gone/api:o1'], new Set(['shop'])).map((x) => x.ref).sort(), ['keelson/runner:1.0', 'ks-gone/api:o2', 'ks-shop/api:a1', 'laru/runner:0.9']);
 });
 
+test('retention never touches a run whose process is alive and has not ended, whatever its result says (destroying its env)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-alive-')), gone = 2 ** 22 + 9;
+  const put = (id: string, r: object) => { mkdirSync(join(root, '.laru', 'runs', id), { recursive: true }); writeFileSync(join(root, '.laru', 'runs', id, 'run.json'), JSON.stringify({ id, env: 'local', flows: [], startedAt: '', ...r })); };
+  put('1', { status: 'passed', phase: 'destroy', pid: process.pid });
+  put('2', { status: 'running', phase: 'tests', pid: process.pid });
+  put('3', { status: 'passed', phase: 'done', pid: process.pid });
+  put('4', { status: 'passed', phase: 'destroy', pid: gone });
+  assert.deepEqual(runRows({ root }).map((r) => r.running), [true, true, false, false]);
+});
+
 test('config.yaml: defaults when absent; a write keeps the other keys and the comments', (t) => {
   const saved = process.env.LARU_HOME;
   process.env.LARU_HOME = mkdtempSync(join(tmpdir(), 'laru-config-'));

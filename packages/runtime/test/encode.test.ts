@@ -5,7 +5,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FFMPEG } from '../src/runs.ts';
+import type { RunnerEvent } from '@laru/trace';
+import { encodeRecorded, FFMPEG } from '../src/runs.ts';
 import { encodeSlot, instants, optimizeVideo, renamedInFlow, sameInstants } from '../src/encode.ts';
 import { optimizeVideos } from '../src/video.ts';
 
@@ -40,6 +41,18 @@ test('a recorded WebM becomes an MP4 a fraction of its size with every frame at 
   // one of Laru's is never encoded again: each pass would lose a little
   assert.deepEqual(await optimizeVideo(FFMPEG, r.file), { file: r.file, before: r.after, after: r.after, kept: 'ours' });
   assert.deepEqual(leftovers(d), []);
+});
+
+test('a run encodes its videos before it keeps its evidence: its events name each .mp4, so every name is written once', async () => {
+  const out = join(dir(), 'out'), home = join(out, 'results', 'a');
+  mkdirSync(home, { recursive: true });
+  recorded(join(home, 'video.webm'));
+  copyFileSync(join(home, 'video.webm'), join(home, 'video-1.webm'));
+  const ev = [{ e: 'test-end', t: 0, test: 'historia', status: 'passed', durationMs: 0, video: '/ks/out/results/a/video.webm', screens: [{ name: 'luis', video: '/ks/out/results/a/video-1.webm' }, { name: 'ana', video: '/ks/out/results/a/nada.webm' }] }] as RunnerEvent[];
+  await encodeRecorded(out, ev);
+  const end = ev[0] as Extract<RunnerEvent, { e: 'test-end' }>;
+  assert.deepEqual([end.video, end.screens?.map((s) => s.video)], ['/ks/out/results/a/video.mp4', ['/ks/out/results/a/video-1.mp4', '/ks/out/results/a/nada.webm']], 'one the runner did not leave names what it named');
+  assert.deepEqual(readdirSync(home).sort(), ['video-1.mp4', 'video.mp4']);
 });
 
 test('the recorded video stays as it was when it cannot be kept smaller: no ffmpeg, not a video, an encode that fails or would weigh more', async () => {

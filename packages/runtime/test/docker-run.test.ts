@@ -117,7 +117,7 @@ test('runs on a small app, each in an ephemeral env', { skip: heavy, timeout: 30
     // Each video is kept once: the story's was moved into flows/<slug>/ with the screenshots; out/ keeps no media.
     const dir = join(ws.root, '.laru', 'runs', run.id);
     assert.deepEqual((readdirSync(join(dir, 'out'), { recursive: true }) as string[]).filter((f) => /\.(webm|mp4|png)$/.test(f)), [], 'no video or screenshot left in out/');
-    // encoded once the run was done (H.264, a fraction of Playwright's VP9): the run names the one that stands
+    // encoded in the evidence phase (H.264, a fraction of Playwright's VP9): the run names the one that stands
     const video = readRun(ws, run.id)!.results[story.flow].video!;
     assert.match(video, /^flows\/[\w-]+\/video\.mp4$/);
     assert.ok(statSync(join(dir, video)).size > 0, 'the story\'s video');

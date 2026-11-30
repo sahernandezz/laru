@@ -16,7 +16,7 @@ import { interpolations } from './compose.ts';
 import { ksVar, type TrafficRecord } from './types.ts';
 import { assemble, isGreen, MASK_KEYS, parseKafkaDump, parsePgLog, type Exchange, type KafkaLine, type Masker, type RunInfo, type RunnerEvent, type ServiceLog, type SqlLine, type Trace } from '@laru/trace';
 import { readConfig } from './config.ts';
-import { optimizeFlow } from './encode.ts';
+import { optimizeVideo } from './encode.ts';
 import { ADMIT_SHARE } from './admission.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
 import { byLabel, destroyByLabel, docker, dockerJson, dockerStream, envLock, inspectEnv, keepEngineOn, LABEL, stats, withLock, workspaceKey, type ContainerState } from './docker.ts';
@@ -87,9 +87,9 @@ export function readRun(ws: Workspace, id: string): RunInfo | null {
   const f = join(runDir(ws, id), 'run.json');
   if (!existsSync(f)) return null;
   const r = JSON.parse(readFileSync(f, 'utf8')) as RunInfo;
-  // A run whose process died mid-way did not fail or pass: it was interrupted. One that died once its tests had a result
-  // (destroying its env, encoding its videos) keeps it. A session has no process of its own: it stays open until stopped.
-  if ((r.status === 'running' || r.phase !== 'done') && r.kind !== 'session' && !alive(r.pid)) { if (r.status === 'running') r.status = 'interrupted'; r.phase = 'done'; writeFileSync(f, JSON.stringify(r, null, 2)); }
+  // A run whose process died mid-way did not fail or pass: it was interrupted.
+  // A session has no process of its own: it stays open until stopped.
+  if (r.status === 'running' && r.kind !== 'session' && !alive(r.pid)) { r.status = 'interrupted'; r.phase = 'done'; writeFileSync(f, JSON.stringify(r, null, 2)); }
   return r;
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -195,8 +195,7 @@ export interface RunOptions {
   workers?: number;
   /** the person agreed to what applying the scenarios of these flows deletes on a persistent env (`confirmRun` says what) */
   confirm?: boolean;
-  /** `encode`: the tests are over, the run's videos are being encoded (encode.ts) */
-  onEvent?: (e: RunnerEvent | { e: 'phase'; phase: RunInfo['phase']; t: number } | { e: 'encode'; t: number }) => void;
+  onEvent?: (e: RunnerEvent | { e: 'phase'; phase: RunInfo['phase']; t: number }) => void;
 }
 
 const sha1 = (s: string | Buffer) => createHash('sha1').update(s).digest('hex');
@@ -778,6 +777,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
           if (frame) screenOffsets[`${e.test}|${s.name}`] = Math.round(s.marker - s.t0 - frame);
         }
       }
+      await encodeRecorded(out, ev);
       const observed: Array<{ s: string; p: string; o: string }> = [];
       for (const f of toRun) {
         const mine = new Set(ev.filter((b) => b.e === 'test-begin' && b.file.endsWith(`/${basename(f.spec)}`)).map((b) => (b as { test: string }).test));
@@ -815,27 +815,12 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   } finally {
     if (runners.size) await docker(['rm', '-f', ...runners]).catch(() => undefined);
     if (o.ephemeral) { phase('destroy'); await destroyByLabel(ws, { env: o.env, run: id }).catch(() => undefined); forgetValues(ws, o.env, id); }
-    run.endedAt = new Date().toISOString();
-  }
-  // The run is done, and each flow that passed becomes its shared evidence (evidence/<flow>/), the one git carries to the team.
-  const done = () => {
     run.phase = 'done';
+    run.endedAt = new Date().toISOString();
     save();
-    for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareRunEvidence(ws, id, slug, share); } catch { /* the run stands without it */ }
-  };
-  // Each video as Laru keeps it (encode.ts), with the env free and its runners gone, before the run is done: its markers
-  // were read from what was recorded, and a name that changes is rewritten in its traces and run.json while both files are
-  // there (the run here too). A Ctrl-C or a stop meanwhile ends the run all the same, the videos not encoded yet as
-  // recorded (the exit takes the ffmpegs and their .part with it; `laru videos optimize` encodes them later).
-  if (readConfig().videoOptimize) {
-    const stop = () => { done(); process.exit(130); };
-    process.once('SIGINT', stop).once('SIGTERM', stop);
-    save(); // with its tests' result: a cancel meanwhile only signals it (cancelRun), and one that dies keeps it (readRun)
-    o.onEvent?.({ e: 'encode', t: Date.now() });
-    await Promise.all(Object.keys(run.results).map((slug) => optimizeFlow(FFMPEG, join(dir, 'flows', slug), { renamed: (from, to) => { const r = run.results[slug]; if (r.video === `flows/${slug}/${from}`) r.video = `flows/${slug}/${to}`; } })))
-      .finally(() => process.off('SIGINT', stop).off('SIGTERM', stop));
   }
-  done();
+  // Each flow that passed becomes its shared evidence (evidence/<flow>/), the one git carries to the team.
+  for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareRunEvidence(ws, id, slug, share); } catch { /* the run stands without it */ }
   // Retention runs after every run (this one is the newest of its flows, so it stays); Docker is cleaned in a process of
   // its own, what the run's instance held is free now, without holding the run's end or `laru test`'s exit.
   await prune(ws, { what: ['runs'] }).catch(() => undefined);
@@ -843,12 +828,24 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   return run;
 }
 
+/**
+ * Each test's videos (its own and its other screens') as Laru keeps them (encode.ts), once their markers were read from
+ * what was recorded and before keepEvidence: the events name the file that stands, so every name is written once.
+ */
+export async function encodeRecorded(out: string, ev: RunnerEvent[]): Promise<void> {
+  if (!readConfig().videoOptimize) return;
+  await Promise.all(ev.flatMap((e) => (e.e === 'test-end' ? [e, ...(e.screens ?? [])] : [])).map(async (x) => {
+    const v = x.video, raw = v && runnerFile(out, relative('/ks/out', v));
+    if (v && raw) x.video = v.replace(/[^/]+$/, basename((await optimizeVideo(FFMPEG, raw)).file));
+  }));
+}
+
 const kind = (video?: string) => (video?.endsWith('.mp4') ? 'mp4' : 'webm');
 /**
  * A flow's evidence in flows/<slug>/: each play's video, Playwright trace and step screenshots moved, not copied, out of
  * the runner's results (the evidence keeps the one copy), then the traces naming them: the story's (its first variant's)
  * in trace.json, the other variants' in variants.json, each one's files under a prefix of its own (`v2-video.webm`).
- * A video keeps its kind: .mp4 as a phone recorded it, else .webm (runFlows encodes them once the run is done).
+ * A video keeps its kind: .mp4 once Laru encoded it (encodeRecorded) or as a phone recorded it, else .webm.
  */
 export function keepEvidence(dir: string, slug: string, traces: Trace[], story: Trace | undefined): void {
   const out = join(dir, 'flows', slug), from = join(dir, 'out');
@@ -1081,17 +1078,15 @@ export async function startRun(ws: Workspace, o: Omit<RunOptions, 'onEvent' | 'i
   return id;
 }
 
-/** Stops a run: its process, its runner and, for an ephemeral run, its env, by label. */
+/** Stops a run: its runner and, for an ephemeral run, its env, by label. */
 export async function cancelRun(ws: Workspace, id: string): Promise<boolean> {
   const r = readRun(ws, id);
   if (!r || r.phase === 'done') return false;
-  // run.json has one writer at a time: a run still playing is written cancelled before it is signalled (it dies at once);
-  // one whose tests are over (destroying its env, encoding its videos) ends on the signal with their result, written by
-  // itself (runFlows) or, once it is gone, by readRun
-  if (r.status === 'running') { r.status = 'cancelled'; r.phase = 'done'; r.endedAt = new Date().toISOString(); writeFileSync(join(runDir(ws, id), 'run.json'), JSON.stringify(r, null, 2)); }
-  if (alive(r.pid) && r.pid !== process.pid) { try { process.kill(r.pid); } catch { /* gone */ } }
   const ids = (await docker(['ps', '-aq', ...byLabel(ws, { run: id })])).split('\n').filter(Boolean);
   if (ids.length) await docker(['rm', '-f', ...ids]);
+  if (alive(r.pid) && r.pid !== process.pid) { try { process.kill(r.pid); } catch { /* gone */ } }
+  r.status = 'cancelled'; r.phase = 'done'; r.endedAt = new Date().toISOString();
+  writeFileSync(join(runDir(ws, id), 'run.json'), JSON.stringify(r, null, 2));
   if (r.ephemeral) { await destroyByLabel(ws, { env: r.env, run: id }).catch(() => undefined); forgetValues(ws, r.env, id); }
   return true;
 }
