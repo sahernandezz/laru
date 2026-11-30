@@ -103,9 +103,19 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
     flask: { 'src/flaskapp/__init__.py': '', 'src/flaskapp/views.py': '', 'app/__init__.py': '', 'app/db.py': '', 'config.py': '' },
   }), ['fastapi:app/main.py:1 → flask:src/flaskapp/views.py', 'fastapi:app/main.py:2 → flask:src/flaskapp/__init__.py', 'fastapi:app/main.py:3 → fastapi:app/db.py'], 'a module loose at its root is no package of it');
   assert.deepEqual(edgesIn({
-    fastapi: { 'backend/__init__.py': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'jobs/run.py': '', 'backend/app/main.py': 'from app.db import engine\nfrom app import db\nimport jobs\n' },
-    flask: { 'app/__init__.py': '', 'app/db.py': '', 'jobs/__init__.py': '' },
-  }), [], 'a name its project holds, a package inside another or a namespace folder, is never another project\'s');
+    fastapi: { 'backend/__init__.py': '', 'backend/config.py': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'jobs/run.py': '', 'backend/app/main.py': 'from app.db import engine\nfrom app import db\nimport jobs\nfrom config import settings\n' },
+    web: { 'requirements.txt': '', 'app/__init__.py': '', 'app/utils.py': '', 'app/config.py': '', 'app/main.py': 'from utils import slugify\nimport config\n' },
+    seeds: { 'backend/__init__.py': '', 'backend/requirements.txt': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'scripts/seed.py': 'from app.db import engine\n' },
+    flask: { 'app/__init__.py': '', 'app/db.py': '', 'jobs/__init__.py': '', 'config/__init__.py': '', 'utils/__init__.py': '' },
+  }), [], 'a name its project holds, right inside the package a run starts from or a namespace folder, is never another project\'s');
+  assert.deepEqual(edgesIn({
+    web: { 'app/__init__.py': '', 'app/routers/__init__.py': '', 'app/routers/billing/__init__.py': '', 'app/routers/billing/views.py': 'from billing.client import BillingClient\n' },
+    shop: { 'manage.py': 'from api.client import C\n', 'shop/__init__.py': '', 'shop/api/__init__.py': '' },
+    store: { 'pyproject.toml': '', 'src/store/__init__.py': '', 'src/store/common/__init__.py': '', 'src/store/main.py': 'from common.money import Money\n' },
+    billing: { 'src/billing/__init__.py': '', 'src/billing/client.py': '' },
+    b: { 'api/__init__.py': '', 'api/client.py': '', 'src/common/__init__.py': '', 'src/common/money.py': '' },
+  }), ['shop:manage.py:1 → b:api/client.py', 'store:src/store/main.py:1 → b:src/common/money.py', 'web:app/routers/billing/views.py:1 → billing:src/billing/client.py'],
+  'a package deeper in its own, in one that does not hold the importer or in an installed one (src/) is no name it imports from a root');
   assert.deepEqual(edgesIn({
     fastapi: { 'proto/orders.proto': '', 'app.py': 'import logging\nimport email.utils\nfrom test import support\nfrom proto import orders_pb2\nfrom common.money import Money\n' },
     flask: { 'src/logging/__init__.py': '', 'email/__init__.py': '', 'email/utils.py': '', 'test/__init__.py': '', 'proto/__init__.py': '', 'proto/orders_pb2.py': '', 'src/common/__init__.py': '', 'src/common/money.py': '' },
