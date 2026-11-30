@@ -5,17 +5,18 @@
  * observed sit side by side, and where they disagree it says so (drift), with the same rules as the findings.
  */
 import { DiagramViewer } from './Viewer.tsx';
-import { Braces, ChevronRight, CircleAlert, CircleDashed, Table } from 'lucide-react';
+import { Braces, ChevronRight, CircleAlert, CircleDashed, Play, Table } from 'lucide-react';
 import type { EndpointMatch } from '@laru/trace/assemble';
 import { endpointOf } from '@laru/trace/summarize';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { DocPiece, Exchange, Fact, Indexed, KnowledgeData, MapNode, MockContract, MockOperation, Sample, Seen, SeenEndpoint } from '../api.ts';
+import { api, useApi, type ContractRun, type DocPiece, type EnvSummary, type Exchange, type Fact, type Indexed, type KnowledgeData, type MapNode, type MockContract, type MockOperation, type Sample, type Seen, type SeenEndpoint } from '../api.ts';
 import { detailOf, entitiesOf, errorsOf, eventsOf, listed, noteParts, opKey, opOfCall, opOfEndpoint, opsOf, successOf, unlisted, type ApiRow, type Diff, type Ev, type Op } from '../lib/contracts.ts';
 import { ago, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { langOf, langOfPath } from '../lib/syntax.ts';
-import { CodeBlock, HttpStatus, Method, Origin, Skeleton, Status } from './ui.tsx';
+import { ActionButton, CodeBlock, HttpStatus, Method, Origin, Segmented, Skeleton, Status, type DotState } from './ui.tsx';
+import { fromService } from '../lib/service-es.ts';
 import { tr, trx } from '../lib/i18n.ts';
 
 /** What a screen has of a GET: its data, or why not. */
@@ -404,6 +405,45 @@ export function ContractReference({ k, g, p, seen, focus }: { k: KnowledgeData; 
         )}
       </section>
     </div>
+  );
+}
+
+const CASE: Record<string, [DotState, string]> = { passed: ['ok', tr('Cumple')], failed: ['err', tr('No cumple')], skipped: ['idle', tr('Sin enviar')] };
+/**
+ * The contract against an env that runs: «Verificar contra el entorno» sends each operation to its service there, with the
+ * path and the body of its example, and says of each whether what it answered is what the contract declares. Until then,
+ * its newest result on any env.
+ */
+export function ContractCheck({ p, envs }: { p: DocPiece; envs?: EnvSummary[] }) {
+  const last = useApi<ContractRun | null>(`/api/contract-tests?id=${encodeURIComponent(p.id)}`);
+  const [picked, setPicked] = useState<string>();
+  const [run, setRun] = useState<ContractRun>();
+  const ready = (envs ?? []).filter((e) => e.state === 'ready' && !e.url);
+  const env = ready.find((e) => e.env === picked)?.env ?? ready[0]?.env;
+  const shown = run ?? last.data ?? undefined;
+  if (!opsOf([p]).length) return null;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ctr-env-h">
+      <header>
+        <h3 id="ctr-env-h">{tr('Contra el entorno')}</h3>
+        <div className="meta">
+          {ready.length > 1 && <Segmented label={tr('Entorno')} value={env ?? ''} onChange={setPicked} options={ready.map((e) => ({ key: e.env, label: e.env }))} />}
+          <ActionButton icon={Play} sm disabled={!env} title={env ? undefined : tr('Levanta un entorno para verificar el contrato')} run={() => api<ContractRun>('/api/contract-tests', { method: 'POST', body: { env, contract: p.id } }).then(setRun)}>{tr('Verificar contra el entorno')}</ActionButton>
+        </div>
+      </header>
+      <p className="api-note">{tr('Envía cada operación a su servicio en el entorno, con la ruta y el cuerpo de su ejemplo, y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato.')}</p>
+      {!shown ? (last.loading ? <div className="body"><Skeleton lines={2} /></div> : <div className="empty">{tr('Todavía no se ha verificado contra ningún entorno.')}</div>) : (
+        <>
+          <ul className="plain body">{shown.cases.map((c) => (
+            <li key={`${c.method} ${c.path}`}>
+              <Status state={CASE[c.status][0]}>{CASE[c.status][1]}</Status>{' '}<Method m={c.method} />{' '}<span className="mono">{c.path}</span>{c.got ? <>{' → '}<HttpStatus n={c.got} /></> : null}
+              {c.problems.map((x) => <div key={x} className="faint">{fromService(x)}</div>)}
+            </li>
+          ))}</ul>
+          <p className="api-note faint">{tr('En {env}, {when}.', { env: shown.env, when: ago(new Date(shown.at).toISOString()) })}</p>
+        </>
+      )}
+    </section>
   );
 }
 

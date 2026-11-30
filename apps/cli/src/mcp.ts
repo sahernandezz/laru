@@ -3,13 +3,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { VERSION } from './version.ts';
-import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
+import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testContractsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
+import { agentGuide, contractLines, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
@@ -94,6 +94,14 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { files: z.array(z.string()).min(1).describe('repo:path of each test file') },
   }, async ({ files }) => {
     try { return text((await runTests(ws(), files)).text); } catch (e) { return text((e as Error).message); }
+  });
+
+  server.registerTool('contract_test', {
+    description: 'Contract tests against a running env: each operation of the contracts (or of one) sent to its service there, its path and body from the operation\'s example, and checked against what its contract declares: a status it lists, the content type and the response\'s fields with their types. One whose service is not running there, or whose example lacks what it needs, is skipped with why. Kept as the contract level of the test plans; a failing operation is a finding contract-broken.',
+    inputSchema: { env: z.string().optional().describe('env name; default local, or the only one'), contract: z.string().optional().describe('ctr:<id>: only this contract') },
+  }, async ({ env, contract }) => {
+    const w = ws();
+    try { return text(contractLines(await testContractsOn(w, pickEnv(w, env), { contract })).join('\n')); } catch (e) { return text((e as Error).message); }
   });
 
   server.registerTool('knowledge_todo', {

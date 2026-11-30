@@ -54,6 +54,7 @@ export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
+export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
 export { deliveryOf, jenkins, pipelinesOf, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
 export { appCoverage, changedLines, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';

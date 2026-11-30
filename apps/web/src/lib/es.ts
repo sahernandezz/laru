@@ -6,7 +6,7 @@
 import type { DotState } from '../components/ui.tsx';
 import type { FlowInfo } from '../api.ts';
 import { LANG, LOCALE, tr } from './i18n.ts';
-import { fromService } from './service-es.ts';
+import { fromService, toSpanish } from './service-es.ts';
 import { fold } from './search.ts';
 
 type P = Record<string, string | number> | undefined;
@@ -301,7 +301,7 @@ export function checkNote(note: string): string {
 export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
-  'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
+  'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'),
 };
 export const SEVERITY: Record<string, { cls: 'high' | 'mid' | 'low'; label: string }> = { error: { cls: 'high', label: tr('Alta') }, warning: { cls: 'mid', label: tr('Media') }, info: { cls: 'low', label: tr('Baja') } };
 
@@ -335,6 +335,7 @@ export function findingText(f: { key: string; type: string; subject: string; mes
       return m;
     case 'missing-var': return `Falta ${bare(f.subject)}: ${detail || 'un servicio'} la necesita y ningún nivel del vault le da valor.`;
     case 'unused-var': return (x = m.match(/: set at (\w+), but nothing in (\S+) reads it$/)) ? `${bare(f.subject)} tiene valor en ${(LEVEL[x[1]] ?? x[1]).toLowerCase()}, y nada en ${x[2]} la lee.` : `${bare(f.subject)} tiene valor y nadie la lee.`;
+    case 'contract-broken': return (x = m.match(/^(\S+ \S+) on (\S+) breaks (\S+): ([\s\S]*)$/)) ? `${x[1]} en ${x[2]} no cumple ${x[3]}: ${x[4].split('; ').map((p) => toSpanish(p, 1)).join('; ')}.` : m;
     case 'contract-drift':
       if ((x = m.match(/^(\S+ \S+) reached (\S+) and none of its contracts declares it$/))) return `${x[1]} llegó a ${x[2]}, y ninguno de sus contratos lo declara.`;
       if ((x = m.match(/^(\S+ \S+) answered (\d+), which (\S+) does not list among its errors$/))) return `${x[1]} respondió ${x[2]}, y ${x[3]} no lo lista entre sus errores.`;

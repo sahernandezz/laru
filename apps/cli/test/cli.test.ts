@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -70,7 +70,7 @@ test('the MCP server answers through the real SDK client', async () => {
   const listed = (await client.listTools()).tools, tools = listed.map((t) => t.name).sort();
   const peek = listed.find((t) => t.name === 'queue_peek')!;
   assert.deepEqual([peek.annotations?.readOnlyHint, /marks each one redelivered/.test(peek.description ?? '')], [false, true], 'a RabbitMQ peek is not a pure read, and says so');
-  assert.deepEqual(tools, ['ask', 'behavior_approve', 'behavior_diff', 'check', 'code_changes', 'context', 'db_query', 'db_schema', 'db_write', 'env_down', 'env_list', 'env_logs', 'env_reset', 'env_status', 'env_up', 'fault_set', 'fidelity', 'findings', 'flow_env', 'flow_list', 'flow_run', 'flow_scaffold', 'impact', 'knowledge_delete', 'knowledge_shape', 'knowledge_todo', 'knowledge_verify', 'knowledge_write', 'mail_clear', 'mail_enable', 'mail_list', 'map_refresh', 'mock_list', 'mock_mode', 'path', 'queue_peek', 'queue_publish', 'queue_topics', 'repo_status', 'repo_sync', 'run_cancel', 'run_evidence', 'run_status', 'scenario_apply', 'scenario_list', 'service_exec', 'session_events', 'session_mark', 'session_start', 'session_stop', 'session_to_flow', 'session_to_scenario', 'sms', 'storage_ls', 'tests_run', 'tree', 'vars_list', 'where']);
+  assert.deepEqual(tools, ['ask', 'behavior_approve', 'behavior_diff', 'check', 'code_changes', 'context', 'contract_test', 'db_query', 'db_schema', 'db_write', 'env_down', 'env_list', 'env_logs', 'env_reset', 'env_status', 'env_up', 'fault_set', 'fidelity', 'findings', 'flow_env', 'flow_list', 'flow_run', 'flow_scaffold', 'impact', 'knowledge_delete', 'knowledge_shape', 'knowledge_todo', 'knowledge_verify', 'knowledge_write', 'mail_clear', 'mail_enable', 'mail_list', 'map_refresh', 'mock_list', 'mock_mode', 'path', 'queue_peek', 'queue_publish', 'queue_topics', 'repo_status', 'repo_sync', 'run_cancel', 'run_evidence', 'run_status', 'scenario_apply', 'scenario_list', 'service_exec', 'session_events', 'session_mark', 'session_start', 'session_stop', 'session_to_flow', 'session_to_scenario', 'sms', 'storage_ls', 'tests_run', 'tree', 'vars_list', 'where']);
   // what every session pays before it does anything: no store tools the map has no store for, no SDK boilerplate, no guide twice
   assert.ok(!tools.some((t) => /^(mongo|redis)_/.test(t)), 'no MongoDB or Redis in this application: no tools for them');
   assert.ok(listed.every((t) => !('$schema' in (t.inputSchema as object)) && !('execution' in t)), 'the list carries no schema dialect nor task-support note');
@@ -98,6 +98,7 @@ test('the MCP server answers through the real SDK client', async () => {
   assert.deepEqual([gone.ok, gone.removed, existsSync(join(root, gone.path))], [true, ['conv:sin-system-out'], false]);
   assert.match(await text('context', { target: 'ep:billing-api:POST /refunds' }), /is called by svc:portal/);
   assert.match(await text('path', { from: 'portal', to: 'tbl:billing.refunds' }), /maps table/);
+  assert.match(await text('contract_test', {}), /^no envs yet/, 'contracts are tested against an env: none, and it says how to make one');
   await client.close();
 });
 
@@ -201,6 +202,23 @@ test('--fix turns systemd on in /etc/wsl.conf inside the [boot] there is, never 
   if (process.getuid?.() !== 0) assert.equal(readWslConf(locked), null);
   chmodSync(locked, 0o600);
   assert.equal(readWslConf(locked), '[network]\nhostname=x\n');
+});
+
+test('laru test contracts goes to an env that runs: one that is not up is said, and it exits 1', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws-ctr');
+  assert.equal(await run(['init', root, '--app', 'comercio'], capture().io), 0);
+  mkdirSync(join(root, 'envs'));
+  writeFileSync(join(root, 'envs', 'local.yaml'), 'persistent: false\n');
+  const c = capture();
+  assert.equal(await run(['test', 'contracts'], c.io, root), 1);
+  assert.deepEqual(c.err, ['local is absent; bring it up first: laru up local']);
+  // --contract takes its value: the env stays the env, and the contract is the one asked for
+  for (const argv of [['test', 'contracts', 'local', '--contract', 'ctr:x'], ['test', 'contracts', '--contract', 'ctr:x']]) {
+    const d = capture();
+    assert.equal(await run(argv, d.io, root), 1);
+    assert.deepEqual(d.err, ['contract: no such contract'], argv.join(' '));
+  }
 });
 
 test('docs write names each warning with where it is, not just how many', async () => {
