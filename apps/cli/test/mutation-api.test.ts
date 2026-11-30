@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { scenarioEnv } from '../../../packages/runtime/test/scenario-env.ts';
+import { scenarioEnv } from '@laru/runtime/test/scenario-env';
 import { startDaemon } from '../src/daemon.ts';
 
 test('a mutation run is asked for a project of the workspace with code changed since the map read it; what Laru keeps is read back', async () => {

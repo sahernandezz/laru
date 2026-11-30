@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { acceptFinding, loadWorkspace, parseJunit, stateDir } from '@laru/core';
-import { makeFixture } from '../../../packages/core/test/fixture.ts';
+import { makeFixture } from '@laru/core/test/fixture';
 import { run } from '../src/cli.ts';
 
 const capture = () => {

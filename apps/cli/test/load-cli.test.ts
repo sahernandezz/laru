@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeFixture } from '../../../packages/core/test/fixture.ts';
+import { makeFixture } from '@laru/core/test/fixture';
 import { knowledgeWrite, loadWorkspace, stateDir } from '@laru/core';
 import { run } from '../src/cli.ts';
 
