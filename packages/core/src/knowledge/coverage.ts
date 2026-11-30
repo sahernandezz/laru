@@ -10,6 +10,7 @@ import { cacheOf, sha1 } from '../cache.ts';
 import { specPath } from '../flows.ts';
 import { gitOf } from '../folder.ts';
 import { readBlobs } from '../git.ts';
+import { configStamp, runSemgrep, semgrepConfig, type SemgrepResult } from '../semgrep.ts';
 import { loadExtraction } from '../extract.ts';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
@@ -21,7 +22,7 @@ import { DEFAULT_PROFILE, STAGES, type Stage } from './standard.ts';
 export type CovState = 'full' | 'part' | 'miss' | 'na';
 export interface Reason { key: string; params?: Record<string, string | number>; text: string }
 export interface StageCoverage { stage: Stage; state: CovState; required: boolean; reasons: Reason[] }
-export interface ConventionResult { id: string; checked: number; violations: Array<{ file: string; line?: number; rule: string }> }
+export interface ConventionResult { id: string; checked: number; violations: Array<{ file: string; line?: number; rule: string }>; /** rules that could not run (Semgrep missing or failing): a skip, never a pass */ unchecked?: Array<{ rule: string; reason: string }> }
 
 const R = (key: string, text: string, params?: Reason['params']): Reason => ({ key, text, params });
 
@@ -75,8 +76,29 @@ export function conventionsFor(k: Knowledge, p: Loaded): Loaded[] {
 }
 
 /**
- * Runs every convention's `forbid:`/`require:` checks over the files it rules. Kept by the blobs it read (an index of
- * `cache.ts`), and the blobs of every convention still to run read with one git process per repo.
+ * Semgrep runs by what they read and with which PATH: callers asking at once (the Docs page asks for the knowledge and
+ * the findings together) share one, and its answer stays for a minute after it ends, so a Semgrep that cannot run is
+ * not run again on every call.
+ */
+const semgrepRuns = new Map<string, { run: Promise<SemgrepResult>; until: number }>();
+function semgrepOnce(key: string, files: Map<string, string>, config: string): Promise<SemgrepResult> {
+  const now = Date.now();
+  for (const [k, r] of semgrepRuns) if (r.until < now) semgrepRuns.delete(k);
+  const k = `${key}\0${config}\0${process.env.PATH}`;
+  const was = semgrepRuns.get(k);
+  if (was) return was.run;
+  const e = { run: runSemgrep(files, config), until: Infinity };
+  const ended = () => { e.until = Date.now() + 60_000; };
+  e.run.then(ended, ended);
+  semgrepRuns.set(k, e);
+  return e.run;
+}
+
+/**
+ * Runs every convention's `forbid:`/`require:`/`semgrep:` checks over the files it rules. Kept by the blobs it read and
+ * the rules files of the repo it names (an index of `cache.ts`), and the blobs of every convention still to run read
+ * with one git process per repo. A result with a rule that could not run is not kept, so installing Semgrep checks it
+ * the next time.
  */
 export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<Map<string, ConventionResult>> {
   const out = new Map<string, ConventionResult>();
@@ -89,7 +111,8 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
     const files = c.anchors?.length ? c.anchors.flatMap((a) => (resolve(a) ?? []).map((file) => ({ repo: a.split(':')[0], file }))) : scopeFiles(ws, k, owner);
     const byRepo = new Map<string, string[]>();
     for (const f of files) (byRepo.get(f.repo) ?? byRepo.set(f.repo, []).get(f.repo)!).push(f.file);
-    const key = sha1(JSON.stringify(c.fields.check) + [...byRepo].map(([r, fs]) => `${r}:${fs.map((f) => `${f}=${loadExtraction(ws, r)?.tree[f]}`).join()}`).join('\n'));
+    const rulesFiles = (c.fields.check as string[]).flatMap((x) => { const m = x.match(/^semgrep:\s*(.+)$/); return m ? [...byRepo.keys()].map((r) => configStamp(semgrepConfig(m[1].trim(), ws.checkouts[r]))) : []; });
+    const key = sha1(JSON.stringify(c.fields.check) + [...byRepo].map(([r, fs]) => `${r}:${fs.map((f) => `${f}=${loadExtraction(ws, r)?.tree[f]}`).join()}`).join('\n') + rulesFiles.join());
     const hit = index.get(c.id, key);
     if (hit) out.set(c.id, hit);
     else todo.push({ c, key, files, byRepo });
@@ -102,22 +125,31 @@ export async function evaluateConventions(ws: Workspace, k: Knowledge): Promise<
     read.set(repo, await readBlobs(checkout, [...blobs], gitOf(ws, repo).env));
   }
   for (const { c, key, files, byRepo } of todo) {
-    const rules = (c.fields.check as string[]).map((s) => s.match(/^(forbid|require):\s*(.+)$/)).filter(Boolean).map((m) => ({ mode: m![1], re: new RegExp(m![2], 'm'), text: m![0] }));
+    const rules = (c.fields.check as string[]).map((s) => s.match(/^(forbid|require|semgrep):\s*(.+)$/)).filter(Boolean).map((m) => ({ mode: m![1], arg: m![2].trim(), re: m![1] === 'semgrep' ? undefined : new RegExp(m![2], 'm'), text: m![0] }));
     const result: ConventionResult = { id: c.id, checked: files.length, violations: [] };
     for (const [repo, list] of byRepo) {
       const ex = loadExtraction(ws, repo), blobs = read.get(repo);
       if (!ex || !blobs) continue;
+      const sources = new Map<string, string>();
       for (const f of list) {
         const src = blobs.get(ex.tree[f]);
         if (src === undefined) continue;
+        sources.set(f, src);
         for (const r of rules) {
+          if (!r.re) continue;
           const m = r.re.exec(src);
           if (r.mode === 'forbid' && m) result.violations.push({ file: `${repo}:${f}`, line: src.slice(0, m.index).split('\n').length, rule: r.text });
           if (r.mode === 'require' && !m) result.violations.push({ file: `${repo}:${f}`, rule: r.text });
         }
       }
+      // ponytail: a ruleset the registry updates is not run again until the code changes; key on the day if that matters
+      for (const r of rules.filter((x) => x.mode === 'semgrep')) {
+        const s = await semgrepOnce(`${key}:${repo}`, sources, semgrepConfig(r.arg, ws.checkouts[repo]));
+        if ('hits' in s) for (const h of s.hits) result.violations.push({ file: `${repo}:${h.file}`, line: h.line, rule: `${r.text} (${h.rule})` });
+        else if (!result.unchecked?.some((u) => u.rule === r.text)) (result.unchecked ??= []).push({ rule: r.text, reason: s.unchecked });
+      }
     }
-    index.set(c.id, key, result);
+    if (!result.unchecked) index.set(c.id, key, result);
     out.set(c.id, result);
   }
   index.save();
@@ -237,9 +269,11 @@ export function coverage(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded
         if (p.type !== 'module' && p.type !== 'service' && p.type !== 'project' && p.type !== 'application') return done('miss', []);
         const rules = conventionsFor(k, p);
         const failing = rules.filter((c) => (conventions?.get(c.id)?.violations.length ?? 0) > 0);
+        const unchecked = rules.filter((c) => conventions?.get(c.id)?.unchecked?.length);
         if ((p.type === 'module' || p.type === 'service') && !p.anchors?.length) return done('miss', [R('no-anchors', 'No code anchored')]);
         if ((p.type === 'module' || p.type === 'service') && !files.length) return done('part', [R('anchors-empty', 'The anchors find no file')]);
-        if (failing.length) return done('part', failing.map((c) => R('convention-fails', `${c.title}: ${conventions!.get(c.id)!.violations.length} violations`, { id: c.id, title: c.title, count: conventions!.get(c.id)!.violations.length })));
+        if (failing.length || unchecked.length) return done('part', [...failing.map((c) => R('convention-fails', `${c.title}: ${conventions!.get(c.id)!.violations.length} violations`, { id: c.id, title: c.title, count: conventions!.get(c.id)!.violations.length })),
+          ...unchecked.map((c) => { const u = conventions!.get(c.id)!.unchecked![0]; return R('convention-unchecked', `${c.title}: ${u.rule} could not be checked (${u.reason})`, { id: c.id, title: c.title, rule: u.rule, reason: u.reason }); })]);
         return done('full', [R('build-ok', `${files.length ? `${files.length} files anchored` : 'Code in place'}${rules.length ? `, ${rules.length} conventions apply` : ''}`, { files: files.length, conventions: rules.length })]);
       }
       case 'test': {

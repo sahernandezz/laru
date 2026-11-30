@@ -141,9 +141,9 @@ export function validatePiece(p: Piece, ctx: ValidateContext): Issue[] {
   // a section of its own is welcome; its text is checked like any other
   for (const [name, v] of Object.entries(p.fields)) if (!std.fields.some((f) => f.name === name) && typeof v === 'string') prose(`fields.${name}`, v);
   if (p.type === 'convention') (p.fields.check as string[] | undefined)?.forEach((c, i) => {
-    const m = c.match(/^(forbid|require):\s*(.+)$/);
-    if (!m) err(`fields.check[${i}]`, 'bad-check', '`forbid: <regex>` or `require: <regex>`');
-    else try { new RegExp(m[2]); } catch { err(`fields.check[${i}]`, 'bad-check', 'the regular expression does not compile'); }
+    const m = c.match(/^(forbid|require|semgrep):\s*(.+)$/);
+    if (!m) err(`fields.check[${i}]`, 'bad-check', '`forbid: <regex>`, `require: <regex>` or `semgrep: <rule or ruleset>`');
+    else if (m[1] !== 'semgrep') try { new RegExp(m[2]); } catch { err(`fields.check[${i}]`, 'bad-check', 'the regular expression does not compile'); }
   });
   // a working agreement's commands: what the shell hook refuses or asks about has to compile
   if (p.type === 'agreement') for (const f of ['never', 'confirm']) (p.fields[f] as string[] | undefined)?.forEach((c, i) => {

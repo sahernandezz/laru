@@ -4,11 +4,12 @@
  */
 import { Braces, Database, Download, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type ImageAudit, type ImageScan, type Audit, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
+import { api, useApi, type ImageAudit, type ImageScan, type Audit, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
+import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, serviceApi, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
-import { ago, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, STATUS } from '../lib/es.ts';
+import { ago, FINDING, findingText, KIND, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { appsOf, groupsOf } from '../lib/sysmap.ts';
@@ -128,6 +129,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
 
       {piece && <Stale p={piece} reload={reload} />}
       {flows && <Verdict mine={mine} here={here} />}
+      {svc && <Received id={node.id} />}
 
       <Tabs id="node" label={tr('Secciones de {name}', { name: node.name })} value={tab} className="tabs piece-tabs" onChange={(t) => { location.hash = href('map', node.id, 't', t); }} tabs={tabs} />
       <div role="tabpanel" id="node-panel" aria-labelledby={`node-tab-${tab}`}>
@@ -146,6 +148,25 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
         ))}
       </div>
     </div>
+  );
+}
+
+/** What its answers to the browser carried, or lacked, in the last runs (passive DAST findings), each to accept with its reason. */
+function Received({ id }: { id: string }) {
+  const fl = useApi<Finding[]>('/api/findings');
+  const [accepting, setAccepting] = useState<Finding | null>(null);
+  const hits = (fl.data ?? []).filter((f) => f.subject === id && f.type.startsWith('dast-') && !f.accepted);
+  if (!hits.length) return null;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="dast-h">
+      <header><h3 id="dast-h"><ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{tr('Lo que el navegador recibió de él (DAST pasivo)')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <p className="api-note">{tr('Lo que las respuestas de este servicio en los últimos runs no deberían llevar, o les falta: cabeceras de seguridad, cookies, CORS, versiones, secretos en URLs y stack traces. Se lee de las trazas; a la aplicación no se le envía nada.')}</p>
+      <ul className="owed-list">{hits.map((f) => (
+        <li key={f.key}><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> {FINDING[f.type] ?? f.type}: {findingText(f)}</span>
+          <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
+      ))}</ul>
+      {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => { setAccepting(null); fl.reload(); }} />}
+    </section>
   );
 }
 

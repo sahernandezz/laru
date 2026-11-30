@@ -93,3 +93,4 @@ export { instructions, MOMENTS, momentsOf, rulesFor, rulesForText, ruleText, typ
 export { agreementRules, agreementText, loadAgreement } from './agreement.ts';
 export { PLAYBOOKS, playbookText, playbooksFor, type Playbook } from './playbooks.ts';
 export { budgetLine, overA11y, VITALS, WEB_BUDGET, webBudget, webIssueLine, webIssues, webQualityLines, worstWebIssues, type QualityStep, type Vital, type WebBudget, type WebIssue } from './webquality.ts';
+export { passiveDast, type DastTrace, type DastHit } from './dast.ts';
