@@ -272,9 +272,11 @@ export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform =
     const holder = role(r) === 'network' ? undefined : (role(r) === 'cluster' ? undefined : within(r, 'cluster')) ?? within(r, 'network');
     return holder ? id(holder) : safe(`cloud_${providerOf(r.type)}`);
   };
+  // the node of the map a resource is (a service its image named, a store it became), else one with its name
+  const told = new Map([...(g?.nodes.values() ?? [])].filter((n) => n.attrs?.terraform).map((n) => [String(n.attrs!.terraform), n.id]));
   for (const r of drawn) {
     const [kind, label] = TF_KINDS[r.type], name = nameOf(r);
-    const ref = g ? [`svc:${name}`, `ds:${name}`, `svc:${r.name}`, `ds:${r.name}`].find((x) => g.nodes.has(x)) : undefined;
+    const ref = told.get(`${key(r)} (${r.repo}:${r.file}:${r.line})`) ?? (g ? [`svc:${name}`, `ds:${name}`, `svc:${r.name}`, `ds:${r.name}`].find((x) => g.nodes.has(x)) : undefined);
     m.nodes.push({
       id: id(r), shape: kind === 'cluster' || kind === 'network' ? 'group' : kind === 'store' || kind === 'queue' ? 'cylinder' : 'rect',
       name: kind === 'cluster' || kind === 'network' ? `${label} · ${name}` : name, technology: `${label}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}`,

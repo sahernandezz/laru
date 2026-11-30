@@ -22,7 +22,7 @@ test('a store of the map is the managed one the Terraform deploys: by name, else
   const pairs = managedStores(nodes, tf).map(([n, r]) => `${n.name}=${r.type}.${r.name}`);
   assert.deepEqual(pairs, ['postgres=aws_db_instance.main', 'refunds=aws_sqs_queue.refunds'], 'two redis stand for one ElastiCache: neither is said; Kafka is no SQS');
   const map = withManagedStores({ nodes }, tf);
-  assert.deepEqual(map.nodes[0].attrs, { image: 'postgres:16', cloud: 'AWS RDS', engine: 'postgres', terraform: 'aws_db_instance.main (infra:main.tf)' });
+  assert.deepEqual(map.nodes[0].attrs, { image: 'postgres:16', cloud: 'AWS RDS', engine: 'postgres', terraform: 'aws_db_instance.main (infra:main.tf:1)' });
   assert.equal(map.nodes[1].attrs?.cloud, undefined);
   const odd = parseTerraform('resource "aws_db_instance" "main" {\n  engine = "postgres"\n}\nresource "aws_s3_bucket" "backups" {\n  bucket = "postgres"\n}\nresource "aws_sqs_queue" "redis" {\n  name = "redis"\n}\n', 'infra', 'main.tf');
   assert.deepEqual(managedStores([store('postgres', 'postgres:16'), store('redis', 'redis:7')], odd).map(([n, r]) => `${n.name}=${r.type}.${r.name}`), ['postgres=aws_db_instance.main'], 'a bucket named postgres is no postgres, a queue named redis no redis');

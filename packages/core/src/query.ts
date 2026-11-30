@@ -299,14 +299,23 @@ function dastLines(ws: Workspace, id: string): string[] {
   return lastDast(ws).filter((h) => h.subject === id && open(`${h.type}:${h.subject}${h.detail ? `:${h.detail}` : ''}`)).map((h) => `- ${h.type} (${h.severity}): ${h.message} (${h.evidence})`);
 }
 
+/** Where the Terraform or a manifest deploys it: ` Deployed as AWS Lambda (512 MB), aws_lambda_function.orders (infra:main.tf:3).` */
+function deployed(a: Record<string, unknown>): string {
+  if (!a.cloud) return '';
+  const size = [a.engine, a.memory, a.cpu, a.replicas && `${a.replicas} ${a.replicas === '1' ? 'replica' : 'replicas'}`].filter(Boolean).join(', ');
+  return ` Deployed as ${a.cloud}${size ? ` (${size})` : ''}, ${a.terraform ?? a.manifest}.`;
+}
+
 function describe(g: Graph, n: MapNode): string {
   const a = n.attrs ?? {};
+  // what only the Terraform declares: no code of the map is tied to it yet
+  const only = a.source === 'terraform' ? ` Only its Terraform declares it${g.inOf(n.id).some((f) => f.p === 'uses' || f.p === 'publishes' || f.p === 'consumes') ? '' : ': no code of the map uses it yet'}.` : '';
   switch (n.type) {
     case 'service': {
       const repo = g.nodes.get(`repo:${n.repo}`);
       const tests = a.tests as Record<string, number> | undefined;
       const t = tests ? Object.entries(tests).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(', ') : '';
-      return `Service (${n.kind}) in repo:${n.repo}, folder \`${a.dir}\`, read at ${repo?.attrs?.ref}@${String(repo?.attrs?.commit ?? '').slice(0, 7)}.${t ? ` Tests: ${t}.` : ' No tests found.'}`;
+      return `Service (${n.kind}) in repo:${n.repo}, folder \`${a.dir}\`, read at ${repo?.attrs?.ref}@${String(repo?.attrs?.commit ?? '').slice(0, 7)}.${t ? ` Tests: ${t}.` : ' No tests found.'}${deployed(a)}`;
     }
     case 'endpoint': {
       // what its code says of its contract: the start of the operation a contract writes for it
@@ -317,11 +326,11 @@ function describe(g: Graph, n: MapNode): string {
       return `${a.method} ${a.path} on ${n.service}${a.handler ? `, handled by ${a.handler}` : ''}${a.contract ? ', declared in an OpenAPI file' : ''}${n.anchor ? ` (${anchorText(n.anchor)})` : ''}.${a.summary ? ` ${a.summary}.` : ''}${takes}${gives}${asks}`;
     }
     case 'repository': return a.source === 'folder' ? `Folder project, read at ${String(a.commit).slice(0, 7)}, role ${n.kind}.` : `Repository ${a.url}, reference branch ${a.branch} at ${String(a.commit).slice(0, 7)}, role ${n.kind}.`;
-    case 'datastore': case 'external': return `${n.type === 'datastore' ? 'Data store' : 'External system'} (${n.kind})${a.image ? `, image ${a.image}` : ''}${n.repo ? `, of project ${n.repo}` : ''}${a.via ? `, reached through ${a.via}` : ''}.${a.cloud ? ` Deployed as ${a.cloud}${a.engine ? ` (${a.engine})` : ''}, ${a.terraform}.` : ''}`;
+    case 'datastore': case 'external': return `${n.type === 'datastore' ? 'Data store' : 'External system'} (${n.kind})${a.image ? `, image ${a.image}` : ''}${n.repo ? `, of project ${n.repo}` : ''}${a.via ? `, reached through ${a.via}` : ''}.${deployed(a)}${only}`;
     case 'env-var': return 'Environment variable. Values live in the vault, never in the repos.';
     case 'flag': return 'Feature flag its code reads. Document it (purpose, owner, remove-by date) in the Versioning piece, «Feature flags».';
     case 'table': return `Table${a.schema ? ` in schema ${a.schema}` : ''}.`;
-    case 'topic': return 'Message topic.';
+    case 'topic': return `Message topic.${deployed(a)}${only}`;
     default: return n.name;
   }
 }
@@ -393,7 +402,7 @@ export function tree(g: Graph, depth = 2, ws?: Workspace): string {
   const infra = g.outOf(app?.id ?? '').filter((f) => f.p === 'contains' && !f.o.startsWith('repo:'));
   if (infra.length) {
     lines.push('  infrastructure');
-    for (const f of infra) { const n = g.nodes.get(f.o)!; lines.push(`    ${n.id} (${n.kind}${n.attrs?.image ? `, ${n.attrs.image}` : ''}${n.repo ? `, project ${n.repo}` : ''})`); }
+    for (const f of infra) { const n = g.nodes.get(f.o)!; lines.push(`    ${n.id} (${n.kind ?? n.type}${n.attrs?.image ? `, ${n.attrs.image}` : ''}${n.attrs?.cloud ? `, ${n.attrs.cloud}${n.attrs.source === 'terraform' ? ' in Terraform only' : ''}` : ''}${n.repo ? `, project ${n.repo}` : ''})`); }
   }
   return lines.join('\n');
 }

@@ -66,8 +66,9 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   // Conventions rule code: they go with what code is written under (a container), not with a guide, a decision or a flow.
   const inherited = !isContainer(p.type) ? [] : [...chain].reverse().flatMap((a) => childrenOf(k, a.id).filter((c) => c.type === 'convention').map((c) => `- ${c.id} (from ${a.id}) ${c.title}: ${clip(String(c.fields.rule ?? ''), 200)}`));
   const progress = p.type === 'specification' ? (({ state, reasons }) => reasons.map((r) => `- ${state} — ${r.text}`))(specProgress(ws, k, p)) : [];
-  // what the code deploys, beside what the piece says: the cloud resources the checkouts' Terraform declares
-  const deployed = p.type === 'infrastructure' ? terraformOf(ws).resources.filter((r) => TF_KINDS[r.type]).map((r) => `- ${r.type}.${r.name} (${TF_KINDS[r.type][1]}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}) in ${r.repo}:${r.file}`) : [];
+  // what the code deploys, beside what the piece says: the cloud resources the checkouts' Terraform declares, and the node of the map each one is
+  const inMap = new Map((g?.map.nodes ?? []).filter((n) => n.attrs?.terraform).map((n) => [String(n.attrs!.terraform), n.id]));
+  const deployed = p.type === 'infrastructure' ? terraformOf(ws).resources.filter((r) => TF_KINDS[r.type]).map((r) => { const at = `${r.repo}:${r.file}:${r.line}`, node = inMap.get(`${r.type}.${r.name} (${at})`); return `- ${r.type}.${r.name} (${TF_KINDS[r.type][1]}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}) in ${at}${node ? ` → ${node}` : ''}`; }) : [];
   // and what its Kubernetes manifests and Helm charts declare (a chart filled from its values.yaml)
   const workloads = p.type !== 'infrastructure' ? [] : k8sOf(ws).map((o) => `- ${o.kind} ${o.namespace}/${o.name}${o.containers?.length ? ` (${o.containers.map((c) => `${c.image}${c.ports.length ? ` :${c.ports.join(',')}` : ''}`).join('; ')})` : ''}${o.backends?.length ? ` → ${o.backends.join(', ')}` : ''} in ${o.repo}:${o.file}${o.chart ? ` (chart ${o.chart})` : ''}`);
   // what it costs a month, by the last `laru infra cost` (infracost)

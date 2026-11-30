@@ -27,7 +27,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru repo list [--json]              the repos of the workspace and where each stands
   laru sync [--no-fetch]               clone what is missing, fetch the rest
   laru status [--json]                 where each repo stands against its reference branch
-  laru map [--json]                    read every repo and rebuild the map
+  laru map [--json]                    read every repo and rebuild the map, with what its Terraform and Kubernetes manifests deploy (managed stores and queues, where each service runs)
   laru verify                          record the commits the map was read at in laru.lock
   laru tree [--depth 3]
   laru context <target> [--budget 2000]

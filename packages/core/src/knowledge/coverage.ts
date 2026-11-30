@@ -47,9 +47,16 @@ export function endpointOwner(ws: Workspace, p: Pick<Loaded, 'anchors'>): (repo:
 
 /** The piece that documents each kind of container the map reads, with the map's own id (`repo:x` is a project). */
 const DOCUMENTED_AS: Partial<Record<MapNode['type'], 'project' | 'service' | 'datastore' | 'external'>> = { repository: 'project', service: 'service', datastore: 'datastore', external: 'external' };
-/** The map's projects, services, stores and external systems that no piece documents yet: what documenting still owes. */
+/**
+ * The map's projects, services, stores and external systems that no piece documents yet: what documenting still owes.
+ * A store only the Terraform declares and no code uses is the infrastructure piece's, which lists every resource.
+ */
 export const undocumented = (g: Graph, k: Pick<Knowledge, 'byId'>) =>
-  [...g.nodes.values()].flatMap((n) => { const type = DOCUMENTED_AS[n.type]; return type && !k.byId.has(n.id) ? [{ id: n.id, type }] : []; });
+  [...g.nodes.values()].flatMap((n) => {
+    const type = DOCUMENTED_AS[n.type];
+    if (n.attrs?.source === 'terraform' && !g.inOf(n.id).some((f) => f.p === 'uses')) return [];
+    return type && !k.byId.has(n.id) ? [{ id: n.id, type }] : [];
+  });
 
 /**
  * Each service's endpoints that no contract declares as an operation: what a documentation scan still owes. One its
