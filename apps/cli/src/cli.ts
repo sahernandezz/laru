@@ -35,9 +35,9 @@ const HELP = `laru — a workspace around your application's repositories
   laru ask "<question>" [--budget 2000]
   laru path <from> <to>
   laru check [--json] [--all] [--worklist]   validate the documentation in three blocks (structure, contrast, policies); exits 1 on errors (for CI); the first 50 issues, errors first, unless --all; --worklist lists what each container still owes
-  laru gate [--json]                   the quality gates: the check's errors and each policy of laru.yaml (documento, hoja, cobertura, vulnerabilidades, secretos, inestables); exits 1 when one fails
-  laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>]   one command for a CI job: sync, map, check and the gates, and with --env the flows the change affects (since --base) played there, each failure's evidence masked into --evidence for the job's artifact; a JUnit report and a Markdown summary ($GITHUB_STEP_SUMMARY); exits 1 on a failure
-  laru ci init --github|--gitlab [--env <env>] [--force]   the workspace's own pipeline (.github/workflows/laru.yml or .gitlab-ci.yml, never in a project): Node, Laru and laru ci with the env its test plans name
+  laru gate [--json] [--junit <file>] [--summary <file>]   the quality gates: the check's errors and each policy of laru.yaml (documento, hoja, cobertura, mutacion, vulnerabilidades, imagenes, secretos, inestables, visual, a11y, lcp, cls, inp, incompatibles, carga, slo, contratos, dast), each from what was last measured here, not measured said so; as a JUnit report and a Markdown summary (added to the file's end); exits 1 when one fails
+  laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>] [--no-gates]   one command for a CI job: sync, map, and with --env the flows the change affects (since --base) played there, then the check and the gates (--no-gates: left to a laru gate after what the pipeline measures), each failure's evidence masked into --evidence for the job's artifact; a JUnit report and a Markdown summary ($GITHUB_STEP_SUMMARY); exits 1 on a failure
+  laru ci init --github|--gitlab|--jenkins|--azure|--bitbucket [--env <env>] [--force]   the workspace's own pipeline (.github/workflows/laru.yml, .gitlab-ci.yml, Jenkinsfile, azure-pipelines.yml or bitbucket-pipelines.yml, never in a project): Node, this version of Laru, laru ci with the env its test plans name, what its documentation asks (contract and load tests, mutation, the images' audit, breaking changes) and laru gate
   laru ci status [--json]              the last run of each pipeline on GitHub or GitLab, read with your own gh or glab (installed and logged in); exits 1 when one failed
   laru ci local <repo> [--file <pipeline file>] [--job <id>]   run a pipeline on this machine before pushing: act for GitHub Actions, gitlab-ci-local for GitLab CI (when installed); its output as it goes; a job that deploys never runs here
   laru docs tree [--budget 2000]       containers with their coverage by stage
@@ -89,7 +89,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru sbom <svc:x|repo:x> [--out file]   the SBOM of a service or a project in CycloneDX 1.5 JSON: its libraries at the version their lockfile resolved, in every language, and its base image
   laru deps audit --resolve            first has each Maven and Gradle service's own tool resolve its whole tree (into Laru's state), so what its libraries bring is checked too
   laru tests diff-coverage <repo> [--base <commit>]   how much of the lines you changed since the reference its tests run; exits 1 under the minimum (policies.cobertura, 80 %)
-  laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed since the reference, with each ecosystem's own tool (Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, mutant): the score and each mutant your tests let live; exits 1 under the minimum (policies.mutacion)
+  laru tests mutation <repo> [--base <commit> | --since-verified]   mutation testing of what you changed since the reference (or since the commit laru.lock verified), with each ecosystem's own tool (Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, mutant): the score and each mutant your tests let live; exits 1 under the minimum (policies.mutacion)
   laru tests coverage <repo>           every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest's or Jest's own): what its tests run of its code
   laru tests run <repo:path>…          a project's own tests in any language (JUnit, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test) as Laru runs them: its tool, the JDK it asks for; how each case went
   laru test --failed [--worktree]       play again the flows whose last result failed unexpectedly (known deviations, // app:, are green); with --affected: both, built from the working copy
@@ -251,8 +251,11 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           return d.below ? 1 : 0;
         }
         if (args[0] === 'mutation') {
-          if (!args[1]) { io.err('usage: laru tests mutation <repo> [--base <commit>]   mutation testing of what you changed'); return 2; }
-          const w = ws(), m = await planMutation(w, args[1], typeof o.base === 'string' ? o.base : undefined);
+          if (!args[1]) { io.err('usage: laru tests mutation <repo> [--base <commit> | --since-verified]   mutation testing of what you changed'); return 2; }
+          const w = ws(), verified = o['since-verified'] ? w.lock[args[1]] : undefined;
+          // a CI job's clone is at the commit its map read: what it changes is what laru.lock has not verified yet
+          if (o['since-verified'] && !verified) { io.err(`laru.lock has no verified commit of ${args[1]}: laru verify`); return 1; }
+          const m = await planMutation(w, args[1], verified ?? (typeof o.base === 'string' ? o.base : undefined));
           for (const s of m.skipped) io.err(`${s.name}: ${s.why}`);
           if (m.unplanned.length) io.err(`Not mutated: ${m.unplanned.join(', ')}: no build of ${args[1]} in a language Laru mutates holds ${m.unplanned.length > 1 ? 'them' : 'it'}`);
           if (!m.plans.length) { if (!m.skipped.length && !m.unplanned.length) io.log(`No code of ${args[1]} changed since ${m.base.slice(0, 7)}: nothing to mutate`); return m.skipped.length ? 1 : 0; }

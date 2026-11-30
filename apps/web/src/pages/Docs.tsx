@@ -37,6 +37,9 @@ import type { FlowView } from './Runs.tsx';
 import { tr } from '../lib/i18n.ts';
 import { ask } from '../lib/ask.ts';
 import { hit, marks, search, words, type Field } from '../lib/search.ts';
+import { FileCode } from 'lucide-react';
+import { Segmented } from '../components/ui.tsx';
+import type { CiInit, CiTool } from '../api.ts';
 
 const SYSTEM = ['project', 'service', 'datastore', 'external'];
 /** What the tree holds: the application, its modules and processes; services, stores and externals live in the map. */
@@ -1227,6 +1230,7 @@ function InfraLive({ id }: { id: string }) {
           ))}</ul>
         </>
       )}
+      {ci && <PipelineInit tool={ci.pipelines[0]?.tool ?? 'github'} />}
     </section>
     <section className="panel" style={{ marginBottom: 16 }}>
       <header><h3>{tr('Despliegue, según Terraform y Kubernetes')}</h3><div className="meta"><Origin of="extracted" /></div></header>
@@ -1236,6 +1240,36 @@ function InfraLive({ id }: { id: string }) {
     </section>
     <InfraCostPanel />
     </>
+  );
+}
+
+/**
+ * The workspace's own pipeline (never a project's), from its documentation: for the CI the projects use, shown whole
+ * first, and written at the root of the workspace's git only when the person says so, replacing one only knowingly.
+ */
+function PipelineInit({ tool: first }: { tool: CiTool }) {
+  const [tool, setTool] = useState<CiTool>(first);
+  const [shown, setShown] = useState<CiInit | null>(null);
+  const show = (t: CiTool) => api<CiInit>('/api/ci/init', { method: 'POST', body: { tool: t } }).then((r) => { setTool(t); setShown(r); });
+  if (!shown) return (
+    <div className="body"><ActionButton sm icon={FileCode} title={tr('El pipeline propio del workspace, desde su documentación: lo ves entero antes de escribirlo')} run={() => show(tool)}>{tr('Generar el pipeline')}</ActionButton></div>
+  );
+  return (
+    <div className="body" aria-live="polite">
+      <h4>{tr('El pipeline del workspace')}</h4>
+      <p className="api-note">{tr('En la raíz del git del workspace, nunca en un proyecto: instala esta versión de Laru, corre laru ci y lo que pide la documentación (pruebas de contrato y de carga, mutation testing, la revisión de las imágenes, los cambios incompatibles) y termina con laru gate.')}</p>
+      <Segmented label={tr('Dónde corre el pipeline')} value={tool} onChange={(t) => void show(t).catch((e: Error) => toast(e.message))} options={(Object.keys(CI_TOOL) as CiTool[]).map((key) => ({ key, label: CI_TOOL[key] }))} />
+      <div className={`notice ${shown.env ? 'info' : 'warn'}`}><CircleDashed /><div>{shown.env ? tr('Juega en {env}, el entorno que nombran los planes de pruebas, los flujos que afecta cada cambio.', { env: shown.env }) : tr('Sin entorno: ningún plan de pruebas nombra uno, así que no juega flujos ni pruebas contra un entorno.')}</div></div>
+      {shown.written ? <div className="notice info"><CircleCheck /><div>{tr('Escrito: haz commit de {file} en el repo del workspace.', { file: shown.file })}</div></div>
+        : shown.exists && <div className="notice warn"><CircleAlert /><div>{tr('{file} ya está en el git del workspace: escribirlo lo reemplaza.', { file: shown.file })}</div></div>}
+      <p className="mono">{shown.file}</p>
+      <pre className="trun-tail">{shown.text}</pre>
+      <div className="actions">
+        {!shown.written && <ActionButton sm primary icon={FileCode} run={() => api<CiInit>('/api/ci/init', { method: 'POST', body: { tool, write: true, force: shown.exists } }).then(setShown)}>{shown.exists ? tr('Reemplazarlo') : tr('Escribirlo')}</ActionButton>}
+        <CopyButton value={shown.text} label={tr('Copiar el pipeline')} />
+        <button className="btn sm" onClick={() => setShown(null)}>{tr('Cerrar')}</button>
+      </div>
+    </div>
   );
 }
 

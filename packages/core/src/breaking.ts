@@ -194,7 +194,7 @@ export function pieceChanges(ws: Workspace, k: Pick<Knowledge, 'pieces'>, since?
 }
 
 const OPENAPI = /(^|\/)(openapi|swagger)[\w.-]*\.(ya?ml|json)$/i;
-/** A project's OpenAPI files, all of them as one API, between a ref (its last tag by default) and the commit the map read. */
+/** A project's OpenAPI files, all of them as one API, between a ref (its last tag by default) and the commit the map read; null with none at either. */
 export function openApiChanges(ws: Workspace, repo: string, since?: string): ContractDiff | null {
   const to = loadExtraction(ws, repo)?.commit;
   let at: ReturnType<typeof gitOf>;
@@ -209,7 +209,9 @@ export function openApiChanges(ws: Workspace, repo: string, since?: string): Con
       try { doc = obj(parseYaml(gitSync(at.cwd, ['show', `${commit}:${f}`], at.env) ?? '')); } catch { return api; /* not YAML or JSON */ }
       return doc.paths && (doc.openapi || doc.swagger) ? openApi(doc, api) : api;
     }, new Map());
-  return { source: 'openapi', id: `repo:${repo}`, since: ref, to, changes: diff(apiAt(ref), apiAt(to), false) };
+  const [before, after] = [apiAt(ref), apiAt(to)];
+  // no operation on either side: the project has no OpenAPI contract to compare, not one that did not change
+  return before.size || after.size ? { source: 'openapi', id: `repo:${repo}`, since: ref, to, changes: diff(before, after, false) } : null;
 }
 
 /** Every change of every contract since its last version: the contract pieces (since a ref of the workspace's git), then each project's OpenAPI files since its own last tag. */

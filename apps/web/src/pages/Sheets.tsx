@@ -10,7 +10,7 @@ import { api, useApi, type Dora, type TraceRow, type TraceStatus, type AppCovera
 import { ActionButton, Dot, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
-import { AppDebtPanel } from '../components/Quality.tsx';
+import { AppDebtPanel, GatesPanel } from '../components/Quality.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { admissionText, ago, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
@@ -23,8 +23,8 @@ import { tr, LOCALE } from '../lib/i18n.ts';
 
 /**
  * The application's first page: what it is (purpose, users, scope), how it is doing (flows, environments, what the
- * documentation still owes), the flows that need a look, where each service runs, and its modules. In that order: from
- * understanding it, to its state, to the parts.
+ * documentation still owes), the flows that need a look and its quality gates, where each service runs, and its
+ * modules. In that order: from understanding it, to its state, to the parts.
  */
 export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocPiece; g: Indexed | null; flows?: FlowInfo[]; envs?: EnvSummary[] }) {
   const runnable = (flows ?? []).filter((f) => f.exists);
@@ -50,6 +50,8 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
               {f.exists && <a className="btn sm" href={href('docs', f.id, 't', 'live')}><Radio />{tr('Probar en vivo')}</a>}</li>;
           })}</ul></section>
       )}
+      <div style={{ height: 16 }} />
+      <GatesPanel />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Cómo entrega (DORA)')}</h2>
       <DoraStats />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Dónde corre cada servicio')}</h2>

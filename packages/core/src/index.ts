@@ -71,7 +71,7 @@ export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } fro
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
 export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
 export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
-export { ciFlows, ciJunit, ciPassed, ciPipeline, ciSummary, gates, planEnv, type CiReport, type CiTool, type Gate } from './gates.ts';
+export { CI_TOOLS, ciFlows, ciJunit, ciPassed, ciPipeline, ciPipelineFile, ciSteps, ciSummary, gates, planEnv, type CiReport, type CiStep, type CiTool, type Gate } from './gates.ts';
 export { exportEvidence } from './evidence.ts';
 export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type CiRun, type CiSkip, type CiState, type CiExec, type Forge, type RepoCi } from './ci.ts';
 export { flagsOf, type Flag, type FlagRow, type Flags } from './flags.ts';

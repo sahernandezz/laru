@@ -28,6 +28,7 @@ import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages } from '@laru/runtime';
+import { CI_TOOLS, ciPipelineFile, gates } from '@laru/core';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 /**
@@ -714,6 +715,22 @@ let testRunIds = 0;
     'GET /api/pr-body': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return prBody(w, k, graph(w), p); },
     'GET /api/dora': async (_req, url) => { const w = ws(); return dora(w, loadKnowledge(w), { days: Number(url.searchParams.get('days')) || undefined }); },
     'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
+    // the quality gates as laru gate says them, from what was last measured here, beside the policies they hold
+    'GET /api/gates': async () => { const w = ws(); return { gates: await gates(w, graph(w)), policies: w.policies ?? {} }; },
+    // the workspace's own pipeline from its documentation: shown first, written at the root of its git only when asked
+    // (`write`; over one that is there, with `force`), never in a project's repo
+    'POST /api/ci/init': async (_req, _url, b: { tool?: unknown; env?: unknown; write?: unknown; force?: unknown }) => {
+      const w = ws(), tool = CI_TOOLS.find((t) => t === b.tool), envs = listEnvs(w), env = typeof b.env === 'string' && b.env ? b.env : undefined;
+      if (!tool) throw new WorkspaceError(`one of ${CI_TOOLS.join(', ')}`, 'tool');
+      if (env && !envs.includes(env)) throw new Error(`no env "${env}"`);
+      const p = await ciPipelineFile(w, loadKnowledge(w), { tool, ...(env ? { env } : {}), envs, version: VERSION });
+      if (b.write === true) {
+        if (p.exists && b.force !== true) throw new HttpError(409, `${p.file} is already in the workspace's git: replacing it takes force`);
+        mkdirSync(dirname(p.path), { recursive: true });
+        writeFileSync(p.path, p.text);
+      }
+      return { file: p.file, text: p.text, env: p.env ?? null, exists: p.exists, written: b.write === true };
+    },
     // the last run of each pipeline, from the person's own gh or glab: a POST, asked only when they press it
     'POST /api/ci/status': async () => ciStatus(ws()),
     // a pipeline on this machine (act, gitlab-ci-local), detached and followed like a run of tests (its runs carry `ci`)
