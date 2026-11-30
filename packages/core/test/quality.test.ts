@@ -91,8 +91,17 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
     fastapi: { 'backend/__init__.py': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'jobs/run.py': '', 'backend/app/main.py': 'from app.db import engine\nfrom app import db\nimport jobs\n' },
     flask: { 'app/__init__.py': '', 'app/db.py': '', 'jobs/__init__.py': '' },
   }), [], 'a name its project holds, a package inside another or a namespace folder, is never another project\'s');
-  // Ruby: a file of the other project's lib/, the load path of its gem
-  assert.deepEqual(edgesIn({ shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\n" }, billing: { 'lib/billing/invoice.rb': '', 'script/json.rb': '' } }), ['shop:app/x.rb:1 → billing:lib/billing/invoice.rb']);
+  assert.deepEqual(edgesIn({
+    fastapi: { 'proto/orders.proto': '', 'app.py': 'import logging\nimport email.utils\nfrom test import support\nfrom proto import orders_pb2\nfrom common.money import Money\n' },
+    flask: { 'src/logging/__init__.py': '', 'email/__init__.py': '', 'email/utils.py': '', 'test/__init__.py': '', 'proto/__init__.py': '', 'proto/orders_pb2.py': '', 'src/common/__init__.py': '', 'src/common/money.py': '' },
+    flaskc: { 'common/__init__.py': '', 'common/money.py': '' },
+  }), ['fastapi:app.py:5 → flask:src/common/money.py, flaskc:common/money.py'], 'the standard library and the modules its own .proto generate are never another project\'s; a package two projects hold is either');
+  // Ruby: a file of the lib/ of another project's gem, its load path; a project with no .gemspec is no gem
+  assert.deepEqual(edgesIn({
+    shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\nrequire 'redis'\nrequire 'money/core'\n" },
+    billing: { 'billing.gemspec': '', 'lib/billing/invoice.rb': '', 'script/json.rb': '' },
+    rails: { Gemfile: '', 'lib/redis.rb': '' }, a: { 'gems/money/money.gemspec': '', 'gems/money/lib/money/core.rb': '' }, b: { 'b.gemspec': '', 'lib/money/core.rb': '' },
+  }), ['shop:app/x.rb:1 → billing:lib/billing/invoice.rb', 'shop:app/x.rb:4 → a:gems/money/lib/money/core.rb, b:lib/money/core.rb']);
   // PHP (Composer's psr-4 maps a namespace to the folder whose files declare it), C# and Rust (a crate by its Cargo package's name)
   assert.deepEqual(edgesIn({
     shop: { 'composer.json': '{}', 'src/Web/C.php': '<?php\nnamespace Shop\\Web;\nuse Billing\\Invoice;\nuse Billing\\Tax\\Rate;\n', 'Shop.csproj': '', 'Web/C.cs': 'using Billing.Core;\nnamespace Shop.Web;\n', 'Cargo.toml': '[package]\nname = "shop"\n', 'src/main.rs': 'use billing_core::invoice::Invoice;\n' },

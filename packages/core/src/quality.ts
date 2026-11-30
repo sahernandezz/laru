@@ -67,6 +67,8 @@ const join = (...ps: string[]) => { const n = posix.normalize(ps.filter(Boolean)
 const push = (m: Map<string, string[]>, k: string, v: string) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
 const FAMILY: Partial<Record<CodeLang, string>> = { java: 'jvm', kotlin: 'jvm', csharp: 'cs', php: 'php' };
 const JS_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte'];
+/** Python's standard library, which Python finds before any project: sys.stdlib_module_names of 3.10 to 3.14, and its `test`. */
+const PY_STDLIB = new Set(('abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore atexit audioop base64 bdb binascii binhex bisect builtins bz2 cProfile calendar cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall compression concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses dataclasses datetime dbm decimal difflib dis distutils doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib sndhdr socket socketserver spwd sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib tempfile termios test textwrap this threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo').split(' '));
 
 /**
  * Each import resolved as its language resolves it: by the package or namespace files declare (Java, Kotlin, C#, PHP),
@@ -75,18 +77,21 @@ const JS_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.
  * module file (Rust). `trees` holds every file of each project, so an import of a file that is no code (`.vue`) resolves too.
  * Where two services hold the same name (`acme.config.Security`, `app/db.py`), the importer's own wins: its build's
  * folder, then its project, then the others (Java, Kotlin, C#, PHP); the source root nearest it (Python, Ruby). What
- * its project does not hold is another project's: by package or namespace, by Go module or Rust crate, a Python package
- * at that project's root or src/, a Ruby file of its lib/.
+ * its project does not hold is another project's (each, when several hold it): by package or namespace, by Go module or
+ * Rust crate, a Python package at that project's root or src/ (none of the standard library's), a Ruby file of its gem's lib/.
  */
 export function importEdges(files: CodeFile[], trees: Record<string, string[]>): ImportEdge[] {
   const has = new Set(Object.entries(trees).flatMap(([r, ps]) => ps.map((p) => `${r}:${p}`)));
   const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>(), pyNames = new Set<string>();
   const goMods: Array<{ repo: string; dir: string; module: string }> = [], jsPkgs = new Map<string, { repo: string; dir: string }>(), crates = new Map<string, { repo: string; dir: string }>();
-  const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>();
+  const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>(), gemDirs = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) {
     push(byDir, `${r}:${dir(p)}`, `${r}:${p}`);
     if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, base(mod), `${r}:${mod}`); if (!TEST_CODE.test(p)) for (const s of mod.split('/')) pyNames.add(`${r}:${s}`); }
+    // the folders a .proto generates its modules into (`proto/orders_pb2.py`, not committed)
+    if (p.endsWith('.proto') && !TEST_CODE.test(p)) for (const s of dir(p).split('/')) pyNames.add(`${r}:${s}`);
     if (p.endsWith('.rb')) push(rbFiles, base(p), `${r}:${p}`);
+    if (p.endsWith('.gemspec')) gemDirs.add(`${r}:${dir(p)}`);
     if (base(p) === 'Cargo.toml') cargoDirs.add(`${r}:${dir(p)}`);
     if (base(p) === 'package.json') pkgDirs.add(`${r}:${dir(p)}`);
     if (BUILD.test(base(p))) buildDirs.add(`${r}:${dir(p)}`);
@@ -140,11 +145,10 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         if (dots) { let at = d; for (let i = 1; i < dots; i++) at = dir(at); return pyAt(f.repo, at, segs); }
         const mine = pyIn(f.repo, segs, f.path);
         if (mine.length) return mine;
-        // a name its project holds under any root (a package inside another, a namespace folder) is its own, found or not
-        if (pyNames.has(`${f.repo}:${segs[0]}`)) return [];
-        // another project's package, at its root or in its src/, as installing that project puts it on the path
-        for (const r of others(f.repo)) { const hit = pyIn(r, segs, f.path, (root) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`)); if (hit.length) return hit; }
-        return [];
+        // a name its project holds under any root (a package inside another, a namespace folder) is its own, found or not; the standard library's comes first
+        if (pyNames.has(`${f.repo}:${segs[0]}`) || PY_STDLIB.has(segs[0])) return [];
+        // another project's package, at its root or in its src/, as installing that project puts it on the path; of several, each
+        return others(f.repo).flatMap((r) => pyIn(r, segs, f.path, (root) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`)));
       }
       case 'go': {
         const m = goMods.filter((g) => spec === g.module || spec.startsWith(g.module + '/')).sort((a, b) => b.module.length - a.module.length)[0];
@@ -156,9 +160,8 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         const want = `${spec.replace(/\.rb$/, '')}.rb`, rbs = (rbFiles.get(base(want)) ?? []).map(split);
         const hit = nearestRoot(rbs.filter((x) => x.repo === f.repo).map((x) => x.path), want, f.path);
         if (hit) return [`${f.repo}:${hit}`];
-        // another project's gem: its lib/ is on the load path
-        for (const r of others(f.repo)) { const gem = nearestRoot(rbs.filter((x) => x.repo === r).map((x) => x.path), want, f.path, (root) => /(^|\/)lib$/.test(root)); if (gem) return [`${r}:${gem}`]; }
-        return [];
+        // another project's gem (a .gemspec beside its lib/, which is on the load path); of several, each
+        return others(f.repo).flatMap((r) => { const gem = nearestRoot(rbs.filter((x) => x.repo === r).map((x) => x.path), want, f.path, (root) => /(^|\/)lib$/.test(root) && gemDirs.has(`${r}:${dir(root)}`)); return gem ? [`${r}:${gem}`] : []; });
       }
       case 'rust': {
         const segs = spec.split('::');
