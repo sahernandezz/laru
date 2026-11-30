@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Workspace } from '@laru/core';
 import type { Trace } from '@laru/trace';
-import { baseUrls, dropRawMedia, envDir, keepEvidence, partsOf, recordingOn, variantsOf, type FlowSpec } from '../src/index.ts';
+import { baseUrls, dropRawMedia, envDir, keepEvidence, partsOf, readRun, recordingOn, variantsOf, type FlowSpec } from '../src/index.ts';
 
 test("a run's evidence: each play's video, Playwright trace and screenshots move to flows/<slug>/, a variant's under its prefix; the raw media left in out/ goes, the rest stays", () => {
   const dir = mkdtempSync(join(tmpdir(), 'laru-run-'));
@@ -109,4 +109,17 @@ test('a session that is recording on an env is found, and an env of one flow or 
   assert.equal(recordingOn(ws, 'other'), undefined, 'a saved session records nothing');
   assert.equal(recordingOn(ws, 'third'), undefined, 'a session whose service is gone records nothing');
   assert.equal(recordingOn(ws, 'f-compartir'), undefined, 'a flow\'s own env is not shared');
+});
+
+test('a run whose process died is done: interrupted while it played, its result kept once its tests had one (destroying its env, encoding its videos)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-dead-'));
+  const ws = { root, app: 'a', title: 'A', repos: [] } as unknown as Workspace;
+  const put = (id: string, r: object) => { mkdirSync(join(root, '.laru', 'runs', id), { recursive: true }); writeFileSync(join(root, '.laru', 'runs', id, 'run.json'), JSON.stringify({ id, env: 'local', flows: [], ephemeral: false, results: {}, startedAt: '', ...r })); };
+  put('1', { phase: 'tests', status: 'running', pid: 2 ** 22 + 9 });
+  put('2', { phase: 'destroy', status: 'passed', pid: 2 ** 22 + 9 });
+  put('3', { phase: 'evidence', status: 'running', pid: process.pid });
+  assert.deepEqual([readRun(ws, '1')?.status, readRun(ws, '1')?.phase], ['interrupted', 'done']);
+  assert.deepEqual([readRun(ws, '2')?.status, readRun(ws, '2')?.phase], ['passed', 'done']);
+  assert.deepEqual([readRun(ws, '3')?.status, readRun(ws, '3')?.phase], ['running', 'evidence'], 'its process is still going');
+  assert.equal(JSON.parse(readFileSync(join(root, '.laru', 'runs', '2', 'run.json'), 'utf8')).phase, 'done', 'and so it stays');
 });

@@ -87,9 +87,9 @@ export function readRun(ws: Workspace, id: string): RunInfo | null {
   const f = join(runDir(ws, id), 'run.json');
   if (!existsSync(f)) return null;
   const r = JSON.parse(readFileSync(f, 'utf8')) as RunInfo;
-  // A run whose process died mid-way did not fail or pass: it was interrupted.
-  // A session has no process of its own: it stays open until stopped.
-  if (r.status === 'running' && r.kind !== 'session' && !alive(r.pid)) { r.status = 'interrupted'; r.phase = 'done'; writeFileSync(f, JSON.stringify(r, null, 2)); }
+  // A run whose process died mid-way did not fail or pass: it was interrupted. One that died once its tests had a result
+  // (destroying its env, encoding its videos) keeps it. A session has no process of its own: it stays open until stopped.
+  if ((r.status === 'running' || r.phase !== 'done') && r.kind !== 'session' && !alive(r.pid)) { if (r.status === 'running') r.status = 'interrupted'; r.phase = 'done'; writeFileSync(f, JSON.stringify(r, null, 2)); }
   return r;
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -195,7 +195,8 @@ export interface RunOptions {
   workers?: number;
   /** the person agreed to what applying the scenarios of these flows deletes on a persistent env (`confirmRun` says what) */
   confirm?: boolean;
-  onEvent?: (e: RunnerEvent | { e: 'phase'; phase: RunInfo['phase']; t: number }) => void;
+  /** `encode`: the tests are over, the run's videos are being encoded (encode.ts) */
+  onEvent?: (e: RunnerEvent | { e: 'phase'; phase: RunInfo['phase']; t: number } | { e: 'encode'; t: number }) => void;
 }
 
 const sha1 = (s: string | Buffer) => createHash('sha1').update(s).digest('hex');
@@ -814,15 +815,26 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   } finally {
     if (runners.size) await docker(['rm', '-f', ...runners]).catch(() => undefined);
     if (o.ephemeral) { phase('destroy'); await destroyByLabel(ws, { env: o.env, run: id }).catch(() => undefined); forgetValues(ws, o.env, id); }
-    run.phase = 'done';
     run.endedAt = new Date().toISOString();
-    save();
   }
-  // Each video as Laru keeps it (encode.ts), with the env free and its runners gone: its markers were read from what was
-  // recorded, and a name that changes is rewritten in its traces and run.json while both files are there (the run here too).
-  if (readConfig().videoOptimize) await Promise.all(Object.keys(run.results).map((slug) => optimizeFlow(FFMPEG, join(dir, 'flows', slug), { renamed: (from, to) => { const r = run.results[slug]; if (r.video === `flows/${slug}/${from}`) r.video = `flows/${slug}/${to}`; } })));
-  // Each flow that passed becomes its shared evidence (evidence/<flow>/), the one git carries to the team.
-  for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareRunEvidence(ws, id, slug, share); } catch { /* the run stands without it */ }
+  // The run is done, and each flow that passed becomes its shared evidence (evidence/<flow>/), the one git carries to the team.
+  const done = () => {
+    run.phase = 'done';
+    save();
+    for (const [slug, r] of Object.entries(run.results)) if (r.status === 'passed') try { shareRunEvidence(ws, id, slug, share); } catch { /* the run stands without it */ }
+  };
+  // Each video as Laru keeps it (encode.ts), with the env free and its runners gone, before the run is done: its markers
+  // were read from what was recorded, and a name that changes is rewritten in its traces and run.json while both files are
+  // there (the run here too). A Ctrl-C or a stop meanwhile ends the run all the same, the videos not encoded yet as
+  // recorded (the exit takes the ffmpegs and their .part with it; `laru videos optimize` encodes them later).
+  if (readConfig().videoOptimize) {
+    const stop = () => { done(); process.exit(130); };
+    process.once('SIGINT', stop).once('SIGTERM', stop);
+    o.onEvent?.({ e: 'encode', t: Date.now() });
+    await Promise.all(Object.keys(run.results).map((slug) => optimizeFlow(FFMPEG, join(dir, 'flows', slug), { renamed: (from, to) => { const r = run.results[slug]; if (r.video === `flows/${slug}/${from}`) r.video = `flows/${slug}/${to}`; } })))
+      .finally(() => process.off('SIGINT', stop).off('SIGTERM', stop));
+  }
+  done();
   // Retention runs after every run (this one is the newest of its flows, so it stays); Docker is cleaned in a process of
   // its own, what the run's instance held is free now, without holding the run's end or `laru test`'s exit.
   await prune(ws, { what: ['runs'] }).catch(() => undefined);

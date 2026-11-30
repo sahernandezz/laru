@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -117,4 +117,22 @@ test('what git takes leaves the machine: every text file through the mask, never
   assert.ok(shareEvidence(wsAt(root), '7', 'login'));
   assert.equal(readFileSync(join(ev, 'flows', 'login', 'trace.json'), 'utf8'), '{"note":"…m4sk"}');
   assert.equal(readFileSync(join(ev, 'flows', 'login', 'video-luis.webm'), 'utf8'), 'luis');
+});
+
+test('shared again after its videos were encoded or put again, the text kept from the first share names the files the evidence holds', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-ev-'));
+  runOn(root, '7', '2026-10-26T10:00:00.000Z', 'passed');
+  const flow = join(stateDir({ root }), 'runs', '7', 'flows', 'login'), ev = join(root, 'evidence', 'login', 'flows', 'login');
+  const trace = (video: string, luis: string) => JSON.stringify({ note: 'hunter2-plain', video, screens: [{ name: 'luis', video: luis }], url: '/a/video.webm' });
+  writeFileSync(join(flow, 'trace.json'), trace('video.webm', 'video-luis.mp4'));
+  writeFileSync(join(flow, 'video-luis.mp4'), 'luis encoded');
+  assert.ok(shareEvidence(wsAt(root), '7', 'login', (_, t) => t.replaceAll('hunter2-plain', '…m4sk')));
+  // the run's video encoded since; luis uploaded again, kept as recorded
+  renameSync(join(flow, 'video.webm'), join(flow, 'video.mp4'));
+  rmSync(join(flow, 'video-luis.mp4'));
+  writeFileSync(join(flow, 'video-luis.webm'), 'luis again');
+  writeFileSync(join(flow, 'trace.json'), trace('video.mp4', 'video-luis.webm'));
+  assert.ok(shareEvidence(wsAt(root), '7', 'login'));
+  assert.deepEqual(readdirSync(ev).sort(), ['trace.json', 'video-luis.webm', 'video.mp4']);
+  assert.deepEqual(JSON.parse(readFileSync(join(ev, 'trace.json'), 'utf8')), { note: '…m4sk', video: 'video.mp4', screens: [{ name: 'luis', video: 'video-luis.webm' }], url: '/a/video.webm' }, 'masked as it was, a path that is no file name of it untouched');
 });

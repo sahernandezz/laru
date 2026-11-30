@@ -197,7 +197,8 @@ La web llama a lo mismo con `POST /api/w/<id>/env/up`: `up()` corre dentro del p
    - El fotograma magenta de cada vídeo da su desfase con la traza.
    - `optimizeVideo()` (`runtime/src/encode.ts`) vuelve a codificar cada vídeo en H.264 (MP4), cada fotograma en su
      instante; se queda el grabado cuando el nuevo no pesa menos, no se decodifica, mueve algún fotograma o el fichero cambió
-     mientras tanto. Uno a la vez en la máquina (`locks/encode.lock`); un run codifica los suyos al soltar su entorno.
+     mientras tanto. Uno a la vez en la máquina (`locks/encode.lock`), por turnos entre procesos; un run codifica los suyos
+     al soltar su entorno, antes de quedar `done`.
    - `assemble()` de `@laru/trace` monta una traza por test.
    - `keepEvidence()` la deja en `.laru/runs/<id>/flows/<slug>/` con el vídeo y las capturas.
 7. **destroy:** solo en un run efímero, que borra su entorno.

@@ -611,6 +611,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         onEvent: (e) => {
           if (o.json) return;
           if (e.e === 'phase') io.log(`  ${e.phase}`);
+          else if (e.e === 'encode') io.log('  encoding the videos (a Ctrl-C keeps the rest as recorded)');
           else if (e.e === 'test-begin') io.log(`  ▶ ${e.title}`);
           else if (e.e === 'step-end') io.log(`    ${e.status === 'passed' ? '✓' : '✕'} ${e.title}${e.error ? `: ${e.error}` : ''}`);
           else if (e.e === 'test-end' && e.status !== 'passed') io.log(`  ✕ ${e.status}${e.error ? `: ${e.error}` : ''}`);

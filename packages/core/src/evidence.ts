@@ -65,14 +65,16 @@ export function shareEvidence(ws: Workspace, id: string, slug: string, mask: Evi
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(join(tmp, 'flows', slug), { recursive: true });
   // The same run shared again (a screen's video came after it): its text stays as it was masked then, with the values
-  // its env had.
+  // its env had; a video encoded or put again since has another kind (.webm, .mp4), and the text names the one copied.
   const again = there?.run.origin === id && there.run.startedAt === String(run.startedAt);
+  const files = plainFiles(runsOf(ws), id, 'flows', slug), names = new Set(files.map((f) => basename(f)));
+  const follow = (text: string) => text.replace(/"([\w.-]+)\.(webm|mp4)"/g, (was, stem: string, kind: string) => { const now = `${stem}.${kind === 'webm' ? 'mp4' : 'webm'}`; return names.has(`${stem}.${kind}`) || !names.has(now) ? was : JSON.stringify(now); });
   const put = (text: string, ...to: string[]) => {
     const name = to.at(-1)!;
     const kept = again && plainFiles(ws.root, 'evidence', slug, ...to.slice(0, -1)).find((f) => basename(f) === name);
-    writeFileSync(join(tmp, ...to), kept ? readFileSync(kept, 'utf8') : mask(name, text));
+    writeFileSync(join(tmp, ...to), kept ? follow(readFileSync(kept, 'utf8')) : mask(name, text));
   };
-  for (const f of plainFiles(runsOf(ws), id, 'flows', slug)) {
+  for (const f of files) {
     if (TEXT.test(f)) put(readFileSync(f, 'utf8'), 'flows', slug, basename(f));
     else if (!f.endsWith('.zip')) copyFileSync(f, join(tmp, 'flows', slug, basename(f)));
   }
