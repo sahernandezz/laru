@@ -66,6 +66,78 @@ test('the same store in two environments\' folders is one node; a name another n
   assert.deepEqual(m.nodes.filter((n) => n.attrs?.source === 'terraform').map((n) => `${n.id} ${n.anchor?.path}`), ['ds:assets envs/prod/main.tf', 'ds:backups envs/prod/main.tf']);
   assert.equal(node(m, 'ds:postgres')?.attrs?.cloud, undefined, 'a bucket named postgres is no postgres');
   assert.equal(m.facts.filter((f) => f.o === 'ds:assets').length, 1);
+  const db = (env: string) => `resource "aws_db_instance" "orders" {\n  identifier = "\${var.env}-orders"\n  engine     = "postgres"\n  tags = { env = "${env}" }\n}\n`;
+  const twins = withTerraform(mapOf([{ id: 'ds:postgres', type: 'datastore', name: 'postgres', kind: 'relational', attrs: { image: 'postgres:16' } }]), tf(['envs/prod/db.tf', db('prod')], ['envs/staging/db.tf', db('staging')]));
+  assert.deepEqual([node(twins, 'ds:postgres')?.attrs?.terraform, twins.nodes.length], ['aws_db_instance.orders (infra:envs/prod/db.tf:1)', 2], 'one database in each env\'s folder is still the only one the postgres stands for');
+});
+
+test('modules that reuse a label are resources apart; what a body names is of its own folder; each project\'s main its own node', () => {
+  const orders = [
+    'resource "aws_sqs_queue" "this" {', '  name = "orders"', '}',
+    'resource "aws_lambda_function" "this" {', '  function_name = "orders"', '}',
+    'resource "aws_s3_bucket" "this" {', '  bucket = "orders-files"', '}',
+    'resource "aws_ecs_task_definition" "this" {', '  family = "orders-batch"', '  memory = "512"', '}',
+  ].join('\n');
+  const payments = [
+    'resource "aws_sqs_queue" "this" {', '  name = "payments"', '}',
+    'resource "aws_s3_bucket" "this" {', '  bucket = "payments-files"', '}',
+    'resource "aws_ecs_task_definition" "this" {', '  family = "payments"', '  memory = "2048"', '}',
+    'resource "aws_ecs_service" "this" {', '  name            = "payments"', '  task_definition = aws_ecs_task_definition.this.arn', '}',
+  ].join('\n');
+  // payments' folder read first: a label alone would take the orders' task, read last
+  const m = withTerraform(mapOf([svc('orders'), svc('payments'), { id: 'topic:orders', type: 'topic', name: 'orders' }, { id: 'topic:payments', type: 'topic', name: 'payments' }]),
+    tf(['services/payments/main.tf', payments], ['services/orders/main.tf', orders]));
+  assert.deepEqual(['topic:orders', 'topic:payments'].map((id) => node(m, id)?.attrs?.terraform), ['aws_sqs_queue.this (infra:services/orders/main.tf:1)', 'aws_sqs_queue.this (infra:services/payments/main.tf:1)']);
+  assert.deepEqual(['ds:orders-files', 'ds:payments-files'].map((id) => node(m, id)?.attrs?.cloud), ['AWS S3', 'AWS S3']);
+  assert.deepEqual([node(m, 'svc:orders')?.attrs?.deploy, node(m, 'svc:payments')?.attrs?.deploy, node(m, 'svc:payments')?.attrs?.memory], ['lambda', 'ecs', '2048 MB'], 'its own folder\'s task');
+
+  const db = 'resource "aws_db_instance" "main" {\n  identifier = "${var.service}-db"\n  engine     = "mysql"\n}\n';
+  const two = withTerraform(mapOf([]), { resources: [...parseTerraform(db, 'infra', 'main.tf').resources, ...parseTerraform(db, 'shop', 'infra/main.tf').resources], regions: {} });
+  assert.deepEqual(two.nodes.filter((n) => n.type === 'datastore').map((n) => `${n.id} ${n.repo}`), ['ds:main infra', 'ds:shop-main shop']);
+});
+
+test('a service takes the size of its own task or plan, never of other compute it calls', () => {
+  const m = withTerraform(mapOf([svc('orders'), svc('notifier'), svc('web'), svc('api')]), tf(['main.tf', [
+    'resource "aws_lambda_function" "orders" {', '  function_name = "orders"', '  environment {', '    variables = { NOTIFY = aws_lambda_function.notifier.arn }', '  }', '}',
+    'resource "aws_lambda_function" "notifier" {', '  function_name = "notifier"', '  memory_size   = 2048', '}',
+    'resource "azurerm_linux_web_app" "web" {', '  name = "web"', '  app_settings = {', '    API_URL = "https://${azurerm_linux_web_app.api.default_hostname}"', '  }', '}',
+    'resource "azurerm_linux_web_app" "api" {', '  name = "api"', '}',
+  ].join('\n')]));
+  assert.deepEqual(['orders', 'notifier', 'web', 'api'].map((x) => `${node(m, `svc:${x}`)?.attrs?.deploy} ${node(m, `svc:${x}`)?.attrs?.memory}`), ['lambda undefined', 'lambda 2048 MB', 'appservice undefined', 'appservice undefined']);
+});
+
+test('MSK, OpenSearch and Amazon MQ by the names they give themselves; Kafka topics are the map\'s, in its Kafka', () => {
+  const named = withTerraform(mapOf([]), tf(['main.tf', [
+    'resource "aws_msk_cluster" "main" {', '  cluster_name = "shop-kafka"', '}',
+    'resource "aws_opensearch_domain" "s" {', '  domain_name = "catalog"', '}',
+    'resource "aws_mq_broker" "b" {', '  broker_name = "shop-mq"', '  user {', '    username = "app"', '  }', '}',
+  ].join('\n')]));
+  assert.deepEqual(named.nodes.filter((n) => n.type === 'datastore').map((n) => `${n.id} ${n.kind}`), ['ds:shop-kafka queue', 'ds:catalog search', 'ds:shop-mq queue']);
+
+  const m = withTerraform(mapOf([{ id: 'ds:kafka', type: 'datastore', name: 'kafka', kind: 'queue', attrs: { image: 'confluentinc/cp-kafka:7.6' } }, { id: 'topic:orders', type: 'topic', name: 'orders' }]), tf(['kafka.tf', [
+    'resource "aws_msk_cluster" "main" {', '  cluster_name = "shop-kafka"', '}',
+    'resource "kafka_topic" "orders" {', '  name       = "orders"', '  partitions = 6', '}',
+    'resource "kafka_topic" "payments" {', '  name = "payments"', '}',
+    'resource "confluent_kafka_topic" "refunds" {', '  topic_name = "refunds"', '  kafka_cluster {', '    id = confluent_kafka_cluster.basic.id', '  }', '}',
+  ].join('\n')]));
+  assert.equal(node(m, 'ds:kafka')?.attrs?.cloud, 'AWS MSK (Kafka)');
+  assert.deepEqual([node(m, 'topic:orders')?.attrs?.cloud, node(m, 'topic:orders')?.attrs?.terraform], ['Kafka topic', 'kafka_topic.orders (infra:kafka.tf:4)']);
+  assert.deepEqual(['topic:payments', 'topic:refunds'].map((id) => `${node(m, id)?.attrs?.source} ${node(m, id)?.attrs?.cloud}`), ['terraform Kafka topic', 'terraform Confluent Kafka topic']);
+  assert.deepEqual(m.facts.filter((f) => f.p === 'contains').map((f) => `${f.s}>${f.o}`), ['ds:kafka>topic:orders', 'ds:kafka>topic:payments', 'ds:kafka>topic:refunds'], 'in the map\'s Kafka');
+});
+
+test('a workload is matched by any of its containers\' images, a sidecar\'s or the second; an init container is none of it', () => {
+  const m = withTerraform(mapOf([svc('orders'), svc('payments')]), tf(['main.tf', [
+    'resource "kubernetes_deployment" "w" {', '  metadata {', '    name = "w"', '  }', '  spec {', '    template {', '      spec {',
+    '        init_container {', '          name  = "migrate"', '          image = "flyway/flyway:10"', '          resources {', '            limits = { memory = "1Gi" }', '          }', '        }',
+    '        container {', '          name  = "app"', '          image = "shop/orders:1"', '          resources {', '            limits = { memory = "256Mi" }', '          }', '        }',
+    '      }', '    }', '  }', '}',
+    'resource "aws_ecs_task_definition" "t" {', '  family = "pay-task"',
+    '  container_definitions = jsonencode([{ name = "log", image = "amazon/aws-for-fluent-bit:2" }, { name = "app", image = "acme/payments:1" }])', '}',
+  ].join('\n')]));
+  assert.deepEqual(['deploy', 'memory'].map((k) => node(m, 'svc:orders')?.attrs?.[k]), ['k8s', '256Mi']);
+  assert.equal(node(m, 'svc:payments')?.attrs?.deploy, 'ecs');
+  assert.deepEqual(parseTerraform('resource "kubernetes_deployment" "w" {\n  init_container {\n    image = "flyway/flyway:10"\n  }\n  container {\n    image = "shop/orders:1"\n  }\n}\n').resources[0].images, ['shop/orders:1']);
 });
 
 test('Google Cloud: Cloud SQL and a bucket as stores, the Pub/Sub topic and its subscription as the topics the code names, Cloud Run with its size', () => {
