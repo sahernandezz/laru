@@ -232,6 +232,7 @@ Se graba en vivo, se convierte en flujo y sus pruebas corren contra esa direcci�
 
 Si el aplicativo usa servicios gestionados de una nube, el entorno los levanta dentro con `emulators: [aws]` en `envs/<env>.yaml`
 (LocalStack: S3, SQS, SNS, DynamoDB, Kinesis y Secrets Manager), `gcp` (los emuladores de Pub/Sub y Firestore) o `azure` (Azurite).
+Un entorno conjunto levanta uno de cada nube que pidan él o sus proyectos, compartido por todos los que la piden.
 Los servicios que usan su SDK, en cualquier lenguaje, apuntan a ellos con una región y unas credenciales que ninguna cuenta real tiene
 (S3 va por ruta, así que el cliente necesita `forcePathStyle`, y `laru up` avisa de los SDK antiguos que no leen `AWS_ENDPOINT_URL`);
 `laru env init` lo ofrece cuando el código o el Terraform los usa. Un proyecto que se despliega en Kubernetes tiene también su entorno:

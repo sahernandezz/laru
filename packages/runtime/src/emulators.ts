@@ -49,9 +49,8 @@ export function emulatorsOf(cloud: Cloud): { services: Record<string, Service>; 
 /** AWS SDKs that do not read AWS_ENDPOINT_URL, by their map ids: JS v2, Java v1, Go v1, rusoto. */
 const NO_ENDPOINT_ENV = /^dep:(npm:aws-sdk|maven:com\.amazonaws:aws-java-sdk.*|go:github\.com\/aws\/aws-sdk-go|cargo:rusoto_.*)$/;
 
-/** The services of the compose that use a cloud: those whose code depends on its SDK; with none known, every one that is not a store. */
-export function emulatorUsers(g: Graph | null, doc: ComposeDoc, cloud: Cloud): string[] {
-  const names = Object.keys(doc.services);
+/** The services of the compose (or of `names`, one project's) that use a cloud: those whose code depends on its SDK; with none known, every one that is not a store. */
+export function emulatorUsers(g: Graph | null, doc: ComposeDoc, cloud: Cloud, names = Object.keys(doc.services)): string[] {
   const own = names.filter((n) => g?.outOf(`svc:${n}`).some((f) => f.p === 'depends-on' && CLOUD_SDK[cloud].test(g.nodes.get(f.o)?.name ?? '')));
   return own.length ? own : names.filter((n) => !IMAGE_KINDS.some(([re, type]) => type === 'datastore' && re.test(String(doc.services[n].image ?? ''))));
 }
@@ -59,15 +58,16 @@ export function emulatorUsers(g: Graph | null, doc: ComposeDoc, cloud: Cloud): s
 /**
  * Adds an env's emulators to its compose, before anything reads it: each user waits for them and has their values in
  * its environment (over any the compose sets, a `${…}` included, so the vault does not ask for it). A compose that
- * already runs an emulator of that cloud keeps its own.
+ * already runs an emulator of that cloud keeps its own. `projects` (a joint env): one emulator of each cloud for all,
+ * its users chosen in each project that asks for that cloud as in an env of its own.
  */
-export function addEmulators(doc: ComposeDoc, clouds: Cloud[], g: Graph | null): { added: string[]; users: Record<string, string[]>; warnings: string[] } {
+export function addEmulators(doc: ComposeDoc, clouds: Cloud[], g: Graph | null, projects?: Array<{ services: string[]; clouds: Cloud[] }>): { added: string[]; users: Record<string, string[]>; warnings: string[] } {
   const out = { added: [] as string[], users: {} as Record<string, string[]>, warnings: [] as string[] };
   for (const cloud of clouds) {
     const e = emulatorsOf(cloud);
     const already = Object.keys(doc.services).find((n) => e.image.test(String(doc.services[n].image ?? '')));
     if (already) { out.warnings.push(`emulators: ${cloud}: the compose already runs ${already}; Laru adds no other`); continue; }
-    const users = emulatorUsers(g, doc, cloud).filter((n) => !out.added.includes(n));
+    const users = (projects ? projects.filter((p) => p.clouds.includes(cloud)).flatMap((p) => emulatorUsers(g, doc, cloud, p.services)) : emulatorUsers(g, doc, cloud)).filter((n) => !out.added.includes(n));
     for (const [n, s] of Object.entries(e.services)) {
       if (doc.services[n]) { out.warnings.push(`emulators: ${cloud}: the compose has a service named ${n}; Laru adds no other`); continue; }
       doc.services[n] = s;

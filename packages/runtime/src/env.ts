@@ -110,7 +110,6 @@ export function specFrom(ws: Workspace, env: string, raw: Record<string, any>, s
   if (raw.emulators !== undefined) {
     const clouds = list('emulators');
     clouds.forEach((c, i) => { if (!['aws', 'gcp', 'azure'].includes(c)) throw new WorkspaceError('`aws`, `gcp` or `azure`', at(`emulators[${i}]`)); });
-    if (members) throw new WorkspaceError('not in a joint env: set it in an env of one project', at('emulators'));
     if (clouds.length) spec.emulators = [...new Set(clouds)] as EnvSpec['emulators'];
   }
   // OpenTelemetry: Laru adds a collector and points every service at it; instrumenting the code is the project's choice
@@ -202,9 +201,10 @@ export function jointSpec(joint: EnvSpec, keys: string[], members: Array<{ repo:
     // one collector for the whole env when any of its projects asks for it
     ...(joint.otel || members.some((m) => m.spec.otel) ? { otel: true } : {}),
   };
-  // ponytail: a joint env runs no emulators (each project has its own network); its members' are said, not run
-  for (const m of members) if (m.spec.emulators?.length) onDrop?.(`${m.env} levanta los emuladores de ${m.spec.emulators.join(', ')}; ${joint.name}, que es conjunto, no los levanta`);
-  for (const k of keys) if (!['join', 'share', 'extends', 'refs', 'persistent', 'from'].includes(k)) out = { ...out, [k]: merge(out[k as keyof EnvSpec], joint[k as keyof EnvSpec]) };
+  // one emulator of each cloud for the whole env: its own and its members'
+  const clouds = [...new Set([...(joint.emulators ?? []), ...members.flatMap((m) => m.spec.emulators ?? [])])];
+  if (clouds.length) out.emulators = clouds;
+  for (const k of keys) if (!['join', 'share', 'extends', 'refs', 'persistent', 'from', 'emulators'].includes(k)) out = { ...out, [k]: merge(out[k as keyof EnvSpec], joint[k as keyof EnvSpec]) };
   // A member's mock of a service another member runs: in the joint env it talks to the real one.
   for (const m of members) for (const mock of Object.keys(m.spec.mocks)) {
     if (repoOf[mock] && repoOf[mock] !== m.repo && !joint.mocks[mock]) { delete out.mocks[mock]; onDrop?.(`${m.env} simula ${mock}; en ${joint.name} habla con el de ${repoOf[mock]}`); }

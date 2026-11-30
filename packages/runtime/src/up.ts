@@ -401,7 +401,14 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
       if (joint && spec.hybrid.length) throw new WorkspaceError(`not in a joint env; use it in ${base.join!.join(' or ')}`, `envs/${opts.env}.yaml: hybrid`);
       for (const h of spec.hybrid) if (!normalized.services[h]) throw new EnvError(`hybrid: "${h}" is not a service of the compose`);
       if (opts.run) spec.persistent = false;
-      const emulated = addEmulators(normalized, spec.emulators ?? [], g);
+      // A joint env: one emulator of each cloud for every project that asks for it (or all, when the joint file does);
+      // it sits on the network of the first project that uses it, and the others reach it by its name through the tap.
+      const projects = joint ? members.map((m) => ({ repo: m.repo, env: m.env, services: Object.keys(normalized.services).filter((u) => joined.repoOf[u] === m.repo), clouds: [...(base.emulators ?? []), ...(m.spec.emulators ?? [])] })) : undefined;
+      const emulated = addEmulators(normalized, spec.emulators ?? [], g, projects);
+      if (projects) for (const cloud of spec.emulators ?? []) {
+        const home = projects.find((p) => p.services.includes(emulated.users[cloud]?.[0] ?? '')) ?? projects.find((p) => p.clouds.includes(cloud))!;
+        for (const n of Object.keys(emulatorsOf(cloud).services).filter((x) => emulated.added.includes(x))) [joined.repoOf[n], joined.envOf[n], joined.composeOf[n]] = [home.repo, home.env, n];
+      }
       unread.push(...emulated.warnings);
       for (const w of emulated.warnings) emit({ kind: 'log', source: 'laru', line: `warning: ${w}` });
       for (const cloud of spec.emulators ?? []) { const e = emulatorsOf(cloud), users = emulated.users[cloud] ?? [], to = Object.keys(e.services).filter((n) => emulated.added.includes(n)); if (users.length && to.length) emit({ kind: 'log', source: 'laru', line: `${cloud}: ${users.join(', ')} ${users.length === 1 ? 'talks' : 'talk'} to ${to.join(', ')} in the env${e.note ? `; ${e.note}` : ''}` }); }
