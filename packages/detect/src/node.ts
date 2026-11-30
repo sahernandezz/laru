@@ -3,10 +3,10 @@
  * a file makes — `fetch`, axios and Angular's HttpClient — with the base URL followed through constants.
  */
 import type { Auth, Finding, Param } from './types.ts';
-import { authOfNames, enclosed, EXCEPTION_STATUS, flagReads, lineIndex, strings, stripComments, topLevel } from './text.ts';
+import { authOfNames, enclosed, EXCEPTION_STATUS, flagReads, lineIndex, relativeTo, strings, stripComments, topLevel } from './text.ts';
 
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
-const SERVER_CTOR = /\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:express\s*\(|express\.Router\s*\(|Router\s*\(|fastify\s*\(|Fastify\s*\(|new\s+Koa\s*\(|new\s+Hono\s*\()/g;
+const SERVER_CTOR = /\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:express\s*\(|express\.Router\s*\(|require\(\s*['"]express['"]\s*\)(?:\.Router)?\s*\(|Router\s*\(|fastify\s*\(|Fastify\s*\(|new\s+Koa\s*\(|new\s+Hono\s*\()/g;
 const NEST_VERB: Record<string, string> = { Get: 'GET', Post: 'POST', Put: 'PUT', Patch: 'PATCH', Delete: 'DELETE' };
 const TEST_FILE = /(^|\/)(__tests__|test|tests|e2e)\/|\.(test|spec|e2e)\.[cm]?[jt]sx?$/;
 
@@ -147,28 +147,81 @@ export function detectJs(path: string, raw: string): Finding[] {
   for (const m of src.matchAll(/new\s+HttpRequest(?:<[^>()]*>)?\(\s*['"](\w+)['"]\s*,\s*(`[^`]*`|'[^']*'|"[^"]*")/g)) emitCall(m[2], m[1].toUpperCase(), m.index);
 
   // Server routes: receivers created as servers or routers, plus the conventional names.
-  const servers = new Set(['app', 'router', 'server', 'fastify']);
-  for (const m of src.matchAll(SERVER_CTOR)) servers.add(m[1]);
-  const prefix = new Map<string, string>(); // router → mount prefix, when mounted in this same file
+  const made = new Map([...src.matchAll(SERVER_CTOR)].map((m) => [m[1], m.index]));
+  const servers = new Set(['app', 'router', 'server', 'fastify', ...made.keys()]);
+  // router → mount prefix and the router it is mounted on, when mounted in this same file: under its parent's whole prefix
+  const prefix = new Map<string, string>(), parent = new Map<string, string>();
+  const top = (r: string, depth = 0): string => (parent.has(r) && depth < 8 ? top(parent.get(r)!, depth + 1) : r);
+  const under = (r: string, depth = 0): string => (parent.has(r) && depth < 8 ? `${under(parent.get(r)!, depth + 1)}/${prefix.get(r)}` : prefix.get(r) ?? '');
+  // what another file mounts a router of this one by (a router mounted here, as what its parent is): the function this file exports
+  // that makes it or takes it (a factory, `export function refundsRouter() { const r = Router(); … }`; a Fastify plugin,
+  // `export default async function (fastify) {…}`, also one declared first and exported after: `module.exports = routes`,
+  // `export { routes as refunds }`), `default` when it is the file's default export (`module.exports = router`), else its name
+  const defaultExport = /^\s*(?:export\s+default|module\.exports\s*=)\s*(\w+)\s*;?\s*$/m.exec(src)?.[1];
+  const exportedAs = new Map<string, string>(); // a local name → what an export list names it: `export { a as b }`, `module.exports = { b: a }`, `exports.b = a`
+  for (const m of src.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from)|\bmodule\.exports\s*=\s*\{([^}]*)\}/g)) for (const part of (m[1] ?? m[2]).split(',')) {
+    const [x, y = x] = part.split(m[1] !== undefined ? /\s+as\s+/ : ':').map((s) => s.trim()), [local, name] = m[1] !== undefined ? [x, y] : [y, x];
+    if (/^\w+$/.test(local) && /^\w+$/.test(name)) exportedAs.set(local, name);
+  }
+  for (const m of src.matchAll(/\b(?:module\.)?exports\.(\w+)\s*=\s*(\w+)\s*;?\s*$/gm)) exportedAs.set(m[2], m[1]);
+  const named = (local: string) => (local === defaultExport ? 'default' : exportedAs.get(local));
+  // the functions this file exports, with their bodies: inline (`export function`, `export const f = (`, `export default (`,
+  // `module.exports = function`) or by their name (`function routes(`, `const root: Plugin = async (`)
+  const exported = [...src.matchAll(/\b(export\s+(default\s+)?)?(?:async\s+)?function\b\s*\*?\s*(\w*)\s*\(|\b(export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=\s*(?:async\s+)?(?:function\b[^(]*\(|\(|(?=\w+\s*=>))|\b(?:export\s+default|module\.exports\s*=)\s*(?:async\s+)?(?:function\b[^(]*\(|\(|(?=\w+\s*=>))/g)].flatMap((m) => {
+    const name = m[2] || (!m[3] && !m[5]) ? 'default' : m[1] || m[4] ? m[3] || m[5] : named(m[3] || m[5]);
+    let i = m.index + m[0].length;
+    if (src[i - 1] === '(') i = enclosed(src, i - 1).end + 1;
+    const body = name ? /^\s*(?:\w+\s*)?(?::[^{=]*)?(?:=>\s*)?\{/.exec(src.slice(i)) : null;
+    return body ? [{ name, from: m.index, to: enclosed(src, i + body[0].length - 1).end }] : [];
+  });
+  // the exported function a place is in (each factory of a file makes its own `router`), else the one its router was made in
+  const owner = (i: number) => exported.findLast((f) => f.from <= i && i < f.to)?.name;
+  const tagOf = (r: string, at: number) => { const recv = top(r), where = made.get(recv); return owner(at) ?? (where !== undefined ? owner(where) : undefined) ?? named(recv) ?? recv; };
+  // a router of another file, by what imports it (`import refunds from './refunds'`, `{ a as b }`, `* as ns`, require) or requires it right there
+  const dir = path.split('/').slice(0, -1).join('/'), file = (spec: string) => (/^\.\.?\//.test(spec) ? relativeTo(dir, spec).replace(/\.[cm]?[jt]sx?$/, '') : undefined);
+  const imported = new Map<string, { module: string; name?: string }>();
+  for (const m of src.matchAll(/\bimport\s+(?:type\s+)?([^'";]*?)\s+from\s+['"]([^'"]+)['"]|\b(?:const|let|var)\s+([\w{}\s,:]+?)\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+    const module = file(m[2] ?? m[4]), clause = m[1] ?? m[3];
+    if (module === undefined) continue;
+    for (const part of /\{([^}]*)\}/.exec(clause)?.[1].split(',') ?? []) { const [name, alias] = part.trim().split(m[1] !== undefined ? /\s+as\s+/ : /\s*:\s*/); if (name) imported.set((alias ?? name).trim(), { module, name }); }
+    const whole = clause.replace(/\{[^}]*\}/, '').replace(/,/g, ' ').trim(), ns = /\*\s+as\s+(\w+)/.exec(whole)?.[1];
+    if (ns) imported.set(ns, { module }); else if (/^\w+$/.test(whole)) imported.set(whole, { module, name: 'default' });
+  }
+  const fromFile = (expr: string): { module: string; router: string } | undefined => {
+    const req = /^(?:await\s+)?(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)(?:\.(\w+))?$/.exec(expr), module = req ? file(req[1]) : undefined;
+    if (req) return module === undefined ? undefined : { module, router: req[2] ?? 'default' };
+    const ref = /^(\w+)(?:\.(\w+))?\s*(?:\([^)]*\))?$/.exec(expr), b = ref ? imported.get(ref[1]) : undefined, router = ref?.[2] ?? b?.name;
+    return b && router ? { module: b.module, router } : undefined;
+  };
+  // the routers this file mounts from another, under the prefix it gives (and its receiver's): Express's and Hono's `app.use('/x', refunds)`,
+  // `app.route('/x', refunds)`, Fastify's `app.register(refunds, { prefix: '/x' })`; the core adds it to that file's routes
+  const across: Array<{ recv: string; at: number; under: string; sub: { module: string; router: string } }> = [];
+  for (const m of src.matchAll(/\b(\w+)\.register\(/g)) {
+    const args = servers.has(m[1]) ? topLevel(callArgs(src, m.index + m[0].length - 1)) : [], sub = args[0] ? fromFile(args[0]) : undefined;
+    if (sub) across.push({ recv: m[1], at: m.index, under: /\bprefix\s*:\s*['"`]([^'"`]*)['"`]/.exec(args[1] ?? '')?.[1] ?? '/', sub });
+  }
   // what asks for a caller before a route's own middlewares: a router mounted behind one (`app.use('/admin', requireAuth, admin)`),
   // and one used on its receiver, which rules what it serves after it, under its path (`router.use(requireAuth)`, Hono's `app.use('/auth/*', jwt(…))`)
   const guards: Array<{ recv: string; at: number; under: string; auth: Auth }> = [];
-  for (const m of src.matchAll(/\b(\w+)\.use\(/g)) {
+  for (const m of src.matchAll(/\b(\w+)\.(?:use|route)\(/g)) {
     if (!servers.has(m[1])) continue;
     const args = topLevel(callArgs(src, m.index + m[0].length - 1));
-    const under = /^['"`]([^'"`]+)['"`]$/.exec(args[0] ?? '')?.[1], mws = under === undefined ? args : args.slice(1), last = mws.at(-1) ?? '';
-    if (under !== undefined && /^\w+$/.test(last)) prefix.set(last, under);
-    const routed = under !== undefined && servers.has(last), auth = authOfNames(routed ? mws.slice(0, -1) : mws);
-    if (auth) guards.push(routed ? { recv: last, at: -1, under: '/', auth } : { recv: m[1], at: m.index, under: `${(under ?? '').replace(/\/?\*+$/, '')}/`.replace(/\/+$/, '/'), auth });
+    const at = /^['"`]([^'"`]+)['"`]$/.exec(args[0] ?? '')?.[1], mws = at === undefined ? args : args.slice(1), last = mws.at(-1) ?? '';
+    if (at !== undefined && /^\w+$/.test(last) && last !== m[1]) { prefix.set(last, at); parent.set(last, m[1]); }
+    const sub = last && !made.has(last) ? fromFile(last) : undefined;
+    if (sub) across.push({ recv: m[1], at: m.index, under: at ?? '/', sub });
+    const routed = at !== undefined && servers.has(last), auth = authOfNames(routed ? mws.slice(0, -1) : mws);
+    if (auth) guards.push(routed ? { recv: last, at: -1, under: '/', auth } : { recv: m[1], at: m.index, under: `${(at ?? '').replace(/\/?\*+$/, '')}/`.replace(/\/+$/, '/'), auth });
   }
+  for (const x of across) out.push({ kind: 'mount', prefix: `${under(x.recv)}/${x.under}`.replace(/\/+/g, '/').replace(/(.)\/$/, '$1'), router: x.sub.router, module: x.sub.module, on: tagOf(x.recv, x.at), line: lineOf(x.at) });
   for (const m of src.matchAll(new RegExp(`\\b(\\w+)\\.(${VERBS.join('|')}|all)\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) {
     if (!servers.has(m[1])) continue;
-    const p = ((prefix.get(m[1]) ?? '') + '/' + m[3]).replace(/\/+/g, '/');
+    const p = (under(m[1]) + '/' + m[3]).replace(/\/+/g, '/');
     const args = callArgs(src, m.index + m[0].indexOf('('));
     const shape = jsHandler(m[3], args);
     // its own middlewares, between its path and its handler (Fastify's in its options), else what its receiver was given before
     const auth = authOfNames(topLevel(args).slice(1, -1)) ?? guards.findLast((x) => x.recv === m[1] && x.at < m.index && `${m[3]}/`.startsWith(x.under))?.auth;
-    out.push({ kind: 'endpoint', method: m[2] === 'all' ? 'ANY' : m[2].toUpperCase(), path: p.length > 1 ? p.replace(/\/$/, '') : p, line: lineOf(m.index), source: 'code', ...(shape.params.length ? { params: shape.params } : {}), statuses: shape.statuses, ...(auth ? { auth } : {}) });
+    out.push({ kind: 'endpoint', method: m[2] === 'all' ? 'ANY' : m[2].toUpperCase(), path: p.length > 1 ? p.replace(/\/$/, '') : p, line: lineOf(m.index), source: 'code', ...(shape.params.length ? { params: shape.params } : {}), statuses: shape.statuses, ...(auth ? { auth } : {}), router: tagOf(m[1], m.index) });
   }
 
   // Nest controllers.

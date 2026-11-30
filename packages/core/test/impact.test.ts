@@ -50,3 +50,21 @@ public class RefundResource {
   writeFileSync(join(ws.checkouts.portal, 'docker-compose.yml'), 'services: {}\n');
   assert.deepEqual(impact(ws, g, k, await changesFromWorktrees(ws)).flows.map((f) => f.id).sort(), ['flow:devolver', 'flow:navegar'], 'and a compose change in the portal reaches its flow');
 });
+
+test('an endpoint a change adds or removes is said where the map serves it: under the prefix another file mounts its router at', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
+  const shop = join(fx.tmp, 'code', 'shop');
+  fx.write(shop, {
+    'package.json': '{"name":"shop","dependencies":{"express":"4"}}',
+    'src/app.js': "const refunds = require('./refunds');\nconst app = express();\napp.use('/api/refunds', refunds);\napp.listen(3000);\n",
+    'src/refunds.js': "const router = express.Router();\nrouter.get('/:id', (req, res) => res.end());\nmodule.exports = router;\n",
+  });
+  await addRepo(ws, shop, { name: 'shop' });
+  await refreshMap(ws);
+  const g = loadGraph(ws);
+  assert.ok(g.map.nodes.some((n) => n.id === 'ep:shop:GET /api/refunds/:id'), JSON.stringify(g.map.nodes.filter((n) => n.type === 'endpoint').map((n) => n.id)));
+  writeFileSync(join(shop, 'src/refunds.js'), "const router = express.Router();\nrouter.post('/', (req, res) => res.end());\nmodule.exports = router;\n");
+  const i = impact(ws, g, loadKnowledge(ws), await changesFromWorktrees(ws));
+  assert.deepEqual(i.endpoints.map((e) => `${e.change} ${e.id}`).sort(), ['added ep:shop:POST /api/refunds', 'removed ep:shop:GET /api/refunds/:id'], 'the removed one is the map\'s node, never a phantom `GET /:id` beside it');
+});

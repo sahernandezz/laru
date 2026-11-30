@@ -631,6 +631,6 @@ test('Rust: a body named after auth is not who calls; a layer or a wrap rules on
       'src/actix.rs',
       'HttpServer::new(|| {\n  App::new().wrap(Logger::default()).route("/", web::get().to(index)).service(web::scope("/api").wrap(HttpAuthentication::bearer(validator)).route("/me", web::get().to(me)))\n});\n',
     ),
-    ['GET / index: -', 'GET /me me: required HttpAuthentication::bearer'],
+    ['GET / index: -', 'GET /api/me me: required HttpAuthentication::bearer'],
   );
 });

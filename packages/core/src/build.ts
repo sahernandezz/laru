@@ -77,6 +77,30 @@ function migrationsIn(fs: Located[], tech?: Tech): DbMigration[] {
   }));
 }
 
+/**
+ * Where a service serves each endpoint: under the prefix of every mount of its router from any file of the service (FastAPI's
+ * include_router, Express's use, Axum's nest…), after the ones where that mount's own router is mounted; a mount that replaces
+ * its router's own prefix (Flask's url_prefix) takes it off. `dir` is the service's folder, where a Go package's import path ends.
+ */
+export function servedAt(mounts: Array<FindingOf<'mount'> & { file: string }>, dir: string): (f: FindingOf<'endpoint'> & { file: string }) => string[] {
+  // the file a mount's module names: by its path without extension, or its folder's for an `__init__.py`, a `mod.rs`, an `index.ts`;
+  // a Go package is its folder, the same package's by that folder, an imported one by its import path, which ends in the folder under the go.mod
+  const isModule = (file: string, module: string) => {
+    if (!file.endsWith('.go')) return [file.replace(/\.\w+$/, ''), file.replace(/\/(?:__init__\.py|mod\.rs|index\.[cm]?[jt]sx?)$/, '')].some((x) => `/${x}`.endsWith(`/${module}`));
+    const folder = posix.dirname(file).replace(/^\.$/, ''), rel = dir ? posix.relative(dir, folder) : folder;
+    return module === folder || (rel !== '' && !rel.startsWith('..') && `/${module}`.endsWith(`/${rel}`));
+  };
+  // each prefix a router is under, and whether that mount replaces the router's own
+  const mountedAt = (file: string, router: string, depth = 0): Array<[string, boolean]> => {
+    const ms = depth > 5 ? [] : mounts.filter((m) => m.router === router && (m.module !== undefined ? isModule(file, m.module) : m.file === file));
+    return ms.length ? ms.flatMap((m) => mountedAt(m.file, m.on, depth + 1).map(([p, replaced]): [string, boolean] => [`${p}/${replaced && m.base && m.prefix.startsWith(m.base) ? m.prefix.slice(m.base.length) : m.prefix}`, !!m.replaces])) : [['', false]];
+  };
+  return (f) => (f.router ? mountedAt(f.file, f.router) : [['', false] as [string, boolean]]).map(([mount, replaces]) => {
+    const own = replaces && f.base && f.path.startsWith(f.base) ? f.path.slice(f.base.length) : f.path;
+    return ('/' + mount + '/' + own).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
+  });
+}
+
 export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): SystemMap {
   const b = new Builder();
   const appId = `app:${ws.app}`;
@@ -286,18 +310,12 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       for (const k of [name, name.includes('#') ? `${name.split('#')[0]}#*` : '', '*']) { const hit = guards.findLast((x) => x.symbol === k); if (hit) return hit.auth; }
       return undefined;
     };
-    // a router another file mounts (FastAPI's include_router) is under that mount's prefix, after the ones where its own is mounted
-    const mounts = s.findings.filter((f): f is Located<FindingOf<'mount'>> => f.kind === 'mount');
-    const stem = (file: string) => `/${file.replace(/(\/__init__)?\.py$/, '')}`;
-    const mountedAt = (file: string, router: string, depth = 0): string[] => {
-      const ms = depth > 5 ? [] : mounts.filter((m) => m.router === router && (m.module !== undefined ? stem(file).endsWith(`/${m.module}`) : m.file === file));
-      return ms.length ? ms.flatMap((m) => mountedAt(m.file, m.on, depth + 1).map((p) => `${p}/${m.prefix}`)) : [''];
-    };
+    const served = servedAt(s.findings.filter((f): f is Located<FindingOf<'mount'>> => f.kind === 'mount'), s.dir);
     for (const f of s.findings) {
       if (f.kind !== 'endpoint') continue;
       const auth = f.auth ?? (guards.length ? guardOf(f) : undefined);
-      for (const mount of f.router ? mountedAt(f.file, f.router) : ['']) {
-        const path = ('/' + root + '/' + mount + '/' + f.path).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
+      for (const at of served(f)) {
+        const path = ('/' + root + '/' + at).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
         const id = `ep:${s.name}:${f.method} ${path}`;
         // what its code says it takes, returns and answers, and what it asks of a caller: the start of its contract when nobody has written one
         const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}), ...(auth ? { auth } : {}) };
