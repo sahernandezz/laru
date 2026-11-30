@@ -19,6 +19,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru workspace [list] | add <dir> | remove <dir|id>   the workspaces this machine knows (removing deletes nothing)
   laru repo add <url|folder> [--name <n>] [--branch <b>] [--role <${ROLES.join('|')}>] [--title <t>] [--ignore p,q]   a folder without git is a folder project
   laru repo link <name> <folder>       use a clone (or a folder project's folder) you already have
+  laru repo list [--json]              the repos of the workspace and where each stands
   laru sync [--no-fetch]               clone what is missing, fetch the rest
   laru status [--json]                 where each repo stands against its reference branch
   laru map [--json]                    read every repo and rebuild the map
@@ -86,7 +87,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru queue [topics] | peek <topic> | publish <topic> [--key k]   Kafka: topics, lag, recent messages
   laru queue --broker rabbitmq [topics] | peek <queue> [--reorder] | publish <routing key> [--exchange x]   RabbitMQ: queues, bindings, a get that puts back (marked redelivered; a quorum queue puts them at its end, so the order changes: --reorder)
   laru storage [ls [bucket[/prefix]]] | cat <bucket/key>         MinIO/S3 objects
-  laru vars [--env e] [--json]          keys, the level that wins, who reads them; missing values
+  laru vars [list] [--env e] [--json]   keys, the level that wins, who reads them; missing values
   laru vars set <KEY> [--level app|env|service|flows|personal] [--env e] [--service s] [--secret]   value on stdin
   laru vars unset|reveal <KEY> …  |  vars import <repo>:<file> [--env e]
   laru vault key [export | import]      move the vault key to another machine (stdin/stdout)

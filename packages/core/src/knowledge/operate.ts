@@ -5,8 +5,9 @@
  * stores it names in code. A postmortem's actions are set against what became of them: one a Spec carries is done when
  * the Spec is (`specProgress`), never because someone wrote it.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse } from 'yaml';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
 import type { Workspace } from '../workspace.ts';
@@ -19,7 +20,7 @@ import type { Knowledge, Loaded } from './store.ts';
  * follows is free (a target, a flow, a service). apps/cli's test keeps it equal to `laru help`.
  */
 export const LARU_COMMANDS: Record<string, string[] | null> = {
-  init: null, workspace: ['list', 'add', 'remove'], repo: ['add', 'link'], sync: null, status: null, map: null, verify: null, tree: null, context: null,
+  init: null, workspace: ['list', 'add', 'remove'], repo: ['add', 'link', 'list'], sync: null, status: null, map: null, verify: null, tree: null, context: null,
   rules: ['commit', 'push', 'pr', 'ticket'], ask: null, path: null, check: null,
   docs: ['tree', 'todo', 'release-notes', 'shape', 'write', 'verify', 'changes', 'new', 'move', 'rename', 'delete', 'migrate', 'scaffold', 'note'],
   env: ['init', 'list', 'status'], up: null, down: null, logs: null, start: null, exec: null, run: null,
@@ -28,7 +29,7 @@ export const LARU_COMMANDS: Record<string, string[] | null> = {
   hook: ['pre-edit', 'post-edit', 'pre-bash', 'stop'], calibrate: null, behavior: ['show', 'diff', 'approve'], fidelity: null, scenario: ['list', 'apply', 'provision'],
   session: ['start', 'mark', 'show', 'stop', 'to-flow', 'to-scenario', 'browser'], runs: ['list', 'show', 'cancel', 'compare', 'share'], fault: ['list', 'set', 'clear', 'save'],
   mail: ['list', 'status', 'read', 'wait', 'clear', 'enable'], sms: ['status', 'reply'], mock: null, queue: ['topics', 'peek', 'publish'], storage: ['ls', 'cat'],
-  vars: ['set', 'unset', 'reveal', 'import'], vault: ['key'], where: null, prune: ['runs', 'snapshots', 'images', 'shadow'], doctor: null, mcp: null, serve: null, open: null, help: null,
+  vars: ['list', 'set', 'unset', 'reveal', 'import'], vault: ['key'], where: null, prune: ['runs', 'snapshots', 'images', 'shadow'], doctor: null, mcp: null, serve: null, open: null, help: null,
 };
 
 export type RunbookKind = 'link' | 'command' | 'env' | 'service' | 'variable' | 'topic' | 'table' | 'store' | 'external';
@@ -52,13 +53,16 @@ const codeIn = (text: string) => [
 
 const MAP_ID = /^(svc|ds|ext|tbl|topic|var):(.+)$/;
 const BY_PREFIX: Record<string, RunbookKind> = { svc: 'service', ds: 'store', ext: 'external', tbl: 'table', topic: 'topic', var: 'variable' };
-/** what a name of each kind may be in the map: a service of a command (`laru logs postgres`) is any container */
+/** what a name of each kind may be in the map: a service (`laru logs postgres`) is any container, or a mock of an env */
 const NODE_OF: Partial<Record<RunbookKind, Array<MapNode['type']>>> = { service: ['service', 'datastore', 'external'], store: ['datastore'], external: ['external'], table: ['table'], topic: ['topic'], variable: ['env-var'] };
-/** an env variable as code reads it: ORDERS_DB_URL, $ORDERS_DB_URL, ${ORDERS_DB_URL}, ORDERS_DB_URL=… */
-const VARIABLE = /^\$?\{?([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\}?(?:=.*)?$/;
+/** an env variable as code reads or sets it: $ORDERS_DB_URL, ${ORDERS_DB_URL}, ORDERS_DB_URL=…; a bare PENDING_REFUND is a value */
+const VARIABLE = /^(?:\$\{?([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\}?|([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)=.*)$/;
 /** the word that says what a name in code is, before it (Spanish, English) or after it (English) */
 const KIND_WORD: Record<string, RunbookKind> = { service: 'service', servicio: 'service', topic: 'topic', tema: 'topic', table: 'table', tabla: 'table', variable: 'variable', store: 'store', 'almacén': 'store', env: 'env', environment: 'env', entorno: 'env' };
-const WORDS = Object.keys(KIND_WORD).join('|');
+/** an env variable is a variable, not an env: «variable de entorno `X`», «`X` env var», «`X` environment variable» */
+const ENV_VAR = String.raw`variables?\s+de\s+entorno|(?:env|environment)\s+var(?:iable)?s?`;
+const WORDS = `${ENV_VAR}|${Object.keys(KIND_WORD).join('|')}`;
+const kindOf = (word: string): RunbookKind => KIND_WORD[word.toLowerCase()] ?? 'variable'; // no single word: ENV_VAR
 const BEFORE = new RegExp(`(?<![\\p{L}])(${WORDS})\\s+\`([^\`\\s]+)\``, 'giu');
 const AFTER = new RegExp(`\`([^\`\\s]+)\`\\s+(${WORDS})(?![\\p{L}])`, 'giu');
 /** a placeholder of a usage line, never a name: <env>, {service}, $NAME, flow… */
@@ -86,8 +90,12 @@ function laruLine(line: string): { command: string; ok: boolean; envs: string[];
   return { command: `laru ${cmd}${subs && word ? ` ${word}` : ''}`, ok: true, envs, services };
 }
 
-/** Laru's envs of this workspace: `envs/<name>.yaml`. */
-const laruEnvs = (ws: Workspace) => (existsSync(join(ws.root, 'envs')) ? readdirSync(join(ws.root, 'envs')).filter((f) => f.endsWith('.yaml')).map((f) => f.slice(0, -5)) : []);
+/** Laru's envs of this workspace, `envs/<name>.yaml`, with what each mocks or sinks (`mocks: { stripe: … }`). */
+function laruEnvs(ws: Workspace): Array<{ name: string; mocks: string[] }> {
+  const dir = join(ws.root, 'envs');
+  const mocksOf = (f: string) => { try { const m = (parse(readFileSync(join(dir, f), 'utf8')) as { mocks?: unknown } | null)?.mocks; return m && typeof m === 'object' ? Object.keys(m) : []; } catch { return []; } };
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.yaml')).map((f) => ({ name: f.slice(0, -5), mocks: mocksOf(f) })) : [];
+}
 
 /**
  * A runbook against the map and Laru: each name it gives, and whether it still exists. Without a map only what Laru
@@ -95,8 +103,9 @@ const laruEnvs = (ws: Workspace) => (existsSync(join(ws.root, 'envs')) ? readdir
  */
 export function runbookCheck(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded): RunbookCheck {
   const found = new Map<string, RunbookItem>();
-  const add = (kind: RunbookKind, name: string, ok: boolean, at: string) => { if (!found.has(`${kind}:${name}`)) found.set(`${kind}:${name}`, { kind, name, ok, at }); };
-  const own = new Set(laruEnvs(ws));
+  // a name is missing where any use of it fails: `laru up staging` needs envs/staging.yaml though prose names staging well
+  const add = (kind: RunbookKind, name: string, ok: boolean, at: string) => { const had = found.get(`${kind}:${name}`); if (!had || (had.ok && !ok)) found.set(`${kind}:${name}`, { kind, name, ok, at }); };
+  const laru = laruEnvs(ws), own = new Set(laru.map((e) => e.name)), mocks = new Set(laru.flatMap((e) => e.mocks));
   // an env a runbook names in prose may be one of production's, as the infrastructure piece names them
   const envs = new Set([...own, ...k.pieces.filter((x) => x.type === 'infrastructure').flatMap((x) => ((x.fields.envs ?? []) as Row[]).map((r) => r.env)).filter(Boolean)]);
   const vars = new Set(g?.ofType('env-var').map((n) => n.name));
@@ -106,6 +115,7 @@ export function runbookCheck(ws: Workspace, k: Knowledge, g: Graph | null, p: Lo
     const id = MAP_ID.exec(name);
     if (id) { if (g) add(BY_PREFIX[id[1]], name, k.byId.has(name) || g.nodes.has(name), at); return; }
     if (kind === 'env') add('env', name, envs.has(name), at);
+    else if (kind === 'service' && mocks.has(name)) add(kind, name, true, at);
     else if (g && NODE_OF[kind]) add(kind, name, named(NODE_OF[kind], name), at);
   };
   for (const { at, text } of textsOf(p)) {
@@ -118,13 +128,14 @@ export function runbookCheck(ws: Workspace, k: Knowledge, g: Graph | null, p: Lo
         for (const s of l.services) claim('service', s, at);
       }
       if (lines.length || /\s/.test(code)) continue;
-      // ponytail: a bare name is a claim only as a map id, an UPPER_SNAKE variable or after its kind's word; any other word in code (a file, a value) is not checked
+      // ponytail: a bare name is a claim only as a map id, a $VARIABLE or VARIABLE=… or after its kind's word; any other word in code (a file, a value) is not checked
+      const v = VARIABLE.exec(code);
       if (MAP_ID.test(code)) claim('service', code, at);
-      else if (VARIABLE.test(code) && vars.size) add('variable', VARIABLE.exec(code)![1], vars.has(VARIABLE.exec(code)![1]), at);
+      else if (v && vars.size) add('variable', v[1] ?? v[2], vars.has(v[1] ?? v[2]), at);
     }
     const prose = text.replace(FENCE, ' ');
-    for (const m of prose.matchAll(BEFORE)) claim(KIND_WORD[m[1].toLowerCase()], m[2], at);
-    for (const m of prose.matchAll(AFTER)) claim(KIND_WORD[m[2].toLowerCase()], m[1], at);
+    for (const m of prose.matchAll(BEFORE)) claim(kindOf(m[1]), m[2], at);
+    for (const m of prose.matchAll(AFTER)) claim(kindOf(m[2]), m[1], at);
   }
   const items = [...found.values()];
   return { operates: [...new Set(textsOf(p).flatMap(({ text }) => [...text.matchAll(OPERATES)].map((m) => m[1])))], items, missing: items.filter((i) => !i.ok) };
@@ -136,9 +147,10 @@ export interface ActionState { action: string; owner?: string; due?: string; lin
 /** A postmortem's actions and what became of each: done, overdue, and where the Spec that carries it stands. */
 export function postmortemActions(ws: Workspace, k: Knowledge, p: Loaded, today = new Date().toISOString().slice(0, 10)): ActionState[] {
   return ((p.fields.actions ?? []) as Row[]).filter((r) => r.action).map((r) => {
-    const sp = r.link?.startsWith('sp:') ? k.byId.get(r.link) : undefined;
-    const spec = r.link?.startsWith('sp:') ? (sp ? specProgress(ws, k, sp).state : 'missing') : undefined;
+    const link = r.link?.replace(/^\[\[|\]\]$/g, '').trim() || undefined; // `sp:x` or `[[sp:x]]`
+    const sp = link?.startsWith('sp:') ? k.byId.get(link) : undefined;
+    const spec = link?.startsWith('sp:') ? (sp ? specProgress(ws, k, sp).state : 'missing') : undefined;
     const done = spec ? spec === 'done' : r.done === 'yes';
-    return { action: r.action, owner: r.owner, due: r.due, link: r.link, done, overdue: !done && Boolean(r.due) && r.due < today, ...(spec ? { spec } : {}) };
+    return { action: r.action, owner: r.owner, due: r.due, link, done, overdue: !done && Boolean(r.due) && r.due < today, ...(spec ? { spec } : {}) };
   });
 }

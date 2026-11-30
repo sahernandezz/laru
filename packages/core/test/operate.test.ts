@@ -24,7 +24,7 @@ test('a runbook is verified against the map and Laru, and a postmortem against w
         'Levanta el entorno: `laru up local`, y mira `laru logs billing-api -f`',
         'Comprueba la variable `BILLING_API_URL`, el tema `refund.requested` y la tabla `refunds`',
         'Reinicia con `laru restart billing-api`',
-        'Sigue [[guide:reembolsos]] y revisa `STRIPE_KEY_OLD`',
+        'Sigue [[guide:reembolsos]] y revisa `$STRIPE_KEY_OLD`',
         'Revisa el servicio `pagos` en el entorno `staging`',
       ],
       troubleshooting: [{ symptom: 'Docker no responde', fix: 'Ejecuta `laru doctor`' }],
@@ -73,15 +73,16 @@ test('a runbook is verified against the map and Laru, and a postmortem against w
         { action: 'Reintentar con espera', owner: 'Comercio', due: '2099-01-01', link: 'sp:reintentos' },
         { action: 'Revisar el límite', owner: 'Comercio', due: '2026-01-10', done: 'yes' },
         { action: 'Documentar el límite', owner: 'Comercio', due: '2026-01-10', done: 'yes', link: 'sp:reintentos' },
+        { action: 'Probar el límite', owner: 'Comercio', due: '2099-01-01', done: 'yes', link: '[[sp:reintentos]]' },
       ],
     } });
     const said = async () => (await checkWorkspace(ws, g)).issues.filter((i) => i.key.startsWith('postmortem-')).map((i) => `${i.key} ${i.params?.action}${i.params?.state ? ` ${i.params.state}` : ''}`);
-    assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola', 'postmortem-action-spec Reintentar con espera missing', 'postmortem-action-overdue Documentar el límite missing'], 'a Spec carries an action: its Done column says nothing');
+    assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola', 'postmortem-action-spec Reintentar con espera missing', 'postmortem-action-overdue Documentar el límite missing', 'postmortem-action-spec Probar el límite missing'], 'a Spec carries an action: its Done column says nothing');
 
     w({ type: 'specification', in: 'mod:devoluciones', title: 'Reintentos', status: 'active', summary: 'El worker reintenta contra Stripe con espera exponencial.', fields: {
       goal: 'Un 429 de Stripe no deja reembolsos atascados.', changes: [{ piece: 'mod:devoluciones', change: 'Reintenta con espera' }], acceptance: [{ criterion: 'Un 429 se reintenta con espera', flow: 'flow:reintentar' }],
     } });
-    assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola', 'postmortem-action-spec Reintentar con espera pending', 'postmortem-action-overdue Documentar el límite pending']);
+    assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola', 'postmortem-action-spec Reintentar con espera pending', 'postmortem-action-overdue Documentar el límite pending', 'postmortem-action-spec Probar el límite pending'], 'a Spec as a link, [[sp:…]], too');
 
     w({ type: 'flow', in: 'mod:devoluciones', title: 'Reintentar', status: 'active', summary: 'Un reembolso pasa aunque Stripe responda 429 una vez.', fields: { goal: 'El reembolso llega.', actors: ['Cliente'], steps: [{ step: 'Pide el reembolso', actor: 'Cliente', expected: 'Lo ve reembolsado' }] } });
     writeFileSync(join(ws.root, specPath(loadKnowledge(ws).byId.get('flow:reintentar')!)), "test('Reintentar', async () => {});\n");
@@ -90,7 +91,27 @@ test('a runbook is verified against the map and Laru, and a postmortem against w
     assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola'], 'its Spec is done, so are the actions it carries');
 
     const k = loadKnowledge(ws), actions = postmortemActions(ws, k, k.byId.get('pm:reembolsos-atascados')!, '2026-06-01');
-    assert.deepEqual(actions.map((a) => [a.action, a.done, a.overdue, a.spec]), [['Alertar la cola', false, true, undefined], ['Reintentar con espera', true, false, 'done'], ['Revisar el límite', true, false, undefined], ['Documentar el límite', true, false, 'done']]);
+    assert.deepEqual(actions.map((a) => [a.action, a.done, a.overdue, a.spec]), [['Alertar la cola', false, true, undefined], ['Reintentar con espera', true, false, 'done'], ['Revisar el límite', true, false, undefined], ['Documentar el límite', true, false, 'done'], ['Probar el límite', true, false, 'done']]);
+    assert.equal(actions[4].link, 'sp:reintentos');
     assert.match(context(g, ws, 'pm:reembolsos-atascados'), /- "Alertar la cola" \(Plataforma, due 2026-01-10\): OVERDUE; SHOP-1\n- "Reintentar con espera" \(Comercio, due 2099-01-01\): done; sp:reintentos is done/);
+  });
+
+  await t.test('an env variable is a variable, a mock of an env a service, a value no variable, and a name is missing where any use of it fails', () => {
+    writeFileSync(join(ws.root, 'envs', 'local.yaml'), 'from: billing:docker-compose.yml\nmocks:\n  stripe: { mode: simulate }\n');
+    w({ type: 'guide', in: 'app:comercio', title: 'Runbook de pagos', status: 'active', summary: 'Qué hacer cuando Stripe deja de cobrar.', fields: {
+      goal: 'Dejar [[ext:api.stripe.com]] cobrando otra vez.',
+      steps: [
+        'Revisa la variable de entorno `STRIPE_API_URL` and set the `BILLING_API_URL` env var',
+        'Si un pedido queda en `PENDING_REFUND` o Stripe da `CARD_DECLINED`, imita Stripe: `laru mock stripe simulate`',
+        'Mira `laru repo list` y `laru vars list`',
+        'Producción corre en el entorno `staging`',
+        '`laru up staging`',
+      ],
+    } });
+    const k = loadKnowledge(ws), r = runbookCheck(ws, k, g, k.byId.get('guide:runbook-de-pagos')!);
+    assert.deepEqual(r.items.filter((i) => i.ok).map((i) => `${i.kind} ${i.name}`), [
+      'link ext:api.stripe.com', 'variable STRIPE_API_URL', 'variable BILLING_API_URL', 'command laru mock', 'service stripe', 'command laru repo list', 'command laru vars list', 'command laru up',
+    ], 'PENDING_REFUND and CARD_DECLINED are values, not variables');
+    assert.deepEqual(r.missing.map((i) => `${i.kind} ${i.name} ${i.at}`), ['env staging fields.steps[4]'], 'prose names staging well before `laru up staging` needs envs/staging.yaml');
   });
 });
