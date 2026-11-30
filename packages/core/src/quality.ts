@@ -89,7 +89,7 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
   const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>(), pyNames = new Set<string>(), pyGen = new Set<string>();
   // by Go module, package.json name and crate, the `repo:folder` of each that bears it (the crate's src/)
   const goMods = new Map<string, string[]>(), jsPkgs = new Map<string, string[]>(), crates = new Map<string, string[]>();
-  const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>(), gemDirs = new Set<string>();
+  const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>(), gemDirs = new Set<string>(), pyBuilds = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) {
     push(byDir, `${r}:${dir(p)}`, `${r}:${p}`);
     if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, `${r}|${base(mod)}`, mod); }
@@ -100,6 +100,7 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
     if (base(p) === 'Cargo.toml') cargoDirs.add(`${r}:${dir(p)}`);
     if (base(p) === 'package.json') pkgDirs.add(`${r}:${dir(p)}`);
     if (BUILD.test(base(p))) buildDirs.add(`${r}:${dir(p)}`);
+    if (/^(pyproject\.toml|setup\.py|setup\.cfg|requirements\.txt)$/.test(base(p))) pyBuilds.add(`${r}:${dir(p)}`);
   }
   for (const f of files) for (const name of f.declares) {
     const m = base(f.path), lang = codeLang(f.path);
@@ -139,17 +140,20 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
   const others = (repo: string) => Object.keys(trees).filter((r) => r !== repo);
   // the names its project holds where pyIn takes no root, as a run puts them on the path: a folder of Python code right
   // under one that is no package (a namespace folder), by the build folder it lies under (`repo:home|name`); a module or
-  // folder right inside a package a run starts from: the topmost package holding the importer (`repo:package|name`; one in
-  // src/ is installed and imported by its name) or a package with its own build file (`repo|name`). Anything deeper is
+  // folder right inside a package a run starts from: the topmost package holding the importer, past namespace folders
+  // (`repo:package|name`; one in src/ is installed and imported by its name), or a package with its own Python build file,
+  // for the importers of the build above it (`repo:home|name`). A module (`name.py`) answers only `import name` or
+  // `from name import x` (spec `name.x`): `from billing.client import X` is never app/billing.py. Anything deeper is
   // imported through its package.
   const pyHome = (repo: string, path: string) => nearest(buildDirs, repo, path) ?? '';
   const pkg = (repo: string, d: string) => !!d && has.has(`${repo}:${d}/__init__.py`);
-  const pyTop = (repo: string, path: string) => { let top = ''; for (let d = dir(path); pkg(repo, d); d = dir(d)) top = d; return base(dir(top)) === 'src' ? '' : top; };
+  const pyTop = (repo: string, path: string) => { let top = ''; for (let d = dir(path); d; d = dir(d)) if (pkg(repo, d)) top = d; return base(dir(top)) === 'src' ? '' : top; };
   const pyKids = new Set<string>(), pyRun = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) if (p.endsWith('.py') && !TEST_CODE.test(p)) {
     const home = pyHome(r, p), segs = p.slice(0, -3).split('/');
     for (let i = 0, at = ''; i < segs.length; at = join(at, segs[i++])) {
-      if (pkg(r, at)) { pyKids.add(`${r}:${at}|${segs[i]}`); if (buildDirs.has(`${r}:${at}`)) pyRun.add(`${r}|${segs[i]}`); }
+      const kid = i === segs.length - 1 ? `${segs[i]}.py` : segs[i];
+      if (pkg(r, at)) { pyKids.add(`${r}:${at}|${kid}`); if (pyBuilds.has(`${r}:${at}`)) pyRun.add(`${r}:${nearest(buildDirs, r, at) ?? ''}|${kid}`); }
       else if (i < segs.length - 1 && (!home || at === home || at.startsWith(home + '/'))) pyNames.add(`${r}:${home}|${segs[i]}`);
     }
   }
@@ -171,8 +175,9 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         const mine = pyIn(f.repo, segs, f.path);
         if (mine.length) return mine;
         // the standard library's comes first; a name a run of its project puts on the path or a module its .proto files generate is its own, found or not
-        const s0 = segs[0], { repo } = f;
-        if (PY_STDLIB.has(s0) || pyNames.has(`${repo}:${pyHome(repo, f.path)}|${s0}`) || pyRun.has(`${repo}|${s0}`) || pyKids.has(`${repo}:${pyTop(repo, f.path)}|${s0}`) || segs.some((s) => pyGen.has(`${repo}:${s}`))) return [];
+        const s0 = segs[0], { repo } = f, home = `${repo}:${pyHome(repo, f.path)}`;
+        const kid = (kids: Set<string>, at: string) => kids.has(`${at}|${s0}`) || (segs.length <= 2 && kids.has(`${at}|${s0}.py`));
+        if (PY_STDLIB.has(s0) || pyNames.has(`${home}|${s0}`) || kid(pyRun, home) || kid(pyKids, `${repo}:${pyTop(repo, f.path)}`) || segs.some((s) => pyGen.has(`${repo}:${s}`))) return [];
         // another project's package, at its root or in its src/, as installing that project puts it on the path; of several, each
         const top = (r: string, root: string) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`);
         return others(f.repo).filter((r) => top(r, '') || top(r, 'src')).flatMap((r) => pyIn(r, segs, f.path, (root) => top(r, root)));

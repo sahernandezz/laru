@@ -106,16 +106,20 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
     fastapi: { 'backend/__init__.py': '', 'backend/config.py': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'jobs/run.py': '', 'backend/app/main.py': 'from app.db import engine\nfrom app import db\nimport jobs\nfrom config import settings\n' },
     web: { 'requirements.txt': '', 'app/__init__.py': '', 'app/utils.py': '', 'app/config.py': '', 'app/main.py': 'from utils import slugify\nimport config\n' },
     seeds: { 'backend/__init__.py': '', 'backend/requirements.txt': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'scripts/seed.py': 'from app.db import engine\n' },
+    ns: { 'backend/__init__.py': '', 'backend/config.py': '', 'backend/app/main.py': 'from config import settings\n' },
     flask: { 'app/__init__.py': '', 'app/db.py': '', 'jobs/__init__.py': '', 'config/__init__.py': '', 'utils/__init__.py': '' },
-  }), [], 'a name its project holds, right inside the package a run starts from or a namespace folder, is never another project\'s');
+  }), [], 'a name its project holds, right inside the package a run starts from (past a namespace folder) or a namespace folder, is never another project\'s');
   assert.deepEqual(edgesIn({
-    web: { 'app/__init__.py': '', 'app/routers/__init__.py': '', 'app/routers/billing/__init__.py': '', 'app/routers/billing/views.py': 'from billing.client import BillingClient\n' },
+    web: { 'app/__init__.py': '', 'app/routers/__init__.py': '', 'app/routers/billing/__init__.py': '', 'app/routers/billing/views.py': 'from billing.client import BillingClient\n',
+      'app/billing.py': 'from billing.client import BillingClient\n', 'app/main.py': 'from billing.client import BillingClient\n' },
+    cron: { 'backend/__init__.py': '', 'backend/requirements.txt': '', 'backend/billing.py': '', 'scripts/seed.py': 'from billing.client import C\n' },
     shop: { 'manage.py': 'from api.client import C\n', 'shop/__init__.py': '', 'shop/api/__init__.py': '' },
     store: { 'pyproject.toml': '', 'src/store/__init__.py': '', 'src/store/common/__init__.py': '', 'src/store/main.py': 'from common.money import Money\n' },
     billing: { 'src/billing/__init__.py': '', 'src/billing/client.py': '' },
     b: { 'api/__init__.py': '', 'api/client.py': '', 'src/common/__init__.py': '', 'src/common/money.py': '' },
-  }), ['shop:manage.py:1 → b:api/client.py', 'store:src/store/main.py:1 → b:src/common/money.py', 'web:app/routers/billing/views.py:1 → billing:src/billing/client.py'],
-  'a package deeper in its own, in one that does not hold the importer or in an installed one (src/) is no name it imports from a root');
+  }), ['cron:scripts/seed.py:1 → billing:src/billing/client.py', 'shop:manage.py:1 → b:api/client.py', 'store:src/store/main.py:1 → b:src/common/money.py',
+    'web:app/billing.py:1 → billing:src/billing/client.py', 'web:app/main.py:1 → billing:src/billing/client.py', 'web:app/routers/billing/views.py:1 → billing:src/billing/client.py'],
+  'a package deeper in its own, in one that does not hold the importer or in an installed one (src/), a module named like the package it imports from is no name it imports from a root');
   assert.deepEqual(edgesIn({
     fastapi: { 'proto/orders.proto': '', 'app.py': 'import logging\nimport email.utils\nfrom test import support\nfrom proto import orders_pb2\nfrom common.money import Money\n' },
     flask: { 'src/logging/__init__.py': '', 'email/__init__.py': '', 'email/utils.py': '', 'test/__init__.py': '', 'proto/__init__.py': '', 'proto/orders_pb2.py': '', 'src/common/__init__.py': '', 'src/common/money.py': '' },
@@ -124,11 +128,13 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
   assert.deepEqual(edgesIn({
     web: { 'app/__init__.py': '', 'app/routers/__init__.py': '', 'app/routers/billing.py': 'from billing.client import BillingClient\nfrom billing.v1 import billing_pb2\n', 'protos/billing/v1/billing.proto': '' },
     mono: { 'services/billing/pyproject.toml': '', 'services/billing/src/billing/__init__.py': '', 'services/billing/src/billing/utils.py': '', 'services/billing/scripts/jobs/run.py': '',
-      'services/orders/pyproject.toml': '', 'services/orders/src/orders/__init__.py': '', 'services/orders/src/orders/api.py': 'from utils.money import Money\nfrom jobs.queue import push\n' },
+      'services/orders/pyproject.toml': '', 'services/orders/src/orders/__init__.py': '', 'services/orders/src/orders/api.py': 'from utils.money import Money\nfrom jobs.queue import push\n',
+      'services/payments/__init__.py': '', 'services/payments/requirements.txt': '', 'services/payments/jobs/__init__.py': '', 'services/payments/utils.py': '' },
+    django: { 'requirements.txt': '', 'shop/__init__.py': '', 'shop/views.py': 'from utils.money import Money\n', 'dashboard/__init__.py': '', 'dashboard/package.json': '{}', 'dashboard/utils/__init__.py': '' },
     billing: { 'src/billing/__init__.py': '', 'src/billing/client.py': '' },
     libs: { 'src/utils/__init__.py': '', 'src/utils/money.py': '', 'src/jobs/__init__.py': '', 'src/jobs/queue.py': '' },
-  }), ['mono:services/orders/src/orders/api.py:1 → libs:src/utils/money.py', 'mono:services/orders/src/orders/api.py:2 → libs:src/jobs/queue.py', 'web:app/routers/billing.py:1 → billing:src/billing/client.py'],
-  'a module inside a package, a folder of another build of its project, the folders of a .proto: none is a name it imports from a root');
+  }), ['django:shop/views.py:1 → libs:src/utils/money.py', 'mono:services/orders/src/orders/api.py:1 → libs:src/utils/money.py', 'mono:services/orders/src/orders/api.py:2 → libs:src/jobs/queue.py', 'web:app/routers/billing.py:1 → billing:src/billing/client.py'],
+  'a module inside a package, a folder of another build of its project (also a package with its own), of a package.json\'s folder, of a .proto: none is a name it imports from a root');
   // Ruby: a file of the lib/ of another project's gem, its load path; a project with no .gemspec is no gem
   assert.deepEqual(edgesIn({
     shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\nrequire 'redis'\nrequire 'money/core'\n" },
