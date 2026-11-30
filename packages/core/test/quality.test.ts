@@ -79,6 +79,13 @@ test('where two services hold the same name, an import reaches the importer\'s o
     'svc-a/app/__init__.py': '', 'svc-a/app/db.py': '', 'svc-b/app/__init__.py': '', 'svc-b/app/db.py': '', 'svc-b/app/web.py': 'from app.db import Table\n',
     'a/lib/shop/db.rb': '', 'b/lib/shop/db.rb': '', 'b/app/x.rb': "require 'shop/db'\n",
   }), ['b/app/x.rb:1 → b/lib/shop/db.rb', 'svc-b/app/web.py:1 → svc-b/app/db.py']);
+  // a Rust crate, a package.json's name and a Go module that two projects bear alike
+  const twin = {
+    'Cargo.toml': '[workspace]\n', 'common/Cargo.toml': '[package]\nname = "common"\n', 'common/src/money.rs': '', 'api/src/main.rs': 'use common::money::Money;\n',
+    'packages/ui/package.json': '{"name": "@repo/ui"}', 'packages/ui/button.tsx': '', 'apps/web/page.tsx': "import { B } from '@repo/ui/button';\n",
+    'go.mod': 'module api\n', 'internal/db/db.go': 'package db', 'cmd/main.go': 'package main\nimport (\n\t"api/internal/db"\n)\n',
+  };
+  assert.deepEqual(edgesIn({ shop: twin, billing: twin }), ['shop', 'billing'].flatMap((r) => [`${r}:api/src/main.rs:1 → ${r}:common/src/money.rs`, `${r}:apps/web/page.tsx:1 → ${r}:packages/ui/button.tsx`, `${r}:cmd/main.go:3 → ${r}:internal/db/db.go`]).sort());
 });
 
 test('what the importer\'s project does not hold reaches another project\'s, as its language finds it there', () => {

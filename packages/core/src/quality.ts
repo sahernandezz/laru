@@ -76,14 +76,16 @@ const PY_STDLIB = new Set(('abc aifc annotationlib antigravity argparse array as
  * source roots; Ruby's `require_relative` and load path; PHP's `require`), by module (Go's `go.mod`) and by crate and
  * module file (Rust). `trees` holds every file of each project, so an import of a file that is no code (`.vue`) resolves too.
  * Where two services hold the same name (`acme.config.Security`, `app/db.py`), the importer's own wins: its build's
- * folder, then its project, then the others (Java, Kotlin, C#, PHP); the source root nearest it (Python, Ruby). What
- * its project does not hold is another project's (each, when several hold it): by package or namespace, by Go module or
- * Rust crate, a Python package at that project's root or src/ (none of the standard library's), a Ruby file of its gem's lib/.
+ * folder, then its project, then the others (Java, Kotlin, C#, PHP, a package.json's name, a Go module, a Rust crate); the
+ * source root nearest it (Python, Ruby). What its project does not hold is another project's (each, when several hold
+ * it): by package or namespace, by Go module or Rust crate, a Python package at that project's root or src/ (none of the
+ * standard library's), a Ruby file of its gem's lib/.
  */
 export function importEdges(files: CodeFile[], trees: Record<string, string[]>): ImportEdge[] {
   const has = new Set(Object.entries(trees).flatMap(([r, ps]) => ps.map((p) => `${r}:${p}`)));
   const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>(), pyNames = new Set<string>();
-  const goMods: Array<{ repo: string; dir: string; module: string }> = [], jsPkgs = new Map<string, { repo: string; dir: string }>(), crates = new Map<string, { repo: string; dir: string }>();
+  // by Go module, package.json name and crate, the `repo:folder` of each that bears it (the crate's src/)
+  const goMods = new Map<string, string[]>(), jsPkgs = new Map<string, string[]>(), crates = new Map<string, string[]>();
   const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>(), gemDirs = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) {
     push(byDir, `${r}:${dir(p)}`, `${r}:${p}`);
@@ -98,9 +100,9 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
   }
   for (const f of files) for (const name of f.declares) {
     const m = base(f.path), lang = codeLang(f.path);
-    if (m === 'go.mod') goMods.push({ repo: f.repo, dir: dir(f.path), module: name });
-    else if (m === 'package.json') jsPkgs.set(name, { repo: f.repo, dir: dir(f.path) });
-    else if (m === 'Cargo.toml') crates.set(name.replace(/-/g, '_'), { repo: f.repo, dir: dir(f.path) });
+    if (m === 'go.mod') push(goMods, name, `${f.repo}:${dir(f.path)}`);
+    else if (m === 'package.json') push(jsPkgs, name, `${f.repo}:${dir(f.path)}`);
+    else if (m === 'Cargo.toml') push(crates, name.replace(/-/g, '_'), `${f.repo}:${join(dir(f.path), 'src')}`);
     else if (lang && FAMILY[lang]) push(declared, `${FAMILY[lang]}|${name.replace(/\\/g, '.')}`, `${f.repo}:${f.path}`);
   }
   const first = (repo: string, cands: string[]) => { const c = cands.find((x) => has.has(`${repo}:${x}`)); return c === undefined ? [] : [`${repo}:${c}`]; };
@@ -137,8 +139,8 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         if (/^[@~]\//.test(spec)) { const root = nearest(pkgDirs, f.repo, f.path) ?? ''; return [...jsAt(f.repo, join(root, 'src', spec.slice(2))), ...jsAt(f.repo, join(root, spec.slice(2)))].slice(0, 1); }
         const name = [...jsPkgs.keys()].filter((n) => spec === n || spec.startsWith(n + '/')).sort((a, b) => b.length - a.length)[0];
         if (!name) return [];
-        const pkg = jsPkgs.get(name)!, rest = spec.slice(name.length + 1);
-        return (rest ? [...jsAt(pkg.repo, join(pkg.dir, rest)), ...jsAt(pkg.repo, join(pkg.dir, 'src', rest))] : [...jsAt(pkg.repo, join(pkg.dir, 'src', 'index')), ...jsAt(pkg.repo, join(pkg.dir, 'index'))]).slice(0, 1);
+        const rest = spec.slice(name.length + 1);
+        return own(f, jsPkgs.get(name)!).map(split).flatMap(({ repo, path: at }) => (rest ? [...jsAt(repo, join(at, rest)), ...jsAt(repo, join(at, 'src', rest))] : [...jsAt(repo, join(at, 'src', 'index')), ...jsAt(repo, join(at, 'index'))]).slice(0, 1));
       }
       case 'python': {
         const dots = /^\.*/.exec(spec)![0].length, segs = spec.slice(dots).split('.').filter(Boolean);
@@ -151,9 +153,9 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         return others(f.repo).flatMap((r) => pyIn(r, segs, f.path, (root) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`)));
       }
       case 'go': {
-        const m = goMods.filter((g) => spec === g.module || spec.startsWith(g.module + '/')).sort((a, b) => b.module.length - a.module.length)[0];
-        if (!m) return [];
-        return (byDir.get(`${m.repo}:${join(m.dir, spec.slice(m.module.length + 1))}`) ?? []).filter((x) => x.endsWith('.go') && !x.endsWith('_test.go'));
+        const mod = [...goMods.keys()].filter((m) => spec === m || spec.startsWith(m + '/')).sort((a, b) => b.length - a.length)[0];
+        if (!mod) return [];
+        return own(f, goMods.get(mod)!).map(split).flatMap(({ repo, path: at }) => (byDir.get(`${repo}:${join(at, spec.slice(mod.length + 1))}`) ?? []).filter((x) => x.endsWith('.go') && !x.endsWith('_test.go')));
       }
       case 'ruby': {
         if (spec.startsWith('.')) { const p = join(d, spec); return first(f.repo, [p.endsWith('.rb') ? p : `${p}.rb`]); }
@@ -166,15 +168,13 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
       case 'rust': {
         const segs = spec.split('::');
         const modDir = /(^|\/)(mod|lib|main)\.rs$/.test(f.path) ? d : join(d, base(f.path).replace(/\.rs$/, ''));
-        let repo = f.repo, at: string | undefined, i = 1;
-        if (segs[0] === 'crate') { const c = nearest(cargoDirs, f.repo, f.path); at = c === undefined ? undefined : join(c, 'src'); }
-        else if (segs[0] === 'self') at = modDir;
-        else if (segs[0] === 'super') { at = modDir; for (i = 0; segs[i] === 'super'; i++) at = dir(at); }
-        else { const c = crates.get(segs[0]); if (c) { repo = c.repo; at = join(c.dir, 'src'); } }
-        if (at === undefined) return [];
+        let roots: string[] = [], i = 1;
+        if (segs[0] === 'crate') { const c = nearest(cargoDirs, f.repo, f.path); if (c !== undefined) roots = [`${f.repo}:${join(c, 'src')}`]; }
+        else if (segs[0] === 'self') roots = [`${f.repo}:${modDir}`];
+        else if (segs[0] === 'super') { let at = modDir; for (i = 0; segs[i] === 'super'; i++) at = dir(at); roots = [`${f.repo}:${at}`]; }
+        else roots = own(f, crates.get(segs[0]) ?? []);
         const rest = segs.slice(i);
-        for (let n = rest.length; n > 0; n--) { const p = join(at, ...rest.slice(0, n)); const hit = first(repo, [`${p}.rs`, join(p, 'mod.rs')]); if (hit.length) return hit; }
-        return [];
+        return roots.map(split).flatMap(({ repo, path: at }) => { for (let n = rest.length; n > 0; n--) { const p = join(at, ...rest.slice(0, n)); const hit = first(repo, [`${p}.rs`, join(p, 'mod.rs')]); if (hit.length) return hit; } return []; });
       }
       case 'java':
       case 'kotlin':
