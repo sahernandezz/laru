@@ -140,6 +140,12 @@ test("a run's first errors say why it failed: not a build's help nor npm's usage
   assert.deepEqual(e.lines, ['[ERROR] COMPILATION ERROR : ', "[ERROR] src/main/java/A.java:[32,40] ';' expected", 'npm error code EUSAGE', "npm error Invalid: lock file's @emnapi/wasi-threads@1.2.1 does not satisfy @emnapi/wasi-threads@1.2.3", ' FAIL  src/a.spec.ts > Cart > adds', 'AssertionError: expected false to be true']);
 });
 
+test("a Gradle build that fails says why: what went wrong, not only that it failed", () => {
+  const e = firstErrors();
+  for (const l of ['> Task :compileJava', 'FAILURE: Build failed with an exception.', '', '* Where:', "Initialization script '/x/.laru-coverage.gradle' line: 1", '', '* What went wrong:', "Failed to apply plugin 'org.gradle.jacoco'.", '> class DefaultGradle_Decorated cannot be cast to class Project', '', '* Try:', '> Run with --stacktrace option to get the stack trace.', 'BUILD FAILED in 2s']) e.push(l);
+  assert.deepEqual(e.lines, ['FAILURE: Build failed with an exception.', "Failed to apply plugin 'org.gradle.jacoco'.", '> class DefaultGradle_Decorated cannot be cast to class Project']);
+});
+
 test('a JVM project runs with the Java it asks for, the newest JDK of that version the machine has', () => {
   const { checkout } = shop({
     'boot/pom.xml': '<project><properties><java.version>21</java.version></properties></project>',

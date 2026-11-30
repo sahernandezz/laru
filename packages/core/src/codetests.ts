@@ -681,10 +681,14 @@ const MUTATION_TIMEOUT = 6 * 60 * 60_000;
  */
 export function firstErrors(max = 12) {
   const lines: string[] = [];
-  let usage = false;
+  let usage = false, why = false;
   return {
     lines,
     push(line: string) {
+      // Gradle says why under «* What went wrong:», up to its next «* » section; its «FAILURE» line says only that it failed
+      if (/^\* What went wrong:/.test(line)) { why = true; return; }
+      if (why && /^\* /.test(line)) why = false;
+      if (why) { if (line.trim() && lines.length < max) lines.push(line.slice(0, 400)); return; }
       const npm = /^npm (?:ERR!|error)\s?(.*)$/.exec(line);
       if (npm) {
         if (/^Usage:/.test(npm[1])) usage = true;
