@@ -25,6 +25,7 @@ import { loadContrast } from './loadplan.ts';
 import { traceability } from './traceability.ts';
 import { authMismatches } from './security.ts';
 import { sloContrast } from './slo.ts';
+import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
 import { pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
@@ -365,6 +366,15 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   }
   // What a contract's operations say a caller needs, against what their endpoints' code asks.
   if (g) for (const m of authMismatches(k, g)) out.push({ level: 'warning', at: `fields.operations[${m.row}].auth`, key: 'auth-mismatch', message: `${m.op}: the contract says auth ${m.said} and its code asks ${m.code} (${m.via}): make them agree, in the code or in the contract`, params: { op: m.op, said: m.said, code: m.code, via: m.via }, path: m.contract.path, id: m.contract.id, block: 'contrast' });
+  // A runbook against the map and Laru: what it names that no longer exists. A postmortem's actions against what became of them.
+  for (const rb of k.pieces.filter(isRunbook)) {
+    const gone = runbookCheck(ws, k, g, rb).missing.map((m) => m.name).join(', ');
+    if (gone) out.push({ level: 'warning', at: 'fields', key: 'runbook-stale', message: `it names what no longer exists: ${gone}. Bring it to what the map and Laru have now`, params: { list: gone }, path: rb.path, id: rb.id, block: 'contrast' });
+  }
+  for (const pm of k.pieces.filter((p) => p.type === 'postmortem')) for (const a of postmortemActions(ws, k, pm)) {
+    if (a.overdue) out.push({ level: 'warning', at: 'fields.actions', key: 'postmortem-action-overdue', message: `"${a.action}" was due on ${a.due} and is not done${a.spec ? ` (${a.link} is ${a.spec})` : ''}`, params: { action: a.action, due: a.due ?? '', ...(a.spec ? { spec: a.link ?? '', state: a.spec } : {}) }, path: pm.path, id: pm.id, block: 'contrast' });
+    else if (a.spec && a.spec !== 'done') out.push({ level: 'warning', at: 'fields.actions', key: 'postmortem-action-spec', message: `"${a.action}": ${a.link} ${a.spec === 'missing' ? 'is not written' : `is ${a.spec}, not done`}`, params: { action: a.action, spec: a.link ?? '', state: a.spec }, path: pm.path, id: pm.id, block: 'contrast' });
+  }
   // Where it is deployed, as the repos' pipelines say, against the environments the infrastructure piece names.
   const infra = k.pieces.find((p) => p.type === 'infrastructure');
   if (infra) for (const e of deliveryOf(ws, k).undocumented) out.push({ level: 'warning', at: 'fields.envs', key: 'pipeline-env-undocumented', message: `a pipeline deploys to ${e} and «${infra.title}» does not name it among its environments`, params: { env: e }, path: infra.path, id: infra.id, block: 'contrast' });

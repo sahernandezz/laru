@@ -147,6 +147,7 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} of its {1} requests were refused (401 or 403): it needs a session a load test does not have': 'se rechazaron {0} de sus {1} peticiones (401 o 403): necesita una sesión que una prueba de carga no tiene',
   'not on this machine: the next laru up builds it': 'no está en esta máquina: la construye el próximo laru up',
   'no such infrastructure piece': 'no hay ninguna pieza de infraestructura así',
+  'no such postmortem': 'no hay ningún postmortem así',
   'the map has not read {0} yet: laru map': 'el mapa todavía no ha leído {0}: laru map',
   '{0} does not run in {1}': '{0} no corre en {1}',
   '{0} has no HTTP address in {1}': '{0} no tiene dirección HTTP en {1}',

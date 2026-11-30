@@ -23,6 +23,7 @@ import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, wr
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
 import { infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { isRunbook, postmortemActions, runbookCheck } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages } from '@laru/runtime';
@@ -650,6 +651,9 @@ let testRunIds = 0;
     'GET /api/sbom': async (_req, url) => { const w = ws(), g = graph(w); if (!g) throw new WorkspaceError('there is no map yet: read the code first', 'map'); return sbom(w, g, url.searchParams.get('id') ?? '', { tool: VERSION }); },
     // how a change reaches each environment, by the repos' pipelines, beside what the infrastructure piece names
     // a test plan against what proves it, and how much of a piece's code its tests run
+    // a runbook against the map and Laru (null for a guide that is no runbook); a postmortem's actions against what became of them
+    'GET /api/runbook': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return isRunbook(p) ? runbookCheck(w, k, graph(w), p) : null; },
+    'GET /api/postmortem': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'postmortem') throw new WorkspaceError('no such postmortem', 'id'); return postmortemActions(w, k, p); },
     'GET /api/testplan': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return testPlanContrast(w, k, graph(w), p); },
     // a contract against an env: each operation sent to its service there; its newest result on any env
     'POST /api/contract-tests': async (_req, _url, b: { env?: unknown; contract?: unknown }) => { const w = ws(); return testContractsOn(w, pickEnv(w, typeof b.env === 'string' && b.env ? b.env : undefined), { contract: typeof b.contract === 'string' ? b.contract : undefined }); },

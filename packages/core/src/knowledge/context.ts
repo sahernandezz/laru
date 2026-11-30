@@ -24,6 +24,7 @@ import { budgetLine, webBudget, webQualityLines } from '../webquality.ts';
 import { lastVisual, visualLines } from '../visual.ts';
 import { traceability, traceSummary } from './traceability.ts';
 import { threatsToConsider } from './security.ts';
+import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 /** A diagram reads as its class and title (`[sequenceDiagram «La subida»]`): its source, cut, says nothing; the file has it whole. */
@@ -99,6 +100,9 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
   const loaded = p.type === 'test-plan' ? loadContrast(ws, p).map(loadLine) : [];
   // the application's traceability matrix, budgeted: how many of each, then what is not proven yet
   const trace = p.type === 'application' ? traceSummary(traceability(ws, k)) : [];
+  // a runbook against the map and Laru; a postmortem's actions against what became of them
+  const verified = isRunbook(p) ? (({ items, missing }) => missing.length ? missing.map((m) => `- NO LONGER EXISTS: ${m.name} (${m.kind}, ${m.at})`) : items.length ? [`- every name it gives exists: ${items.map((i) => i.name).join(', ')}`] : [])(runbookCheck(ws, k, g, p)) : [];
+  const actions = p.type === 'postmortem' ? postmortemActions(ws, k, p).map((a) => `- "${a.action}" (${a.owner ?? 'no owner'}, due ${a.due ?? 'no date'}): ${a.done ? 'done' : a.overdue ? 'OVERDUE' : 'open'}${a.spec ? `; ${a.link} ${a.spec === 'missing' ? 'is not written' : `is ${a.spec}`}` : a.link ? `; ${a.link}` : ''}`) : [];
   const ownCoverage = (p.type === 'module' || p.type === 'process' || p.type === 'service') && p.anchors?.length ? pieceCoverage(ws, k, g, p) : undefined;
   const cov = isContainer(p.type) ? coverage(ws, k, g, p).filter((c) => c.required || c.state !== 'na').map((c) => `- ${c.stage}: ${c.state}${c.required ? '' : ' (not required)'} — ${c.reasons.map((r) => r.text).join('; ')}`) : [];
   const resolve = anchorResolver(ws);
@@ -140,6 +144,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
       { title: 'SLO, against what the last runs measured', lines: slo },
       { title: 'Against what proves it (tests of its code in any language, flows, coverage)', lines: proven },
       { title: 'Under load, against its budgets (laru test load <env> runs it with k6)', lines: loaded },
+      { title: 'Verified against the map (runbook)', lines: verified },
+      { title: 'Its actions, against what became of them', lines: actions },
       { title: 'Coverage of its code', lines: ownCoverage ? [`- ${pct(ownCoverage)}% of ${ownCoverage.total} lines its tests run (newest coverage reports)`] : [] },
       { title: 'Declared', lines: fields },
       { title: 'Accessibility (axe-core) and Web Vitals of each step, in its last run', lines: web },

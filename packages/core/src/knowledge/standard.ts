@@ -1,16 +1,16 @@
 /**
- * The standard of every piece: seven containers and eighteen facets. One source for the validator, the
+ * The standard of every piece: seven containers and nineteen facets. One source for the validator, the
  * renderer, the interface's forms and what `knowledge_shape` hands the AI. Section headings exist in every
  * documentation language; the content is written by whoever writes, in the workspace's language.
  */
 
 export const CONTAINERS = ['application', 'module', 'process', 'project', 'service', 'datastore', 'external'] as const;
-export const FACETS = ['agreement', 'plan', 'specification', 'decision', 'contract', 'data-model', 'convention', 'guide', 'test-plan', 'flow', 'scenario', 'architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary'] as const;
+export const FACETS = ['agreement', 'plan', 'specification', 'decision', 'contract', 'data-model', 'convention', 'guide', 'test-plan', 'flow', 'scenario', 'architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'postmortem', 'glossary'] as const;
 export type ContainerType = (typeof CONTAINERS)[number];
 export type FacetType = (typeof FACETS)[number];
 export type PieceType = ContainerType | FacetType;
 export const ALL_PIECE_TYPES: PieceType[] = [...CONTAINERS, ...FACETS];
-/** The 25 types a person or the AI can create: 7 containers and 18 facets. */
+/** The 26 types a person or the AI can create: 7 containers and 19 facets. */
 export const PIECE_TYPES: PieceType[] = ALL_PIECE_TYPES;
 export const isContainer = (t: string): t is ContainerType => (CONTAINERS as readonly string[]).includes(t);
 /** Facets with a folder of their own, beside the files they run: `flows/<slug>/flow.md` and its spec, `scenarios/<slug>/scenario.md` and its setup. */
@@ -433,6 +433,24 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
     ],
     example: { title: 'Shop secrets', status: 'active', summary: 'The secrets the shop needs, where each one lives and who rotates it, never its value.', fields: { needs: [{ secret: 'STRIPE_API_KEY', purpose: 'Charge cards', lives: 'The vault, level service', rotates: 'Platform team', every: '90 days' }] } },
   },
+  postmortem: {
+    type: 'postmortem', prefix: 'pm', label: L('Postmortem', 'Postmortem'), question: L('What happened in an incident, why, and what is done so it does not happen again?', '¿Qué pasó en un incidente, por qué y qué se hace para que no vuelva a pasar?'),
+    folder: 'postmortems', statuses: LIFECYCLE, livesIn: ['application', 'service', 'module'], stage: 'operate', anchors: 'no',
+    fields: [
+      md('overview', 'Summary', 'Resumen', 'What happened, its impact (who and what was affected, how many) and its duration (from when it started to when it was recovered).', 'Qué pasó, su impacto (a quién y a qué afectó, a cuántos) y su duración (desde que empezó hasta que se recuperó).', { required: true }),
+      table('timeline', 'Timeline', 'Línea de tiempo', 'What happened when, in order: when it started, when it was detected, each step of the response and the recovery.', 'Qué pasó y cuándo, en orden: cuándo empezó, cuándo se detectó, cada paso de la respuesta y la recuperación.', [col('time', 'Time', 'Hora', { required: true }), col('event', 'Event', 'Evento', { required: true })], { required: true }),
+      md('root-cause', 'Root cause', 'Causa raíz', 'Why it happened, down to the cause that, removed, keeps it from happening again. Blameless: what failed, never who.', 'Por qué pasó, hasta la causa que, quitada, evita que vuelva a pasar. Sin culpables: qué falló, nunca quién.', { required: true }),
+      md('lessons', 'What went well and what did not', 'Qué funcionó y qué no', 'What helped in the response and what made it harder or slower.', 'Qué ayudó en la respuesta y qué la hizo más difícil o más lenta.', { required: true }),
+      table('actions', 'Actions', 'Acciones', 'What is done so it does not happen again: each action with its owner (a team or a role), its due date and the Spec (`sp:`) or ticket that carries it. An action a Spec carries is done when the Spec is; another, when its Done says yes. One past its date and not done, or whose Spec is not done, is a check warning.', 'Qué se hace para que no vuelva a pasar: cada acción con su responsable (un equipo o un rol), su fecha y la Spec (`sp:`) o el ticket que la lleva. Una acción que lleva una Spec está hecha cuando la Spec lo está; otra, cuando su Hecha dice yes. Una pasada su fecha y sin hacer, o cuya Spec no está hecha, es un aviso de check.', [col('action', 'Action', 'Acción', { required: true }), col('owner', 'Owner', 'Responsable', { required: true }), col('due', 'Due', 'Fecha', { required: true, date: true }), col('done', 'Done', 'Hecha', { enum: ['yes', 'no'] }), col('link', 'Spec or ticket', 'Spec o ticket')], { required: true }),
+    ],
+    example: { title: 'Refunds stuck on 3 November', status: 'active', summary: 'Refunds stayed pending for two hours because the worker retried Stripe without backing off.', fields: {
+      overview: 'On 2026-11-03 refunds stayed pending for 2 h 10 min: 340 customers waited for their money and support answered 85 tickets. No refund was lost.',
+      timeline: [{ time: '2026-11-03 09:12', event: 'Stripe answers 429 and the refund worker stops sending refunds' }, { time: '2026-11-03 09:40', event: 'Support reports refunds stuck as pending' }, { time: '2026-11-03 11:22', event: 'The worker is restarted with a lower rate and the queue drains' }],
+      'root-cause': 'The refund worker retried a 429 at once and without limit, so Stripe kept limiting it: it never backed off.',
+      lessons: 'Went well: the queue kept every refund, so none was lost. Went badly: no alert watched the queue, so support saw it before the team did.',
+      actions: [{ action: 'Retry Stripe with exponential backoff', owner: 'Commerce', due: '2026-12-15', link: 'SHOP-412' }, { action: 'Alert when the refunds queue grows for 10 minutes', owner: 'Platform team', due: '2026-11-20', done: 'yes', link: 'SHOP-413' }],
+    } },
+  },
   agreement: {
     type: 'agreement', prefix: 'agr', label: L('Working agreement', 'Working agreement'), question: L('How do you work in this workspace? Yours: it stays on this machine, out of git.', '¿Cómo trabajas tú en este workspace? Es tuya: se queda en esta máquina, fuera de git.'),
     folder: 'agreements', statuses: LIFECYCLE, livesIn: ['application'], stage: 'plan', anchors: 'no',
@@ -486,6 +504,7 @@ const SUGGESTED: Record<PieceType, string[]> = {
   stack: ['c4-container', 'deployment'],
   infrastructure: ['deployment', 'network'],
   secrets: ['data-flow', 'network'],
+  postmortem: ['sequence', 'process'],
   glossary: ['data-model', 'c4-context'],
 };
 for (const [t, s] of Object.entries(STANDARD)) {

@@ -282,6 +282,16 @@ export const EXAMPLE_ES: Record<string, Example> = {
     title: 'Secretos de la tienda', summary: 'Los secretos que necesita la tienda, dónde vive cada uno y quién lo rota, nunca su valor.',
     fields: { needs: [{ secret: 'STRIPE_API_KEY', purpose: 'Cobrar tarjetas', lives: 'La bóveda, nivel servicio', rotates: 'Equipo de plataforma', every: '90 días' }] },
   },
+  postmortem: {
+    title: 'Reembolsos atascados el 3 de noviembre', summary: 'Los reembolsos quedaron pendientes dos horas porque el worker reintentaba contra Stripe sin esperar.',
+    fields: {
+      overview: 'El 2026-11-03 los reembolsos quedaron pendientes durante 2 h 10 min: 340 clientes esperaron su dinero y soporte respondió 85 tickets. No se perdió ningún reembolso.',
+      timeline: [{ time: '2026-11-03 09:12', event: 'Stripe responde 429 y el worker de reembolsos deja de enviarlos' }, { time: '2026-11-03 09:40', event: 'Soporte avisa de reembolsos atascados en pendiente' }, { time: '2026-11-03 11:22', event: 'El worker se reinicia con menos ritmo y la cola se vacía' }],
+      'root-cause': 'El worker de reembolsos reintentaba un 429 al instante y sin límite, así que Stripe lo seguía limitando: nunca esperaba.',
+      lessons: 'Funcionó: la cola guardó cada reembolso, así que ninguno se perdió. No funcionó: ninguna alerta vigilaba la cola, así que soporte lo vio antes que el equipo.',
+      actions: [{ action: 'Reintentar contra Stripe con espera exponencial', owner: 'Comercio', due: '2026-12-15', link: 'SHOP-412' }, { action: 'Alertar cuando la cola de reembolsos crezca durante 10 minutos', owner: 'Equipo de plataforma', due: '2026-11-20', done: 'yes', link: 'SHOP-413' }],
+    },
+  },
   agreement: {
     title: 'Tickets del sprint', summary: 'Los tickets del sprint en curso: una rama por ticket desde develop, nada publicado sin la persona.',
     fields: { purpose: 'Desarrollar y probar los tickets del sprint en curso contra el entorno local.', branches: 'Desde `develop`, una rama por ticket: `feature/<ticket>`; se integran por pull request.', protected: ['main', 'develop'], never: ['cmd: git push --force', 'Cambiar la configuración de producción'], confirm: ['cmd: git push', 'Resetear la base local'] },

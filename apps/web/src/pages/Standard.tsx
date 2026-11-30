@@ -26,7 +26,7 @@ const GROUPS: Array<[string, string[]]> = [
   [tr('La aplicación'), ['application', 'module', 'project', 'service', 'datastore', 'external']],
   [tr('Procesos y pruebas'), ['process', 'flow', 'scenario', 'test-plan']],
   [tr('Diseño'), ['agreement', 'plan', 'specification', 'decision', 'contract', 'data-model', 'convention', 'guide']],
-  [tr('Construcción y operación'), ['architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'glossary']],
+  [tr('Construcción y operación'), ['architecture', 'artifact', 'versioning', 'stack', 'infrastructure', 'secrets', 'postmortem', 'glossary']],
 ];
 function ModelMap({ types, count }: { types: Shape[]; count: (t: string) => number }) {
   const known = new Set(types.map((t) => t.type as string));
