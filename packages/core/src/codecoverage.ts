@@ -46,7 +46,7 @@ const REPORTS: Array<[string, CoverageTool]> = [
 /** What Laru leaves in its own folder of a build when it measures it (`coveragePlan`). */
 const LARU_REPORTS: Array<[string, CoverageTool]> = [['lcov.info', 'lcov'], ['coverage.xml', 'cobertura'], ['coverage.out', 'goprofile'], ['clover.xml', 'clover'], ['.resultset.json', 'simplecov']];
 /** A folder with one of these holds a build of its own. */
-const BUILD = /^(pom\.xml|build\.gradle(\.kts)?|package\.json|pyproject\.toml|setup\.py|setup\.cfg|requirements\.txt|go\.mod|[\w.-]+\.(sln|csproj|fsproj|vbproj)|Gemfile|composer\.json|Cargo\.toml)$/;
+export const BUILD = /^(pom\.xml|build\.gradle(\.kts)?|package\.json|pyproject\.toml|setup\.py|setup\.cfg|requirements\.txt|go\.mod|[\w.-]+\.(sln|csproj|fsproj|vbproj)|Gemfile|composer\.json|Cargo\.toml)$/;
 
 const sum = (xs: Counted[]): Counted => xs.reduce((a, b) => ({ covered: a.covered + b.covered, total: a.total + b.total }), { covered: 0, total: 0 });
 const some = (c: Counted) => (c.total ? c : undefined);

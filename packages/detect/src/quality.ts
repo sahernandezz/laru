@@ -3,7 +3,7 @@
  * (what its imports resolve against), its functions with their length and an approximate cyclomatic complexity (its
  * decision keywords counted), the debt markers of its comments, and its lines as duplication compares them. Pure, as
  * the detectors: the core keeps what they say by blob.
- * ponytail: regexes and bracket counting, not parsers; a macro, a heredoc or a regex literal can fool them.
+ * ponytail: regexes and bracket counting, not parsers; a macro, a heredoc, or a slash in JSX text read as a regex, can fool them.
  */
 import { lineIndex, SKIP_DIR, topLevel } from './text.ts';
 
@@ -17,8 +17,12 @@ export const codeLang = (path: string): CodeLang | undefined =>
   SKIP_DIR.test('/' + path) || /\.d\.[cm]?ts$|\.min\.js$/.test(path) ? undefined : EXT.find(([re]) => re.test(path))?.[1];
 /** The manifests that name what an import points at: a Go module, a JavaScript package, a Rust crate. */
 export const MANIFEST = /(^|\/)(go\.mod|package\.json|Cargo\.toml)$/;
-/** Test code in any language: the rules and the debt are about the code that runs. */
-export const TEST_CODE = /(^|\/)(tests?|spec|__tests__|__mocks__|testdata|e2e)\/|(^|\/)[^/]*\.Tests?\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]+\.py$|(Tests?|Spec)\.(java|kt|cs|php)$/;
+/**
+ * Test code in any language: the rules and the debt are about the code that runs. A test folder, a .NET test project
+ * (`Shop.Tests/`, `Shop.UnitTests/`, `IntegrationTests/`), a Gradle test source set (`src/test/`, `src/integrationTest/`,
+ * `src/testFixtures/`), a test file by its name. A `*Spec.java` outside them is code (a JPA Specification).
+ */
+export const TEST_CODE = /(^|\/)(tests?|spec|__tests__|__mocks__|testdata|e2e)\/|(^|\/)[^/]*(\.\w*Tests?|Tests)\/|(^|\/)src\/(\w*Test\w*|test\w*)\/|[._-](test|spec)\.\w+$|(^|\/)test_[^/]+\.py$|Tests?\.(java|kt|cs|php)$/;
 
 /* ------------------------------ comments and strings ------------------------------ */
 
@@ -26,7 +30,8 @@ const LEX: Record<CodeLang, RegExp> = {
   java: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
   kotlin: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
   csharp: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|@"(?:""|[^"])*"|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
-  js: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+  // a regex literal where an expression starts (after an operator, a bracket, `=>` or `return`) is read as a string: its `{` or `` ` `` is none
+  js: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|(?<=(?:[=(,:;!&|?[]|=>|\b(?:return|case|typeof|yield|await|throw))\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
   go: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
   rust: /\/\*[\s\S]*?\*\/|\/\/[^\n]*|\br(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\\n])'/g,
   php: /\/\*[\s\S]*?\*\/|(?:\/\/|#(?!\[))[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g,
@@ -175,7 +180,7 @@ function opens(lang: CodeLang, head: string): { name: string; at: number } | und
   }
   // an arrow function: `const total = (items) => {`, a callback `items.map((x) => {`
   if (lang === 'js' && /=>\s*$/.test(head)) {
-    const m = /([\w$]+)\s*[:=]\s*(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*=>\s*$/.exec(head);
+    const m = /([\w$]+)\s*[:=]\s*(?:async\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^()=]*)?=>\s*$/.exec(head);
     return { name: m?.[1] ?? '(anonymous)', at: m?.index ?? head.lastIndexOf('=>') };
   }
   // a signature: a name, its parameters, and only a return type, `throws` or `where` after them
@@ -194,15 +199,25 @@ function opens(lang: CodeLang, head: string): { name: string; at: number } | und
   return (lang === 'js' || lang === 'php') && /\bfunction\b/.test(head) ? { name: '(anonymous)', at: head.search(/\bfunction\b/) } : undefined;
 }
 
-function braceFunctions(lang: CodeLang, code: string, lineOf: (o: number) => number): Span[] {
-  const out: Span[] = [], stack: number[] = [];
+function braceFunctions(lang: CodeLang, { code, text }: Lexed, lineOf: (o: number) => number): Span[] {
+  // `sig` is the code as signatures are read back: TypeScript's object return types blanked once they close
+  const out: Span[] = [], stack: number[] = [], sig = code.split('');
   for (let i = 0; i < code.length; i++) {
     if (code[i] === '{') { stack.push(i); continue; }
     if (code[i] !== '}' || !stack.length) continue;
     const open = stack.pop()!;
+    // back to the last `;`, `{` or `}` outside parentheses: a destructured parameter (`({ id }: P)`) or Go's `chan struct{}` is the signature's
     let from = open - 1;
-    while (from >= 0 && open - from < 600 && !';{}'.includes(code[from])) from--;
-    const f = opens(lang, code.slice(from + 1, open));
+    for (let depth = 0; from >= 0 && open - from < 600; from--) {
+      const c = sig[from];
+      if (c === ')') depth++;
+      else if (c === '(') depth--;
+      else if (depth <= 0 && ';{}'.includes(c)) break;
+    }
+    const head = sig.slice(from + 1, open).join('');
+    // a `{` after `):` (`): { ok: boolean } {`, `): Promise<{ id: string }>`) is an object type of the signature, not a block
+    if (lang === 'js' && /\)\s*:(?:[^{}();=]*[|&<,])?\s*$/.test(text.slice(from + 1, open))) { for (let x = open; x <= i; x++) if (sig[x] !== '\n') sig[x] = ' '; continue; }
+    const f = opens(lang, head);
     if (!f) continue;
     const line = lineOf(from + 1 + f.at);
     out.push({ name: f.name, line, length: lineOf(i) - line + 1, start: open, end: i });
@@ -239,10 +254,12 @@ export function metricsIn(path: string, src: string): CodeMetrics {
   const lines = src.split('\n').length - (src.endsWith('\n') ? 1 : 0);
   const lang = codeLang(path);
   if (!lang) return { lines, code: 0, functions: [], markers: {} };
-  const { code, comments } = lex(lang, src);
+  const lexed = lex(lang, src), { code, comments } = lexed;
   const markers: Record<string, number> = {};
   for (const c of comments) for (const m of c.matchAll(MARKER)) markers[m[1]] = (markers[m[1]] ?? 0) + 1;
-  const spans = lang === 'python' || lang === 'ruby' ? indentFunctions(lang, code) : braceFunctions(lang, code, lineIndex(src));
+  // Go's empty `interface{}` and `struct{}` are types, not blocks: a `func Any() interface{} {` is one function
+  const braces = lang === 'go' ? { ...lexed, code: code.replace(/\b(?:interface|struct)\s*\{\s*\}/g, (t) => t.replace(/[{}]/g, ' ')) } : lexed;
+  const spans = lang === 'python' || lang === 'ruby' ? indentFunctions(lang, code) : braceFunctions(lang, braces, lineIndex(src));
   // each decision counts in the innermost function that holds it: the one that starts last
   const complexity = spans.map(() => 1);
   for (const m of code.matchAll(DECISION[lang])) {

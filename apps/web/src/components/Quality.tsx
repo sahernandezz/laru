@@ -74,6 +74,16 @@ function Functions({ title, fns }: { title: string; fns: DebtFunction[] }) {
   );
 }
 
+function Largest({ files }: { files: Debt['largest'] }) {
+  if (!files.length) return null;
+  return (
+    <div className="scroll-x"><table className="t">
+      <thead><tr><th>{tr('Ficheros más grandes')}</th><th>{tr('Líneas de código')}</th></tr></thead>
+      <tbody>{files.map((f) => <tr key={f.file}><td className="two mono">{f.file}</td><td className="two">{f.code}</td></tr>)}</tbody>
+    </table></div>
+  );
+}
+
 const markerCount = (d: Debt) => Object.values(d.markers).reduce((a, b) => a + b, 0);
 const markerText = (d: Debt) => Object.entries(d.markers).map(([m, n]) => `${m} ${n}`).join(' · ');
 
@@ -88,7 +98,7 @@ function Stats({ d, dup }: { d: Debt; dup?: number }) {
   );
 }
 
-/** A module's technical debt: size, its most complex and longest functions, its copied blocks and the markers of its comments. */
+/** A module's technical debt: size, its most complex and longest functions, its largest files, its copied blocks and the markers of its comments. */
 export function DebtPanel({ id }: { id: string }) {
   const r = useApi<Debt | null>(`/api/debt?id=${encodeURIComponent(id)}`), d = r.data;
   return (
@@ -100,6 +110,7 @@ export function DebtPanel({ id }: { id: string }) {
           <Stats d={d} dup={d.duplicated?.lines} />
           <Functions title={tr('Las más complejas')} fns={d.complex} />
           <Functions title={tr('Las más largas')} fns={d.longest} />
+          <Largest files={d.largest} />
           {(d.duplicated?.blocks.length ?? 0) > 0 && (
             <div className="scroll-x"><table className="t">
               <thead><tr><th>{tr('Bloque repetido')}</th><th>{tr('Líneas')}</th><th>{tr('Aparece antes en')}</th></tr></thead>
@@ -125,6 +136,7 @@ export function AppDebtPanel() {
           <Stats d={d} dup={d.modules.reduce((n, m) => n + m.duplicated, 0)} />
           <Functions title={tr('Las más complejas')} fns={d.complex} />
           <Functions title={tr('Las más largas')} fns={d.longest} />
+          <Largest files={d.largest} />
           {d.modules.length > 0 && (
             <div className="scroll-x"><table className="t">
               <thead><tr><th>{tr('Módulo')}</th><th>{tr('Código')}</th><th>{tr('Duplicado')}</th><th>{tr('Complejidad máxima')}</th><th>{tr('Marcas de deuda')}</th></tr></thead>

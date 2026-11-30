@@ -3839,4 +3839,6 @@ export const EN: Record<string, string> = {
   'Lo peor de su código': 'The worst of its code',
   'Todavía no hay código leído que medir.': 'No code read yet to measure.',
   'Complejidad máxima': 'Highest complexity',
+  'Ficheros más grandes': 'Largest files',
+  'Líneas de código': 'Lines of code',
 };

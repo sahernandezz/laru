@@ -9,6 +9,7 @@
 import { posix } from 'node:path';
 import { codeLang, codeLines, duplicatedBlocks, importsIn, metricsIn, MANIFEST, TEST_CODE, type CodeLang, type DupBlock } from '@laru/detect';
 import { cacheOf, sha1, type Cache } from './cache.ts';
+import { BUILD } from './codecoverage.ts';
 import { loadExtraction, MAX_BYTES } from './extract.ts';
 import { gitOf } from './folder.ts';
 import { readBlobsSync } from './git.ts';
@@ -21,7 +22,7 @@ import { serviceFiles } from './knowledge/testplan.ts';
 
 /** What one file says, kept by its blob: imports with their line, what it declares, size, functions and markers. */
 interface Facts { i: Array<[string, number]>; d: string[]; l: number; c: number; f: Array<[string, number, number, number]>; m: Record<string, number> }
-const FACTS = 'quality-1';
+const FACTS = 'quality-2';
 const split = (key: string) => { const i = key.indexOf(':'); return { repo: key.slice(0, i), path: key.slice(i + 1) }; };
 
 /** Every file of code (and every manifest imports name) of every project, by `repo:path`. `only` narrows it and leaves the index as it was. */
@@ -72,18 +73,21 @@ const JS_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.
  * by path (JavaScript and TypeScript relative imports, `@/`, a package of the workspace; Python's relative imports and
  * source roots; Ruby's `require_relative` and load path; PHP's `require`), by module (Go's `go.mod`) and by crate and
  * module file (Rust). `trees` holds every file of each project, so an import of a file that is no code (`.vue`) resolves too.
+ * Where two services hold the same name (`acme.config.Security`, `app/db.py`), the importer's own wins: its build's
+ * folder, then its project, then the others (Java, Kotlin, C#, PHP); the source root nearest it (Python, Ruby).
  */
 export function importEdges(files: CodeFile[], trees: Record<string, string[]>): ImportEdge[] {
   const has = new Set(Object.entries(trees).flatMap(([r, ps]) => ps.map((p) => `${r}:${p}`)));
   const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>();
   const goMods: Array<{ repo: string; dir: string; module: string }> = [], jsPkgs = new Map<string, { repo: string; dir: string }>(), crates = new Map<string, { repo: string; dir: string }>();
-  const cargoDirs = new Set<string>(), pkgDirs = new Set<string>();
+  const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) {
     push(byDir, `${r}:${dir(p)}`, `${r}:${p}`);
     if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, base(mod), `${r}:${mod}`); }
     if (p.endsWith('.rb')) push(rbFiles, base(p), `${r}:${p}`);
     if (base(p) === 'Cargo.toml') cargoDirs.add(`${r}:${dir(p)}`);
     if (base(p) === 'package.json') pkgDirs.add(`${r}:${dir(p)}`);
+    if (BUILD.test(base(p))) buildDirs.add(`${r}:${dir(p)}`);
   }
   for (const f of files) for (const name of f.declares) {
     const m = base(f.path), lang = codeLang(f.path);
@@ -95,6 +99,17 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
   const first = (repo: string, cands: string[]) => { const c = cands.find((x) => has.has(`${repo}:${x}`)); return c === undefined ? [] : [`${repo}:${c}`]; };
   const nearest = (dirs: Set<string>, repo: string, path: string) => { for (let d = dir(path); ; d = dir(d)) { if (dirs.has(`${repo}:${d}`)) return d; if (!d) return undefined; } };
   const jsAt = (repo: string, at: string) => first(repo, [at, ...JS_EXT.map((e) => at + e), ...JS_EXT.map((e) => `${at}/index${e}`), at.replace(/\.[cm]?js$/, '.ts'), at.replace(/\.[cm]?js$/, '.tsx')]);
+  // of the paths ending in `want`, the one whose source root (what is before `want`) is nearest `from`: a root it lies under (the deepest), then the one sharing most folders with it, then the shortest
+  const nearestRoot = (paths: string[], want: string, from: string, keep?: (root: string) => boolean) => {
+    const near = (root: string) => { const a = root ? root.split('/') : [], b = from.split('/'); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n === a.length ? 100 + n : n; };
+    return paths.flatMap((p) => { const root = p.slice(0, p.length - want.length).replace(/\/$/, ''); return (p === want || p.endsWith('/' + want)) && (!keep || keep(root)) ? [{ p, n: near(root) }] : []; })
+      .sort((a, b) => b.n - a.n || a.p.length - b.p.length)[0]?.p;
+  };
+  // the importer's own of what declares a name: those in its build's folder, else in its project, else all
+  const own = (f: CodeFile, hits: string[]) => {
+    const home = nearest(buildDirs, f.repo, f.path);
+    return [`${f.repo}:`, home ? `${f.repo}:${home}/` : ''].reduce((cs, at) => { const kept = cs.filter((k) => k.startsWith(at)); return kept.length ? kept : cs; }, hits);
+  };
   const pyAt = (repo: string, at: string, segs: string[]) => { for (let n = segs.length; n >= 0; n--) { const p = join(at, ...segs.slice(0, n)); const hit = first(repo, n ? [`${p}.py`, join(p, '__init__.py')] : [join(p, '__init__.py')]); if (hit.length) return hit; } return []; };
 
   const resolve = (f: CodeFile, lang: CodeLang, spec: string): string[] => {
@@ -113,14 +128,9 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         if (dots) { let at = d; for (let i = 1; i < dots; i++) at = dir(at); return pyAt(f.repo, at, segs); }
         // an absolute import is read from a source root: a folder that is no package itself (`src/`, the project's root)
         for (let n = segs.length; n > 0; n--) {
-          const want = segs.slice(0, n).join('/');
-          const hit = (pyMods.get(segs[n - 1]) ?? []).filter((k) => {
-            const { repo, path } = split(k);
-            if (repo !== f.repo || (path !== want && !path.endsWith('/' + want))) return false;
-            const root = path.slice(0, path.length - want.length).replace(/\/$/, '');
-            return !has.has(`${repo}:${join(root, '__init__.py')}`) || !root;
-          }).sort((a, b) => a.length - b.length)[0];
-          if (hit) { const { repo, path } = split(hit); return first(repo, [`${path}.py`, join(path, '__init__.py')]); }
+          const mods = (pyMods.get(segs[n - 1]) ?? []).map(split).filter((x) => x.repo === f.repo).map((x) => x.path);
+          const hit = nearestRoot(mods, segs.slice(0, n).join('/'), f.path, (root) => !root || !has.has(`${f.repo}:${join(root, '__init__.py')}`));
+          if (hit) return first(f.repo, [`${hit}.py`, join(hit, '__init__.py')]);
         }
         return [];
       }
@@ -131,8 +141,9 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
       }
       case 'ruby': {
         if (spec.startsWith('.')) { const p = join(d, spec); return first(f.repo, [p.endsWith('.rb') ? p : `${p}.rb`]); }
-        const want = spec.replace(/\.rb$/, '');
-        return (rbFiles.get(`${base(want)}.rb`) ?? []).filter((k) => k === `${f.repo}:${want}.rb` || (k.startsWith(`${f.repo}:`) && k.endsWith(`/${want}.rb`))).sort((a, b) => a.length - b.length).slice(0, 1);
+        const want = `${spec.replace(/\.rb$/, '')}.rb`;
+        const hit = nearestRoot((rbFiles.get(base(want)) ?? []).map(split).filter((x) => x.repo === f.repo).map((x) => x.path), want, f.path);
+        return hit ? [`${f.repo}:${hit}`] : [];
       }
       case 'rust': {
         const segs = spec.split('::');
@@ -157,7 +168,7 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         const named = (n: number) => ns(n).filter((k) => base(k).replace(/\.\w+$/, '') === segs[n]);
         // a class of a package (`a.b.C`), a member of it (`a.b.C.m`), a whole package (`a.b.*`, C#'s `using a.b`), a top-level function (Kotlin)
         const tries = spec.endsWith('*') ? [() => ns(L)] : lang === 'csharp' ? [() => ns(L), () => named(L - 1), () => named(L - 2)] : [() => named(L - 1), () => named(L - 2), () => ns(L), () => ns(L - 1)];
-        for (const t of tries) { const hit = t(); if (hit.length) return hit; }
+        for (const t of tries) { const hit = t(); if (hit.length) return own(f, hit); }
         return [];
       }
     }
@@ -252,7 +263,7 @@ export interface Debt {
 }
 export interface AppDebt extends Debt { modules: Array<{ id: string; title: string; code: number; duplicated: number; markers: number; worst: number }> }
 
-const DUP = 'dup-1';
+const DUP = 'dup-2';
 const isCode = (key: string) => { const { path } = split(key); return !!codeLang(path) && !TEST_CODE.test(path); };
 
 function summarize(files: Array<[string, Facts]>, top: number): Debt {
@@ -313,13 +324,14 @@ export function appDebt(ws: Workspace, k: Knowledge): AppDebt {
 
 const fnText = (f: DebtFunction) => `${f.name} at ${f.file}:${f.line} (complexity ${f.complexity}, ${f.length} lines)`;
 const markersText = (m: Record<string, number>) => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ');
-/** The debt, as `context` says it: one line each of size, complexity, length, duplication and markers. */
+/** The debt, as `context` says it: one line each of size, complexity, length, the largest files, duplication and markers. */
 export function debtLines(d: Debt, top = 3): string[] {
   if (!d.files) return ['- No code of its own to measure (its anchors find no file of code, tests aside).'];
   return [
     `- Size: ${d.files} files, ${d.code} lines of code (${d.lines} in all), ${d.functions} functions`,
     d.complex.length ? `- Most complex (approximate cyclomatic complexity): ${d.complex.slice(0, top).map(fnText).join('; ')}` : '',
     d.longest.length ? `- Longest: ${d.longest.slice(0, top).map(fnText).join('; ')}` : '',
+    d.largest.length ? `- Largest files: ${d.largest.slice(0, top).map((f) => `${f.file} (${f.code} lines of code)`).join('; ')}` : '',
     d.duplicated ? `- Duplicated: ${d.duplicated.lines} lines in blocks of 6 or more${d.duplicated.blocks.length ? `: ${d.duplicated.blocks.slice(0, top).map((b) => `${b.file}:${b.line}-${b.end} repeats ${b.also.file}:${b.also.line}`).join('; ')}` : ''}` : '',
     Object.keys(d.markers).length ? `- Debt markers in its comments: ${markersText(d.markers)}` : '',
   ].filter(Boolean);

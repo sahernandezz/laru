@@ -51,6 +51,36 @@ test('imports resolve to the files of the workspace as each language resolves th
   }), ['api/src/main.rs:1 → api/src/web/mod.rs', 'api/src/main.rs:2 → api/src/db.rs', 'api/src/web/handlers.rs:1 → api/src/db.rs', 'api/src/web/handlers.rs:2 → api/src/web/routes.rs', 'api/src/web/handlers.rs:3 → core/src/money.rs', 'api/src/web/handlers.rs:3 → core/src/money.rs', 'api/src/web/mod.rs:1 → api/src/web/routes.rs', 'core/src/lib.rs:1 → core/src/money.rs']);
 });
 
+/** The same, across projects: `repo:path:line → repo:path`. */
+function edgesIn(repos: Record<string, Record<string, string>>): string[] {
+  const code: CodeFile[] = Object.entries(repos).flatMap(([repo, files]) => Object.entries(files).map(([path, src]) => ({ repo, path, ...importsIn(path, src) })));
+  return importEdges(code, Object.fromEntries(Object.entries(repos).map(([r, fs]) => [r, Object.keys(fs)]))).map((e) => `${e.from}:${e.line} → ${e.to.join(', ')}`).sort();
+}
+
+test('where two services hold the same name, an import reaches the importer\'s own: its build, its project, its nearest source root', () => {
+  // Java: two projects declare acme.config; what only the other has is still the other's
+  assert.deepEqual(edgesIn({
+    orders: { 'pom.xml': '', 'src/main/java/acme/config/Security.java': 'package acme.config;\nclass Security {}', 'src/main/java/acme/web/A.java': 'package acme.web;\nimport acme.config.Security;\nimport acme.money.Money;\n' },
+    payments: { 'pom.xml': '', 'src/main/java/acme/config/Security.java': 'package acme.config;\nclass Security {}', 'src/main/java/acme/money/Money.java': 'package acme.money;\nclass Money {}' },
+  }), ['orders:src/main/java/acme/web/A.java:2 → orders:src/main/java/acme/config/Security.java', 'orders:src/main/java/acme/web/A.java:3 → payments:src/main/java/acme/money/Money.java']);
+  // C# and Kotlin: the projects of one repo, each with its build
+  assert.deepEqual(edges({
+    'orders/Orders.csproj': '', 'orders/Config/Security.cs': 'namespace Acme.Config;\nclass Security {}', 'orders/Web/C.cs': 'using Acme.Config;\nusing Acme.Shared;\nnamespace Acme.Web;\n',
+    'payments/Payments.csproj': '', 'payments/Config/Security.cs': 'namespace Acme.Config;\nclass Security {}', 'shared/Shared.csproj': '', 'shared/Money.cs': 'namespace Acme.Shared;\nclass Money {}',
+    'a/build.gradle.kts': '', 'a/src/main/kotlin/Db.kt': 'package acme.db\nclass Db', 'a/src/main/kotlin/Web.kt': 'package acme.web\nimport acme.db.Db\n', 'b/build.gradle.kts': '', 'b/src/main/kotlin/Db.kt': 'package acme.db\nclass Db',
+  }), ['a/src/main/kotlin/Web.kt:2 → a/src/main/kotlin/Db.kt', 'orders/Web/C.cs:1 → orders/Config/Security.cs', 'orders/Web/C.cs:2 → shared/Money.cs']);
+  // PHP: two Composer services
+  assert.deepEqual(edges({
+    'a/composer.json': '{}', 'a/src/Db/Repo.php': '<?php\nnamespace App\\Db;\nclass Repo {}', 'a/src/Web/C.php': '<?php\nnamespace App\\Web;\nuse App\\Db\\Repo;\n',
+    'b/composer.json': '{}', 'b/src/Db/Repo.php': '<?php\nnamespace App\\Db;\nclass Repo {}',
+  }), ['a/src/Web/C.php:3 → a/src/Db/Repo.php']);
+  // Python and Ruby: a monorepo of services with the same packages
+  assert.deepEqual(edges({
+    'svc-a/app/__init__.py': '', 'svc-a/app/db.py': '', 'svc-b/app/__init__.py': '', 'svc-b/app/db.py': '', 'svc-b/app/web.py': 'from app.db import Table\n',
+    'a/lib/shop/db.rb': '', 'b/lib/shop/db.rb': '', 'b/app/x.rb': "require 'shop/db'\n",
+  }), ['b/app/x.rb:1 → b/lib/shop/db.rb', 'svc-b/app/web.py:1 → svc-b/app/db.py']);
+});
+
 /** A project with the same shape in every language: a web layer that must not reach the data layer, and a copied block. */
 const SHOP: Record<string, string> = {
   'api/src/main/java/acme/web/RefundController.java': 'package acme.web;\n\nimport acme.db.RefundTable;\nimport acme.refunds.RefundService;\n\npublic class RefundController {}\n',
@@ -133,6 +163,7 @@ test('the dependency rules of the Architecture piece are checked against the imp
   const app = appDebt(ws, k);
   assert.deepEqual([app.complex[0].name, app.modules[0].id, app.modules[0].duplicated], ['refund', 'mod:web', 14]);
   assert.match(context(g, ws, 'app:tienda'), /## Technical debt, the worst of its code \(tests aside\)[^#]*- Most complex[^\n]*refund at shop:api\/src\/main\/java\/acme\/refunds\/RefundService\.java:5 \(complexity 8/);
+  assert.match(context(g, ws, 'app:tienda'), /- Largest files: shop:api\/src\/main\/java\/acme\/refunds\/RefundService\.java \(11 lines of code\); shop:py\/shop\/web\/views\.py \(9 lines of code\)/);
   const t0 = performance.now();
   appDebt(ws, loadKnowledge(ws));
   assert.ok(performance.now() - t0 < 500, 'a blob already read is not read again');

@@ -12,6 +12,9 @@ test('which files are code, and which are its tests', () => {
     ['java', 'kotlin', 'js', '-', '-', '-', 'python', 'go', 'csharp', 'ruby', 'php', 'rust', '-']);
   assert.deepEqual(['src/test/java/a/BTest.java', 'src/a.test.ts', 'tests/test_a.py', 'a_test.go', 'Shop.Tests/ATests.cs', 'spec/a_spec.rb', 'src/a.ts', 'app/models/order.rb'].map((p) => TEST_CODE.test(p)),
     [true, true, true, true, true, true, false, false]);
+  // .NET test projects and Gradle test source sets are tests; a JPA Specification is code
+  assert.deepEqual(['Shop.UnitTests/Fixtures/DbFixture.cs', 'Shop.IntegrationTests/Builders/OrderBuilder.cs', 'IntegrationTests/Api.cs', 'src/integrationTest/java/acme/Support.java', 'src/testFixtures/kotlin/acme/Orders.kt', 'src/main/java/acme/orders/OrderSpec.java', 'src/attestation/sign.go', 'src/main/java/acme/latest/Feed.java'].map((p) => TEST_CODE.test(p)),
+    [true, true, true, true, true, false, false, false]);
 });
 
 test('Java and Kotlin: imports, static and wildcard ones, and the package they declare', () => {
@@ -98,10 +101,31 @@ test('JavaScript and TypeScript: functions, methods and arrows, each decision in
   assert.deepEqual(fns('src/shop.ts', src), ['refund@1:6/2', '(anonymous)@3:3/2', 'total@8:4/3', 'fee@13:3/2']);
 });
 
+test('JavaScript and TypeScript: a regex literal, a destructured parameter and an object return type are the function\'s own', () => {
+  const src = [
+    'const BRACE = /\\)\\s*\\{|[`{]/g;', //                               1
+    'export function Button({ label, onClick }: { label: string; onClick: () => void }) {', // 2
+    '  if (!label) return null;', //                                   3
+    "  return label.replace(/[{}]/g, '') && onClick;", //               4
+    '}', //                                                            5
+    'function total(items: Item[]): { sum: number; count: number } | undefined {', // 6
+    '  for (const i of items) if (i.ok) count++;', //                  7
+    '  return { sum, count };', //                                     8
+    '}', //                                                            9
+    'const pick = ({ a }: P): { a: number } => {', //                  10
+    '  return a ? { a } : { a: 0 };', //                               11
+    '};', //                                                           12
+    'const x = ok ? load(a) : { empty: true };', //                    13
+  ].join('\n');
+  assert.deepEqual(fns('src/ui/Button.tsx', src), ['Button@2:4/3', 'total@6:4/3', 'pick@10:3/1'], 'no `{` of a regex, no ternary\'s object');
+});
+
 test('Kotlin, C#, Go, PHP and Rust: functions by their own keyword or signature', () => {
   assert.deepEqual(fns('a/Refunds.kt', 'class Refunds(val r: Repo) {\n  fun refund(o: Order): Refund {\n    if (o.paid && o.open) return x\n    transaction(db) { save(o) }\n    return when (o.kind) { A -> 1\n B -> 2 }\n  }\n}\n'), ['refund@2:6/5']);
   assert.deepEqual(fns('Shop/Refunds.cs', 'public class Refunds\n{\n    public async Task<Refund> Refund(Order o)\n    {\n        foreach (var l in o.Lines) { if (l.Qty > 0) Add(l); }\n        return o.Refund ?? None;\n    }\n}\n'), ['Refund@3:5/4']);
   assert.deepEqual(fns('internal/refunds/r.go', 'package refunds\n\nfunc (s *Service) Refund(id string) (*Refund, error) {\n\tif id == "" {\n\t\treturn nil, err\n\t}\n\tgo func() {\n\t\tfor _, x := range xs { _ = x }\n\t}()\n\treturn nil, nil\n}\n'), ['Refund@3:9/2', '(anonymous)@7:3/2']);
+  // `interface{}` and `struct{}` are types, in the parameters and in what it returns
+  assert.deepEqual(fns('internal/codec/json.go', 'package codec\n\nfunc toJSON(m map[string]interface{}, done chan struct{}) ([]byte, error) {\n\tif m == nil {\n\t\treturn nil, nil\n\t}\n\treturn nil, nil\n}\n\nfunc (s *Store) Get(key string) interface{} {\n\tfor k := range s.m {\n\t\t_ = k\n\t}\n\treturn nil\n}\n'), ['toJSON@3:6/2', 'Get@10:6/2']);
   assert.deepEqual(fns('app/Refunds.php', "<?php\nclass Refunds {\n  public function store(Request $r): JsonResponse {\n    if ($r->paid && $r->open) { return null; }\n    $f = function ($x) use ($y) { foreach ($x as $i) {} };\n    return $r ?? null;\n  }\n}\n"), ['store@3:5/4', '(anonymous)@5:1/2']);
   assert.deepEqual(fns('src/refunds.rs', 'impl Refunds {\n    pub fn refund(&self, o: &Order) -> Result<Refund, Error> {\n        match o.kind {\n            Kind::A => 1,\n            Kind::B => 2,\n        };\n        if o.paid && o.open { return Err(e); }\n        Ok(r)\n    }\n}\n'), ['refund@2:8/5']);
 });
