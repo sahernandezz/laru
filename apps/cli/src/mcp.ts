@@ -395,9 +395,9 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
 
   server.registerTool('scenario_synth', {
     description: "Made-up rows, as INSERTs, for a store's tables (ds:<store>) or one table (schema.table) and the tables it references, from the DDL in the repos (migrations, .sql): by column type and name, the same for the same seed, parents first, no key repeated, never real data. Save it as <slug>.<store>.sql beside a scenario.md: provisioning plays it on that store before the setup.",
-    inputSchema: { target: z.string().describe('ds:<store> or schema.table'), rows: z.number().int().min(1).max(10_000).optional().describe('rows a table, 10 by default'), seed: z.string().optional().describe('the same seed gives the same rows') }, annotations: { readOnlyHint: true },
-  }, async ({ target, rows, seed }) => {
-    const w = ws(), r = synthesize(w, graphOrNull(w), loadKnowledge(w), target, { rows, seed });
+    inputSchema: { target: z.string().describe('ds:<store> or schema.table'), rows: z.number().int().min(1).max(10_000).optional().describe('rows a table, 10 by default'), seed: z.string().optional().describe('the same seed gives the same rows'), dialect: z.enum(['postgres', 'mysql', 'mssql', 'oracle']).optional().describe("the SQL it is written in, when the store's image does not say it") }, annotations: { readOnlyHint: true },
+  }, async ({ target, rows, seed, dialect }) => {
+    const w = ws(), r = synthesize(w, graphOrNull(w), loadKnowledge(w), target, { rows, seed, dialect });
     return text(`${r.sql}${r.missing.length ? `\n-- no CREATE TABLE read for ${r.missing.join(', ')}: left out` : ''}`);
   });
 

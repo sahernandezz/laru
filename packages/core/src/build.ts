@@ -483,6 +483,14 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     }
     b.fact(c.s.id, t.type === 'service' ? 'calls' : 'uses', c.target, c.origin, at, across(c.s, c.target, [label, c.note].filter(Boolean).join(', ')));
   }
+  // A service no datasource setting ties to a store (Rails, Django, Laravel, Node, Go, .NET: a URL, an env var) keeps
+  // its tables in the one relational store it uses.
+  for (const s of services) {
+    if (datastoreOf.get(s.id)?.relational) continue;
+    const used = [...new Set(b.facts.filter((f) => f.s === s.id && f.p === 'uses' && b.nodes.get(f.o)?.type === 'datastore' && b.nodes.get(f.o)?.kind === 'relational').map((f) => f.o))];
+    if (used.length !== 1) continue;
+    for (const f of b.facts.filter((x) => x.s === s.id && (x.p === 'defines-table' || x.p === 'maps-table'))) b.fact(used[0], 'contains', f.o, 'derived', undefined, `${s.name} uses it, and no other relational store`);
+  }
 
   // Env vars declared by example files and compose, at repo level.
   for (const f of located) {

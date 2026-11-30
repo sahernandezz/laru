@@ -659,7 +659,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       if (sub === 'synth' && name) {
         let g = null;
         try { g = loadGraph(w); } catch { /* no map yet: the data models still name their tables */ }
-        const r = synthesize(w, g, loadKnowledge(w), name, { rows: o.rows === undefined ? undefined : Number(o.rows), seed: o.seed === undefined ? undefined : String(o.seed) });
+        const r = synthesize(w, g, loadKnowledge(w), name, { rows: o.rows === undefined ? undefined : Number(o.rows), seed: o.seed === undefined ? undefined : String(o.seed), dialect: o.dialect === undefined ? undefined : String(o.dialect) });
         io.log(r.sql);
         if (r.missing.length) io.err(`no CREATE TABLE read for ${r.missing.join(', ')}: left out`);
         return 0;
@@ -682,7 +682,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         for (const i of r.identities) io.log(`  ${i.name}: ${i.username ?? i.email ?? ''}${i.password ? " (password: the one its setup made, not shown here)" : ''}`);
         return 0;
       }
-      io.err('usage: laru scenario [list] | apply <scn:x> [--env e] | provision <scn:x> [--env e] | synth <ds:x|schema.table> [--rows n] [--seed s]'); return 2;
+      io.err('usage: laru scenario [list] | apply <scn:x> [--env e] | provision <scn:x> [--env e] | synth <ds:x|schema.table> [--rows n] [--seed s] [--dialect d]'); return 2;
     }
     case 'session': {
       const w = ws();

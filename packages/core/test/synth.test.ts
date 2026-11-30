@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Graph } from '../src/graph.ts';
-import { readDdl } from '../src/knowledge/derive.ts';
+import { readDdl } from '../src/knowledge/ddl.ts';
 import { synthesize, synthSql } from '../src/synth.ts';
 import { WorkspaceError } from '../src/workspace.ts';
 import type { Workspace } from '../src/workspace.ts';
@@ -100,4 +100,78 @@ test('for a store: the tables the map puts in it and those its data models name,
   assert.throws(() => synthesize(ws, g, k, 'ds:nope'), WorkspaceError);
   assert.throws(() => synthesize(ws, g, k, 'shop.ghosts'), /no CREATE TABLE in the repos for shop\.ghosts/);
   assert.throws(() => synthesize(ws, g, k, 'ds:shop-db', { rows: 0 }), /--rows is a whole number from 1 to 10000/);
+});
+
+/** A workspace of one checkout made of these files. */
+function checkout(files: Record<string, string>): Workspace {
+  const repo = mkdtempSync(join(tmpdir(), 'ks-synth-'));
+  for (const [p, src] of Object.entries(files)) { mkdirSync(join(repo, p, '..'), { recursive: true }); writeFileSync(join(repo, p), src); }
+  return { checkouts: { shop: repo } } as unknown as Workspace;
+}
+const none = { pieces: [], byId: new Map() } as never;
+
+test('a reference without its schema is to the table of its own schema: the parent comes first and its key is filled', () => {
+  const ws = checkout({ 'db/migration/V1__billing.sql': 'CREATE TABLE billing.lines (id BIGINT PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES orders(id));\nCREATE TABLE billing.orders (id BIGINT PRIMARY KEY);\nCREATE TABLE shop.orders (id BIGINT PRIMARY KEY);' });
+  const r = synthesize(ws, null, none, 'billing.lines', { rows: 3 });
+  assert.deepEqual(r.tables, ['billing.orders', 'billing.lines']);
+  const orders = new Set(rowsOf(r.sql, '"billing"."orders"').map((o) => o.id));
+  assert.ok(rowsOf(r.sql, '"billing"."lines"').every((l) => orders.has(l.order_id)), r.sql);
+});
+
+test('an identity said after NOT NULL is still one; a key fits its type: CHAR(2), NUMBER(3); a short unique column keeps its rows apart, and says when it cannot', () => {
+  const ws = checkout({ 'db/migration/V1__codes.sql': `
+CREATE TABLE refunds (id BIGINT NOT NULL GENERATED ALWAYS AS IDENTITY PRIMARY KEY, amount NUMERIC(8, 2) NOT NULL);
+CREATE TABLE countries (code CHAR(2) PRIMARY KEY, name VARCHAR(60) NOT NULL);
+CREATE TABLE currencies (id INT PRIMARY KEY, code CHAR(3) NOT NULL UNIQUE, sign CHAR(1) UNIQUE);
+CREATE TABLE flags (id NUMBER(3) PRIMARY KEY, active NUMBER(1) NOT NULL, prio NUMBER(2), sold NUMERIC(2));
+CREATE TABLE [Orders] ([Id] int NOT NULL IDENTITY, [Number] [nvarchar](3) NOT NULL UNIQUE, PRIMARY KEY ([Id]));` });
+  const ddl = readDdl(ws);
+  assert.match(synthSql(ddl, ['refunds'], { rows: 2, seed: '1', dialect: 'postgres' }), /^INSERT INTO "refunds" \("id", "amount"\) OVERRIDING SYSTEM VALUE VALUES \(1001, /m);
+  const mssql = synthSql(ddl, ['orders'], { rows: 40, seed: '1', dialect: 'mssql' });
+  assert.match(mssql, /^SET IDENTITY_INSERT \[Orders\] ON;$/m);
+  assert.equal(new Set(rowsOf(mssql, '[Orders]').map((o) => o.Number)).size, 40, 'NVARCHAR(3) UNIQUE: forty numbers, each its own');
+  assert.ok(rowsOf(mssql, '[Orders]').every((o) => o.Number.length <= 5));
+  const countries = rowsOf(synthSql(ddl, ['countries'], { rows: 12, seed: '1', dialect: 'postgres' }), '"countries"');
+  assert.deepEqual(countries.map((c) => c.code).slice(0, 3), ["'01'", "'02'", "'03'"], 'a CHAR(2) key in two characters');
+  assert.equal(new Set(countries.map((c) => c.code)).size, 12);
+  const money = synthSql(ddl, ['currencies'], { rows: 40, seed: '1', dialect: 'postgres' });
+  assert.equal(new Set(rowsOf(money, '"currencies"').map((c) => c.code)).size, rowsOf(money, '"currencies"').length);
+  assert.ok(rowsOf(money, '"currencies"').every((c) => c.code.length === 5), 'CHAR(3) holds it');
+  assert.match(money, /^-- Fewer rows than asked, a key or unique column ran out of values: currencies \(36\)\.$/m, 'a CHAR(1) unique column has 36 values: said, not hidden');
+  const oracle = rowsOf(synthSql(ddl, ['flags'], { rows: 5, seed: '1', dialect: 'oracle' }), 'flags');
+  assert.deepEqual(oracle.map((f) => f.id), ['1', '2', '3', '4', '5'], 'NUMBER(3) cannot hold 1001');
+  assert.ok(oracle.every((f) => (f.active === '0' || f.active === '1') && Number(f.prio) <= 99 && /^\d{1,2}$/.test(f.sold)), JSON.stringify(oracle));
+});
+
+test('the DDL as its migrations leave it: no dropped or renamed column, an enum\'s label, an array, a computed column left to the database', () => {
+  const ws = checkout({
+    'db/migration/V1__users.sql': 'CREATE TABLE users (id SERIAL PRIMARY KEY, legacy_code VARCHAR(10) NOT NULL, nick VARCHAR(20));',
+    'db/migration/V2__tidy.sql': 'ALTER TABLE users DROP COLUMN legacy_code;\nALTER TABLE users RENAME COLUMN nick TO handle;',
+    'prisma/migrations/20240105120000_init/migration.sql': 'CREATE TYPE "RefundStatus" AS ENUM (\'PENDING\', \'PAID\');\nCREATE TABLE "Refund" ("id" SERIAL NOT NULL, "status" "RefundStatus" NOT NULL, "tags" TEXT[], "twice" INTEGER GENERATED ALWAYS AS ("id" * 2) STORED, CONSTRAINT "Refund_pkey" PRIMARY KEY ("id"));',
+  });
+  const sql = synthesize(ws, null, none, 'users', { rows: 1 }).sql;
+  assert.match(sql, /^INSERT INTO "users" \("id", "handle"\) VALUES \(1001, 'handle 1'\);$/m);
+  const refunds = synthesize(ws, null, none, 'Refund', { rows: 4 }).sql;
+  assert.ok(rowsOf(refunds, '"Refund"').every((r) => ["'PENDING'", "'PAID'"].includes(r.status) && r.tags === "'{}'"), refunds);
+  assert.match(refunds, /Left to their default: refund\.twice \(not read\)\./);
+});
+
+test('what an ORM\'s migrations make, and a table only a data model\'s ER diagram draws', () => {
+  const ws = checkout({ 'db/migrate/20240105120000_create_refunds.rb': 'class CreateRefunds < ActiveRecord::Migration[7.1]\n  def change\n    create_table :refunds do |t|\n      t.string :reason, limit: 40\n      t.decimal :amount, precision: 8, scale: 2\n      t.references :customer, foreign_key: true\n    end\n  end\nend\n' });
+  const er = '```mermaid\nerDiagram\n  CUSTOMER ||--o{ REFUND : asks\n  CUSTOMER {\n    int id PK\n    string email UK\n    string full_name\n  }\n```';
+  const k = { pieces: [{ id: 'dm:x', type: 'data-model', parent: 'ds:shop-db', fields: { entities: [{ entity: 'Customer', table: 'customers' }, { entity: 'Refund', table: 'refunds' }], er } }], byId: new Map() } as never;
+  const r = synthesize(ws, null, k, 'refunds', { rows: 3, seed: 'x' });
+  assert.deepEqual(r.tables, ['customers', 'refunds'], 'the customers the Rails migration points at, from the ER diagram');
+  const customers = rowsOf(r.sql, '"customers"'), ids = new Set(customers.map((c) => c.id));
+  assert.ok(customers.every((c) => /@example\.test'$/.test(c.email) && /^'\p{L}+ \p{L}+'$/u.test(c.full_name)), r.sql);
+  assert.ok(rowsOf(r.sql, '"refunds"').every((x) => ids.has(x.customer_id) && x.reason.length <= 42 && /^\d+\.\d\d$/.test(x.amount)), r.sql);
+});
+
+test('the SQL it is written in: the store\'s image, else its name, else what the person says', () => {
+  const ws = shop();
+  const g = (image?: string, name = 'shop-db') => new Graph({ version: 1, app: 'x', builtAt: '', repos: [], nodes: [{ id: 'ds:shop-db', type: 'datastore', name, kind: 'relational', ...(image ? { attrs: { image } } : {}) }, { id: 'tbl:shop.tags', type: 'table', name: 'shop.tags' }], facts: [{ s: 'ds:shop-db', p: 'contains', o: 'tbl:shop.tags', origin: 'derived' }] });
+  assert.match(synthesize(ws, g('mysql:8'), none, 'shop.tags', { rows: 1 }).sql, /^INSERT INTO `shop`\.`tags`/m);
+  assert.match(synthesize(ws, g(undefined, 'orders-mssql'), none, 'ds:shop-db', { rows: 1 }).sql, /^INSERT INTO \[shop\]\.\[tags\]/m);
+  assert.match(synthesize(ws, g('postgres:16'), none, 'shop.tags', { rows: 1, dialect: 'oracle' }).sql, /for oracle: made up[\s\S]*^INSERT INTO shop\.tags \(id, code\)/m);
+  assert.throws(() => synthesize(ws, g(), none, 'shop.tags', { dialect: 'db2' }), /--dialect is one of postgres, mysql, mssql, oracle, not db2/);
 });

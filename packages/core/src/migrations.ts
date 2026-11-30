@@ -71,17 +71,27 @@ export const migrationLines = (n: MapNode | undefined) => {
 
 const bare = (t: string) => t.slice(t.lastIndexOf('.') + 1);
 /**
- * The entities of the data models whose table no migration creates, when migrations make the schema: any in the
- * workspace, and its owner's own when the entity names one (a service with none makes its tables some other way).
+ * The entities of the data models whose table no migration creates, when migrations make the schema: its owner's own
+ * when the entity names one (a service with none makes its tables some other way); with no owner, those of a model
+ * under a relational store a service holding migrations uses, or under no store at all. A model of a store that is not
+ * relational (a document store's collections) and a table a plain script defines (a schema.sql) are not theirs to make.
  * Tables are compared without case, and by their name alone when one side has no schema.
  */
 export function unmigrated(g: Graph, k: Pick<Knowledge, 'pieces'>): Array<{ piece: Knowledge['pieces'][number]; entity: string; table: string }> {
   const holders = [...g.ofType('service'), ...g.ofType('repository')].filter((n) => migrationsOf(n).length);
   if (!holders.length) return [];
-  const created = holders.flatMap((n) => migrationsOf(n).flatMap((m) => m.creates ?? [])).map((t) => t.toLowerCase());
-  const makes = (table: string) => { const t = table.toLowerCase(); return created.some((c) => c === t || ((!c.includes('.') || !t.includes('.')) && bare(c) === bare(t))); };
+  const is = (c: string, t: string) => { c = c.toLowerCase(); t = t.toLowerCase(); return c === t || ((!c.includes('.') || !t.includes('.')) && bare(c) === bare(t)); };
+  const created = holders.flatMap((n) => migrationsOf(n).flatMap((m) => m.creates ?? []));
+  const files = new Set(holders.flatMap((n) => migrationsOf(n).map((m) => m.file)));
+  const scripted = g.ofType('table').filter((n) => g.inOf(n.id).some((f) => f.p === 'defines-table' && f.anchor && !files.has(f.anchor.path))).map((n) => n.name);
   const owners = new Set(holders.map((n) => n.id));
-  return k.pieces.filter((p) => p.type === 'data-model').flatMap((p) => ((p.fields.entities ?? []) as Row[])
-    .filter((e) => e.table && (!e.owner || owners.has(e.owner)) && !makes(e.table))
-    .map((e) => ({ piece: p, entity: e.entity, table: e.table })));
+  return k.pieces.filter((p) => p.type === 'data-model').flatMap((p) => {
+    const parent = p.parent ? g.nodes.get(p.parent) ?? k.pieces.find((x) => x.id === p.parent) : undefined;
+    const store = p.parent?.startsWith('ds:') ? parent : undefined;
+    if (store?.kind && store.kind !== 'relational') return [];
+    const anyone = !store || storeMigrations(g, p.parent!).length > 0;
+    return ((p.fields.entities ?? []) as Row[])
+      .filter((e) => e.table && (e.owner ? owners.has(e.owner) : anyone) && !created.some((c) => is(c, e.table)) && !scripted.some((c) => is(c, e.table)))
+      .map((e) => ({ piece: p, entity: e.entity, table: e.table }));
+  });
 }

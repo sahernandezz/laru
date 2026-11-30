@@ -69,3 +69,34 @@ test('an entity whose table no migration creates, when migrations make the schem
   assert.deepEqual(unmigrated(g, k).map((u) => `${u.entity} ${u.table}`), ['Other line audit.lines', 'Payout payouts']);
   assert.deepEqual(unmigrated(new Graph({ version: 1, app: 'x', builtAt: '', repos: [], nodes: [], facts: [] }), k), [], 'no migrations at all: the schema is made some other way');
 });
+
+test('not the migrations\' to make: a document store\'s collections, a table a plain script defines, an unowned entity of a store no migrating service uses', () => {
+  const g = new Graph({ version: 1, app: 'x', builtAt: '', repos: [], nodes: [
+    { id: 'svc:shop', type: 'service', name: 'shop', attrs: { migrations: [mig('flyway', '1', 'init', { file: 'db/migration/V1__init.sql', creates: ['refunds'] })] } },
+    { id: 'svc:report', type: 'service', name: 'report' },
+    { id: 'ds:mongo', type: 'datastore', name: 'mongo', kind: 'document' }, { id: 'ds:pg', type: 'datastore', name: 'pg', kind: 'relational' }, { id: 'ds:dw', type: 'datastore', name: 'dw', kind: 'relational' },
+    { id: 'tbl:lines', type: 'table', name: 'lines' }, { id: 'tbl:refunds', type: 'table', name: 'refunds' },
+  ], facts: [
+    { s: 'svc:shop', p: 'uses', o: 'ds:pg', origin: 'extracted' }, { s: 'svc:report', p: 'uses', o: 'ds:dw', origin: 'extracted' },
+    { s: 'svc:shop', p: 'defines-table', o: 'tbl:refunds', origin: 'extracted', anchor: { repo: 'r', commit: 'c', path: 'db/migration/V1__init.sql' } },
+    { s: 'svc:report', p: 'defines-table', o: 'tbl:lines', origin: 'extracted', anchor: { repo: 'r', commit: 'c', path: 'src/main/resources/schema.sql' } },
+  ] });
+  const dm = (parent: string, entities: Array<Record<string, string>>) => ({ id: `dm:${parent}`, type: 'data-model', parent, path: 'docs/dm.md', fields: { entities } }) as never;
+  const k = { pieces: [
+    dm('ds:mongo', [{ entity: 'Event', table: 'events' }]),
+    dm('ds:dw', [{ entity: 'Fact', table: 'facts' }]),
+    dm('ds:pg', [{ entity: 'Refund', table: 'refunds' }, { entity: 'Line', table: 'lines' }, { entity: 'Payout', table: 'payouts' }]),
+  ] };
+  assert.deepEqual(unmigrated(g, k).map((u) => `${u.entity} ${u.table}`), ['Payout payouts']);
+});
+
+test('a service no datasource setting ties to a store keeps the tables its migrations create in the one relational store it uses', () => {
+  const g = new Graph(buildSystemMap(ws, [ex('app', {
+    'docker-compose.yml': 'services:\n  postgres:\n    image: postgres:16\n  api:\n    build: ./api\n    depends_on: [postgres]\n',
+    'api/package.json': JSON.stringify({ name: 'api', dependencies: { express: '^5.0.0', knex: '^3.1.0' } }),
+    'api/migrations/20240105120000_refunds.js': "exports.up = (knex) => knex.schema.createTable('refunds', (t) => { t.increments('id'); });\n",
+  })]));
+  const store = g.outOf('svc:api').find((f) => f.p === 'uses' && g.nodes.get(f.o)?.kind === 'relational')?.o;
+  assert.ok(store, JSON.stringify(g.outOf('svc:api')));
+  assert.deepEqual(g.outOf(store).filter((f) => f.p === 'contains').map((f) => `${f.o} ${f.note}`), ['tbl:refunds api uses it, and no other relational store']);
+});

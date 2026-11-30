@@ -305,7 +305,8 @@ export const SERVICE_ES: Record<string, string> = {
   '--rows is a whole number from 1 to 10000, not {0}': '--rows es un número entero de 1 a 10000, no {0}',
   '{0} is neither in the map nor in the documentation': '{0} no está ni en el mapa ni en la documentación',
   '{0} holds no table Laru knows: the map finds none in it and no data model under it names one': '{0} no guarda ninguna tabla que Laru conozca: el mapa no encuentra ninguna en él y ningún modelo de datos suyo nombra una',
-  'no CREATE TABLE in the repos for {0}: Laru makes data from the DDL it reads (migrations and .sql files)': 'No hay ningún CREATE TABLE en los repos para {0}: Laru hace los datos desde el DDL que lee (migraciones y ficheros .sql)',
+  'no CREATE TABLE in the repos for {0}: Laru makes data from the DDL it reads (SQL files and migrations, the ORMs\' migrations, Rails\' db/schema.rb) or from a data model\'s erDiagram': 'No hay ningún CREATE TABLE en los repos para {0}: Laru hace los datos desde el DDL que lee (ficheros SQL y migraciones, las migraciones de los ORM, el db/schema.rb de Rails) o desde el erDiagram de un modelo de datos',
+  '--dialect is one of {0}, not {1}': '--dialect es uno de {0}, no {1}',
 };
 
 const BLANK = /\{(\d+)\}/g;

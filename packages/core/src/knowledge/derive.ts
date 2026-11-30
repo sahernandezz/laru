@@ -3,13 +3,12 @@
  * topology of an environment, the dependency map and the landscape of processes are all read from the map and the
  * documentation. A model leaves here without positions; the engine places and paints it.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { emptyModel, type DiagramEdge, type DiagramKind, type DiagramModel, type DiagramNode } from '@laru/diagrams';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
 import { PROVIDER_LABEL, providerOf, terraformOf, TF_KINDS, type Terraform, type TfResource, type TfRole } from '../terraform.ts';
 import type { Workspace } from '../workspace.ts';
+import { readDdl } from './ddl.ts';
 import type { Row } from './piece.ts';
 import { RELATIONS, type Piece } from './piece.ts';
 import { isContainer } from './standard.ts';
@@ -113,96 +112,6 @@ export function deriveContext(ws: Workspace, k: Knowledge, g: Graph): DiagramMod
 
 /** A table as the DDL names it: `schema.name` (the map's name already is, unless the schema was unknown). */
 const qualified = (t: MapNode) => (t.name.includes('.') || !t.attrs?.schema ? t.name : `${t.attrs.schema}.${t.name}`);
-
-/**
- * A table of the repositories' own DDL: its columns (name, type, key) and the tables its columns reference; the column
- * sets that hold no repeats (its primary key, its unique constraints and indexes), the values a `CHECK (c IN (…))`
- * allows, and its name as written when it was quoted (its case, and its columns', is then its own: Prisma, EF Core).
- */
-export interface DdlTable { columns: string[]; refs: Array<{ column: string; table: string }>; unique?: string[][]; values?: Record<string, string[]>; quoted?: string }
-
-const NAME = String.raw`[\w."\`\[\]]+`;
-/** A name as the map keys it: without quotes, lowercased. */
-const unquote = (n: string) => n.replace(/["`[\]]/g, '').toLowerCase();
-const colsOf = (list: string) => list.split(',').map((c) => c.trim().replace(/["`[\]]/g, '').replace(/\s.*$/, '')).filter(Boolean);
-
-/** A table's definition, item by item: split at the commas outside parentheses (`NUMERIC(10, 2)` is one), on one line or many. */
-function topLevel(body: string): string[] {
-  const out: string[] = [];
-  let depth = 0, from = 0;
-  for (let i = 0; i <= body.length; i++) {
-    const c = body[i];
-    if (c === '(') depth++;
-    else if (c === ')') depth--;
-    else if (i === body.length || (c === ',' && depth === 0)) { out.push(body.slice(from, i).replace(/\s+/g, ' ').trim()); from = i + 1; }
-  }
-  return out.filter(Boolean);
-}
-
-/** One line of a table's definition, when it is a column: its name, its type and its keys. */
-function column(t: DdlTable, line: string) {
-  const col = /^["`[]?([a-z_][\w]*)["`\]]?\s+([A-Za-z][\w() ,]*?)(?:\s+(?:not\s+null|primary|default|references|unique|check)\b.*)?$/i.exec(line);
-  if (!col || /^(primary|foreign|constraint|unique|check|index|key)$/i.test(col[1]) || t.columns.some((c) => c.split(' ')[0] === col[1])) return;
-  const ref = new RegExp(String.raw`references\s+(${NAME})`, 'i').exec(line);
-  t.columns.push(`${col[1]} ${col[2].trim().toUpperCase().replace(/TIMESTAMP WITH(?:OUT)? TIME ZONE/, 'TIMESTAMPTZ').replace(/CHARACTER VARYING/, 'VARCHAR')}${/primary\s+key/i.test(line) ? ' PK' : ref ? ' FK' : ''}`);
-  if (ref) t.refs.push({ column: col[1], table: unquote(ref[1]) });
-  if (/primary\s+key|\bunique\b(?!\s*\()/i.test(line)) t.unique!.push([col[1]]);
-}
-
-/** The keys and checks of a table's definition, or of what an ALTER TABLE or a CREATE UNIQUE INDEX adds to it. */
-function constraints(t: DdlTable, body: string) {
-  const mark = (c: string, k: string) => { const i = t.columns.findIndex((x) => x.split(' ')[0].toLowerCase() === c.toLowerCase()); if (i >= 0 && !/ (PK|FK)$/.test(t.columns[i])) t.columns[i] += k; };
-  const unique = (cols: string[]) => { if (cols.length && !t.unique!.some((u) => u.join() === cols.join())) t.unique!.push(cols); };
-  for (const m of body.matchAll(/primary\s+key\s*\(([^)]+)\)/gi)) { const cols = colsOf(m[1]); cols.forEach((c) => mark(c, ' PK')); unique(cols); }
-  for (const m of body.matchAll(/\bunique\s*(?:key|index)?\s*(?:[\w"`]+\s*)?\(([^)]+)\)/gi)) unique(colsOf(m[1]));
-  for (const m of body.matchAll(new RegExp(String.raw`foreign\s+key\s*\(([^)]+)\)\s*references\s+(${NAME})`, 'gi'))) {
-    const cols = colsOf(m[1]);
-    if (cols.length !== 1 || t.refs.some((r) => r.column === cols[0])) continue;
-    t.refs.push({ column: cols[0], table: unquote(m[2]) });
-    mark(cols[0], ' FK');
-  }
-  for (const m of body.matchAll(/check\s*\(\s*["`[]?(\w+)["`\]]?\s+in\s*\(([^)]*)\)/gi)) (t.values ??= {})[m[1]] = [...m[2].matchAll(/'((?:[^']|'')*)'/g)].map((v) => v[1].replace(/''/g, "'"));
-}
-
-/**
- * Every `CREATE TABLE schema.name (…)` in the checkouts' .sql files (migrations' too), read as text: the columns and the
- * foreign keys the extraction does not keep, and the keys an ALTER TABLE or a CREATE UNIQUE INDEX adds after, in any file.
- * Tables are keyed as the map names them (`schema.name`, lowercased).
- */
-export function readDdl(ws: Workspace): Map<string, DdlTable> {
-  const out = new Map<string, DdlTable>();
-  const later: Array<[string, string]> = [];
-  const walk = (dir: string, depth: number) => {
-    if (depth > 6) return;
-    for (const n of readdirSync(dir)) {
-      if (/^(node_modules|target|build|dist|\.git)$/.test(n)) continue;
-      const f = join(dir, n);
-      const st = statSync(f);
-      if (st.isDirectory()) walk(f, depth + 1);
-      else if (/\.sql$/i.test(n) && st.size < 2_000_000) {
-        const text = readFileSync(f, 'utf8').replace(/--[^\n]*/g, '');
-        for (const m of text.matchAll(new RegExp(String.raw`create\s+table\s+(?:if\s+not\s+exists\s+)?(${NAME})\s*\(([\s\S]*?)\n?\)[^;()]*;`, 'gi'))) {
-          const t: DdlTable = { columns: [], refs: [], unique: [], ...(/["`[]/.test(m[1]) ? { quoted: m[1].replace(/["`[\]]/g, '') } : {}) };
-          for (const line of topLevel(m[2])) column(t, line);
-          constraints(t, m[2]);
-          out.set(unquote(m[1]), t);
-        }
-        for (const m of text.matchAll(new RegExp(String.raw`alter\s+table\s+(?:only\s+)?(${NAME})\s+add\s+([^;]*);`, 'gi'))) later.push([unquote(m[1]), m[2]]);
-        for (const m of text.matchAll(new RegExp(String.raw`create\s+unique\s+index\s+(?:if\s+not\s+exists\s+)?${NAME}\s+on\s+(?:only\s+)?(${NAME})\s*(?:using\s+\w+\s*)?(\([^)]*\))`, 'gi'))) later.push([unquote(m[1]), `unique ${m[2]}`]);
-      }
-    }
-  };
-  for (const dir of Object.values(ws.checkouts ?? {})) { try { if (dir && existsSync(dir)) walk(dir, 0); } catch { /* an unreadable folder has no DDL */ } }
-  // what a later statement adds, in any file: a column (`ADD [COLUMN] x TYPE`), a key, a unique index
-  for (const [name, body] of later) {
-    const t = out.get(name);
-    if (!t) continue;
-    for (const add of body.split(/,\s*add\s+/i)) if (!/^(constraint|primary|foreign|unique|check|index|key)\b/i.test(add.trim())) column(t, add.trim().replace(/^column\s+(?:if\s+not\s+exists\s+)?/i, '').replace(/\s+/g, ' '));
-    constraints(t, body);
-  }
-  for (const t of out.values()) if (!t.unique!.length) delete t.unique;
-  return out;
-}
 
 /**
  * The physical model: every table the code has, or (with a piece) only the tables the entities of the data models in
