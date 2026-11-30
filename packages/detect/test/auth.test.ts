@@ -442,3 +442,195 @@ test("OpenAPI: an operation's security, else the document's; `[]` lets anyone in
     ['GET /refunds: required security', 'POST /refunds: roles[refunds.write] security', 'GET /health: none security'],
   );
 });
+
+test('JavaScript: a router, a validator or a controller named after auth is no guard; a role check keeps its roles; a wildcard mount rules its routes', () => {
+  assert.deepEqual(
+    auth(
+      'src/routes.ts',
+      [
+        'const app = express();',
+        'const router = express.Router();',
+        'app.use(authRoutes);',
+        "app.get('/health', health);",
+        "router.post('/login', validate(authValidation.login), authController.login);",
+        "router.post('/session', passport.authenticate('local', { failureRedirect: '/login' }), login);",
+        "router.post('/contact', celebrate({ body: { role: Joi.string().valid('admin') } }), contact);",
+        "router.get('/users', protect, authorize('admin'), list);",
+        "router.delete('/users/:id', protect, restrictTo('admin', 'lead'), remove);",
+        "router.put('/users/:id', requireRole(Role.Admin), update);",
+        "router.patch('/users/:id', requireRole(adminRole), update);",
+        "app.use('/api/*', requireAuth);",
+        "app.get('/api/orders', orders);",
+        "app.get('/apiary', apiary);",
+      ].join('\n'),
+    ),
+    [
+      'GET /health: -',
+      'POST /login: -',
+      'POST /session: -',
+      'POST /contact: -',
+      'GET /users: roles[admin] authorize',
+      'DELETE /users/:id: roles[admin,lead] restrictTo',
+      'PUT /users/:id: roles[Admin] requireRole',
+      'PATCH /users/:id: required requireRole',
+      'GET /api/orders: required requireAuth',
+      'GET /apiary: -',
+    ],
+    "passport's local strategy is the login itself; an object's `role` key is no role check",
+  );
+  assert.deepEqual(
+    auth(
+      'src/hono.ts',
+      "const app = new Hono();\napp.use('/auth/*', jwt({ secret: key }));\napp.get('/auth/page', page);\napp.get('/open', open);\n",
+    ),
+    ['GET /auth/page: required jwt', 'GET /open: -'],
+  );
+});
+
+test('Python: a dependency keeps the roles its call is given; the login form is no guard', () => {
+  assert.deepEqual(
+    auth(
+      'svc/main.py',
+      [
+        '@app.post("/token")',
+        'async def login(form_data = Depends(OAuth2PasswordRequestForm)):',
+        '    pass',
+        '@app.get("/admin")',
+        'def admin(user = Depends(require_role("admin"))):',
+        '    pass',
+        '@app.get("/support")',
+        'def support(user = Depends(RoleChecker(["support"]))):',
+        '    pass',
+        '@app.get("/me")',
+        'def me(user: Annotated[User, Depends(oauth2_scheme)]):',
+        '    pass',
+      ].join('\n'),
+    ),
+    [
+      'POST /token login: -',
+      'GET /admin admin: roles[admin] require_role',
+      'GET /support support: roles[support] RoleChecker',
+      'GET /me me: required oauth2_scheme',
+    ],
+  );
+});
+
+test('Go: a `.Use` inside a Chi closure rules only the routes inside it; a controller named after auth is no guard', () => {
+  assert.deepEqual(
+    auth(
+      'svc/main.go',
+      [
+        'package main',
+        'func main() {',
+        '\tr := chi.NewRouter()',
+        '\tr.Group(func(r chi.Router) {',
+        '\t\tr.Use(jwtauth.Authenticator)',
+        '\t\tr.Get("/admin", admin)',
+        '\t})',
+        '\tr.Group(func(r chi.Router) {',
+        '\t\tr.Get("/", home)',
+        '\t\tr.Post("/login", login)',
+        '\t})',
+        '\tr.Route("/reports", func(r chi.Router) {',
+        '\t\tr.Use(RequireAuth)',
+        '\t\tr.Get("/daily", daily)',
+        '\t})',
+        '\tr.Get("/public", public)',
+        '\tg := gin.Default()',
+        '\tg.POST("/auth/login", authController.Login())',
+        '}',
+      ].join('\n'),
+    ),
+    [
+      'GET /admin admin: required jwtauth.Authenticator',
+      'GET / home: -',
+      'POST /login login: -',
+      'GET /daily daily: required RequireAuth',
+      'GET /public public: -',
+      'POST /auth/login: -',
+    ],
+  );
+});
+
+test('Ruby: the CSRF filter is no auth, and `%i[…]` names the actions', () => {
+  assert.deepEqual(
+    auth(
+      'app/controllers/application_controller.rb',
+      'class ApplicationController < ActionController::Base\n  before_action :authenticate_user!\n  skip_before_action :verify_authenticity_token\n  protect_from_forgery with: :exception\nend\n',
+    ),
+    ['guard *: required authenticate_user'],
+  );
+  assert.deepEqual(
+    auth(
+      'app/controllers/refunds_controller.rb',
+      [
+        'class RefundsController < ApplicationController',
+        '  before_action :require_admin, except: %i[index webhook]',
+        '  skip_before_action :authenticate_user!, :only => %i[webhook]',
+        '  skip_before_action :verify_authenticity_token, :only => [:webhook]',
+        '  def index; end',
+        '  def destroy; end',
+        '  def webhook; end',
+        'end',
+      ].join('\n'),
+    ),
+    [
+      'guard refunds#destroy: required require_admin',
+      'guard refunds#webhook: none skip_before_action authenticate_user',
+    ],
+  );
+});
+
+test("PHP: a docblock that says `class` does not hide the class's #[IsGranted]", () => {
+  assert.deepEqual(
+    auth(
+      'src/Controller/AdminController.php',
+      [
+        '<?php',
+        '/**',
+        ' * This class handles the admin pages.',
+        ' */',
+        "#[Route('/admin')]",
+        "#[IsGranted('ROLE_ADMIN')]",
+        'class AdminController extends AbstractController',
+        '{',
+        "    #[Route('/stats', methods: ['GET'])]",
+        '    public function stats(): Response {}',
+        '}',
+      ].join('\n'),
+    ),
+    ['GET /admin/stats AdminController::stats: roles[ROLE_ADMIN] #[IsGranted]'],
+  );
+});
+
+test('Rust: a body named after auth is not who calls; a layer or a wrap rules only the builder it is chained on', () => {
+  assert.deepEqual(
+    auth(
+      'src/main.rs',
+      [
+        'let app = Router::new()',
+        '    .route("/authorize", post(authorize))',
+        '    .route("/authors", post(author))',
+        '    .route("/protected", get(protected))',
+        '    .nest("/api", Router::new().route("/me", get(me)).layer(middleware::from_fn(require_auth)));',
+        'async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody>, AuthError> {}',
+        'async fn author(Json(a): Json<AuthorRequest>) {}',
+        'async fn protected(claims: Claims, user: Option<AuthUser>) {}',
+        'async fn me() {}',
+      ].join('\n'),
+    ),
+    [
+      'POST /authorize authorize: -',
+      'POST /authors author: -',
+      'GET /protected protected: required Claims',
+      'GET /me me: required require_auth',
+    ],
+  );
+  assert.deepEqual(
+    auth(
+      'src/actix.rs',
+      'HttpServer::new(|| {\n  App::new().wrap(Logger::default()).route("/", web::get().to(index)).service(web::scope("/api").wrap(HttpAuthentication::bearer(validator)).route("/me", web::get().to(me)))\n});\n',
+    ),
+    ['GET / index: -', 'GET /me me: required HttpAuthentication::bearer'],
+  );
+});

@@ -87,28 +87,59 @@ export const normalizePath = (p: string): string =>
 /** MicroProfile / Spring relaxed binding: `stripe.webhook-secret` → `STRIPE_WEBHOOK_SECRET`. */
 export const envName = (key: string): string => key.replace(/[^A-Za-z0-9]/g, '_').toUpperCase();
 
-/** Named for authentication: `requireAuth`, `passport.authenticate`, `get_current_active_user`, `JwtAuthGuard`, `login_required`, `verify_token`; never `authors`, nor a `validateLogin` before the login itself. */
-const AUTH_NAME = /auth|login_?required|require_?login|logged_?in|jwt|bearer|oauth|passport|api_?key|current\w*user|signed_?in|(?:require|ensure|is)_?(?:user|admin)\b|(?:verify|validate|check|require)_?token|protect(?:ed)?\b/i;
-/** Named so and asking nothing: passport's setup on every request, a session store */
-const NOT_GUARD = /passport\.(?:initialize|session)\b/;
-/** Named for a role, a permission or a scope: what it is given are those roles (`requireRole('admin')`, `roles_required("admin")`). */
-const ROLE_NAME = /role|permission|scope/i;
-/** `authors`, `authorsRouter`: a word, not authentication (`authorize` is) */
-const AUTHORS = /[Aa]uthors?(?![a-z])/;
-const unquoted = (e: string) => e.replace(/(["'`])(?:\\.|(?!\1)[\s\S])*\1/g, '""');
+/** A name's words, snake-cased: `JwtAuthGuard` → jwt_auth_guard, `OAuth2PasswordBearer` → o_auth2_password_bearer. */
+const words = (seg: string) => seg.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase();
+/**
+ * Named for authentication, word by word: `requireAuth`, `passport.authenticate`, `get_current_active_user`, `JwtAuthGuard`,
+ * `login_required`, `verify_token`, `jwtauth`; never `authors` nor `authenticity`, nor a `validateLogin` before the login itself.
+ */
+const AUTH_WORDS = /(?:^|_)(?:[a-z\d]*auth[nz]?\d*|authenticat[a-z]*|authori[sz][a-z]*|jwt[a-z\d]*|bearer|passport|protect(?:ed)?|login_required|requires?_login|logged_in|signed_in|current(?:_[a-z\d]+)*_user|(?:require|ensure|is)_(?:user|admin|staff)|(?:verify|validate|check|require)_token|api_?key)(?:_|$)/;
+/** What a name ends in when it is a router, a handler or a shape named after auth, not a guard: `authRoutes`, `authController`, `AuthPayload`. */
+const NOT_GUARD_END = /(?:^|_)(?:routes?|routers?|controllers?|validations?|validators?|schemas?|payloads?|forms?|requests?|dtos?)$/;
+/** Named so and asking nothing: passport's setup on every request and its login itself (`local`), Rails' and Express's CSRF filters */
+const NOT_GUARD = /passport\.(?:initialize|session)\b|passport\.authenticate\(\s*['"]local['"]|verify_authenticity_token|protect_from_forgery|csrf/i;
+/** Named for a role, a permission or a scope, or a call that names them (`authorize('admin')`, `restrictTo('admin')`, `can('refund')`): what it is given are those roles. */
+const ROLE = /(?:^|_)(?:roles?|permissions?|scopes?|authorit(?:y|ies))(?:_|$)|^(?:authori[sz]e|restrict_to|allow(?:_only)?|can)$/;
+/** A dotted name: `passport.authenticate`, `middleware::from_fn`, `Auth\\Guard` */
+const NAME = /[A-Za-z_$][\w$]*(?:(?:\.|::|\\)[A-Za-z_$][\w$]*)*/g;
+/** Strings blanked, offsets kept: names inside them are no guard's */
+const blank = (e: string) => e.replace(/(["'`])(?:\\.|(?!\1)[\s\S])*\1/g, (m) => m[0] + ' '.repeat(m.length - 2) + m[0]);
+const segments = (name: string) => name.split(/\.|::|\\/).map(words);
+
+/** A name a guard has: one of its words says auth, and none of its parts is a router's, a controller's or a payload's. */
+export const namedForAuth = (name: string): boolean => { const w = segments(name); return !w.some((x) => NOT_GUARD_END.test(x)) && w.some((x) => AUTH_WORDS.test(x)); };
 
 /**
  * What the middlewares, dependencies or guards named where a route is registered ask of its caller: the roles a
- * role-named one is given (`requireRole('admin')`), else a signed-in caller when one is named for authentication.
+ * role-named call is given (`requireRole('admin')`, `authorize('admin')`, `requireRole(Role.Admin)`), else a signed-in
+ * caller when one is named for authentication or for roles it names no literal of.
  */
 export function authOfNames(exprs: string[]): Auth | undefined {
   let out: Auth | undefined;
   for (const e of exprs) {
     if (NOT_GUARD.test(e)) continue;
-    const names = unquoted(e).match(/[\w.$:\\-]+/g) ?? [];
-    const role = names.find((t) => ROLE_NAME.test(t)), roles = role ? strings(e) : [];
-    if (role && roles.length) out = { need: 'roles', roles: [...(out?.roles ?? []), ...roles], via: out?.need === 'roles' ? out.via : role };
-    else { const name = names.find((t) => AUTH_NAME.test(t) && !AUTHORS.test(t)); if (name) out ??= { need: 'required', via: name }; }
+    const b = blank(e);
+    for (const t of b.matchAll(NAME)) {
+      const w = segments(t[0]), end = t.index + t[0].length, open = /^\s*\(/.test(b.slice(end)) ? b.indexOf('(', end) : -1;
+      if (w.some((x) => NOT_GUARD_END.test(x))) continue;
+      // a role-named call or guard, never an object's key (`{ role: … }`) nor passport's strategy
+      if (ROLE.test(w.at(-1)!) && !t[0].startsWith('passport.') && (open >= 0 || b.trim().replace(/[!?]$/, '') === t[0])) {
+        const inner = open >= 0 ? enclosed(e, open).inner : '', said = strings(inner);
+        const roles = said.length ? said : [...inner.matchAll(/\b\w*Roles?\.(\w+)/g)].map((m) => m[1]);
+        if (roles.length) out = { need: 'roles', roles: [...(out?.roles ?? []), ...roles], via: out?.need === 'roles' ? out.via : t[0] };
+        else out ??= { need: 'required', via: t[0] };
+      } else if (w.some((x) => AUTH_WORDS.test(x))) out ??= { need: 'required', via: t[0] };
+    }
   }
   return out;
+}
+
+/** Where the innermost bracket around an offset opens, or -1 at the top. */
+export function opener(src: string, at: number, o: '(' | '{'): number {
+  const c = o === '(' ? ')' : '}';
+  for (let i = at - 1, depth = 0; i >= 0; i--) {
+    if (src[i] === c) depth++;
+    else if (src[i] === o && depth-- === 0) return i;
+  }
+  return -1;
 }

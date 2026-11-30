@@ -86,7 +86,11 @@ export interface ThreatHint {
   modeled: boolean;
 }
 
-const PROBE = /\/(?:health\w*|ready\w*|live\w*|ping|status)$/i;
+/** A health probe a platform reads with no auth: `GET /health`, `/actuator/health/liveness`, `/q/health/ready`, `/readyz`; never `PATCH /orders/{id}/status` */
+const PROBE =
+  /^(?:\/(?:actuator|q|api|_?internal|v\d+))?\/(?:health\w*(?:\/(?:live|ready|started|startup)\w*)?|readyz?|livez?|ping|status)$/i;
+const probe = (n: MapNode) =>
+  ['GET', 'HEAD', 'ANY'].includes(String(n.attrs?.method)) && PROBE.test(String(n.attrs?.path));
 const FILE_TYPE = /file|upload|multipart|blob|stream/i;
 // ponytail: an endpoint takes files when a parameter says so, else by its name; a route with no such words is missed
 const UPLOAD_NAME = /\b(?:uploads?|attach(?:ments?)?|imports?|avatars?|receipts?|files?)\b/;
@@ -129,10 +133,7 @@ export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null)
       );
     // those that change something first: they are the ones an anonymous caller hurts most
     const open = eps
-      .filter(
-        (n) =>
-          [undefined, 'none'].includes((n.attrs?.auth as Auth | undefined)?.need) && !PROBE.test(String(n.attrs?.path)),
-      )
+      .filter((n) => [undefined, 'none'].includes((n.attrs?.auth as Auth | undefined)?.need) && !probe(n))
       .sort((a, b) => Number(a.attrs?.method === 'GET') - Number(b.attrs?.method === 'GET'))
       .map((n) => n.name);
     if (open.length)

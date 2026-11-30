@@ -254,8 +254,16 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     // the auth a handler declares away from its route (a Django view, a Rails controller), by the name the route gives it
     // (`views.RefundView.as_view` → RefundView), its controller's (`refunds#*`), or every route's (`*`); the last written wins
     const guards = s.findings.filter((f): f is Located<FindingOf<'guard'>> => f.kind === 'guard');
-    const guardOf = (symbol = '') => {
-      const name = symbol.replace(/\.as_view\b.*$/, '').replace(/^.*[./\\:]/, '');
+    const guardOf = (f: Located<FindingOf<'endpoint'>>) => {
+      const sym = (f.symbol ?? '').replace(/\.as_view\b.*$/, ''), name = sym.replace(/^.*[./\\:]/, '');
+      // a Django view by its module, as apps share view names: `views.index` in blog/urls.py is blog/views.py's, never
+      // shop's; one imported from elsewhere (`index`, `shop_views.index`) by its name only when one file guards it
+      if (f.file.endsWith('.py')) {
+        const named = guards.filter((x) => x.symbol === name && x.file.endsWith('.py')), dir = f.file.replace(/[^/]*$/, '');
+        const mod = sym.slice(0, Math.max(0, sym.length - name.length - 1)), at = dir + mod.replace(/\./g, '/');
+        const own = named.filter((x) => { const stem = x.file.replace(/(\/__init__)?\.py$/, ''); return mod ? stem === at || stem.startsWith(`${at}/`) : dir !== '' && x.file.startsWith(dir); });
+        return (own.length || mod === 'views' ? own : new Set(named.map((x) => x.file)).size === 1 ? named : []).at(-1)?.auth;
+      }
       for (const k of [name, name.includes('#') ? `${name.split('#')[0]}#*` : '', '*']) { const hit = guards.findLast((x) => x.symbol === k); if (hit) return hit.auth; }
       return undefined;
     };
@@ -264,7 +272,7 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       const path = ('/' + root + '/' + f.path).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
       const id = `ep:${s.name}:${f.method} ${path}`;
       // what its code says it takes, returns and answers, and what it asks of a caller: the start of its contract when nobody has written one
-      const auth = f.auth ?? (guards.length ? guardOf(f.symbol) : undefined);
+      const auth = f.auth ?? (guards.length ? guardOf(f) : undefined);
       const shape = { ...(f.params?.length ? { params: f.params } : {}), ...(f.returns ? { returns: f.returns } : {}), ...(f.statuses?.length ? { statuses: f.statuses } : {}), ...(f.summary ? { summary: f.summary } : {}), ...(auth ? { auth } : {}) };
       b.node({ id, type: 'endpoint', name: `${f.method} ${path}`, service: s.id, repo: s.repo, attrs: { method: f.method, path, ...(f.source === 'openapi' ? { contract: true } : { handler: f.symbol }), ...shape }, anchor: anchorOf(f) });
       b.fact(s.id, 'exposes', id, 'extracted', anchorOf(f), f.source === 'openapi' ? 'declared in an OpenAPI file' : undefined);

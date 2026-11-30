@@ -151,7 +151,7 @@ export function detectJs(path: string, raw: string): Finding[] {
   for (const m of src.matchAll(SERVER_CTOR)) servers.add(m[1]);
   const prefix = new Map<string, string>(); // router → mount prefix, when mounted in this same file
   // what asks for a caller before a route's own middlewares: a router mounted behind one (`app.use('/admin', requireAuth, admin)`),
-  // and one used on its receiver, which rules what it serves after it, under its path (`router.use(requireAuth)`)
+  // and one used on its receiver, which rules what it serves after it, under its path (`router.use(requireAuth)`, Hono's `app.use('/auth/*', jwt(…))`)
   const guards: Array<{ recv: string; at: number; under: string; auth: Auth }> = [];
   for (const m of src.matchAll(/\b(\w+)\.use\(/g)) {
     if (!servers.has(m[1])) continue;
@@ -159,7 +159,7 @@ export function detectJs(path: string, raw: string): Finding[] {
     const under = /^['"`]([^'"`]+)['"`]$/.exec(args[0] ?? '')?.[1], mws = under === undefined ? args : args.slice(1), last = mws.at(-1) ?? '';
     if (under !== undefined && /^\w+$/.test(last)) prefix.set(last, under);
     const routed = under !== undefined && servers.has(last), auth = authOfNames(routed ? mws.slice(0, -1) : mws);
-    if (auth) guards.push(routed ? { recv: last, at: -1, under: '/', auth } : { recv: m[1], at: m.index, under: `${under ?? ''}/`.replace(/\/+$/, '/'), auth });
+    if (auth) guards.push(routed ? { recv: last, at: -1, under: '/', auth } : { recv: m[1], at: m.index, under: `${(under ?? '').replace(/\/?\*+$/, '')}/`.replace(/\/+$/, '/'), auth });
   }
   for (const m of src.matchAll(new RegExp(`\\b(\\w+)\\.(${VERBS.join('|')}|all)\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) {
     if (!servers.has(m[1])) continue;

@@ -147,10 +147,11 @@ export function validatePiece(p: Piece, ctx: ValidateContext): Issue[] {
     else try { new RegExp(m[2]); } catch { err(`fields.check[${i}]`, 'bad-check', 'the regular expression does not compile'); }
   });
   // a contract operation's Auth is contrasted with its code only when it is one of the three
-  if (p.type === 'contract') ((p.fields.operations ?? []) as Row[]).forEach((o, i) => { if (o.auth?.trim() && !authCell(o.auth)) warn(`fields.operations[${i}].auth`, 'bad-enum', 'one of none, required, roles: <role>, …', { options: 'none, required, roles: <rol>, …' }); });
+  // (a section that is no list already has its bad-type above)
+  if (p.type === 'contract' && Array.isArray(p.fields.operations)) (p.fields.operations as Row[]).forEach((o, i) => { if (String(o?.auth ?? '').trim() && !authCell(String(o.auth))) warn(`fields.operations[${i}].auth`, 'bad-enum', 'one of none, required, roles: <role>, …', { options: 'none, required, roles: <rol>, …' }); });
   // a threat of the model is mitigated, or accepted on purpose
-  if (p.type === 'architecture') ((p.fields.threats ?? []) as Row[]).forEach((t, i) => {
-    if (t.threat?.trim() && !t.mitigation?.trim() && t.status !== 'accepted') warn(`fields.threats[${i}].mitigation`, 'threat-unmitigated', `«${t.threat}» (${t.element ?? '?'}, ${t.stride ?? '?'}) has no mitigation: say how it is mitigated, or mark it accepted when the risk is taken on purpose`, { threat: t.threat, element: t.element ?? '', stride: t.stride ?? '' });
+  if (p.type === 'architecture' && Array.isArray(p.fields.threats)) (p.fields.threats as Row[]).forEach((t, i) => {
+    if (String(t?.threat ?? '').trim() && !String(t.mitigation ?? '').trim() && t.status !== 'accepted') warn(`fields.threats[${i}].mitigation`, 'threat-unmitigated', `«${t.threat}» (${t.element ?? '?'}, ${t.stride ?? '?'}) has no mitigation: say how it is mitigated, or mark it accepted when the risk is taken on purpose`, { threat: t.threat, element: t.element ?? '', stride: t.stride ?? '' });
   });
   // a working agreement's commands: what the shell hook refuses or asks about has to compile
   if (p.type === 'agreement') for (const f of ['never', 'confirm']) (p.fields[f] as string[] | undefined)?.forEach((c, i) => {

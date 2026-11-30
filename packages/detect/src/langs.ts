@@ -6,7 +6,7 @@
  * Doctrine) and Rust (Axum, Actix, Rocket, Diesel). Read as text, by the framework's usual shapes.
  */
 import type { Auth, Finding } from './types.ts';
-import { authOfNames, enclosed, lineIndex, strings, topLevel } from './text.ts';
+import { authOfNames, enclosed, lineIndex, namedForAuth, opener, strings, topLevel } from './text.ts';
 
 /** A path from its parts: `/api` and `refunds/{id}` are `/api/refunds/{id}`. */
 const join = (...parts: Array<string | undefined>) => '/' + parts.map((p) => (p ?? '').replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
@@ -43,7 +43,8 @@ function pyAuth(text: string): Auth | undefined {
   const drf = /@permission_classes\(\s*([[(][^\n]*?[\])])\s*\)/.exec(text);
   if (drf) return drfAuth(drf[1]);
   const decorators = [...text.matchAll(/^[ \t]*@([\w.]+(?:\([^\n]*\))?)/gm)].filter((m) => !ROUTE_DECORATOR.test(m[0])).map((m) => m[1]);
-  return authOfNames([...decorators, ...[...text.matchAll(/\b(?:Depends|Security)\(\s*([\w.]+)/g)].map((m) => m[1])]);
+  // the whole dependency, so what a role-named one is given stays: `Depends(require_role("admin"))`
+  return authOfNames([...decorators, ...[...text.matchAll(/\b(?:Depends|Security)\(/g)].map((m) => enclosed(text, m.index + m[0].length - 1).inner)]);
 }
 
 export function detectPython(path: string, src: string): Finding[] {
@@ -94,13 +95,15 @@ export function detectGo(path: string, src: string): Finding[] {
   const o = start(src);
   // a group's prefix, after the one it was made from (`v1 := api.Group("/v1")`), and the middlewares that ask for a caller: a
   // group's own and its parent's (`e.Group("/admin", middleware.JWT(key))`), and what `.Use` adds to what a router serves after it
-  const prefix = new Map<string, string>(), guards: Array<{ recv: string; at: number; auth: Auth }> = [];
-  const guardOf = (recv: string, at: number) => guards.findLast((x) => x.recv === recv && x.at < at)?.auth;
+  // a `.Use` in a closure (Chi's `r.Group(func(r chi.Router) {…})`, `r.Route("/x", …)`) rules only the routes inside it
+  const prefix = new Map<string, string>(), guards: Array<{ recv: string; at: number; end: number; auth: Auth }> = [];
+  const guardOf = (recv: string, at: number) => guards.findLast((x) => x.recv === recv && x.at < at && at < x.end)?.auth;
   for (const m of src.matchAll(/(\w+)\s*:?=\s*(\w+)\.Group\(\s*"([^"]*)"|\b(\w+)\.Use\(/g)) {
     const args = topLevel(enclosed(src, m.index + m[0].indexOf('(')).inner);
     if (m[1]) prefix.set(m[1], join(prefix.get(m[2]), m[3]));
     const auth = m[1] ? authOfNames(args.slice(1)) ?? guardOf(m[2], m.index) : authOfNames(args);
-    if (auth) guards.push({ recv: m[1] ?? m[4], at: m.index, auth });
+    const block = opener(src, m.index, '{');
+    if (auth) guards.push({ recv: m[1] ?? m[4], at: m.index, end: block < 0 ? src.length : enclosed(src, block).end, auth });
   }
   // Echo takes the handler first and its middlewares after it; Gin, Chi and net/http, the handler last
   const echo = /labstack\/echo/.test(src);
@@ -182,8 +185,8 @@ export function detectCSharp(path: string, src: string): Finding[] {
   return o.out;
 }
 
-/** The actions a Rails option names: `only: [:index]` or, in the older syntax, `:only => [:index]`. */
-const railsOption = (opts: string, k: string) => [...(new RegExp(`(?:${k}:|:${k}\\s*=>)\\s*\\[([^\\]]*)\\]`).exec(opts)?.[1] ?? new RegExp(`(?:${k}:|:${k}\\s*=>)\\s*:(\\w+)`).exec(opts)?.[1] ?? '').matchAll(/:?(\w+)/g)].map((m) => m[1]);
+/** The actions a Rails option names: `only: [:index]`, `only: %i[index show]` or, in the older syntax, `:only => [:index]`. */
+const railsOption = (opts: string, k: string) => [...(new RegExp(`(?:${k}:|:${k}\\s*=>)\\s*(?:%[iwIW])?\\[([^\\]]*)\\]`).exec(opts)?.[1] ?? new RegExp(`(?:${k}:|:${k}\\s*=>)\\s*:(\\w+)`).exec(opts)?.[1] ?? '').matchAll(/:?(\w+)/g)].map((m) => m[1]);
 
 /**
  * A Rails controller's filters, for the routes routes.rb gives its actions: what `before_action :authenticate_user!` asks
@@ -304,7 +307,7 @@ export function detectPhp(path: string, src: string): Finding[] {
   }
   // Symfony: the class's #[Route] prefixes its methods', and its #[IsGranted] rules those that say nothing of their own
   const cls = /#\[Route\(\s*['"]([^'"]*)['"][^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:final\s+|abstract\s+)?class\s+(\w+)/.exec(src);
-  const classAuth = symfonyAuth(PHP_ATTRS.exec(src.slice(0, src.search(/(?:final\s+|abstract\s+)?\bclass\s+\w+/)))?.[1] ?? '');
+  const classAuth = symfonyAuth(PHP_ATTRS.exec(src.slice(0, src.search(/^[ \t]*(?:(?:final|abstract|readonly)\s+)*class\s+\w+/m)))?.[1] ?? '');
   for (const m of src.matchAll(/#\[Route\(\s*['"]([^'"]*)['"]((?:[^[\]]|\[[^\]]*\])*)\]\s*(?:#\[(?:[^[\]]|\[[^\]]*\])*\]\s*)*public\s+function\s+(\w+)/g)) {
     const methods = [...(/methods:\s*\[([^\]]*)\]/.exec(m[2])?.[1] ?? '').matchAll(/['"](\w+)['"]/g)].map((x) => x[1].toUpperCase());
     const auth = symfonyAuth(`${PHP_ATTRS.exec(src.slice(0, m.index))?.[1] ?? ''}${m[0]}`) ?? classAuth;
@@ -320,10 +323,17 @@ export function detectPhp(path: string, src: string): Finding[] {
   return o.out;
 }
 
-/** A Rust handler's extractors that only a signed-in caller gets past: `claims: Claims`, `AuthUser`, `TypedHeader<Authorization<Bearer>>`, `Identity`. */
+/** What a Rust extractor takes from the caller's request, not who the caller is: a body, a path, a query, the app's state; an `Option` lets nobody in too. */
+const RUST_DATA = /^(?:Json|Path|Query|Form|State|Data|Bytes|Multipart|Option|String|Request|HttpRequest)$/;
+/** A Rust handler's extractors that only a signed-in caller gets past: `claims: Claims`, `AuthUser`, `TypedHeader<Authorization<Bearer>>`, `Identity`; never a `Json<AuthPayload>` the login takes. */
 function rustAuth(sig: string): Auth | undefined {
-  const t = topLevel(sig).map((p) => p.slice(p.indexOf(':') + 1)).join(' ').match(/\b(?:\w*Auth\w*|\w*Claims|Jwt\w*|Bearer|Identity|CurrentUser|AdminUser|LoggedIn\w*)\b/)?.[0];
-  return t ? { need: 'required', via: t } : undefined;
+  for (const p of topLevel(sig)) {
+    const ty = p.slice((/(?<!:):(?!:)/.exec(p)?.index ?? -1) + 1).replace(/^[\s&]*(?:mut\s+)?/, '');
+    if (RUST_DATA.test(/^(?:\w+::)*(\w+)/.exec(ty)?.[1] ?? '')) continue;
+    const t = ty.match(/[A-Za-z_]\w*/g)?.find((x) => namedForAuth(x) || /^(?:\w*Claims|Identity|AdminUser)$/.test(x));
+    if (t) return { need: 'required', via: t };
+  }
+  return undefined;
 }
 
 export function detectRust(path: string, src: string): Finding[] {
@@ -332,9 +342,15 @@ export function detectRust(path: string, src: string): Finding[] {
   // what a route asks: its handler's extractors (when the handler is in this file), an Axum layer added after it in its
   // chain (`.route_layer(middleware::from_fn(require_auth))`), an Actix scope's `.wrap(…)`
   const fnAuth = (name?: string) => { const at = name ? new RegExp(`\\bfn\\s+${name}\\s*(?:<[^>]*>)?\\(`).exec(src) : null; return at ? rustAuth(enclosed(src, at.index + at[0].length - 1).inner) : undefined; };
+  // a layer or a wrap rules the builder it is chained on: the whole statement's, or a `.nest(…)`'s or a `web::scope(…)`'s
+  // inside it, never a route outside those parentheses; an Axum layer, the routes before it
   const layered = (at: number) => {
     const from = src.lastIndexOf(';', at) + 1, semi = src.indexOf(';', at), stmt = src.slice(from, semi < 0 ? undefined : semi);
-    const args = (re: RegExp, after: number) => [...stmt.matchAll(re)].filter((x) => x.index >= after).map((x) => enclosed(stmt, x.index + x[0].length - 1).inner);
+    const route = stmt.indexOf('(', at - from);
+    const args = (re: RegExp, after: number) => [...stmt.matchAll(re)].filter((x) => {
+      const g = opener(stmt, x.index, '(');
+      return x.index >= after && (g < 0 || (g <= route && route <= enclosed(stmt, g).end));
+    }).map((x) => enclosed(stmt, x.index + x[0].length - 1).inner);
     return authOfNames([...args(/\.(?:route_)?layer\(/g, at - from), ...args(/\.wrap\(/g, 0)]);
   };
   // Actix's and Rocket's attributes: #[get("/x")] on the handler

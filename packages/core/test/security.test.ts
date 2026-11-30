@@ -89,7 +89,7 @@ const extraction: RepoExtraction = {
   ),
 };
 
-function shop() {
+function shop(ex = extraction) {
   const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-sec-')), {
     app: 'tienda',
     title: 'Tienda',
@@ -100,7 +100,7 @@ function shop() {
       ...ws,
       repos: [{ name: 'shop', source: 'git', url: 'https://x.test/shop.git', branch: 'main', role: 'service' }],
     } as unknown as Workspace,
-    [extraction],
+    [ex],
   );
   saveMap(ws, map);
   return { ws, g: new Graph(map) };
@@ -287,4 +287,94 @@ test('the threat model: the threats the map suggests, those its rows already cov
     /## Threats to consider, from the map[^\n]*\n- svc:shop-api · spoofing: 1 endpoints of shop-api take calls with no auth in their code: DELETE \/refunds\/\{id\}/,
   );
   assert.equal(threatsToConsider(loadKnowledge(ws), null).length, 0, 'no map, nothing to suggest');
+});
+
+test("a Django view's guard is its own app's, never another app's view of the same name; a health probe is a GET, not a write", () => {
+  const guard = (symbol: string, line: number): Finding => ({
+    kind: 'guard',
+    symbol,
+    auth: { need: 'required', via: 'login_required' },
+    line,
+  });
+  const { ws, g } = shop({
+    ...extraction,
+    files: Object.fromEntries(
+      Object.entries({
+        'site/requirements.txt': [{ kind: 'service-root', tech: 'python', name: 'site' }],
+        'site/blog/urls.py': [ep('ANY', '/blog', 1, { symbol: 'views.index' })],
+        'site/shop/urls.py': [
+          ep('ANY', '/shop', 1, { symbol: 'views.index' }),
+          ep('ANY', '/cart', 2, { symbol: 'cart' }),
+        ],
+        'site/shop/views.py': [guard('index', 3), guard('cart', 6)],
+        'site/pages/views.py': [guard('cart', 2)],
+        'site/config/urls.py': [ep('ANY', '/about', 1, { symbol: 'about' })],
+        'site/about/views.py': [guard('about', 2)],
+        'site/api.py': [
+          ep('PATCH', '/orders/{id}/status', 1),
+          ep('GET', '/actuator/health/liveness', 2),
+          ep('GET', '/status', 3),
+          ep('POST', '/health', 4),
+        ],
+      } as Record<string, Finding[]>).map(([p, findings]) => [p, { blob: p, findings }]),
+    ),
+  });
+  assert.deepEqual(
+    ['ANY /blog', 'ANY /shop', 'ANY /cart', 'ANY /about'].map((e) => authOf(g, `ep:site:${e}`)?.need ?? '-'),
+    ['-', 'required', 'required', 'required'],
+    "blog/urls.py's views.index is blog/views.py's; an imported view by its own app's folder, else by its name when one file guards it",
+  );
+  assert.equal(
+    threatsToConsider(loadKnowledge(ws), g).find((t) => t.element === 'svc:site' && t.key === 'threat-no-auth')?.params
+      .endpoints,
+    'ANY /blog, PATCH /orders/{id}/status, POST /health',
+    'a status a write changes is no probe',
+  );
+});
+
+test('a contract whose operations, or an architecture whose threats, are no list gets a bad-type, never a crash', () => {
+  const { ws, g } = shop();
+  const w = (input: Parameters<typeof knowledgeWrite>[1]) => knowledgeWrite(ws, input, g);
+  w({
+    type: 'application',
+    title: 'Tienda',
+    kind: 'product',
+    status: 'active',
+    summary: 'Tienda en línea.',
+    fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] },
+  });
+  w({
+    type: 'module',
+    in: 'app:tienda',
+    title: 'Devoluciones',
+    kind: 'area',
+    status: 'active',
+    summary: 'Devolver un pedido.',
+    fields: { purpose: 'p' },
+  });
+  const bad = (input: Parameters<typeof knowledgeWrite>[1], at: string) =>
+    assert.ok(
+      w(input).issues.some((i) => i.at === at && i.key === 'bad-type'),
+      at,
+    );
+  bad(
+    {
+      type: 'contract',
+      in: 'mod:devoluciones',
+      title: 'API',
+      summary: 'Lo que llama el portal.',
+      fields: { purpose: 'p', operations: 'GET /x' },
+    },
+    'fields.operations',
+  );
+  bad(
+    {
+      type: 'architecture',
+      in: 'app:tienda',
+      title: 'Arquitectura',
+      summary: 'Cómo está montada.',
+      fields: { components: [{ component: 'api', role: 'r' }], threats: 'Spoofing en la API' },
+    },
+    'fields.threats',
+  );
 });
