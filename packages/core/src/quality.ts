@@ -80,12 +80,12 @@ const JS_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.
  */
 export function importEdges(files: CodeFile[], trees: Record<string, string[]>): ImportEdge[] {
   const has = new Set(Object.entries(trees).flatMap(([r, ps]) => ps.map((p) => `${r}:${p}`)));
-  const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>();
+  const byDir = new Map<string, string[]>(), declared = new Map<string, string[]>(), pyMods = new Map<string, string[]>(), rbFiles = new Map<string, string[]>(), pyNames = new Set<string>();
   const goMods: Array<{ repo: string; dir: string; module: string }> = [], jsPkgs = new Map<string, { repo: string; dir: string }>(), crates = new Map<string, { repo: string; dir: string }>();
   const cargoDirs = new Set<string>(), pkgDirs = new Set<string>(), buildDirs = new Set<string>();
   for (const [r, ps] of Object.entries(trees)) for (const p of ps) {
     push(byDir, `${r}:${dir(p)}`, `${r}:${p}`);
-    if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, base(mod), `${r}:${mod}`); }
+    if (p.endsWith('.py')) { const mod = p.replace(/(^|\/)__init__\.py$/, '').replace(/\.py$/, ''); push(pyMods, base(mod), `${r}:${mod}`); if (!TEST_CODE.test(p)) for (const s of mod.split('/')) pyNames.add(`${r}:${s}`); }
     if (p.endsWith('.rb')) push(rbFiles, base(p), `${r}:${p}`);
     if (base(p) === 'Cargo.toml') cargoDirs.add(`${r}:${dir(p)}`);
     if (base(p) === 'package.json') pkgDirs.add(`${r}:${dir(p)}`);
@@ -140,6 +140,8 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
         if (dots) { let at = d; for (let i = 1; i < dots; i++) at = dir(at); return pyAt(f.repo, at, segs); }
         const mine = pyIn(f.repo, segs, f.path);
         if (mine.length) return mine;
+        // a name its project holds under any root (a package inside another, a namespace folder) is its own, found or not
+        if (pyNames.has(`${f.repo}:${segs[0]}`)) return [];
         // another project's package, at its root or in its src/, as installing that project puts it on the path
         for (const r of others(f.repo)) { const hit = pyIn(r, segs, f.path, (root) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`)); if (hit.length) return hit; }
         return [];

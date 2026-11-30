@@ -87,6 +87,10 @@ test('what the importer\'s project does not hold reaches another project\'s, as 
     fastapi: { 'app/__init__.py': '', 'app/db.py': '', 'app/main.py': 'from flaskapp.views import bp\nimport flaskapp\nfrom app import db\nimport config\n' },
     flask: { 'src/flaskapp/__init__.py': '', 'src/flaskapp/views.py': '', 'app/__init__.py': '', 'app/db.py': '', 'config.py': '' },
   }), ['fastapi:app/main.py:1 → flask:src/flaskapp/views.py', 'fastapi:app/main.py:2 → flask:src/flaskapp/__init__.py', 'fastapi:app/main.py:3 → fastapi:app/db.py'], 'a module loose at its root is no package of it');
+  assert.deepEqual(edgesIn({
+    fastapi: { 'backend/__init__.py': '', 'backend/app/__init__.py': '', 'backend/app/db.py': '', 'jobs/run.py': '', 'backend/app/main.py': 'from app.db import engine\nfrom app import db\nimport jobs\n' },
+    flask: { 'app/__init__.py': '', 'app/db.py': '', 'jobs/__init__.py': '' },
+  }), [], 'a name its project holds, a package inside another or a namespace folder, is never another project\'s');
   // Ruby: a file of the other project's lib/, the load path of its gem
   assert.deepEqual(edgesIn({ shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\n" }, billing: { 'lib/billing/invoice.rb': '', 'script/json.rb': '' } }), ['shop:app/x.rb:1 → billing:lib/billing/invoice.rb']);
   // PHP (Composer's psr-4 maps a namespace to the folder whose files declare it), C# and Rust (a crate by its Cargo package's name)
