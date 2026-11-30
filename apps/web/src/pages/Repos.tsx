@@ -3,8 +3,8 @@
  * the sheet extracted from what the map read (a repo's reference branch, a folder's content now).
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
-import { api, useApi, type AppCoverage, type DiffCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type RepoCoverage, type RepoStatus } from '../api.ts';
+import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
+import { api, useApi, type AppCoverage, type DiffCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
@@ -238,6 +238,64 @@ function CoveragePanel({ cov, repo, reload }: { cov?: RepoCoverage; repo: string
   );
 }
 
+const MUTATION_TOOL: Record<string, string> = { stryker: 'Stryker', 'stryker-net': 'Stryker.NET', pit: 'PIT', mutmut: 'mutmut', infection: 'Infection', 'cargo-mutants': 'cargo-mutants', gremlins: 'gremlins', 'go-mutesting': 'go-mutesting', mutant: 'mutant' };
+/** Why Laru could not mutate a build, by its code. */
+const MUTATION_SKIPPED: Record<string, string> = {
+  'stryker-missing': tr('Stryker muta JavaScript y TypeScript y el proyecto no tiene @stryker-mutator/core: añádelo, con el runner de sus pruebas, a sus devDependencies.'),
+  'pit-junit5': tr('PIT corre las pruebas de JUnit 5 con pitest-junit5-plugin, una dependencia del plugin pitest-maven: añade los dos al pom.'),
+  'dotnet-no-stryker': tr('Stryker.NET muta el código .NET y ni las herramientas del proyecto (.config/dotnet-tools.json) ni esta máquina tienen dotnet-stryker: dotnet tool install dotnet-stryker.'),
+  'python-no-mutmut': tr('Python muta con mutmut y el proyecto no lo declara: añade mutmut a sus dependencias de desarrollo.'),
+  'php-no-infection': tr('PHP muta con Infection y composer.json no pide infection/infection.'),
+  'rust-no-mutants': tr('Rust muta con cargo-mutants y esta máquina no lo tiene: cargo install cargo-mutants.'),
+  'go-no-mutation': tr('Go muta con gremlins o go-mutesting y esta máquina no tiene ninguno: go install github.com/go-gremlins/gremlins/cmd/gremlins@latest.'),
+  'ruby-no-mutant': tr('Ruby muta con mutant y el Gemfile no lo tiene: añade gem «mutant» y su integración (mutant-rspec o mutant-minitest).'),
+  'ruby-mutant-config': tr('mutant lee su integración, sus requires y su uso de .mutant.yml y el proyecto no lo tiene: añádelo.'),
+};
+/** Killed (or timed out) of the valid mutants, as the tools count their score. */
+const killed = (c: MutationCounts) => ({ covered: c.killed + c.timeout, total: c.killed + c.timeout + c.survived + c.noCoverage });
+
+/** How many mutants of what changed its tests kill, build by build, each tool's own, and every mutant they let live. */
+function MutationPanel({ repo }: { repo: string }) {
+  const { data: m, reload } = useApi<RepoMutation>(`/api/mutation?repo=${encodeURIComponent(repo)}`);
+  const runs = useApi<TestRun[]>('/api/tests/runs');
+  const mine = (runs.data ?? []).filter((r) => r.mutation === repo), going = mine.filter((r) => r.code === undefined);
+  const failed = [...new Map(mine.filter((r) => r.code !== undefined).map((r) => [r.name, r])).values()].filter((r) => r.code !== 0 && !going.some((g) => g.name === r.name));
+  const [skipped, setSkipped] = useState<Array<{ name: string; key: string; why: string }>>([]);
+  const [unplanned, setUnplanned] = useState<string[]>([]);
+  const busy = going.length > 0;
+  useEffect(() => { if (!busy) return; const t = setInterval(runs.reload, 1500); return () => clearInterval(t); }, [busy, runs.reload]);
+  const ended = mine.length - going.length, seen = useRef(ended);
+  useEffect(() => { if (ended > seen.current) reload(); seen.current = ended; }, [ended, reload]);
+  const run = () => api<{ skipped: Array<{ name: string; key: string; why: string }>; unplanned: string[] }>('/api/mutation/run', { method: 'POST', body: { repo } }).then((r) => { setSkipped(r.skipped); setUnplanned(r.unplanned); runs.reload(); });
+  return (
+    <section className="panel" aria-labelledby="mut-h">
+      <header><h3 id="mut-h">{tr('Mutation testing de lo cambiado')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Bug} disabled={busy} run={run}>{tr('Mutar lo cambiado')}</ActionButton></div></header>
+      <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, PIT, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting y mutant. Cada mutante que sobrevive es una prueba por escribir.')}</p>
+      {going.map((r) => <div key={r.id} className="notice info"><CircleDashed /><div><b>{tr('Mutando {name} con {tool}…', { name: r.name, tool: MUTATION_TOOL[r.tool] ?? r.tool })}</b>{r.tail.length > 0 && <div className="faint mono">{r.tail.at(-1)}</div>}</div></div>)}
+      {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {MUTATION_SKIPPED[s.key] ?? s.why}</div></div>)}
+      {unplanned.length > 0 && <div className="notice info"><TriangleAlert /><div>{tr('Sin mutar, porque ningún build de un lenguaje que Laru muta lo tiene:')}{' '}<span className="mono">{unplanned.join(', ')}</span></div></div>}
+      {failed.map((r) => <div key={r.id} className="notice warn"><CircleX /><div><b>{tr('La mutación de {name} terminó con {code} sin dejar informe', { name: r.name, code: r.code ?? '' })}</b><pre className="trun-tail">{(r.errors.length ? r.errors : r.tail.slice(-14)).join('\n')}</pre></div></div>)}
+      {!m ? <div className="body"><Skeleton lines={2} /></div>
+        : !m.reports.length ? <div className="empty">{tr('Todavía no se ha mutado lo que cambió en este proyecto. «Mutar lo cambiado» lo hace con la herramienta de su lenguaje.')}</div>
+        : <>
+          {m.score !== undefined && <div className="link-group"><p className="group-why"><span className={`chip ${m.below ? 'err' : 'ok'}`}>{tr('{pct} % de los mutantes muertos', { pct: m.score })}</span>{m.minimum !== undefined && <>{' '}{tr('mínimo {m} %', { m: m.minimum })}</>}</p></div>}
+          {m.reports.map((r) => (
+            <section key={r.project} className="link-group" aria-label={r.project || '.'}>
+              <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{MUTATION_TOOL[r.tool] ?? r.tool} · {tr('desde {base}', { base: r.base.slice(0, 7) })} · {ago(new Date(r.at).toISOString())}</span></h4>
+              <div className="facts"><div><b className="num">{pct(killed(r.counts)) ?? '—'} %</b><span>{tr('de {n} mutantes', { n: killed(r.counts).total })}</span></div><div><b className="num">{r.counts.survived}</b><span>{tr('sobreviven')}</span></div><div><b className="num">{r.counts.noCoverage}</b><span>{tr('ninguna prueba los ejecuta')}</span></div></div>
+              {r.files.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Fichero cambiado')}</th><th>{tr('Mutantes muertos')}</th></tr></thead>
+                <tbody>{r.files.map((f) => <tr key={f.file}><td className="mono">{f.file}</td><td className="num">{killed(f).covered} / {killed(f).total}{killed(f).total ? ` · ${pct(killed(f))} %` : ''}</td></tr>)}</tbody></table></div>}
+              {r.survivors.length > 0 && <ul className="feed" aria-label={tr('Mutantes que sobreviven')}>
+                {r.survivors.slice(0, 50).map((s, i) => <li key={i}><span className="mono">{s.file || '?'}{s.line ? `:${s.line}` : ''}</span>{' '}{s.mutator}{s.description ? <span className="faint">{' · '}{s.description}</span> : null}{' '}<span className={`chip ${s.uncovered ? 'warn' : 'err'}`}>{s.uncovered ? tr('ninguna prueba lo ejecuta') : tr('sobrevive')}</span></li>)}
+                {r.survivors.length > 50 && <li className="faint">{tr('y {n} más', { n: r.survivors.length - 50 })}</li>}
+              </ul>}
+            </section>
+          ))}
+        </>}
+    </section>
+  );
+}
+
 /** A project's sections, each a step of the history (`#/repos/<name>/t/<tab>`), «Documentación» at the project's own address. */
 const REPO_TABS = ['doc', 'features', 'coverage', 'code'];
 
@@ -314,7 +372,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
           ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
-      {tab === 'coverage' && <CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} />}
+      {tab === 'coverage' && <><CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} /><MutationPanel repo={repo.name} /></>}
       {tab === 'code' && (
         <section className="panel">
           <div className="grid cols-2" style={{ gap: 0 }}>

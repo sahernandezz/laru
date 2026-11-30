@@ -1,0 +1,21 @@
+Mutant environment:
+Usage:           opensource
+Integration:     rspec
+Jobs:            4
+Subjects:        1
+Mutations:       10
+evil:Shop::Price#total:/work/shop/rb/lib/shop/price.rb:4:2f8e1
+@@ -1,4 +1,4 @@
+ def total
+-  items.sum(&:amount)
++  items.sum
+ end
+-----------------------
+Mutant environment:
+Usage:           opensource
+Results:         10
+Kills:           8
+Alive:           1
+Timeouts:        1
+Runtime:         2.10s
+Coverage:        90.00%

@@ -1,0 +1,7 @@
+{"stats":{"totalMutantsCount":5,"killedCount":2,"killedByStaticAnalysisCount":0,"notCoveredCount":1,"escapedCount":1,"errorCount":0,"syntaxErrorCount":0,"skippedCount":0,"ignoredCount":0,"timeOutCount":1,"msi":60,"mutationCodeCoverage":80,"coveredCodeMsi":75},
+"escaped":[{"id":"a1","mutator":{"mutatorName":"GreaterThan","originalSourceCode":"<?php ...","mutatedSourceCode":"<?php ...","originalFilePath":"/work/shop/php/src/Refund.php","originalStartLine":14},"diff":"--- Original\n+++ New\n@@ @@\n-        if ($amount > 0) {\n+        if ($amount >= 0) {","processOutput":"OK (3 tests)"}],
+"timeouted":[{"id":"a2","mutator":{"mutatorName":"Increment","originalSourceCode":"","mutatedSourceCode":"","originalFilePath":"/work/shop/php/src/Refund.php","originalStartLine":22},"diff":"","processOutput":""}],
+"killed":[{"id":"a3","mutator":{"mutatorName":"Plus","originalSourceCode":"","mutatedSourceCode":"","originalFilePath":"/work/shop/php/src/Refund.php","originalStartLine":9},"diff":"","processOutput":""},{"id":"a4","mutator":{"mutatorName":"PublicVisibility","originalSourceCode":"","mutatedSourceCode":"","originalFilePath":"/work/shop/php/src/Refund.php","originalStartLine":7},"diff":"","processOutput":""}],
+"killedByStaticAnalysis":[],"errored":[],"syntaxErrors":[],
+"uncovered":[{"id":"a5","mutator":{"mutatorName":"MethodCallRemoval","originalSourceCode":"","mutatedSourceCode":"","originalFilePath":"/work/shop/php/src/Refund.php","originalStartLine":30},"diff":"","processOutput":""}],
+"ignored":[]}

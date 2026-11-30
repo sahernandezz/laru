@@ -140,6 +140,8 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} has no HTTP address in {1}': '{0} no tiene dirección HTTP en {1}',
   '{0} is in no {1} project': '{0} no está en ningún proyecto de {1}',
   'no build of {0} has tests Laru can run with coverage (Maven, Gradle, Vitest or Jest)': 'ningún build de {0} tiene pruebas que Laru pueda correr con cobertura (Maven, Gradle, Vitest o Jest)',
+  'no code of {0} changed since {1}: nothing to mutate': 'el código de {0} no ha cambiado desde {1}: no hay nada que mutar',
+  'no build of {0} in a language Laru mutates holds what changed: {1}': 'ningún build de {0} en un lenguaje que Laru muta tiene lo que cambió: {1}',
   'there is no map yet: read the code first': 'todavía no hay mapa: lee primero el código',
   'no container of {0} in {1}': 'no hay ningún contenedor de {0} en {1}',
   'no device «{0}» on this machine; simulators: {1}; Android emulators: {2}': 'no hay ningún dispositivo «{0}» en esta máquina; simuladores: {1}; emuladores Android: {2}',

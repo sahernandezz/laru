@@ -173,7 +173,7 @@ function newestReport(dir: string, laruDir?: string): { abs: string; tool: Cover
  * A report's file as the checkout names it: an absolute path, or one from the build's folder, from one of the report's
  * sources, from a JVM source root (JaCoCo names `acme/Price.java`) or from a Go module's path (`acme/svc/x.go`).
  */
-function repoPath(name: string, dir: string, root: string, sources: string[] = []): string | undefined {
+export function repoPath(name: string, dir: string, root: string, sources: string[] = []): string | undefined {
   const goMod = (() => { try { return /^module\s+(\S+)/m.exec(readFileSync(join(dir, 'go.mod'), 'utf8'))?.[1]; } catch { return undefined; } })();
   const tries = isAbsolute(name) ? [name] : [
     join(dir, name), ...sources.map((s) => (isAbsolute(s) ? join(s, name) : join(dir, s, name))),
@@ -255,6 +255,9 @@ export interface DiffCoverage {
   below: boolean;
 }
 const CODE = /\.(java|kt|scala|groovy|[cm]?[jt]sx?|py|go|cs|fs|vb|rb|php|rs|swift|dart|ex|exs|clj|c|cc|cpp|h|hpp)$/;
+const TEST = /(^|\/)(tests?|spec|__tests__)\/|[._-](test|spec)\.\w+$|Tests?\.\w+$|_test\.go$|(^|\/)test_[^/]+\.py$/;
+/** A file of code that is not a test: what coverage and mutation measure. */
+export const isCode = (file: string) => CODE.test(file) && !TEST.test(file);
 
 /** The lines of a unified diff's new side, by file: what was added or changed. */
 export function changedLines(diff: string): Map<string, Set<number>> {
@@ -269,12 +272,8 @@ export function changedLines(diff: string): Map<string, Set<number>> {
   return out;
 }
 
-/**
- * How much of what changed its tests run: the lines added or changed in a checkout since the reference the map read
- * (committed or not, new files whole), against the newest coverage reports. The minimum is the workspace's policy
- * `cobertura`, 80 % without one.
- */
-export async function diffCoverage(ws: Workspace, repo: string, base?: string): Promise<DiffCoverage> {
+/** The lines added or changed in a checkout since the reference the map read (or `base`), committed or not, new files whole. */
+export async function changedSince(ws: Workspace, repo: string, base?: string): Promise<{ root: string; base: string; changed: Map<string, Set<number>> }> {
   const root = ws.checkouts?.[repo];
   if (!root || !existsSync(root)) throw new Error(`${repo} is not cloned on this machine`);
   const { env } = gitOf(ws, repo), from = base ?? loadExtraction(ws, repo)?.commit;
@@ -283,11 +282,21 @@ export async function diffCoverage(ws: Workspace, repo: string, base?: string): 
   for (const f of (await git(root, ['ls-files', '--others', '--exclude-standard'], env)).split('\n').filter(Boolean)) {
     try { changed.set(f, new Set(readFileSync(join(root, f), 'utf8').split('\n').map((_, i) => i + 1))); } catch { /* a file that went away */ }
   }
+  return { root, base: from, changed };
+}
+
+/**
+ * How much of what changed its tests run: the lines added or changed in a checkout since the reference the map read
+ * (committed or not, new files whole), against the newest coverage reports. The minimum is the workspace's policy
+ * `cobertura`, 80 % without one.
+ */
+export async function diffCoverage(ws: Workspace, repo: string, base?: string): Promise<DiffCoverage> {
+  const { root, base: from, changed } = await changedSince(ws, repo, base);
   const hits = filesCovered(root, laruCoverage(ws, repo));
   const files: DiffCoverage['files'] = [], unmeasured: string[] = [];
   for (const [file, lines] of changed) {
     const hit = hits.get(file);
-    if (!hit) { if (CODE.test(file) && !/(^|\/)(tests?|spec|__tests__)\/|[._-](test|spec)\.\w+$|Tests?\.\w+$|_test\.go$|(^|\/)test_[^/]+\.py$/.test(file)) unmeasured.push(file); continue; }
+    if (!hit) { if (isCode(file)) unmeasured.push(file); continue; }
     const counted = [...lines].filter((n) => hit.has(n));
     if (!counted.length) continue;
     const uncovered = counted.filter((n) => !hit.get(n)).sort((a, b) => a - b);

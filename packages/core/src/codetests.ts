@@ -21,7 +21,7 @@ export interface FileState { report: string; at: number; stale: boolean; cases: 
 export interface Reported { file?: string; classname: string; name: string; ms?: number; status: CaseStatus; message?: string }
 
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const unxml = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITY[e] ?? m));
+export const unxml = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITY[e] ?? m));
 /** A tag's attributes; a value may hold `>`, which XML allows unescaped there. */
 const attrs = (tag: string) => Object.fromEntries([...tag.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], unxml(m[2] ?? m[3] ?? '')]));
 const TAG = `((?:[^>"']|"[^"]*"|'[^']*')*?)`;
@@ -158,10 +158,10 @@ function projectOf(checkout: string, file: string, builds: string[]): string | u
   }
   return undefined;
 }
-/** The first of `name` from a folder up to the checkout: a build tool's wrapper (`mvnw`, `gradlew`). */
-function upward(from: string, checkout: string, name: string): string | undefined {
+/** The first of `name` from a folder up to the checkout (a build tool's wrapper: `mvnw`, `gradlew`), or the first folder `name` says yes to. */
+function upward(from: string, checkout: string, name: string | ((dir: string) => boolean)): string | undefined {
   for (let d = from; d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
-    if (existsSync(join(d, name))) return join(d, name);
+    if (typeof name === 'string' ? existsSync(join(d, name)) : name(d)) return typeof name === 'string' ? join(d, name) : d;
     if (d === checkout) break;
   }
   return undefined;
@@ -247,9 +247,15 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  * How to run some test files of one project: its folder, the commands in order, and a config file to write first
  * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
  */
-export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo';
+export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo' | MutationTool;
   /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`) */
-  parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string }
+  parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string;
+  /** what it prints, kept as it is in this file: the report of a mutation tool that writes none (`mutant`, `go-mutesting`) */
+  print?: string;
+  /** a mutation run of what changed in a project since `base`: its tool, the files it mutates (from the checkout) and where its report lands (a file, or the build's folder its tool writes in), when it started */
+  mutation?: { repo: string; tool: MutationTool; base: string; files: string[]; report: string; since: number } }
+/** The mutation tool of each ecosystem. */
+export type MutationTool = 'stryker' | 'stryker-net' | 'pit' | 'mutmut' | 'infection' | 'cargo-mutants' | 'gremlins' | 'go-mutesting' | 'mutant';
 
 /** The JDK a JVM project asks for, as an IDE would: another one may not build it (Lombok on a newer Java writes no getters). */
 function javaEnv(project: string): Pick<TestPlan, 'env' | 'note'> {
@@ -381,9 +387,29 @@ const GRADLE_JACOCO = [
 
 /** Why Laru could not measure a build, by a code the pages say in their language. */
 export type CoverageSkip = { name: string; key: string; why: string };
-/** A command on this machine's PATH, or in the folder its tool installs to (`~/.cargo/bin`). */
-const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin')].some((d) => d && existsSync(join(d, cmd)));
+/** Where a command is on this machine: on its PATH, or in the folder its tool installs to (`~/.cargo/bin`, `~/go/bin`, `~/.dotnet/tools`), which an app opened from the desktop may not have on its PATH. */
+const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin'), join(homedir(), 'go', 'bin'), join(homedir(), '.dotnet', 'tools')].filter(Boolean).map((d) => join(d, cmd)).find((f) => existsSync(f));
 const read = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
+
+/** Folders a build's walk never enters: dependencies, outputs, environments and hidden ones. */
+const NOT_BUILD = /^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|venv|mutants|\.[\w.-]+)$/;
+/** Each build of a checkout by its ecosystem, by the files that make a folder one; one inside another of the same is its module (npm's are each their own). */
+function ecosystemBuilds(checkout: string): Array<{ dir: string; eco: string }> {
+  const MARK: Array<[string, (names: string[]) => boolean]> = [
+    ['maven', (n) => n.includes('pom.xml')], ['gradle', (n) => n.some((x) => /^(build|settings)\.gradle(\.kts)?$/.test(x))], ['npm', (n) => n.includes('package.json')],
+    ['go', (n) => n.includes('go.mod')], ['dotnet', (n) => n.some((x) => /\.(sln|csproj|fsproj|vbproj)$/.test(x))], ['python', (n) => n.some((x) => /^(pyproject\.toml|setup\.py|setup\.cfg|requirements[\w.-]*\.txt)$/.test(x))],
+    ['ruby', (n) => n.includes('Gemfile')], ['php', (n) => n.includes('composer.json')], ['rust', (n) => n.includes('Cargo.toml')],
+  ];
+  const builds: Array<{ dir: string; eco: string }> = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 6) return;
+    const names = readdirSync(dir);
+    for (const [eco, is] of MARK) if (is(names) && (eco === 'npm' || !builds.some((b) => b.eco === eco && dir.startsWith(b.dir + sep)))) builds.push({ dir, eco });
+    for (const n of names) if (!NOT_BUILD.test(n) && statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
+  };
+  walk(checkout, 0);
+  return builds;
+}
 
 /**
  * How to measure a project's coverage: every test of each of its builds, run by its own tool with coverage on, in any
@@ -398,19 +424,7 @@ export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; 
   const checkout = ws.checkouts?.[repo];
   if (!checkout || !existsSync(checkout)) throw new Error(`${repo} is not cloned on this machine`);
   // each ecosystem by the files that make a folder a build of it; one inside another of the same is its module
-  const MARK: Array<[string, (names: string[]) => boolean]> = [
-    ['maven', (n) => n.includes('pom.xml')], ['gradle', (n) => n.some((x) => /^(build|settings)\.gradle(\.kts)?$/.test(x))], ['npm', (n) => n.includes('package.json')],
-    ['go', (n) => n.includes('go.mod')], ['dotnet', (n) => n.some((x) => /\.(sln|csproj|fsproj|vbproj)$/.test(x))], ['python', (n) => n.some((x) => /^(pyproject\.toml|setup\.py|setup\.cfg|requirements[\w.-]*\.txt)$/.test(x))],
-    ['ruby', (n) => n.includes('Gemfile')], ['php', (n) => n.includes('composer.json')], ['rust', (n) => n.includes('Cargo.toml')],
-  ];
-  const builds: Array<{ dir: string; eco: string }> = [];
-  const walk = (dir: string, depth: number) => {
-    if (depth > 6) return;
-    const names = readdirSync(dir);
-    for (const [eco, is] of MARK) if (is(names) && (eco === 'npm' || !builds.some((b) => b.eco === eco && dir.startsWith(b.dir + sep)))) builds.push({ dir, eco });
-    for (const n of names) if (!/^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|venv|\.\w+)$/.test(n) && statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
-  };
-  walk(checkout, 0);
+  const builds = ecosystemBuilds(checkout);
   const plans: TestPlan[] = [], skipped: CoverageSkip[] = [];
   for (const { dir: project, eco } of builds) {
     const dir = posix(relative(checkout, project)), base = { project, name: `${repo}:${dir || '.'}`, files: [] as string[] }, out = coverageDir(ws, repo, dir);
@@ -467,6 +481,130 @@ export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; 
   return { plans, skipped };
 }
 
+/** Where Laru keeps what a mutation tool reports of a build, beside its coverage, out of its code. */
+export const mutationDir = (ws: Pick<Workspace, 'root'>, repo: string, dir: string) => join(stateDir(ws), 'mutation', repo, (dir || '_').replace(/[\\/]/g, '~'));
+// ponytail: one PIT, one gradle-pitest-plugin and one JUnit 5 plugin for every JVM project; a newer Java may need newer ones here
+const PIT = 'org.pitest:pitest-maven:1.30.2', GRADLE_PIT = 'info.solidsoft.gradle.pitest:gradle-pitest-plugin:1.19.0', PIT_JUNIT5 = '1.2.3';
+/** What each ecosystem's tool mutates: its own source files (PIT, the classes of a JVM build's main code). */
+const MUTATES: Record<string, RegExp> = {
+  maven: /(?:^|\/)src\/main\/(?:java|kotlin)\/.+\.(?:java|kt)$/, gradle: /(?:^|\/)src\/main\/(?:java|kotlin)\/.+\.(?:java|kt)$/, npm: /\.[cm]?[jt]sx?$/,
+  go: /\.go$/, dotnet: /\.cs$/, python: /\.py$/, ruby: /\.rb$/, php: /\.php$/, rust: /\.rs$/,
+};
+/** Code no test runs, never mutated: a build's or a tool's config, a Python project's setup and fixtures, migrations. */
+const TOOLING = /(^|\/)[^/]*\.config\.[cm]?[jt]s$|(^|\/)\.[\w-]+rc\.[cm]?js$|(^|\/)(conftest|setup|manage)\.py$|(^|\/)(migrations|migrate)\//i;
+/** A path as a glob that matches only itself: Stryker reads `mutate` as globs (`app/[id]/page.tsx`). */
+const literalGlob = (p: string) => p.replace(/[[\]{}()*?!+@#]/g, '\\$&');
+/** Whether a folder's package.json declares Stryker, or its node_modules has it. */
+const hasStryker = (dir: string) => {
+  if (existsSync(join(dir, 'node_modules', '@stryker-mutator', 'core'))) return true;
+  try { const p = JSON.parse(read(join(dir, 'package.json'))) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }; return Boolean({ ...p.dependencies, ...p.devDependencies }['@stryker-mutator/core']); } catch { return false; }
+};
+const STRYKER_CONFIGS = ['stryker', '.stryker'].flatMap((p) => ['.conf', '.config'].flatMap((x) => ['json', 'js', 'mjs', 'cjs'].map((e) => `${p}${x}.${e}`)));
+/** The files under a build named like `name`, out of what a build's walk never enters. */
+export function filesIn(dir: string, name: RegExp, depth = 0): string[] {
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return []; }
+  return names.flatMap((n) => (name.test(n) ? [join(dir, n)] : depth < 6 && !NOT_BUILD.test(n) && statSync(join(dir, n)).isDirectory() ? filesIn(join(dir, n), name, depth + 1) : []));
+}
+
+/**
+ * How to mutation-test what changed in a project: each changed source file (from the checkout, tests aside) to the
+ * innermost build of its ecosystem, mutated by that ecosystem's own tool when the project has it: Stryker for
+ * JavaScript and TypeScript (its own config, with what changed and a JSON report in Laru's state), PIT for Maven (by
+ * its coordinates, or the project's own) and Gradle (an init script that applies its plugin), Stryker.NET, mutmut,
+ * Infection, cargo-mutants, gremlins or go-mutesting for Go, and mutant for Ruby. Nothing is installed in the project;
+ * what a build lacks is said by a key the pages say in their language, and changed code no build of its language holds
+ * (`unplanned`) by its name. A build's outputs, a tool's copies and its config are no code to mutate.
+ */
+export function mutationPlan(ws: Workspace, repo: string, changed: string[], base: string): { plans: TestPlan[]; skipped: CoverageSkip[]; unplanned: string[] } {
+  const checkout = ws.checkouts?.[repo];
+  if (!checkout || !existsSync(checkout)) throw new Error(`${repo} is not cloned on this machine`);
+  const builds = ecosystemBuilds(checkout), mine = new Map<{ dir: string; eco: string }, string[]>(), unplanned: string[] = [];
+  for (const f of changed) {
+    if (TOOLING.test(f) || f.split('/').slice(0, -1).some((d) => NOT_BUILD.test(d))) continue;
+    const abs = join(checkout, f), b = builds.filter((x) => MUTATES[x.eco].test(f) && abs.startsWith(x.dir + sep)).sort((x, y) => y.dir.length - x.dir.length)[0];
+    if (b) mine.set(b, [...(mine.get(b) ?? []), f]); else unplanned.push(f);
+  }
+  const plans: TestPlan[] = [], skipped: CoverageSkip[] = [];
+  for (const [{ dir: project, eco }, files] of mine) {
+    const dir = posix(relative(checkout, project)), out = mutationDir(ws, repo, dir), rels = files.map((f) => posix(relative(project, join(checkout, f))));
+    const base_ = { project, name: `${repo}:${dir || '.'}`, files: [] as string[] };
+    const skip = (key: string, why: string) => skipped.push({ name: base_.name, key, why });
+    const mutation = (tool: MutationTool, report: string) => ({ repo, tool, base, files, report, since: Date.now() });
+    if (eco === 'maven' || eco === 'gradle') {
+      // each changed class with its inner ones (and a Kotlin file's top level); every test of their top packages
+      const classes = rels.flatMap((r) => { const m = /src\/main\/(?:java|kotlin)\/(.+)\.(java|kt)$/.exec(r)!, c = m[1].replace(/\//g, '.'); return [c, `${c}$*`, ...(m[2] === 'kt' ? [`${c}Kt`] : [])]; });
+      const tests = [...new Set(classes.map((c) => { const p = c.split('.'); return p.length > 1 ? `${p.slice(0, Math.min(2, p.length - 1)).join('.')}.*` : '*'; }))];
+      if (eco === 'maven') {
+        const poms = filesIn(project, /^pom\.xml$/).map(read).join('\n'), own = /<artifactId>\s*pitest-maven\s*<\/artifactId>/.test(poms);
+        if (/junit-jupiter|spring-boot-starter-test/.test(poms) && !/pitest-junit5-plugin/.test(poms)) { skip('pit-junit5', 'PIT runs JUnit 5 tests with pitest-junit5-plugin, a dependency of the pitest-maven plugin: add both to the pom'); continue; }
+        const wrapper = upward(project, checkout, 'mvnw');
+        // ponytail: a pom that configures targetClasses wins over these; its results are still narrowed to what changed
+        const args = ['-B', 'test-compile', `${own ? 'org.pitest:pitest-maven' : PIT}:mutationCoverage`, `-DtargetClasses=${classes.join(',')}`, `-DtargetTests=${tests.join(',')}`, '-DoutputFormats=XML', '-DtimestampedReports=false', '-DfailWhenNoMutations=false'];
+        plans.push({ ...base_, ...javaEnv(project), tool: 'pit', mutation: mutation('pit', project), steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] });
+      } else {
+        const scripts = filesIn(project, /^build\.gradle(\.kts)?$/).map(read).join('\n'), own = /info\.solidsoft\.pitest/.test(scripts);
+        const list = (xs: string[]) => `[${xs.map((x) => `'${x}'`).join(', ')}]`, script = join(project, '.laru-pitest.gradle');
+        const conf = `pitest { targetClasses = ${list(classes)}; targetTests = ${list(tests)}; outputFormats = ['XML']; timestampedReports = false; failWhenNoMutations = false${/useJUnitPlatform|junit-jupiter/.test(scripts) ? `; junit5PluginVersion = '${PIT_JUNIT5}'` : ''} }`;
+        const text = ['// Written by Laru to mutate what changed with PIT, and removed when it ends.',
+          ...(own ? [`allprojects { plugins.withId('info.solidsoft.pitest') { ${conf} } }`]
+            : [`initscript { repositories { gradlePluginPortal() }; dependencies { classpath '${GRADLE_PIT}' } }`, `allprojects { plugins.withId('java') { apply plugin: info.solidsoft.gradle.pitest.PitestPlugin; ${conf} } }`]), ''].join('\n');
+        const wrapper = upward(project, checkout, 'gradlew'), args = ['--init-script', script, 'pitest', '--continue'];
+        plans.push({ ...base_, ...javaEnv(project), tool: 'pit', write: { path: script, text }, mutation: mutation('pit', project), steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
+      }
+    } else if (eco === 'npm') {
+      // its own, or its workspace's above it (a monorepo declares it once, at its root), declared or installed
+      if (!upward(project, checkout, hasStryker)) { skip('stryker-missing', 'Stryker mutates JavaScript and TypeScript, and the project does not have @stryker-mutator/core: add it, with the runner of its tests, to its devDependencies'); continue; }
+      // the project's own config, with only what changed and a JSON report where Laru reads it; its sandbox goes even when it fails
+      const own = STRYKER_CONFIGS.find((f) => existsSync(join(project, f))), config = join(project, '.laru-stryker.config.mjs'), report = join(out, 'mutation.json');
+      const text = ['// Written by Laru to mutate what changed with a JSON report, and removed when it ends.',
+        ...(!own ? ['const b = {};'] : own.endsWith('.json') ? ["import { readFileSync } from 'node:fs';", `const b = JSON.parse(readFileSync(new URL(${JSON.stringify(`./${own}`)}, import.meta.url), 'utf8'));`] : [`const b = (await import(${JSON.stringify(`./${own}`)})).default;`]),
+        `export default { ...b, mutate: ${JSON.stringify(rels.map(literalGlob))}, reporters: ['clear-text', 'json'], jsonReporter: { fileName: ${JSON.stringify(report)} }, incremental: false, cleanTempDir: 'always' };`, ''].join('\n');
+      plans.push({ ...base_, tool: 'stryker', reports: out, write: { path: config, text }, mutation: mutation('stryker', report), steps: [...installSteps(project), { cmd: 'npx', args: ['stryker', 'run', config] }] });
+    } else if (eco === 'dotnet') {
+      // the project's own (its tool manifest, restored first: a fresh clone has none), else this machine's, by its path
+      const own = /dotnet-stryker/.test(read(upward(project, checkout, join('.config', 'dotnet-tools.json')) ?? '')), installed = own ? undefined : onPath('dotnet-stryker');
+      if (!own && !installed) { skip('dotnet-no-stryker', 'Stryker.NET mutates .NET code, and neither the project\'s tools (.config/dotnet-tools.json) nor this machine have dotnet-stryker: dotnet tool install dotnet-stryker'); continue; }
+      const args = [...rels.flatMap((r) => ['--mutate', `**/${r.split('/').pop()}`]), '--reporter', 'json', '--reporter', 'progress', '--output', out];
+      plans.push({ ...base_, tool: 'stryker-net', reports: out, mutation: mutation('stryker-net', join(out, 'reports', 'mutation-report.json')), steps: installed ? [{ cmd: installed, args }] : [{ cmd: 'dotnet', args: ['tool', 'restore'] }, { cmd: 'dotnet', args: ['stryker', ...args] }] });
+    } else if (eco === 'python') {
+      const declared = ['pyproject.toml', 'setup.cfg', 'setup.py', ...readdirSync(project).filter((f) => /^requirements[\w.-]*\.txt$/.test(f))].map((f) => read(join(project, f))).join('\n').toLowerCase();
+      const venv = ['.venv/bin', 'venv/bin', '.venv/Scripts'].map((p) => join(project, p)).find((p) => existsSync(p));
+      if (!/(^|[^\w-])mutmut\b/.test(declared) && !(venv && readdirSync(venv).some((f) => /^mutmut(\.exe)?$/.test(f)))) { skip('python-no-mutmut', 'Python mutates with mutmut, and the project does not declare it: add mutmut to its development dependencies'); continue; }
+      // mutmut names each mutant by its module and function: these modules' only (`src/shop/price.py` is `shop.price`)
+      const names = rels.map((r) => `${r.replace(/\.py$/, '').split('/').join('.').replace(/^src\./, '').replace(/\.__init__$/, '')}.x*`);
+      const py = ['.venv/bin/python', 'venv/bin/python', '.venv/Scripts/python.exe'].map((p) => join(project, p)).find((p) => existsSync(p)) ?? 'python3';
+      plans.push({ ...base_, tool: 'mutmut', mutation: mutation('mutmut', join(project, 'mutants')), steps: [{ cmd: py, args: ['-m', 'mutmut', 'run', ...names] }] });
+    } else if (eco === 'php') {
+      if (!/"infection\/infection"/.test(read(join(project, 'composer.json')))) { skip('php-no-infection', 'PHP mutates with Infection, and composer.json does not require infection/infection'); continue; }
+      const report = join(out, 'infection.json');
+      plans.push({ ...base_, tool: 'infection', reports: out, env: { XDEBUG_MODE: 'coverage' }, mutation: mutation('infection', report),
+        steps: [...(existsSync(join(project, 'vendor')) ? [] : [{ cmd: 'composer', args: ['install', '--no-interaction'] }]), { cmd: 'php', args: ['vendor/bin/infection', `--filter=${rels.join(',')}`, `--logger-json=${report}`, '--no-progress', '--no-interaction'] }] });
+    } else if (eco === 'rust') {
+      if (!onPath('cargo-mutants')) { skip('rust-no-mutants', 'Rust mutates with cargo-mutants, and this machine does not have it: cargo install cargo-mutants'); continue; }
+      plans.push({ ...base_, tool: 'cargo-mutants', reports: out, mutation: mutation('cargo-mutants', join(out, 'mutants.out', 'outcomes.json')), steps: [{ cmd: 'cargo', args: ['mutants', ...rels.flatMap((r) => ['--file', r]), '--output', out] }] });
+    } else if (eco === 'go') {
+      // by the path it was found at: ~/go/bin is often on no PATH
+      const gremlins = onPath('gremlins'), mutesting = gremlins ? undefined : onPath('go-mutesting');
+      if (gremlins) {
+        const report = join(out, 'gremlins.json');
+        plans.push({ ...base_, tool: 'gremlins', reports: out, mutation: mutation('gremlins', report), steps: [{ cmd: gremlins, args: ['unleash', `--diff=${base}`, `--output=${report}`, '.'] }] });
+      } else if (mutesting) {
+        const print = join(out, 'go-mutesting.txt');
+        plans.push({ ...base_, tool: 'go-mutesting', reports: out, print, mutation: mutation('go-mutesting', print), steps: [{ cmd: mutesting, args: rels.map((r) => `./${r}`) }] });
+      } else skip('go-no-mutation', 'Go mutates with gremlins or go-mutesting, and this machine has neither: go install github.com/go-gremlins/gremlins/cmd/gremlins@latest');
+    } else if (eco === 'ruby') {
+      if (!/\bgem\s+['"]mutant/.test(read(join(project, 'Gemfile')))) { skip('ruby-no-mutant', 'Ruby mutates with mutant, and the Gemfile does not have it: add gem \'mutant\' and its integration (mutant-rspec or mutant-minitest)'); continue; }
+      if (!['.mutant.yml', 'config/mutant.yml', 'mutant.yml'].some((f) => existsSync(join(project, f)))) { skip('ruby-mutant-config', 'mutant reads its integration, its requires and its usage from .mutant.yml, and the project has none: add it'); continue; }
+      // its subjects by the constants the files hold by convention (`lib/shop/price.rb` is `Shop::Price`), only what changed since the reference
+      const subjects = [...new Set(rels.map((r) => `${r.replace(/^(lib|app\/[\w-]+)\//, '').replace(/\.rb$/, '').split('/').map((p) => p.replace(/(^|_)(\w)/g, (_, _u: string, c: string) => c.toUpperCase())).join('::')}*`))];
+      const print = join(out, 'mutant.txt');
+      plans.push({ ...base_, tool: 'mutant', reports: out, print, mutation: mutation('mutant', print), steps: [{ cmd: 'bundle', args: ['exec', 'mutant', 'run', '--since', base, '--', ...subjects] }] });
+    }
+  }
+  return { plans, skipped, unplanned };
+}
+
 /**
  * How to run some test files of a project in any other language, each with its own tool and a report Laru reads: pytest
  * with a JUnit report, `go test -json` and `cargo test` with what they print, `dotnet test` with a TRX, RSpec with its
@@ -499,6 +637,8 @@ function otherPlan(ws: Workspace, repo: string, lang: TestLang, project: string,
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+/** A mutation tool runs the tests once per mutant: hours, where a run of them takes minutes. */
+const MUTATION_TIMEOUT = 6 * 60 * 60_000;
 
 /**
  * The first lines of a run's output that say why it failed, as they come: a build's last lines are its help (Maven's
@@ -524,7 +664,7 @@ export function firstErrors(max = 12) {
  * Runs a plan's commands in order in its project, each line of their output to `line`; the exit code of the first that
  * fails, else 0. Its config is removed when it ends, and its project keeps its newest reports only.
  */
-export async function runPlan(plan: TestPlan, line: (text: string) => void, timeoutMs = 30 * 60_000): Promise<number> {
+export async function runPlan(plan: TestPlan, line: (text: string) => void, timeoutMs = plan.mutation ? MUTATION_TIMEOUT : 30 * 60_000): Promise<number> {
   if (plan.reports) mkdirSync(plan.reports, { recursive: true });
   if (plan.write) writeFileSync(plan.write.path, plan.write.text);
   if (plan.note) line(plan.note);
@@ -539,8 +679,9 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
         const slow = setTimeout(() => { line(`${s.cmd} sigue tras ${timeoutMs / 60_000} min: Laru lo detiene`); p.kill('SIGTERM'); }, timeoutMs);
         let rest = '';
         // without colors, and its paths from the project (as given or as the tool sees it, links resolved): `src/main/…` says as much
-        const say = (l: string) => { if (plan.parse) printed.push(l.replace(ANSI, '')); line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, ''))); };
-        const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); };
+        const say = (l: string) => { if (plan.parse || plan.print) printed.push(l.replace(ANSI, '')); line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, ''))); };
+        // what it prints is kept whole, blank lines too (a diff's blank context line counts); what it says, without them
+        const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); else if (plan.print) printed.push(l); };
         p.stdout.on('data', feed);
         p.stderr.on('data', feed);
         p.on('error', (e) => { clearTimeout(slow); line(e.message); done(127); });
@@ -552,6 +693,7 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
   } finally {
     // what a tool with no report of its own printed, as one: also when its tests failed
     if (plan.parse) { try { writeFileSync(plan.parse.to, junitXml(plan.parse.kind === 'go-json' ? goJsonCases(printed) : cargoCases(printed))); } catch { /* no report: its cases keep no state */ } }
+    if (plan.print) { try { writeFileSync(plan.print, `${printed.join('\n')}\n`); } catch { /* no report: nothing is recorded */ } }
     if (plan.write) rmSync(plan.write.path, { force: true });
     if (plan.reports) for (const old of newestFirst(readdirSync(plan.reports).map((f) => join(plan.reports!, f))).slice(KEEP)) rmSync(old, { force: true, recursive: true });
   }
