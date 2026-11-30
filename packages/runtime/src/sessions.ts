@@ -12,16 +12,19 @@ import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { checkFlowSpec, knowledgeWrite, loadGraph, loadKnowledge, scaffoldSpec, slugify, specPath, type FlowCheck, type Issue, type Workspace } from '@laru/core';
 import { assemble, consoleLevel, draftFromSession, hitOf, scenarioFromSession, sessionEvents, type RunInfo, type SessionBrowserLog, type Trace } from '@laru/trace';
+import { readConfig } from './config.ts';
 import { keepEngineOn } from './docker.ts';
+import { optimizeVideo } from './encode.ts';
 import { envMasker, envUrl, isInstance, loadEnvSpec } from './env.ts';
 import { instanceNarrowed, widenInstance } from './flowenv.ts';
 import { deviceFor, openOnPhone, phoneInput, phoneScreen, reachHost, record, type PhoneInput, type Platform } from './mobile.ts';
 import { baseUrl, capture, captureMemo, FFMPEG, keepEvidence, nextId, readRun, readTrace, recordObserved, runDir, withFields, type CaptureMemo } from './runs.ts';
 import { applyScenario, scenarioStorage } from './scenarios.ts';
 import { entranceOf, status } from './up.ts';
+import { runnerFile } from './runner-file.ts';
 import { urlJournal, urlTap } from './urlenv.ts';
 
 export const SESSION = 'session';
@@ -150,8 +153,10 @@ export async function stopSession(ws: Workspace, id: string): Promise<RunInfo> {
   for (let i = 0; i < 40 && ['open', 'opening'].includes(sessionBrowser(ws, id).state); i++) await new Promise((res) => setTimeout(res, 250));
   try {
     const { trace, observed, events } = await assembleSession(ws, r, end, false, dir);
-    const video = sessionBrowser(ws, id).video;
-    if (video) trace.video = join('/ks/out', video); // where keepEvidence looks, as for a runner's video
+    const video = sessionBrowser(ws, id).video, raw = video && runnerFile(join(dir, 'out'), video);
+    // the video as Laru keeps it (encode.ts: H.264, a fraction of the VP8 recorded live), before the trace names it
+    const kept = raw && readConfig().videoOptimize ? (await optimizeVideo(FFMPEG, raw)).file : raw;
+    if (video && kept) trace.video = join('/ks/out', video.replace(/[^/\\]+$/, basename(kept))); // where keepEvidence looks, as for a runner's video
     writeFileSync(join(dir, 'out', 'events.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
     keepEvidence(dir, SESSION, [trace], trace);
     recordObserved(ws, id, observed);

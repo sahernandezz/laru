@@ -69,6 +69,12 @@ test('the local service started with --token: token once, cookie after, localhos
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=a%20b', 'video/webm', clip)).status, 400, 'a screen is a plain name');
     assert.equal((await send('/run/screen-video?id=7&flow=nada&screen=luis', 'video/webm', clip)).status, 409, 'a flow the run has no evidence of');
     assert.equal((await send('/run/screen-video?id=7&flow=x&screen=luis', 'video/webm', clip, {})).status, 401, 'with the cookie');
+    assert.equal(JSON.parse(kept.body).video, 'video-luis.webm', 'what ffmpeg cannot read stays as it came');
+    // «Reducir los vídeos»: in the background, the page asks how it goes
+    assert.equal(JSON.parse((await send('/videos/optimize', 'application/json', Buffer.from('{}'))).body).running, true);
+    let job = { running: true };
+    for (let i = 0; i < 200 && job.running; i++) { await new Promise((r) => setTimeout(r, 25)); job = JSON.parse((await get(`${api}/videos/optimize`, { cookie })).body); }
+    assert.deepEqual(job, { running: false, videos: 0, before: 0, after: 0 }, 'run 7 holds no video ffmpeg reads: none encoded, none touched');
 
     // A flow's last result: the newest row that is not an error; a cached one points at the run with the evidence,
     // whose story is matched against today's map.

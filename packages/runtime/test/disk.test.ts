@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Workspace } from '@laru/core';
-import { applyPrune, CONFIG_DEFAULTS, dirBytes, planPrune, prune, readConfig, retained, runRows, staleImages, writeConfig, RUNNER_IMAGE, type RunRow } from '../src/index.ts';
+import { applyPrune, CONFIG_DEFAULTS, diskReport, dirBytes, planPrune, prune, readConfig, retained, runRows, staleImages, writeConfig, RUNNER_IMAGE, type RunRow } from '../src/index.ts';
 
 const NOW = Date.parse('2026-10-23T12:00:00Z');
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -143,7 +143,9 @@ test('config.yaml: defaults when absent; a write keeps the other keys and the co
   const saved = process.env.LARU_HOME;
   process.env.LARU_HOME = mkdtempSync(join(tmpdir(), 'laru-config-'));
   t.after(() => { if (saved === undefined) delete process.env.LARU_HOME; else process.env.LARU_HOME = saved; });
-  assert.deepEqual(readConfig(), { maxEnvs: 0, videoOffsetMs: 0, retention: { videoDays: 7, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7 });
+  assert.deepEqual(readConfig(), { maxEnvs: 0, videoOffsetMs: 0, retention: { videoDays: 7, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7, videoCrf: 26, videoOptimize: true });
+  writeFileSync(join(process.env.LARU_HOME, 'config.yaml'), 'videoCrf: 99\nvideoOptimize: false\n');
+  assert.deepEqual([readConfig().videoCrf, readConfig().videoOptimize], [51, false], 'a CRF is at most 51; false keeps the videos as recorded');
   writeFileSync(join(process.env.LARU_HOME, 'config.yaml'), 'stepHoldMs: -5\n');
   assert.equal(readConfig().stepHoldMs, 0, 'a negative hold is no hold');
   writeFileSync(join(process.env.LARU_HOME, 'config.yaml'), 'stepHoldMs: 1500\n');
@@ -153,7 +155,7 @@ test('config.yaml: defaults when absent; a write keeps the other keys and the co
   writeConfig({ retention: { videoDays: 3 } });
   const text = readFileSync(join(process.env.LARU_HOME, 'config.yaml'), 'utf8');
   assert.match(text, /^# measured by laru calibrate\nvideoOffsetMs: -10\nmaxEnvs: 2\nretention:\n  videoDays: 3\n$/);
-  assert.deepEqual(readConfig(), { maxEnvs: 2, videoOffsetMs: -10, retention: { videoDays: 3, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7 });
+  assert.deepEqual(readConfig(), { maxEnvs: 2, videoOffsetMs: -10, retention: { videoDays: 3, keepRuns: 5, maxGB: 5 }, workers: 0, stepHoldMs: 0, mask: false, buildCacheGB: 5, buildCacheDays: 7, videoCrf: 26, videoOptimize: true });
 });
 
 test('retention counts the raw media the runner left, in out/results and out/results-<n>, and nothing a link of the runner points at', async (t) => {
@@ -173,9 +175,13 @@ test('retention counts the raw media the runner left, in out/results and out/res
   symlinkSync(home, join(run, 'out', 'results'));
   symlinkSync(join(home, 'photo.png'), join(run, 'out', 'results-3'));
 
-  assert.deepEqual(runRows(ws)[0].raw.map((x) => x.path).sort(), ['out/results-1/case/video.webm', 'out/results-2/s.png'], 'the parallel runners\' folders, and not the folder behind the link');
+  // a phone's recording is an MP4, and so is every video Laru encoded (encode.ts): both count as video
+  put(join(run, 'out', 'results-900', 'case', 'video.mp4')); put(join(run, 'flows', 'a', 'video.mp4'));
+  assert.deepEqual(runRows(ws)[0].raw.map((x) => x.path).sort(), ['out/results-1/case/video.webm', 'out/results-2/s.png', 'out/results-900/case/video.mp4'], 'the parallel runners\' folders, and not the folder behind the link');
+  const report = (await diskReport(ws)).runs, block = runRows(ws)[0].media[0].bytes;
+  assert.deepEqual([report.rows[0].videoBytes, report.videoBytes], [block, 3 * block], 'the run\'s own video; the runs\', with the raw ones');
   await prune(ws, { what: ['runs'] });
   assert.ok(existsSync(join(home, 'photo.png')), 'what the link pointed at is untouched, and the prune did not stop for it');
-  assert.ok(!existsSync(join(run, 'out', 'results-1', 'case', 'video.webm')) && !existsSync(join(run, 'out', 'results-2', 's.png')), 'the real raw media went');
+  assert.ok(!existsSync(join(run, 'out', 'results-1', 'case', 'video.webm')) && !existsSync(join(run, 'out', 'results-2', 's.png')) && !existsSync(join(run, 'out', 'results-900', 'case', 'video.mp4')), 'the real raw media went');
   assert.ok(existsSync(join(run, 'out', 'results-1', 'notes.txt')), 'only video and screenshots');
 });

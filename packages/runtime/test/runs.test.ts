@@ -33,6 +33,20 @@ test("a run's evidence: each play's video, Playwright trace and screenshots move
   assert.ok(!existsSync(join(dir, 'flows', 'sin-video', 'variants.json')));
 });
 
+test('a video Laru encoded keeps its kind in the evidence: video.mp4 and video-<screen>.mp4, a variant\'s as recorded under its prefix', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-run-'));
+  const put = (p: string) => { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), p); };
+  for (const p of ['a/video.mp4', 'a/video-1.mp4', 'b/video.webm', 'b/video-1.webm']) put(`out/results/${p}`);
+  const story = { test: 'historia', video: '/ks/out/results/a/video.mp4', screens: [{ name: 'luis', video: '/ks/out/results/a/video-1.mp4' }, { name: 'ana', video: '/ks/out/results/a/nada.mp4' }], steps: [] } as unknown as Trace;
+  const other = { test: 'otra', video: '/ks/out/results/b/video.webm', screens: [{ name: 'luis', video: '/ks/out/results/b/video-1.webm' }], steps: [] } as unknown as Trace;
+  keepEvidence(dir, 'f', [story, other], story);
+  const flow = join(dir, 'flows', 'f');
+  assert.deepEqual(readdirSync(flow).sort(), ['trace.json', 'v2-video-luis.webm', 'v2-video.webm', 'variants.json', 'video-luis.mp4', 'video.mp4']);
+  const trace = JSON.parse(readFileSync(join(flow, 'trace.json'), 'utf8'));
+  assert.deepEqual([trace.video, trace.screens], ['video.mp4', [{ name: 'luis', video: 'video-luis.mp4' }, { name: 'ana' }]], 'a screen whose video the runner did not leave names none');
+  assert.deepEqual(JSON.parse(readFileSync(join(flow, 'variants.json'), 'utf8'))[0].screens, [{ name: 'luis', video: 'v2-video-luis.webm' }]);
+});
+
 test('a flow\'s Variantes, as the runner hands them to its spec: each name, and its Datos as keys and values; what it changes and what is expected, to show them', () => {
   assert.deepEqual(variantsOf([
     { variant: 'A la raíz', what: 'sin carpeta', data: 'carpeta: ; nivel=0', expected: ' La deja en la raíz ' },

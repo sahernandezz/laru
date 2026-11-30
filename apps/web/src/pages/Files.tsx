@@ -2,8 +2,8 @@
  * «Archivos locales»: where this workspace keeps its code, envs and evidence on this machine, how much each weighs, and
  * what retention removes. Every path can be shown in Finder or copied; nothing leaves the machine.
  */
-import { Eraser, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { Eraser, Film, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { api, useApi, type DiskReport, type PruneReport } from '../api.ts';
 import { ActionButton, Dialog, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, RUN_DOT, RUN_STATUS, size } from '../lib/es.ts';
@@ -20,6 +20,11 @@ export function Files() {
   const [all, setAll] = useState(false);
   const [vols, setVols] = useState<{ volumes: Array<{ name: string; bytes: number }>; imagesBytes: number } | 'loading' | null>(null);
   const [pruning, setPruning] = useState(false);
+  // «Reducir los vídeos»: in the background, asked how it goes while it goes; the sizes are read again when it ends
+  const shrink = useApi<{ running: boolean; videos: number; before: number; after: number; error?: string }>('/api/videos/optimize');
+  const shrinking = shrink.data?.running ?? false, was = useRef(false), reloadDisk = disk.reload;
+  useEffect(() => { if (!shrinking) return; const t = setTimeout(shrink.reload, 2000); return () => clearTimeout(t); }, [shrinking, shrink.data, shrink.reload]);
+  useEffect(() => { if (was.current && !shrinking) reloadDisk(); was.current = shrinking; }, [shrinking, reloadDisk]);
   const d = disk.data;
 
   const head = (
@@ -27,6 +32,7 @@ export function Files() {
       <div><h1>{tr('Archivos locales')}</h1><p>{tr('Dónde guarda Laru el código, los entornos y la evidencia de este workspace, y cuánto ocupa cada cosa. Nada sale de esta máquina.')}</p></div>
       <div className="actions">
         <ActionButton icon={RefreshCw} run={async () => disk.reload()}>{tr('Actualizar')}</ActionButton>
+        <ActionButton icon={Film} disabled={shrinking} title={tr('Vuelve a codificar en H.264 los vídeos de los runs y de la evidencia: pesan unas cinco veces menos, se ven igual de nítidos y cada fotograma sigue en su instante')} run={() => api('/api/videos/optimize', { method: 'POST' }).then(shrink.reload)}>{shrinking ? tr('Reduciendo los vídeos…') : tr('Reducir los vídeos')}</ActionButton>
         <button className="btn" onClick={() => setPruning(true)}><Eraser />{tr('Liberar espacio…')}</button>
       </div>
     </div>
@@ -79,6 +85,8 @@ export function Files() {
         </dl>
         <p className="retention">{tr('Retención: de cada flujo se guardan sus últimos')}{' '}{p.keepRuns}{' '}{tr('runs y, siempre, su último run verde, que no se borra nunca (ni su vídeo); los anteriores se borran. Vídeos de los demás')}{' '}{p.videoDays}{' '}{tr('días · máximo')}{' '}{p.maxGB}{' '}{tr('GB. Se aplica tras cada run.')}{last ? tr(' Última limpieza: {ago}, {plural} y {plural2} ({size}).', { ago: ago(last.at), plural: plural(last.removed.media, tr('run aligerado'), tr('runs aligerados')), plural2: plural(last.removed.runs, tr('run borrado'), tr('runs borrados')), size: size(last.removed.bytes) }) : ''}
           {' '}{tr('Se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(retention).')}</p>
+        <p className="retention" aria-live="polite">{shrink.data?.error ? tr('No se pudieron reducir los vídeos: {error}', { error: shrink.data.error }) : shrink.data?.videos ? tr('{plural}: de {before} a {after}{p1}.', { plural: plural(shrink.data.videos, tr('vídeo reducido'), tr('vídeos reducidos')), before: size(shrink.data.before), after: size(shrink.data.after), p1: shrinking ? tr(', y sigue') : '' }) : shrinking ? tr('Reduciendo los vídeos…') : tr('Cada vídeo se guarda en H.264 al grabarse, unas cinco veces más ligero que como lo graba el navegador; «Reducir los vídeos» hace lo mismo con los de antes.')}
+          {' '}{tr('La calidad se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(videoCrf; videoOptimize: false los deja como se grabaron).')}</p>
         {runs.length > 0 && <>
           <div style={{ padding: '10px 16px 0' }}><Segmented label={tr('Orden de los runs')} value={order} onChange={setOrder} options={[{ key: 'recent', label: tr('Más recientes') }, { key: 'size', label: tr('Más grandes') }]} /></div>
           <div className="scroll-x">

@@ -1,0 +1,80 @@
+/** A recorded video as Laru keeps it: H.264, smaller, every frame at its instant; the recorded one stays when it cannot be. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { FFMPEG } from '../src/runs.ts';
+import { instants, optimizeVideo, renamedInFlow, sameInstants } from '../src/encode.ts';
+
+const dir = () => mkdtempSync(join(tmpdir(), 'laru-encode-'));
+/** 4 s of a moving test card as Playwright records it (VP9 WebM, 1 ms time base), each frame at an uneven instant and 16 dropped */
+const recorded = (file: string) => execFileSync(FFMPEG, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=25:d=4',
+  '-vf', 'settb=1/1000,setpts=N*33+mod(N\\,3)*7,select=not(between(n\\,30\\,45))', '-fps_mode', 'passthrough', '-enc_time_base', '1:1000',
+  '-pix_fmt', 'yuv420p', '-c:v', 'libvpx-vp9', '-b:v', '400k', '-deadline', 'realtime', '-cpu-used', '8', file]);
+const leftovers = (d: string) => readdirSync(d).filter((n) => n.includes('.part'));
+
+test('a recorded WebM becomes an MP4 a fraction of its size with every frame at the instant it had, so the trace still finds each step in it', async () => {
+  const d = dir(), webm = join(d, 'video.webm');
+  recorded(webm);
+  const was = (await instants(FFMPEG, webm))!;
+  assert.equal(was.ms.length, 84, 'the dropped frames are a gap, not frames');
+  assert.deepEqual(was.ms.slice(0, 5), [0, 40, 80, 99, 139], 'uneven instants, as a screencast gives them');
+  let both: boolean[] = [];
+  const r = await optimizeVideo(FFMPEG, webm, { crf: 26, renamed: (to) => { both = [existsSync(webm), existsSync(to)]; } });
+  assert.equal(r.kept, undefined);
+  assert.equal(r.file, join(d, 'video.mp4'));
+  assert.deepEqual(both, [true, true], 'what names the video is told while both files are there');
+  assert.ok(!existsSync(webm), 'then the recorded one goes');
+  assert.ok(r.after < r.before && r.after === statSync(r.file).size, `${r.before} → ${r.after}`);
+  const now = (await instants(FFMPEG, r.file, true))!;
+  assert.deepEqual(now.ms, was.ms, 'the same frames at the same instants, to the ms');
+  assert.ok(now.ours);
+  // made as an MP4 is by default (constant rate), frames move: what the check catches
+  execFileSync(FFMPEG, ['-loglevel', 'error', '-y', '-i', r.file, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(d, 'cfr.mp4')]);
+  assert.equal(sameInstants(was.ms, (await instants(FFMPEG, join(d, 'cfr.mp4')))!.ms), false);
+  // one of Laru's is never encoded again: each pass would lose a little
+  assert.deepEqual(await optimizeVideo(FFMPEG, r.file), { file: r.file, before: r.after, after: r.after, kept: 'ours' });
+  assert.deepEqual(leftovers(d), []);
+});
+
+test('the recorded video stays as it was when it cannot be kept smaller: no ffmpeg, not a video, an encode that fails or would weigh more', async () => {
+  const d = dir(), webm = join(d, 'video.webm');
+  recorded(webm);
+  const bytes = readFileSync(webm);
+  const stays = async (o: Parameters<typeof optimizeVideo>[2], why: string, bin = FFMPEG) => {
+    const r = await optimizeVideo(bin, webm, o);
+    assert.deepEqual(r, { file: webm, before: bytes.length, after: bytes.length, kept: why });
+    assert.deepEqual(readFileSync(webm), bytes, `${why}: byte for byte`);
+    assert.deepEqual(readdirSync(d), ['video.webm'], `${why}: no .mp4 and no .part left`);
+  };
+  await stays({}, 'unreadable', join(d, 'no-ffmpeg'));
+  await stays({ crf: -5 }, 'failed'); // ffmpeg refuses it
+  await stays({ crf: 0 }, 'bigger');
+  await stays({ dryRun: true }, 'dry-run');
+  writeFileSync(join(d, 'junk.webm'), Buffer.alloc(5000, 3));
+  assert.equal((await optimizeVideo(FFMPEG, join(d, 'junk.webm'))).kept, 'unreadable');
+  assert.equal((await optimizeVideo(FFMPEG, join(d, 'gone.webm'))).kept, 'unreadable');
+  assert.deepEqual(leftovers(d), []);
+});
+
+test('a new name is written where the flow names it, whole names only, and never through a link', () => {
+  const d = dir(), flow = join(d, 'runs', '1', 'flows', 'f'), ev = join(d, 'evidence', 'f');
+  mkdirSync(flow, { recursive: true });
+  mkdirSync(join(ev, 'flows', 'f'), { recursive: true });
+  writeFileSync(join(flow, 'trace.json'), JSON.stringify({ video: 'video.webm', screens: [{ name: 'luis', video: 'video-luis.webm' }], note: 'video.webm' }));
+  writeFileSync(join(flow, 'variants.json'), JSON.stringify([{ video: 'v2-video.webm' }]));
+  writeFileSync(join(d, 'runs', '1', 'run.json'), JSON.stringify({ results: { f: { video: 'flows/f/video.webm' }, g: { video: 'flows/g/video.webm' } } }, null, 2));
+  renamedInFlow(flow, 'video.webm', 'video.mp4');
+  assert.deepEqual(JSON.parse(readFileSync(join(flow, 'trace.json'), 'utf8')), { video: 'video.mp4', screens: [{ name: 'luis', video: 'video-luis.webm' }], note: 'video.mp4' });
+  assert.deepEqual(JSON.parse(readFileSync(join(flow, 'variants.json'), 'utf8')), [{ video: 'v2-video.webm' }], 'another variant\'s video is another name');
+  assert.equal(readFileSync(join(d, 'runs', '1', 'run.json'), 'utf8'), JSON.stringify({ results: { f: { video: 'flows/f/video.mp4' }, g: { video: 'flows/g/video.webm' } } }, null, 2), 'only this flow\'s, the rest as it was');
+  // a shared evidence: its result is in evidence.json, and a trace.json that is a link (git can carry one) is not written
+  writeFileSync(join(ev, 'evidence.json'), `${JSON.stringify({ run: { results: { f: { video: 'flows/f/video.webm' } } } }, null, 2)}\n`);
+  writeFileSync(join(d, 'elsewhere.json'), '"video.webm"');
+  symlinkSync(join(d, 'elsewhere.json'), join(ev, 'flows', 'f', 'trace.json'));
+  renamedInFlow(join(ev, 'flows', 'f'), 'video.webm', 'video.mp4');
+  assert.match(readFileSync(join(ev, 'evidence.json'), 'utf8'), /"flows\/f\/video\.mp4"\n/);
+  assert.equal(readFileSync(join(d, 'elsewhere.json'), 'utf8'), '"video.webm"');
+});

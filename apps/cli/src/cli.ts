@@ -92,6 +92,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru vault key [export | import]      move the vault key to another machine (stdin/stdout)
   laru where [--json] [--run <id>]     where this workspace keeps each thing on this machine, with sizes
   laru prune [runs] [snapshots] [images] [shadow] [--dry-run]   retention now: what goes is listed first with --dry-run
+  laru videos optimize [--dry-run]      encode again the videos of the runs and evidence/ kept before as new ones are (H.264, about a fifth of the bytes, every frame at its instant); the bytes before → after of each
   laru doctor [--fix]                  what this machine needs (Docker, WSL2, the vault key); --fix sets up Docker Engine in Linux and WSL2 so it answers (each sudo command shown first)
   laru mcp                             MCP server over stdio, for Claude Code
   laru serve [--port 4100] [--quiet] | serve --stop   one service for every workspace, on 127.0.0.1 only; open it at the address it prints (its token signs this browser in)

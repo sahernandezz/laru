@@ -18,6 +18,7 @@ export * from './sessions.ts';
 export { phonesOf, type Platform } from './mobile.ts';
 export * from './urlenv.ts';
 export * from './video.ts';
+export * from './encode.ts';
 export * from './scenarios.ts';
 export * from './behavior.ts';
 export * from './fidelity.ts';

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -7,7 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { makeFixture } from '../../../packages/core/test/fixture.ts';
 import { knowledgeWrite, loadGraph, loadWorkspace, mapFile } from '@laru/core';
-import { listFlows, loadEnvSpec } from '@laru/runtime';
+import { FFMPEG, listFlows, loadEnvSpec } from '@laru/runtime';
 import { run } from '../src/cli.ts';
 import { findingsOf, runEnv, writeJoint } from '../src/env-cli.ts';
 import { createServer } from '../src/mcp.ts';
@@ -31,6 +32,43 @@ test('`laru open` opens Laru in its desktop app, on this workspace, when the app
   assert.match(c.out.join('\n'), /desktop app, on tienda\. The address for a browser: laru open --browser/);
   for (let i = 0; i < 100 && !existsSync(said); i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(readFileSync(said, 'utf8').trim(), '--workspace=tienda', 'the app opens on the workspace it was called from');
+});
+
+test('`laru videos optimize` encodes again the videos kept before, of finished runs and of evidence/, and every name of them follows', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws-videos');
+  assert.equal(await run(['init', root, '--app', 'videos'], capture().io), 0);
+  const clip = join(fx.tmp, 'clip.webm');
+  execFileSync(FFMPEG, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=25:d=2', '-pix_fmt', 'yuv420p', '-c:v', 'libvpx-vp9', '-b:v', '300k', '-deadline', 'realtime', '-cpu-used', '8', clip]);
+  const runs = join(root, '.laru', 'runs'), flow = join(runs, '1', 'flows', 'f'), going = join(runs, '2', 'flows', 'f'), ev = join(root, 'evidence', 'f');
+  for (const d of [flow, going, join(ev, 'flows', 'f')]) mkdirSync(d, { recursive: true });
+  for (const f of [join(flow, 'video.webm'), join(flow, 'video-luis.webm'), join(flow, 'v2-video.webm'), join(going, 'video.webm'), join(ev, 'flows', 'f', 'video.webm')]) copyFileSync(clip, f);
+  writeFileSync(join(flow, 'trace.json'), JSON.stringify({ video: 'video.webm', screens: [{ name: 'luis', video: 'video-luis.webm' }] }));
+  writeFileSync(join(flow, 'variants.json'), JSON.stringify([{ video: 'v2-video.webm' }]));
+  writeFileSync(join(runs, '1', 'run.json'), JSON.stringify({ id: '1', phase: 'done', status: 'passed', flows: ['f'], results: { f: { status: 'passed', trace: 'flows/f/trace.json', video: 'flows/f/video.webm' } } }, null, 2));
+  writeFileSync(join(runs, '2', 'run.json'), JSON.stringify({ id: '2', phase: 'tests', status: 'running', pid: process.pid, flows: ['f'], results: {} }));
+  writeFileSync(join(ev, 'flows', 'f', 'trace.json'), JSON.stringify({ video: 'video.webm' }));
+  writeFileSync(join(ev, 'evidence.json'), `${JSON.stringify({ run: { results: { f: { status: 'passed', video: 'flows/f/video.webm' } } } }, null, 2)}\n`);
+
+  const dry = capture();
+  assert.equal(await run(['videos', 'optimize', '--dry-run'], dry.io, root), 0);
+  assert.match(dry.out.at(-1)!, /^4 of 4 videos would be encoded again/, dry.out.join('\n'));
+  assert.ok(existsSync(join(flow, 'video.webm')) && !existsSync(join(flow, 'video.mp4')), 'a dry run changes nothing');
+  const c = capture();
+  assert.equal(await run(['videos', 'optimize'], c.io, root), 0);
+  assert.match(c.out.join('\n'), /KB → +\d+ KB {2}\.laru\/runs\/1\/flows\/f\/video\.mp4$/m, 'the bytes before → after of each');
+  assert.match(c.out.at(-1)!, /^4 of 4 videos encoded again: .+ → .+ \(\d+ % less\)\.$/);
+  assert.deepEqual(readdirSync(flow).sort(), ['trace.json', 'v2-video.mp4', 'variants.json', 'video-luis.mp4', 'video.mp4']);
+  assert.deepEqual(JSON.parse(readFileSync(join(flow, 'trace.json'), 'utf8')), { video: 'video.mp4', screens: [{ name: 'luis', video: 'video-luis.mp4' }] });
+  assert.deepEqual(JSON.parse(readFileSync(join(flow, 'variants.json'), 'utf8')), [{ video: 'v2-video.mp4' }]);
+  assert.equal(JSON.parse(readFileSync(join(runs, '1', 'run.json'), 'utf8')).results.f.video, 'flows/f/video.mp4');
+  assert.equal(JSON.parse(readFileSync(join(ev, 'flows', 'f', 'trace.json'), 'utf8')).video, 'video.mp4');
+  assert.equal(JSON.parse(readFileSync(join(ev, 'evidence.json'), 'utf8')).run.results.f.video, 'flows/f/video.mp4', 'the shared evidence names its new video too');
+  assert.ok(existsSync(join(going, 'video.webm')), 'a run still going is left alone');
+  const again = capture();
+  assert.equal(await run(['videos', 'optimize'], again.io, root), 0);
+  assert.match(again.out.at(-1)!, /^0 of 4 videos encoded again/);
+  assert.match(again.out[0], /\(encoded by Laru already\)$/);
 });
 
 test('the CLI from init to context, with exit codes', async () => {

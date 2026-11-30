@@ -61,7 +61,7 @@ const sum = (xs: Array<{ bytes: number }>) => xs.reduce((n, x) => n + x.bytes, 0
 const rawMedia = (run: string): Array<{ path: string; bytes: number }> => {
   let outs: string[] = [];
   try { outs = readdirSync(join(run, 'out')).filter((n) => RESULTS.test(n)); } catch { /* no out/ */ }
-  return outs.flatMap((n) => runnerFiles(run, `out/${n}`)).filter((p) => /\.(webm|png|zip)$/.test(p)).map((path) => ({ path, bytes: blocks(lstatSync(join(run, path))) }));
+  return outs.flatMap((n) => runnerFiles(run, `out/${n}`)).filter((p) => /\.(webm|mp4|png|zip)$/.test(p)).map((path) => ({ path, bytes: blocks(lstatSync(join(run, path))) }));
 };
 
 /** A run as retention sees it: its folder's size, the runner's raw media in out/ and the served media in flows/. */
@@ -69,9 +69,9 @@ export interface RunRow {
   id: string; env: string; status: string; startedAt: string; flows: number; running: boolean; bytes: number;
   /** the flows the run played (run.json's `flows`) */
   slugs: string[];
-  /** out/results/**.webm|png, relative to the run's folder: the runner's own copies, never served */
+  /** out/results/**.webm|mp4|png|zip, relative to the run's folder: the runner's own copies, never served */
   raw: Array<{ path: string; bytes: number }>;
-  /** flows/<slug>/video.webm and s<n>.png: the evidence's video and screenshots */
+  /** flows/<slug>/video.webm (.mp4 once Laru encoded it, or from a phone) and s<n>.png: the evidence's video and screenshots */
   media: Array<{ path: string; bytes: number }>;
   results: Record<string, { status: string; cachedFrom?: string }>;
   pruned?: { at: string; what: string };
@@ -413,7 +413,7 @@ export async function diskReport(ws: Workspace) {
       videoBytes: rows.reduce((n, r) => n + sum(r.media.filter((m) => /\.(webm|mp4)$/.test(m.path))) + sum(r.raw.filter((m) => /\.(webm|mp4)$/.test(m.path))), 0),
       rawBytes: rows.reduce((n, r) => n + sum(r.raw), 0),
       policy, ...(last ? { lastPrune: last } : {}),
-      rows: rows.reverse().map((r) => ({ id: r.id, startedAt: r.startedAt, env: r.env, status: r.status, flows: r.flows, bytes: r.bytes, videoBytes: sum(r.media.filter((m) => m.path.endsWith('.webm'))), rawBytes: sum(r.raw), path: join(runs, r.id), ...(r.pruned ? { pruned: r.pruned } : {}) })),
+      rows: rows.reverse().map((r) => ({ id: r.id, startedAt: r.startedAt, env: r.env, status: r.status, flows: r.flows, bytes: r.bytes, videoBytes: sum(r.media.filter((m) => /\.(webm|mp4)$/.test(m.path))), rawBytes: sum(r.raw), path: join(runs, r.id), ...(r.pruned ? { pruned: r.pruned } : {}) })),
     },
     envs: listEnvs(ws).map((env) => {
       const dir = envDir(ws, env), traffic = ['traffic.jsonl', 'traffic.jsonl.1'].map((f) => join(dir, 'tap', f)).filter(existsSync).reduce((n, f) => n + blocks(statSync(f)), 0);

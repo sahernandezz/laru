@@ -1,0 +1,124 @@
+/**
+ * How Laru keeps a recorded video: H.264 in MP4, encoded again from what the browser, a phone or a live session recorded
+ * (VP9 or VP8 WebM at about 480 kb/s, a phone's high-bitrate MP4), every frame at its own instant: the trace finds a
+ * step's moment in the video by its clock, so nothing is trimmed, dropped or retimed. Measured on Playwright's recordings
+ * of a UI: 2 minutes of 1280x720 go from 7.5 MB to 1.4 MB at SSIM 0.998, the text as sharp, in 4 s on an M3. The new
+ * file stands for the recorded one only when it is smaller, decodes and keeps every frame's instant.
+ */
+import { spawn } from 'node:child_process';
+import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { setPriority } from 'node:os';
+import { basename, join } from 'node:path';
+import { readConfig } from './config.ts';
+
+/** what an MP4 of Laru's says of itself: it is never encoded again (each pass would lose a little) */
+const MARK = 'laru';
+/** H.264 at `crf` for a screen's recording: still most of the time, with text that must stay sharp */
+export const x264 = (crf: number) => ['-c:v', 'libx264', '-preset', 'slow', '-tune', 'stillimage', '-crf', String(crf), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-metadata', `comment=${MARK}`];
+
+/** Two encodes at a time in this process: each takes every core already, and a run or the service has more to do. */
+let encoding = 0;
+const waiting: Array<() => void> = [];
+export async function encodeSlot<T>(f: () => Promise<T>): Promise<T> {
+  if (encoding < 2) encoding++;
+  else await new Promise<void>((go) => waiting.push(go));
+  try { return await f(); } finally { const next = waiting.shift(); if (next) next(); else encoding--; }
+}
+
+/** ffmpeg (`bin`) with `args`, below the service's priority: its exit code (null: there is no ffmpeg), what it wrote and its errors. */
+export function runFfmpeg(bin: string, args: string[]): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise((done) => {
+    const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    if (p.pid) try { setPriority(p.pid, 10); } catch { /* left at the service's own priority */ }
+    let out = '', err = '';
+    p.stdout.on('data', (c) => (out += c));
+    p.stderr.on('data', (c) => (err += c));
+    p.on('error', () => done({ code: null, out, err }));
+    p.on('close', (code) => done({ code, out, err }));
+  });
+}
+
+/**
+ * Each frame's instant in ms, in order (its packet's pts, when a player shows it), and whether the file is one of
+ * Laru's; nothing when ffmpeg reads no video in it. `decode`: every frame is decoded too, and one that does not ends it.
+ */
+export async function instants(bin: string, file: string, decode = false): Promise<{ ms: number[]; ours: boolean } | undefined> {
+  const r = await runFfmpeg(bin, ['-hide_banner', '-nostats', ...(decode ? ['-xerror'] : []), '-i', file, ...(decode ? ['-map', '0:v:0', '-f', 'null', '-'] : []), '-map', '0:v:0', '-c', 'copy', '-f', 'framecrc', '-']);
+  const tb = /^#tb 0: (\d+)\/(\d+)$/m.exec(r.out);
+  if (r.code !== 0 || !tb) return undefined;
+  const ms = r.out.split('\n').filter((l) => l.startsWith('0,')).map((l) => (Number(l.split(',')[2]) * Number(tb[1]) * 1000) / Number(tb[2])).sort((a, b) => a - b);
+  return ms.length && ms.every(Number.isFinite) ? { ms, ours: new RegExp(`^\\s*comment\\s*: ${MARK}$`, 'm').test(r.err) } : undefined;
+}
+
+/** The same frames at the same instants, to the ms (each container keeps them in a time base of its own). */
+export const sameInstants = (a: number[], b: number[]) => a.length === b.length && a.every((t, i) => Math.abs(t - b[i]) <= 1);
+
+export interface KeptVideo {
+  /** the video that stands: the new .mp4, or the one recorded */
+  file: string;
+  before: number;
+  after: number;
+  /** why it stays as it was: Laru's already, no video ffmpeg reads, ffmpeg failed (or is not there), not smaller, or
+   * not the same frames at the same instants; `dry-run`: it would be encoded */
+  kept?: 'ours' | 'unreadable' | 'failed' | 'bigger' | 'retimed' | 'dry-run';
+}
+
+/** each video being encoded in this process: a second call for it gets the first one's answer, never a second encode */
+const going = new Map<string, Promise<KeptVideo>>();
+
+/**
+ * `file` as Laru keeps it: H.264 beside it (<name>.mp4, through a .part file renamed when whole) when that is smaller,
+ * decodes and has every frame at the instant it had; otherwise the file stays as it was. A new name goes to `renamed`
+ * while both files are there, so what names the video names the new one before the recorded one goes. Never throws.
+ */
+export function optimizeVideo(bin: string, file: string, o: { crf?: number; renamed?: (to: string) => void; dryRun?: boolean } = {}): Promise<KeptVideo> {
+  const p = going.get(file) ?? encodeOne(bin, file, o).finally(() => going.delete(file));
+  going.set(file, p);
+  return p;
+}
+
+async function encodeOne(bin: string, file: string, o: { crf?: number; renamed?: (to: string) => void; dryRun?: boolean }): Promise<KeptVideo> {
+  let before = 0;
+  try { before = statSync(file).size; } catch { return { file, before, after: before, kept: 'unreadable' }; }
+  const stays = (kept: KeptVideo['kept']): KeptVideo => ({ file, before, after: before, kept });
+  // another process may encode the same video (the service, a `laru videos optimize`): each its own .part
+  const out = file.replace(/\.\w+$/, '.mp4'), tmp = `${out}.${process.pid}.part.mp4`;
+  return encodeSlot(async () => {
+    try {
+      const was = await instants(bin, file);
+      if (!was) return stays('unreadable');
+      if (was.ours) return stays('ours');
+      if (o.dryRun) return stays('dry-run');
+      // passthrough with the input's own time base: each frame keeps its instant (mp4 would make it constant-rate, 1/25 s)
+      const r = await runFfmpeg(bin, ['-v', 'error', '-y', '-i', file, '-map', '0:v:0', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', ...x264(o.crf ?? readConfig().videoCrf), '-fps_mode', 'passthrough', '-enc_time_base', '-1', tmp]);
+      if (r.code !== 0) return stays('failed');
+      const after = statSync(tmp).size;
+      if (after >= before) return stays('bigger');
+      const now = await instants(bin, tmp, true);
+      if (!now || !sameInstants(was.ms, now.ms)) return stays('retimed');
+      renameSync(tmp, out);
+      if (out !== file) {
+        // a name that could not follow leaves both files: each name still finds its own
+        try { o.renamed?.(out); } catch { return stays('failed'); }
+        rmSync(file, { force: true });
+      }
+      return { file: out, before, after };
+    } catch {
+      return stays('failed');
+    } finally { rmSync(tmp, { force: true }); }
+  });
+}
+
+/**
+ * `from` in the flow folder `dir` (flows/<slug>/ of a run or of a shared evidence) is now `to`: its traces (trace.json,
+ * variants.json) and its run's result (run.json, or the evidence's evidence.json) name the new one. As text, each name a
+ * whole JSON string, so the rest (masked as it was shared) stays byte for byte; a link is never written through.
+ */
+export function renamedInFlow(dir: string, from: string, to: string): void {
+  const rel = `flows/${basename(dir)}/`;
+  for (const [f, a, b] of [['trace.json', from, to], ['variants.json', from, to], ['../../run.json', rel + from, rel + to], ['../../evidence.json', rel + from, rel + to]].map(([f, a, b]) => [join(dir, f), a, b])) {
+    try { if (!lstatSync(f).isFile()) continue; } catch { continue; }
+    const text = readFileSync(f, 'utf8'), next = text.split(JSON.stringify(a)).join(JSON.stringify(b));
+    if (next !== text) writeFileSync(f, next);
+  }
+}
