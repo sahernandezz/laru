@@ -56,7 +56,8 @@ export function pieceSections(ws: Workspace, k: Knowledge, g: Graph | null, p: L
     `# ${p.id}`,
     `${std.label.en}${p.kind ? ` (${p.kind})` : ''}, ${p.status}: ${p.summary}`,
     chain.length ? `Inside ${chain.map((c) => c.id).join(' > ')}.` : '',
-    typeof p.meta?.ticket === 'string' ? `Ticket: ${p.meta.ticket} (\`laru spec ticket ${p.id}\` reads a GitHub issue's state; \`laru pr body ${p.id}\` writes its pull request's description)` : '',
+    typeof p.meta?.ticket === 'string' ? `Ticket: ${p.meta.ticket} (\`laru spec ticket ${p.id}\` reads its issue's state on GitHub, GitLab or Jira; \`laru pr body ${p.id}\` writes its pull request's description)` : '',
+    typeof p.meta?.pr === 'string' ? `Pull request: ${p.meta.pr} (\`laru pr status ${p.id}\` reads its state, review and merge)` : '',
     f === 'stale' ? `STALE: the anchored code changed since ${Object.entries(p.verified!.commits).map(([r, c]) => `${r}@${c}`).join(', ')}: \`code_changes\` shows how, as a pull request. Review it against the code before trusting it, then \`verify\`.` : '',
     `File: ${p.path}`,
   ].filter(Boolean);

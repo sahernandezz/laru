@@ -30,7 +30,7 @@ export const LARU_COMMANDS: Record<string, string[] | null> = {
   session: ['start', 'mark', 'show', 'stop', 'to-flow', 'to-scenario', 'browser'], runs: ['list', 'show', 'cancel', 'compare', 'share'], fault: ['list', 'set', 'clear', 'save'],
   mail: ['list', 'status', 'read', 'wait', 'clear', 'enable'], sms: ['status', 'reply'], mock: null, queue: ['topics', 'peek', 'publish'], storage: ['ls', 'cat'],
   vars: ['list', 'set', 'unset', 'reveal', 'import'], vault: ['key'], where: null, prune: ['runs', 'snapshots', 'images', 'shadow'], doctor: null, mcp: null, serve: null, open: null, help: null,
-  spec: ['ticket', 'close'], pr: ['body', 'open'], dora: null,
+  spec: ['ticket', 'close', 'for'], pr: ['body', 'open', 'status'], dora: null,
 };
 
 export type RunbookKind = 'link' | 'command' | 'env' | 'service' | 'variable' | 'topic' | 'table' | 'store' | 'external';
