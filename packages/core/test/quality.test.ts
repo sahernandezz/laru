@@ -81,6 +81,22 @@ test('where two services hold the same name, an import reaches the importer\'s o
   }), ['b/app/x.rb:1 → b/lib/shop/db.rb', 'svc-b/app/web.py:1 → svc-b/app/db.py']);
 });
 
+test('what the importer\'s project does not hold reaches another project\'s, as its language finds it there', () => {
+  // Python: a package at the other project's root or in its src/, as installing it puts it on the path; the importer's own first
+  assert.deepEqual(edgesIn({
+    fastapi: { 'app/__init__.py': '', 'app/db.py': '', 'app/main.py': 'from flaskapp.views import bp\nimport flaskapp\nfrom app import db\nimport config\n' },
+    flask: { 'src/flaskapp/__init__.py': '', 'src/flaskapp/views.py': '', 'app/__init__.py': '', 'app/db.py': '', 'config.py': '' },
+  }), ['fastapi:app/main.py:1 → flask:src/flaskapp/views.py', 'fastapi:app/main.py:2 → flask:src/flaskapp/__init__.py', 'fastapi:app/main.py:3 → fastapi:app/db.py'], 'a module loose at its root is no package of it');
+  // Ruby: a file of the other project's lib/, the load path of its gem
+  assert.deepEqual(edgesIn({ shop: { 'app/x.rb': "require 'billing/invoice'\nrequire 'json'\n" }, billing: { 'lib/billing/invoice.rb': '', 'script/json.rb': '' } }), ['shop:app/x.rb:1 → billing:lib/billing/invoice.rb']);
+  // PHP (Composer's psr-4 maps a namespace to the folder whose files declare it), C# and Rust (a crate by its Cargo package's name)
+  assert.deepEqual(edgesIn({
+    shop: { 'composer.json': '{}', 'src/Web/C.php': '<?php\nnamespace Shop\\Web;\nuse Billing\\Invoice;\nuse Billing\\Tax\\Rate;\n', 'Shop.csproj': '', 'Web/C.cs': 'using Billing.Core;\nnamespace Shop.Web;\n', 'Cargo.toml': '[package]\nname = "shop"\n', 'src/main.rs': 'use billing_core::invoice::Invoice;\n' },
+    billing: { 'composer.json': '{"autoload": {"psr-4": {"Billing\\\\": "src/"}}}', 'src/Invoice.php': '<?php\nnamespace Billing;\nclass Invoice {}', 'src/Tax/Rate.php': '<?php\nnamespace Billing\\Tax;\nclass Rate {}',
+      'Billing.csproj': '', 'Core/Invoice.cs': 'namespace Billing.Core;\nclass Invoice {}', 'Cargo.toml': '[package]\nname = "billing-core"\n', 'src/lib.rs': '', 'src/invoice.rs': '' },
+  }), ['shop:Web/C.cs:1 → billing:Core/Invoice.cs', 'shop:src/Web/C.php:3 → billing:src/Invoice.php', 'shop:src/Web/C.php:4 → billing:src/Tax/Rate.php', 'shop:src/main.rs:1 → billing:src/invoice.rs']);
+});
+
 /** A project with the same shape in every language: a web layer that must not reach the data layer, and a copied block. */
 const SHOP: Record<string, string> = {
   'api/src/main/java/acme/web/RefundController.java': 'package acme.web;\n\nimport acme.db.RefundTable;\nimport acme.refunds.RefundService;\n\npublic class RefundController {}\n',

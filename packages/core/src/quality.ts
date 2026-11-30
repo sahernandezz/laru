@@ -74,7 +74,9 @@ const JS_EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.
  * source roots; Ruby's `require_relative` and load path; PHP's `require`), by module (Go's `go.mod`) and by crate and
  * module file (Rust). `trees` holds every file of each project, so an import of a file that is no code (`.vue`) resolves too.
  * Where two services hold the same name (`acme.config.Security`, `app/db.py`), the importer's own wins: its build's
- * folder, then its project, then the others (Java, Kotlin, C#, PHP); the source root nearest it (Python, Ruby).
+ * folder, then its project, then the others (Java, Kotlin, C#, PHP); the source root nearest it (Python, Ruby). What
+ * its project does not hold is another project's: by package or namespace, by Go module or Rust crate, a Python package
+ * at that project's root or src/, a Ruby file of its lib/.
  */
 export function importEdges(files: CodeFile[], trees: Record<string, string[]>): ImportEdge[] {
   const has = new Set(Object.entries(trees).flatMap(([r, ps]) => ps.map((p) => `${r}:${p}`)));
@@ -111,6 +113,16 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
     return [`${f.repo}:`, home ? `${f.repo}:${home}/` : ''].reduce((cs, at) => { const kept = cs.filter((k) => k.startsWith(at)); return kept.length ? kept : cs; }, hits);
   };
   const pyAt = (repo: string, at: string, segs: string[]) => { for (let n = segs.length; n >= 0; n--) { const p = join(at, ...segs.slice(0, n)); const hit = first(repo, n ? [`${p}.py`, join(p, '__init__.py')] : [join(p, '__init__.py')]); if (hit.length) return hit; } return []; };
+  // an absolute import is read from a source root of `repo`: a folder that is no package itself (`src/`, the project's root)
+  const pyIn = (repo: string, segs: string[], from: string, keep: (root: string) => boolean = () => true) => {
+    for (let n = segs.length; n > 0; n--) {
+      const mods = (pyMods.get(segs[n - 1]) ?? []).map(split).filter((x) => x.repo === repo).map((x) => x.path);
+      const hit = nearestRoot(mods, segs.slice(0, n).join('/'), from, (root) => (!root || !has.has(`${repo}:${join(root, '__init__.py')}`)) && keep(root));
+      if (hit) return first(repo, [`${hit}.py`, join(hit, '__init__.py')]);
+    }
+    return [];
+  };
+  const others = (repo: string) => Object.keys(trees).filter((r) => r !== repo);
 
   const resolve = (f: CodeFile, lang: CodeLang, spec: string): string[] => {
     const d = dir(f.path);
@@ -126,12 +138,10 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
       case 'python': {
         const dots = /^\.*/.exec(spec)![0].length, segs = spec.slice(dots).split('.').filter(Boolean);
         if (dots) { let at = d; for (let i = 1; i < dots; i++) at = dir(at); return pyAt(f.repo, at, segs); }
-        // an absolute import is read from a source root: a folder that is no package itself (`src/`, the project's root)
-        for (let n = segs.length; n > 0; n--) {
-          const mods = (pyMods.get(segs[n - 1]) ?? []).map(split).filter((x) => x.repo === f.repo).map((x) => x.path);
-          const hit = nearestRoot(mods, segs.slice(0, n).join('/'), f.path, (root) => !root || !has.has(`${f.repo}:${join(root, '__init__.py')}`));
-          if (hit) return first(f.repo, [`${hit}.py`, join(hit, '__init__.py')]);
-        }
+        const mine = pyIn(f.repo, segs, f.path);
+        if (mine.length) return mine;
+        // another project's package, at its root or in its src/, as installing that project puts it on the path
+        for (const r of others(f.repo)) { const hit = pyIn(r, segs, f.path, (root) => (root === '' || root === 'src') && has.has(`${r}:${join(root, segs[0], '__init__.py')}`)); if (hit.length) return hit; }
         return [];
       }
       case 'go': {
@@ -141,9 +151,12 @@ export function importEdges(files: CodeFile[], trees: Record<string, string[]>):
       }
       case 'ruby': {
         if (spec.startsWith('.')) { const p = join(d, spec); return first(f.repo, [p.endsWith('.rb') ? p : `${p}.rb`]); }
-        const want = `${spec.replace(/\.rb$/, '')}.rb`;
-        const hit = nearestRoot((rbFiles.get(base(want)) ?? []).map(split).filter((x) => x.repo === f.repo).map((x) => x.path), want, f.path);
-        return hit ? [`${f.repo}:${hit}`] : [];
+        const want = `${spec.replace(/\.rb$/, '')}.rb`, rbs = (rbFiles.get(base(want)) ?? []).map(split);
+        const hit = nearestRoot(rbs.filter((x) => x.repo === f.repo).map((x) => x.path), want, f.path);
+        if (hit) return [`${f.repo}:${hit}`];
+        // another project's gem: its lib/ is on the load path
+        for (const r of others(f.repo)) { const gem = nearestRoot(rbs.filter((x) => x.repo === r).map((x) => x.path), want, f.path, (root) => /(^|\/)lib$/.test(root)); if (gem) return [`${r}:${gem}`]; }
+        return [];
       }
       case 'rust': {
         const segs = spec.split('::');
