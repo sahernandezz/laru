@@ -610,6 +610,7 @@ export const EN: Record<string, string> = {
   'No corre: una operación necesita el servicio al que se llama (svc:…).': 'Does not run: an operation needs the service it is called on (svc:…).',
   'No corre: su carga no son usuarios virtuales (20 VU) ni peticiones por segundo (50 rps), hasta 1000.': 'Does not run: its load is neither virtual users (20 VU) nor requests per second (50 rps), up to 1000.',
   'No corre: su duración no es como 30s, 2m o 1h (de 1 segundo a 2 horas).': 'Does not run: its duration is not one like 30s, 2m or 1h (1 second to 2 hours).',
+  'No corre: sus presupuestos no son un p95 como 300 ms o 1,5 s y unos errores como 1 %.': 'Does not run: its budgets are not a p95 like 300 ms or 1.5 s and an error rate like 1 %.',
   'Secreto en el código': 'Secret in the code',
   'Prueba inestable': 'Unstable test',
   'Secretos escritos en el código': 'Secrets written in the code',

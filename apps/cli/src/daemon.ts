@@ -292,12 +292,12 @@ let testRunIds = 0;
    * What changed in the workspace from outside this service (an agent, an editor, the CLI) since it started: a number
    * the open pages poll with the heartbeat, fetching what they show anew when it moves. Writes this service makes itself
    * (the page's own saves) do not count: the page that saved already shows them. Runs, env logs and caches change all
-   * the time and are left out; what a screen shows of them (a run's end, an env's state) is not.
+   * the time and are left out; what a screen shows of them (a run's end, an env's state, a load test's results) is not.
    * Known limit: fs.watch, which a workspace on /mnt/c under WSL does not get events for; poll a stamp file if that matters.
    */
   let changes = 0, changedFiles: string[] = [], writing = 0, wroteAt = 0, watching = false, settle: ReturnType<typeof setTimeout> | undefined;
   const pending = new Set<string>();
-  const STATE_SEEN = /^(map\.json|observed\.json|agreement\.md|runs\/index\.jsonl|envs\/[^/]+\/state\.json|instances\/[^/]+)$/;
+  const STATE_SEEN = /^(map\.json|observed\.json|agreement\.md|runs\/index\.jsonl|envs\/[^/]+\/state\.json|instances\/[^/]+|load\/[^/]+\.json)$/;
   const SKIP = /(^|\/)(\.git|node_modules|graphify-out|target|dist|build|\.gradle|\.idea)(\/|$)|\.DS_Store$|\.log$/;
   const follow = () => {
     if (watching) return;

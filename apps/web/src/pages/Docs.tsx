@@ -1066,6 +1066,7 @@ const LOAD_INVALID: Record<NonNullable<LoadRowContrast['invalid']>, string> = {
   service: tr('No corre: una operación necesita el servicio al que se llama (svc:…).'),
   load: tr('No corre: su carga no son usuarios virtuales (20 VU) ni peticiones por segundo (50 rps), hasta 1000.'),
   duration: tr('No corre: su duración no es como 30s, 2m o 1h (de 1 segundo a 2 horas).'),
+  budget: tr('No corre: sus presupuestos no son un p95 como 300 ms o 1,5 s y unos errores como 1 %.'),
 };
 
 /** Secrets written in the code of the repos, beside where the piece says they live: each by its rule and place, never its value. */

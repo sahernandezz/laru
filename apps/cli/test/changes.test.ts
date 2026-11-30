@@ -29,9 +29,13 @@ test('the pulse\'s changes move when an agent writes in the workspace, not for r
   writeFileSync(join(stateDir(w), 'runs', 'index.jsonl'), '{}\n');
   await sleep(1000);
   assert.equal(await n(), base + 2, 'a run that ended does');
+  mkdirSync(join(stateDir(w), 'load'), { recursive: true });
+  writeFileSync(join(stateDir(w), 'load', 'carga.json'), '{}');
+  await sleep(1000);
+  assert.equal(await n(), base + 3, 'so do the results a load test kept: the plan\'s page shows them');
   await api['POST /api/findings/accept']({} as never, new URL('http://x'), { key: 'k', reason: 'probado' });
   await sleep(1000);
-  assert.equal(await n(), base + 2, 'the page\'s own save does not');
+  assert.equal(await n(), base + 3, 'the page\'s own save does not');
 });
 
 test('a Docker that answered and then hangs is given up on too, and taken as not answering after', async () => {

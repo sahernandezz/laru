@@ -11,7 +11,7 @@ import { stateDir, type Workspace } from '../workspace.ts';
 import type { Row } from './piece.ts';
 import type { Loaded } from './store.ts';
 
-export type LoadInvalid = 'target' | 'service' | 'load' | 'duration';
+export type LoadInvalid = 'target' | 'service' | 'load' | 'duration' | 'budget';
 export interface LoadSpec {
   target: string;
   /** the service an operation is called on (`svc:shop-api`) */
@@ -48,12 +48,15 @@ export interface LoadRowContrast extends LoadSpec { result?: LoadResult; over: A
 /** Virtual users or iterations per second above this are a typo, not a test this machine can give. */
 export const LOAD_MAX = 1000;
 const OPERATION = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*)$/i;
+// a whole cell each: «p95 < 300 ms» or «2 min» is not read as some number of ms, it is a budget Laru cannot read
+const P95 = /^(\d+(?:[.,]\d+)?)\s*(ms|milisegundos?|milliseconds?|s|seg(?:undos?)?|sec(?:onds?)?)?$/i, ERRORS = /^(\d+(?:[.,]\d+)?)\s*%?$/;
 const num = (s: string) => Number(s.replace(',', '.'));
 const INVALID: Record<LoadInvalid, string> = {
   target: 'its target is neither an operation (`POST /refunds`) nor a flow (`flow:…`)',
   service: 'an operation needs the service it is called on (`svc:…`)',
   load: `its load is neither virtual users (\`20 VU\`) nor requests per second (\`50 rps\`), up to ${LOAD_MAX}`,
   duration: 'its duration is not one like 30s, 2m or 1h (1 second to 2 hours)',
+  budget: 'its budgets are not a p95 like `300 ms` or `1.5 s` and an error rate like `1 %`',
 };
 
 /** Each row of a plan's «Carga», read: what it calls, how hard, how long and its budgets. */
@@ -61,15 +64,15 @@ export function loadSpecs(plan: Loaded): LoadSpec[] {
   return ((plan.fields.load ?? []) as Row[]).filter((r) => r.target).map((r): LoadSpec => {
     const target = r.target.trim(), service = r.service?.trim() || undefined, op = OPERATION.exec(target);
     const vu = /^(\d+)\s*(?:vus?|users?|usuarios?)?$/i.exec(r.load?.trim() ?? ''), rps = /^(\d+)\s*(?:rps|req\/s|requests?\/s|peticiones\/s|\/s)$/i.exec(r.load?.trim() ?? '');
-    const p95 = /(\d+(?:[.,]\d+)?)\s*(ms|s)?\b/i.exec(r.p95 ?? ''), errors = /(\d+(?:[.,]\d+)?)/.exec(r.errors ?? '');
+    const p95Cell = r.p95?.trim() ?? '', errorsCell = r.errors?.trim() ?? '', p95 = P95.exec(p95Cell), errors = ERRORS.exec(errorsCell);
     const s: LoadSpec = {
       target, ...(service ? { service } : {}), ...(op ? { method: op[1].toUpperCase(), path: op[2] } : target.startsWith('flow:') ? { flow: target } : {}),
       ...(vu ? { vus: Number(vu[1]) } : rps ? { rps: Number(rps[1]) } : {}), durationMs: parseLimit(r.duration) ?? 0,
-      ...(p95 ? { p95: num(p95[1]) * (p95[2]?.toLowerCase() === 's' ? 1000 : 1) } : {}), ...(errors ? { errors: num(errors[1]) } : {}),
+      ...(p95 ? { p95: num(p95[1]) * (/^s/i.test(p95[2] ?? '') ? 1000 : 1) } : {}), ...(errors ? { errors: num(errors[1]) } : {}),
       key: [target, service ?? '', r.load?.trim() ?? '', r.duration?.trim() ?? ''].join('|'),
     };
     const load = s.vus ?? s.rps ?? 0;
-    const invalid: LoadInvalid | undefined = !op && !s.flow ? 'target' : op && !service ? 'service' : !(load > 0 && load <= LOAD_MAX) ? 'load' : !s.durationMs ? 'duration' : undefined;
+    const invalid: LoadInvalid | undefined = !op && !s.flow ? 'target' : op && !service ? 'service' : !(load > 0 && load <= LOAD_MAX) ? 'load' : !s.durationMs ? 'duration' : (p95Cell && !p95) || (errorsCell && !errors) ? 'budget' : undefined;
     return invalid ? { ...s, invalid } : s;
   });
 }

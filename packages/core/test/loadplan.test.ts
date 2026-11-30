@@ -34,6 +34,15 @@ test("a test plan's «Carga» reads as what each row calls, how hard, for how lo
   ]);
 });
 
+test('a budget is read from its whole cell, in ms or seconds by any name; one Laru cannot read makes the row not run, never a budget 1000 times smaller', () => {
+  const row = (p95: string, errors = '') => ({ target: 'GET /orders', service: 'svc:shop-api', load: '10 VU', duration: '10s', p95, errors });
+  const read = (rows: Row[]) => loadSpecs({ fields: { load: rows } } as never).map((s) => [s.p95, s.errors, s.invalid]);
+  assert.deepEqual(read([row('300 ms'), row('300'), row('2 segundos'), row('1,5 seg'), row('2 sec'), row('0.4s', '0,5 %'), row('250 milisegundos', '2')]), [
+    [300, undefined, undefined], [300, undefined, undefined], [2000, undefined, undefined], [1500, undefined, undefined], [2000, undefined, undefined], [400, 0.5, undefined], [250, 2, undefined],
+  ]);
+  assert.deepEqual(read([row('1 min'), row('p95 < 300 ms'), row('300 ms', 'menos del 1 %')]), [[undefined, undefined, 'budget'], [undefined, undefined, 'budget'], [300, undefined, 'budget']]);
+});
+
 test('the last result of each row against its budgets: over one is a check warning, and the context of the plan says it row by row', async () => {
   const ws = workspace(), plan = () => loadKnowledge(ws).byId.get('tp:carga-de-devoluciones')!;
   const [op, flow] = loadSpecs(plan());
