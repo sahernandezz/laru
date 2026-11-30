@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  infraCost, addRepo, appCoverage, diffCoverage, pct, planMutation, recordMutation, repoMutation, mutationLines, releaseNotes, releaseNotesMd, changeText, contractChanges, closeIssue, dora, doraLines, issueState, openPr, prBody, specTicket, type Knowledge, type Loaded, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
+  infraCost, addRepo, appCoverage, diffCoverage, pct, planMutation, recordMutation, repoMutation, mutationLines, releaseNotes, releaseNotesMd, changeText, contractChanges, branchSpec, closeIssue, dora, doraLines, issueState, openPr, prBody, prState, specFor, specForPr, specTicket, trackerOf, type Knowledge, type Loaded, ask, auditLines, auditWorkspace, coverageLines, coveragePlan, firstErrors, runPlan, checkDigest, checkWorkspace, todoOf, context, docsTree, documentNote, endpointIn, envOf, isContainer, isWorkspace, owedLine, scaffoldPieces, sheetNote, loadKnowledge, migrateWorkspace, movePiece, newPiece, renamePiece, deletePiece, agentRoot, idOf, laruHome, knowledgeShape, knowledgeWrite, loadRegistry, PIECE_TYPES, realRoot, register, resolveId, resolveRoot, unregister, verifyPiece, type PieceType, type WriteInput, initWorkspace, linkRepo, loadGraph, loadWorkspace, withEvidence, path, refreshMap,
   repoStatus, ROLES, syncRepos, tree, verify, WorkspaceError, writeAgentFiles, type RepoRole, type RepoStatus, type Workspace,
   instructions, MOMENTS, rulesFor, rulesForText, ruleText, type Moment, codeReview, reviewText, runTests, ciStatus, ciLocalPlan,
   traceability, traceLine, traceSummary,
@@ -45,10 +45,12 @@ const HELP = `laru — a workspace around your application's repositories
   laru docs trace [--json]             the traceability matrix: each acceptance criterion (Specs, modules) and use case, the flow and the code tests that prove it, and its last result
   laru docs release-notes [repo] [--since <tag>]   what each project's next version brings since its last tag: Specs done, ADRs accepted, commits by kind, the next semver
   laru docs contract-changes [--since <ref>]   what changed in the contracts since their last tag (contract pieces since the workspace's, or <ref> of its git; OpenAPI files since their project's), breaking or not; exits 1 on a breaking one
-  laru spec ticket <sp:x>              a Spec's ticket (meta ticket: a URL, PROJ-123 or #123): its link, and a GitHub issue's state read with your gh
-  laru spec close <sp:x> [--yes]       close a Spec's GitHub issue with your gh, commenting what proves it: only once the Spec is done, and only with --yes
-  laru pr body <sp:x> [--repo r]       a pull request's description from a Spec: goal, changes, criteria with their flows and last results, the impact of the current changes, their diff coverage and the evidence
-  laru pr open <sp:x> [--repo r] [--yes]   open that pull request with your gh (gh pr create, from the branch its checkout is on): only with --yes
+  laru spec ticket <sp:x>              a Spec's ticket (meta ticket: a URL, PROJ-123 or #123): its link, and its state read with your gh, glab, or jira (jira-cli, once set up); Linear only linked
+  laru spec close <sp:x> [--yes] [--status Done]   close a Spec's GitHub or GitLab issue with your gh or glab, or move its Jira one to that status with your jira, commenting what proves it: only once the Spec is done, and only with --yes
+  laru spec for [<ref>] [--repo r]     the Spec a ticket (key, URL, #123), a pull request's URL or a branch is about; by default, the branch the project's checkout is on
+  laru pr body [<sp:x>] [--repo r]     a pull request's description from a Spec (by default, the one of the checkout's branch): goal, changes, criteria with their flows and last results, the impact of the current changes, their diff coverage, the evidence, and the line Spec: sp:x
+  laru pr open [<sp:x>] [--repo r] [--yes]   open that pull request with your gh (gh pr create), or on GitLab its merge request with your glab (glab mr create), from the branch its checkout is on, and keep its URL in the Spec's meta pr: only with --yes
+  laru pr status [<sp:x>]              the state of the Spec's pull request (its meta pr): open, closed or merged, its review and its merge, read with your gh or glab
   laru dora [--days 90] [--json]       the DORA metrics: deployment frequency, lead time for changes, change failure rate and time to restore, from tags, pipelines, fixes and postmortems
   laru docs shape <type>               the fields of a piece and a worked example
   laru docs write <file.json | ->      write a piece from fields (validated; errors never reach disk)
@@ -312,10 +314,24 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         return ciCommand(cmd, args, o, ws, io, cwd);
       }
       case 'spec': case 'pr': {
-        const usage = cmd === 'spec' ? 'usage: laru spec ticket <sp:x> | spec close <sp:x> [--yes]' : 'usage: laru pr body <sp:x> [--repo r] | pr open <sp:x> [--repo r] [--yes]';
-        const w = ws(), k = loadKnowledge(w), p = k.byId.get(args[1] ?? '');
-        if (!(cmd === 'spec' ? ['ticket', 'close'] : ['body', 'open']).includes(args[0]) || p?.type !== 'specification') { io.err(p || !args[1] ? usage : `no Spec ${args[1]}\n${usage}`); return 2; }
-        return await specCommand(io, w, k, p, args[0], { repo: typeof o.repo === 'string' ? o.repo : undefined, yes: Boolean(o.yes) });
+        const usage = cmd === 'spec' ? 'usage: laru spec ticket <sp:x> | spec close <sp:x> [--yes] [--status s] | spec for [<ref>] [--repo r]' : 'usage: laru pr body [<sp:x>] [--repo r] | pr open [<sp:x>] [--repo r] [--yes] | pr status [<sp:x>]';
+        const w = ws(), k = loadKnowledge(w);
+        let repo = typeof o.repo === 'string' ? o.repo : undefined, p = k.byId.get(args[1] ?? '');
+        if (!(cmd === 'spec' ? ['ticket', 'close', 'for'] : ['body', 'open', 'status']).includes(args[0])) { io.err(usage); return 2; }
+        // with no Spec named: the one of the branch the project's checkout is on
+        const at = (cmd === 'pr' || args[0] === 'for') && !args[1] ? await branchSpec(w, k, { repo, cwd }) : undefined;
+        if (args[0] === 'for') {
+          const sp = at ? at.spec : specFor(w, k, args[1], repo) ?? await specForPr(w, k, args[1]);
+          if (!sp) { io.err(`no Spec for ${at ? `the branch ${at.branch} of ${at.repo}` : args[1]}: a Spec names its ticket in its meta ticket and its pull request in its meta pr; a branch names its ticket's key, its issue's number or the Spec's slug`); return 1; }
+          io.log(`${sp.id}  ${sp.title}`);
+          return 0;
+        }
+        if (at) {
+          if (!at.spec) { io.err(`no Spec for the branch ${at.branch} of ${at.repo}: name one\n${usage}`); return 2; }
+          p = at.spec; repo ??= at.repo;
+        }
+        if (p?.type !== 'specification') { io.err(p || !args[1] ? usage : `no Spec ${args[1]}\n${usage}`); return 2; }
+        return await specCommand(io, w, k, p, args[0], { repo, yes: Boolean(o.yes), status: typeof o.status === 'string' ? o.status : undefined });
       }
       case 'dora': {
         const w = ws(), d = await dora(w, loadKnowledge(w), { days: o.days ? Number(o.days) : undefined });
@@ -551,25 +567,34 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
   }
 }
 
-/** A Spec's ticket and pull request: `gh` only for what it reads or changes on GitHub, and a change only with --yes. */
-async function specCommand(io: Out, w: Workspace, k: Knowledge, p: Loaded, sub: string, o: { repo?: string; yes: boolean }): Promise<number> {
+/** A Spec's ticket and pull request: gh, glab or jira only for what it reads or changes there, and a change only with --yes. */
+async function specCommand(io: Out, w: Workspace, k: Knowledge, p: Loaded, sub: string, o: { repo?: string; yes: boolean; status?: string }): Promise<number> {
   if (sub === 'ticket') {
     const t = specTicket(w, k, p);
     if (!t) { io.log(`${p.id} names no ticket: write it in its meta ticket (a URL, PROJ-123 or #123)`); return 0; }
     io.log(`${t.ref}${t.url && t.url !== t.ref ? ` → ${t.url}` : ''}`);
-    if (t.kind === 'github') { const s = await issueState(w, k, p); io.log(`${s.state}: ${s.title}`); }
-    else io.log(t.kind === 'key' ? 'A key with no GitHub remote: Laru only shows it' : 'Not a GitHub issue: Laru only links it');
+    // a ticket no CLI reads: issueState says why
+    const s = await issueState(w, k, p).catch((e: Error) => { if (trackerOf(t)) throw e; return e.message; });
+    io.log(typeof s === 'string' ? s : `${s.state}: ${s.title}${s.url && s.url !== t.url ? ` (${s.url})` : ''}`);
     return 0;
   }
   if (sub === 'close') {
-    const r = await closeIssue(w, k, p, { yes: o.yes });
-    io.log(r.closed ? `closed ${r.ticket.url} with the comment:\n${r.comment}` : `would close ${r.ticket.url} with the comment:\n${r.comment}\nAdd --yes to close it.`);
+    const r = await closeIssue(w, k, p, { yes: o.yes, status: o.status }), at = r.ticket.url ?? r.ticket.ref;
+    const did = r.status ? `${r.closed ? 'moved' : 'would move'} ${at} to ${r.status}` : `${r.closed ? 'closed' : 'would close'} ${at}`;
+    io.log(`${did} with the comment:\n${r.comment}${r.closed ? '' : `\nAdd --yes to ${r.status ? 'move' : 'close'} it.`}`);
+    return 0;
+  }
+  if (sub === 'status') {
+    const s = await prState(w, k, p);
+    io.log(`${s.url}\n${s.state}${s.draft ? ' (draft)' : ''}${s.review ? `, ${s.review}` : ''}${s.mergedAt ? `, merged ${s.mergedAt}` : ''}: ${s.title}`);
     return 0;
   }
   let g = null; try { g = loadGraph(w); } catch { /* no map yet: the description goes without the impact */ }
   if (sub === 'body') { io.log((await prBody(w, k, g, p, { repo: o.repo })).body); return 0; }
   const r = await openPr(w, k, g, p, { repo: o.repo, yes: o.yes });
-  io.log(r.url ? `opened ${r.url}` : `would open a pull request in ${r.repo}, from the branch its checkout is on, titled «${r.title}», with this description:\n\n${r.body}\nAdd --yes to open it.`);
+  const what = r.forge === 'gitlab' ? 'merge request' : 'pull request';
+  if (!r.url) { io.log(o.yes ? `opened a ${what} in ${r.repo}, but its URL was not in what ${r.forge === 'gitlab' ? 'glab' : 'gh'} said: write it in ${p.id}'s meta pr` : `would open a ${what} in ${r.repo}, from the branch its checkout is on, titled «${r.title}», with this description:\n\n${r.body}\nAdd --yes to open it.`); return 0; }
+  io.log(`opened ${r.url}${r.recorded ? `, kept in ${p.id}'s meta pr` : `; ${p.id} does not validate as it is, so write it in its meta pr yourself`}`);
   return 0;
 }
 

@@ -9,7 +9,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type IssueState, type PrBody, type Ticket, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ArchitectureRules, DebtPanel } from '../components/Quality.tsx';
 import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
@@ -1014,25 +1014,43 @@ function ReleaseLive() {
   );
 }
 
-const TICKET_KIND: Record<Ticket['kind'], string> = { github: tr('issue de GitHub'), jira: 'Jira', linear: 'Linear', key: tr('clave'), link: tr('un enlace') };
+const TICKET_KIND: Record<Ticket['kind'], string> = { github: tr('issue de GitHub'), gitlab: tr('issue de GitLab'), jira: 'Jira', linear: 'Linear', key: tr('clave'), link: tr('un enlace') };
 const ISSUE_STATE: Record<string, string> = { OPEN: tr('Abierto'), CLOSED: tr('Cerrado') };
-/** A Spec's ticket and the pull request that builds it: its link, a GitHub issue's state read on demand with the person's gh, its description ready to copy. */
+const SEE_STATE: Record<Tracker, string> = { gh: tr('Ver su estado en GitHub'), glab: tr('Ver su estado en GitLab'), jira: tr('Ver su estado en Jira') };
+const LINK_ONLY: Record<LinkOnly, string> = {
+  linear: tr('Laru solo enlaza un issue de Linear.'),
+  'jira-cli': tr('Si es de Jira, tu CLI de Jira (jira-cli, instalada y configurada con jira init) lee su estado y lo mueve cuando la Spec está hecha; hasta entonces Laru solo lo enlaza.'),
+  link: tr('Laru solo lo enlaza: lee y cierra los issues de GitHub y GitLab, y los de Jira con tu CLI de Jira.'),
+};
+const PR_STATE: Record<PrState['state'], [string, string]> = { OPEN: [tr('Abierto'), 'accent'], CLOSED: [tr('Cerrado'), 'err'], MERGED: [tr('Fusionado'), 'ok'] };
+const PR_REVIEW: Record<NonNullable<PrState['review']>, [string, string]> = { APPROVED: [tr('Aprobado'), 'ok'], CHANGES_REQUESTED: [tr('Pide cambios'), 'err'], REVIEW_REQUIRED: [tr('Falta su revisión'), ''] };
+interface SpecTicketInfo { ticket: Ticket | null; reads: Tracker | null; linkOnly?: LinkOnly; pr: { url: string; cli?: Tracker } | null }
+/** A Spec's ticket and the pull request that builds it: its link, its state read on demand with the person's gh, glab or jira, its description ready to copy, and its PR's state, review and merge. */
 function SpecWork({ id }: { id: string }) {
-  const q = encodeURIComponent(id), t = useApi<{ ticket: Ticket | null }>(`/api/spec-ticket?id=${q}`).data, ticket = t?.ticket;
+  const q = encodeURIComponent(id), t = useApi<SpecTicketInfo>(`/api/spec-ticket?id=${q}`).data, ticket = t?.ticket;
   const [issue, setIssue] = useState<IssueState | null>(null);
+  const [pr, setPr] = useState<PrState | null>(null);
+  const chip = ([text, tone]: [string, string]) => <span className={`chip ${tone}`}>{text}</span>;
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="work-h">
       <header><h3 id="work-h">{tr('Ticket y pull request')}</h3><div className="meta"><Origin of="declared" /></div></header>
       <div className="body">
-        {!t ? <Skeleton lines={1} /> : !ticket ? <p className="faint">{tr('No nombra ningún ticket: escríbelo en su meta')} <code>ticket</code>{tr(', como una URL, una clave (PROJ-123) o #123 para un issue de GitHub.')}</p> : (
+        {!t ? <Skeleton lines={1} /> : !ticket ? <p className="faint">{tr('No nombra ningún ticket: escríbelo en su meta')} <code>ticket</code>{tr(', como una URL, una clave (PROJ-123) o #123 para un issue de GitHub o GitLab.')}</p> : (
           <p>{tr('Ticket')}: {ticket.url ? <a className="rowlink" href={ticket.url} target="_blank" rel="noreferrer">{ticket.ref}</a> : <span className="mono">{ticket.ref}</span>} <span className="faint">{TICKET_KIND[ticket.kind]}</span>
-            {issue && <> · <span className={`chip ${issue.state === 'OPEN' ? 'accent' : 'ok'}`}>{ISSUE_STATE[issue.state] ?? issue.state}</span> {issue.title}</>}</p>
+            {issue && <> · <span className={`chip ${issue.closed ? 'ok' : 'accent'}`}>{ISSUE_STATE[issue.state] ?? issue.state}</span> {issue.title}</>}
+</p>
         )}
+        {t?.linkOnly && <p className="faint">{LINK_ONLY[t.linkOnly]}</p>}
+        {t && (t.pr ? (
+          <p>{tr('Pull request')}: <a className="rowlink" href={t.pr.url} target="_blank" rel="noreferrer">{t.pr.url.replace(/^https?:\/\//, '')}</a>
+            {pr && <> · {chip(PR_STATE[pr.state])}{pr.draft && <> {chip([tr('Borrador'), ''])}</>}{pr.review && <> {chip(PR_REVIEW[pr.review])}</>}{pr.mergedAt && <span className="faint"> {tr('fusionado {when}', { when: ago(pr.mergedAt) })}</span>} {pr.title}</>}</p>
+        ) : <p className="faint">{tr('Aún no tiene pull request:')} <code>laru pr open {id} --yes</code> {tr('lo abre y lo anota en su meta')} <code>pr</code>.</p>)}
         <div className="act-row">
-          {ticket?.kind === 'github' && <ActionButton sm icon={RefreshCw} title={tr('Lo lee tu gh')} run={async () => setIssue((await api<{ issue: IssueState }>(`/api/spec-ticket?id=${q}&state=1`)).issue)}>{tr('Ver su estado en GitHub')}</ActionButton>}
+          {t?.reads && <ActionButton sm icon={RefreshCw} title={tr('Lo lee tu {cli}', { cli: t.reads })} run={async () => setIssue((await api<{ issue: IssueState }>(`/api/spec-ticket?id=${q}&state=1`)).issue)}>{SEE_STATE[t.reads]}</ActionButton>}
+          {t?.pr?.cli && <ActionButton sm icon={GitPullRequestArrow} title={tr('Lo lee tu {cli}', { cli: t.pr.cli })} run={async () => setPr(await api<PrState>(`/api/spec-pr?id=${q}`))}>{tr('Ver el estado del PR')}</ActionButton>}
           <ActionButton sm icon={Copy} run={() => copyLater(api<PrBody>(`/api/pr-body?id=${q}`).then((b) => b.body), tr('Descripción del PR copiada'))}>{tr('Copiar la descripción del PR')}</ActionButton>
         </div>
-        <p className="api-note">{tr('La descripción sale de la Spec: su objetivo, sus cambios, sus criterios con sus flujos y sus últimos resultados, el impacto de los cambios actuales, su diff coverage y la evidencia. Abrir el PR o cerrar el issue lo hace tu gh, cuando lo pides:')} <code>laru pr open {id} --yes</code> · <code>laru spec close {id} --yes</code></p>
+        <p className="api-note">{tr('La descripción sale de la Spec: su objetivo, sus cambios, sus criterios con sus flujos y sus últimos resultados, el impacto de los cambios actuales, su diff coverage, la evidencia y la línea Spec que vuelve a ella. Abrir el PR (o el merge request de GitLab) o cerrar el ticket lo hace tu gh, glab o jira, cuando lo pides:')} <code>laru pr open {id} --yes</code> · <code>laru spec close {id} --yes</code></p>
       </div>
     </section>
   );

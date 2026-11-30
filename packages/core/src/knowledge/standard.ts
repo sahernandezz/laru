@@ -224,7 +224,10 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
   specification: {
     type: 'specification', prefix: 'sp', label: L('Spec', 'Spec'), question: L('What is going to change, and how is it known to be done?', '¿Qué va a cambiar y cómo se sabe que está hecho?'),
     folder: 'specifications', statuses: LIFECYCLE, livesIn: ['application', 'module'], stage: 'design', anchors: 'no',
-    meta: [{ name: 'ticket', hint: 'The ticket it answers: a URL (GitHub, Jira, Linear…), a key like PROJ-123, or #123 for an issue of its project\'s GitHub repo. A GitHub issue is read and closed with your gh; any other is linked.' }],
+    meta: [
+      { name: 'ticket', hint: 'The ticket it answers: a URL (GitHub, GitLab, Jira, Linear…), a key like PROJ-123, or #123 for an issue of its project\'s GitHub or GitLab repo. A GitHub or GitLab issue is read and closed with your gh or glab, a Jira one with your jira CLI once it is set up; any other is linked.' },
+      { name: 'pr', hint: 'The address of the pull request (or GitLab merge request) that builds it: `laru pr open` writes it. Its page reads its state, review and merge with your gh or glab.' },
+    ],
     fields: [
       md('goal', 'Goal', 'Objetivo', 'The problem it solves and what is true for whoever uses the application once it is done.', 'El problema que resuelve y qué es cierto para quien usa el aplicativo cuando está hecha.', { required: true }),
       table('changes', 'Changes', 'Cambios', 'One row per piece it creates or changes, and what changes in it. Those pieces are written before the code, and none may be STALE when it is done.', 'Una fila por pieza que crea o cambia, y qué cambia en ella. Esas piezas se escriben antes que el código, y ninguna puede quedar desactualizada cuando está hecha.', [col('piece', 'Piece', 'Pieza', { required: true, ref: CHANGED }), col('change', 'Change', 'Cambio', { required: true })], { required: true }),

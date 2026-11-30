@@ -79,7 +79,7 @@ export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type C
 export { flagsOf, type Flag, type FlagRow, type Flags } from './flags.ts';
 export { inOrder, lastOf, migrationLines, migrationsOf, storeMigrations, unmigrated, versionCmp, type DbMigration } from './migrations.ts';
 export { dialectOf, synthesize, synthSql, type Dialect } from './synth.ts';
-export { closeIssue, gh, githubOf, issueState, openPr, prBody, specRepo, specTicket, ticketOf, type Gh, type IssueState, type PrBody, type Ticket } from './planning.ts';
+export { branchSpec, cli, closeIssue, githubOf, issueState, linkOnly, openPr, prBody, prOf, prState, remoteOf, specFor, specForPr, specRepo, specTicket, ticketOf, trackerOf, type Cli, type IssueState, type LinkOnly, type PrBody, type PrState, type Remote, type Ticket, type Tracker } from './planning.ts';
 export { dora, doraLines, incidentOf, type DeploySource, type Dora, type DoraRepo } from './dora.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
 export { mutationLines, mutationScore, parseCargoMutants, parseGoMutesting, parseGremlinsJson, parseInfectionJson, parseMutantOutput, parseMutmutMeta, parsePitXml, parseStrykerJson, planMutation, recordMutation, repoMutation, type Mutant, type MutantStatus, type MutationCounts, type MutationReport, type RepoMutation, type Survivor } from './mutation.ts';
