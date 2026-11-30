@@ -6,14 +6,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { loadExtraction } from './extract.ts';
-import { declaredOf, type Graph } from './graph.ts';
+import { declaredOf, onMap, type Graph } from './graph.ts';
 import { lastExchanges, lastParticipants } from './lastruns.ts';
 import { anchorText, type Anchor, type Fact, type MapNode } from './model.ts';
 import type { Workspace } from './workspace.ts';
 import type { Auth, Param } from '@laru/detect';
 import { authText } from './knowledge/security.ts';
 import { loadKnowledge, ancestors, childrenOf, freshness, type Knowledge, type Loaded } from './knowledge/store.ts';
-import { coverage } from './knowledge/coverage.ts';
+import { coverage, pieceOn } from './knowledge/coverage.ts';
 import { coverageLines, repoCoverage } from './codecoverage.ts';
 import { mutationLines, repoMutation } from './mutation.ts';
 import { coverageDir } from './codetests.ts';
@@ -211,9 +211,10 @@ export function resolveTarget(g: Graph, ws: Workspace, target: string): Resolved
 
 export function context(g: Graph, ws: Workspace, target: string, budget = 2000): string {
   const k = loadKnowledge(ws);
-  const piece = k.byId.get(target.trim());
-  if (piece && !g.nodes.has(piece.id)) { const { header, sections } = pieceSections(ws, k, g, piece); return render(header, sections, budget); }
-  const r = resolveTarget(g, ws, target);
+  const piece = k.byId.get(target.trim()), home = piece && onMap(g, piece.id);
+  if (piece && !home) { const { header, sections } = pieceSections(ws, k, g, piece); return render(header, sections, budget); }
+  // a piece the map now reads as another kind (svc:postgres-replica, a store) is its node's context
+  const r = resolveTarget(g, ws, home ?? target);
   if (r.kind === 'none') return `Nothing in the map is called "${target}".${r.suggestions.length ? ` Closest: ${r.suggestions.join(', ')}.` : ' Try `tree` to see what exists.'}`;
   if (r.kind === 'file') return fileContext(g, ws, r.repo, r.path, budget, k);
   return nodeContext(g, r.node, budget, ws, k);
@@ -225,7 +226,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
   const header = [`# ${n.id}`, describe(g, n), driftLine(g, ws, home)].filter(Boolean);
   const group = (facts: Fact[], dir: 'out' | 'in', ps: Fact['p'][]) => lines(g, facts.filter((f) => ps.includes(f.p)), dir, home);
   // What is declared about this node, when it has a piece of documentation: it goes first.
-  const doc = k?.byId.get(n.id);
+  const doc = k && pieceOn(g, k, n.id);
   // shorter than in the piece's own context: the file named in its title has it whole, and the map's sections need the room
   const declared = doc && ws && k ? pieceSections(ws, k, g, doc).sections.filter((s) => ['Declared', 'Facets', 'Coverage by stage', 'Technical debt, the worst of its code (tests aside)'].includes(s.title) || s.title.startsWith('Traceability')).map((s) => ({ ...s, title: `${s.title} (${doc.path})`, lines: s.lines.map((l) => clip(l, 300)) })) : [];
   const flows = { title: 'Flows that go through it (their last run)', lines: flowsThrough(ws, k, n), more: 'flow_run <flow>' };

@@ -4,6 +4,7 @@
  * person must still decide (a role, a purpose, a rotation) stays empty and shows up in «Lo que debe».
  */
 import type { Graph } from '../graph.ts';
+import { guideNames, movedOnMap } from './coverage.ts';
 import type { Workspace } from '../workspace.ts';
 import { SECRET_NAME } from './live.ts';
 import type { Row } from './piece.ts';
@@ -19,12 +20,14 @@ export function scaffoldPieces(ws: Workspace, k: Knowledge, g: Graph | null, env
   const has = (t: string) => k.pieces.some((p) => p.type === t);
   const out: WriteInput[] = [];
   const base = { in: app.id, status: 'draft' as const };
+  // a piece written under the id its node had before the map read it as another kind (svc:postgres-replica) is that node's
+  const moved = g ? movedOnMap(g, k) : new Map<string, never>();
 
   if (!has('architecture') && g) {
     const nodes = [...g.ofType('service'), ...g.ofType('datastore'), ...g.ofType('external')];
     const components: Row[] = nodes.map((n) => ({
       component: n.name,
-      role: k.byId.get(n.id)?.summary ?? (n.type === 'service' ? (es ? `Servicio ${TECH[String(n.attrs?.tech)] ?? ''}`.trim() : `${TECH[String(n.attrs?.tech)] ?? ''} service`.trim()) : es ? 'Almacén' : 'Store'),
+      role: (k.byId.get(n.id) ?? moved.get(n.id))?.summary ?? (n.type === 'service' ? (es ? `Servicio ${TECH[String(n.attrs?.tech)] ?? ''}`.trim() : `${TECH[String(n.attrs?.tech)] ?? ''} service`.trim()) : es ? 'Almacén' : 'Store'),
       tech: n.type === 'service' ? TECH[String(n.attrs?.tech)] ?? String(n.attrs?.tech ?? '') : String(n.attrs?.image ?? n.attrs?.cloud ?? ''),
     }));
     out.push({ ...base, type: 'architecture', title: es ? 'Arquitectura' : 'Architecture', summary: es ? `Cómo está construido ${ws.title}: sus piezas y las decisiones que lo explican.` : `How ${ws.title} is built: its parts and the decisions that explain it.`, fields: { components, decisions: k.pieces.filter((p) => p.type === 'decision').map((p) => p.id) } });
@@ -45,9 +48,10 @@ export function scaffoldPieces(ws: Workspace, k: Knowledge, g: Graph | null, env
     const names = [...new Set(g.ofType('env-var').map((n) => n.name).filter((n) => SECRET_NAME.test(n)))].sort();
     if (names.length) out.push({ ...base, type: 'secrets', title: es ? 'Secretos' : 'Secrets', summary: es ? 'Los secretos que necesita la aplicación, dónde viven y quién los rota; nunca su valor.' : 'The secrets the application needs, where they live and who rotates them; never their value.', fields: { needs: names.map((secret) => ({ secret, lives: es ? 'el vault de Laru' : "Laru's vault" })) } });
   }
+  const runbooks = new Set(k.pieces.filter((p) => p.type === 'guide').flatMap((p) => guideNames(g, p)));
   if (g) for (const n of [...g.ofType('service'), ...g.ofType('datastore')]) {
-    const piece = k.byId.get(n.id);
-    if (piece && !k.pieces.some((p) => p.type === 'guide' && JSON.stringify(p.fields).includes(`[[${n.id}]]`))) {
+    const piece = k.byId.get(n.id) ?? moved.get(n.id);
+    if (piece && !runbooks.has(n.id)) {
       out.push({ ...base, type: 'guide', title: es ? `Runbook de ${n.name}` : `${n.name} runbook`, summary: es ? `Qué hacer cuando ${n.name} falla: cómo diagnosticarlo, arreglarlo y comprobarlo.` : `What to do when ${n.name} fails: how to diagnose, fix and check it.`, fields: { goal: es ? `Dejar [[${n.id}]] funcionando otra vez.` : `Get [[${n.id}]] working again.` } });
     }
   }

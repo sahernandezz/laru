@@ -31,6 +31,12 @@ export function lacksText(types: string[], stage?: string): string {
   if (stage) return types.length > 1 ? tr('Para {stage} le faltan {what}.', { stage, what }) : tr('Para {stage} le falta {what}.', { stage, what });
   return types.length > 1 ? tr('Le faltan {what}.', { what }) : tr('Le falta {what}.', { what });
 }
+/** The runbooks something lacks, in one sentence: «Le falta el runbook de ds:x.», «Para operar le faltan los runbooks de ds:x y ds:y.». */
+export function runbooksText(list: string, stage?: string): string {
+  const ids = list.split(', '), what = new Intl.ListFormat(LOCALE, { type: 'conjunction' }).format(ids);
+  if (stage) return ids.length > 1 ? tr('Para {stage} le faltan los runbooks de {what}.', { stage, what }) : tr('Para {stage} le falta el runbook de {what}.', { stage, what });
+  return ids.length > 1 ? tr('Le faltan los runbooks de {what}.', { what }) : tr('Le falta el runbook de {what}.', { what });
+}
 export const piecesLabel = (t: string) => PIECES[t] ?? t;
 export const KIND: Record<string, string> = {
   product: tr('producto'), platform: tr('plataforma'), automation: tr('automatización'), legacy: tr('heredado'), area: tr('área'), feature: tr('feature'), story: tr('user story'),
@@ -80,7 +86,7 @@ const REASON: Record<string, (p: P) => string> = {
   'not-in-env': (p) => `${p?.name} no está en ningún entorno.`,
   'env-not-ready': (p) => `${p?.envs} no ha llegado a estar listo.`,
   'env-ready': (p) => `Listo en ${p?.env} el ${p?.at} UTC.`,
-  'operate-guide-missing': (p) => `Sin runbook: ${p?.list}.`,
+  'operate-guide-missing': (p) => runbooksText(String(p?.list)),
   'operate-guides-ok': (p) => (p?.count === 1 ? 'Tiene su runbook.' : `${p?.count} runbooks.`),
 };
 export const reasonText = (r: { key: string; params?: P; text: string }) => (LANG === 'en' ? r.text : REASON[r.key]?.(r.params) ?? r.text);
@@ -93,6 +99,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   'criterion-unproven': (p) => `«${p?.criterion}» no está probado: ${[({ 'flow-failed': `${p?.flow} falló en el run ${p?.run}`, 'flow-not-run': `${p?.flow} no se ha ejecutado`, 'flow-passed-before': `${p?.flow} pasó antes de su último cambio o del de la Spec: vuelve a ejecutarlo` } as Record<string, string>)[String(p?.why)], p?.tests ? `fallan ${p.tests}` : ''].filter(Boolean).join('; ')}.`,
   'convention-unchecked': (p) => `No se pudo comprobar «${p?.rule}»: ${String(p?.reason).replace(/^semgrep is not installed: .*/, 'semgrep no está instalado; instálalo con pip install semgrep o brew install semgrep y vuelve a comprobar')}. No cuenta como cumplida.`,
   'runbook-stale': (p) => `Nombra lo que ya no existe: ${p?.list}. Ponlo al día con lo que tienen ahora el mapa y Laru.`,
+  'moved-on-map': (p) => `El mapa lo lee ahora como ${pieceLabel(String(p?.type)).toLowerCase()}, ${p?.to}: escríbelo de nuevo con ese tipo y ese id, y borra ${p?.id}. Hasta entonces documenta ${p?.to}.`,
   'postmortem-action-overdue': (p) => `«${p?.action}» vencía el ${p?.due} y no está hecha${p?.spec ? ` (${p.spec}: ${p.state === 'missing' ? 'sin escribir' : PROGRESS[String(p.state)]?.toLowerCase()})` : ''}.`,
   'postmortem-action-spec': (p) => `«${p?.action}»: ${p?.spec} ${p?.state === 'missing' ? 'no está escrita' : `está ${PROGRESS[String(p?.state)]?.toLowerCase()}, no hecha`}.`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
@@ -373,8 +380,10 @@ export function findingText(f: { key: string; type: string; subject: string; mes
       // «Modo (real, contrato, imitado…)» is the column's heading: here, its word
       const word = (w: string) => { const t = w.replace(/\s*\(.*\)$/, ''); return /^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
       const end = (t: string) => t.trim().replace(/\.$/, '');
+      // the local value without the aspect the sentence names already: «memoria sin límite» is «sin límite», «x · perfil docker» is «docker · x»
+      const own = (v: string) => (aspect === 'profile' ? v.replace(/^(.+) · perfil (.+)$/, '$2 · $1') : aspect === 'memory' || aspect === 'cpus' ? v.replace(/^(?:memoria|cpus) /i, '') : v);
       return (x = m.match(/^(\S+): (.+) \((\w+)\) runs (.*); production: (.*) \(([^()]*)\)$/))
-        ? `En ${x[1]}, ${aspect ? `${word(FIDELITY_WORDS[aspect] ?? aspect)} de ${x[2]}` : `${KIND_ES[x[3]] ?? x[3]} ${x[2]}`}: ${end(fidelityText(x[4]))}. ${x[5] === 'null' ? 'En producción, nada lo dice.' : `En producción: ${end(fidelityText(x[5]))}. Lo dice ${x[6]}.`}` : m;
+        ? `En ${x[1]}, ${aspect ? `${word(FIDELITY_WORDS[aspect] ?? aspect)} de ${x[2]}` : `${KIND_ES[x[3]] ?? x[3]} ${x[2]}`}: ${end(own(fidelityText(x[4])))}. ${x[5] === 'null' ? 'En producción, nada lo dice.' : `En producción: ${end(fidelityText(x[5]))}. Lo dice ${x[6]}.`}` : m;
     }
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;

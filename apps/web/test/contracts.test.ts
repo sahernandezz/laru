@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { MapNode } from '@laru/core';
 import { endpointMatcher } from '@laru/trace/assemble';
 import type { DocPiece, SeenEndpoint } from '../src/api.ts';
-import { authCell, detailOf, diffsOf, errorsOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, unlisted } from '../src/lib/contracts.ts';
+import { authCell, detailOf, diffsOf, errorsOf, groupApi, moduleApi, noteParts, opOfCall, opsOf, pathRe, serviceApi, strayDrift, unlisted } from '../src/lib/contracts.ts';
 
 const contract = (id: string, operations: Array<Record<string, string>>, errors: Array<Record<string, string>> = []) =>
   ({ id, type: 'contract', title: id, status: 'implemented', summary: '', fields: { operations, errors } }) as unknown as DocPiece;
@@ -148,4 +148,11 @@ test('diffsOf: an operation\'s Auth against what its code asks, as check reads i
 test('noteParts: a note cut at its commas, a type whole', () => {
   assert.deepEqual(noteParts('payload Map<String, List<Integer>>, key String, group file-service-group'), ['payload Map<String, List<Integer>>', 'key String', 'group file-service-group']);
   assert.deepEqual(noteParts('through api-gateway /api/files/**, GET /api/files/${id}'), ['through api-gateway /api/files/**', 'GET /api/files/${id}']);
+});
+
+test('strayDrift: what the runs saw reach a service that no row of its contracts or code stands for', () => {
+  const drift = (subject: string, detail: string, accepted?: boolean) => ({ key: `contract-drift:${subject}:${detail}`, type: 'contract-drift', subject, message: '', severity: 'warning', ...(accepted ? { accepted: { reason: 'x' } } : {}) }) as never;
+  const fs = [drift('backend', 'OPTIONS /graphql'), drift('backend', 'POST /graphql 500'), drift('backend', 'GET /old', true), drift('other', 'GET /x'), { key: 'untested-endpoint:ep:backend:GET /a', type: 'untested-endpoint', subject: 'ep:backend:GET /a', message: '', severity: 'info' } as never];
+  const got = strayDrift(fs, { id: 'svc:backend', name: 'backend' }, [{ method: 'POST', path: '/graphql' }]);
+  assert.deepEqual(got.map((f) => f.op), ['OPTIONS /graphql'], 'its row says an unlisted status already; an accepted one is gone');
 });

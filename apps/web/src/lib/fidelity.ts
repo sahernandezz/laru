@@ -18,7 +18,8 @@ export function fidelityText(s: string): string {
   if ((m = /^imitado \((\w+)\): no lee el fichero$/.exec(s))) return tr('imitado ({mode}): no lee el fichero', { mode: m[1] });
   if ((m = /^run (\S+) sin saltos HTTP medidos$/.exec(s))) return tr('run {id} sin saltos HTTP medidos', { id: m[1] });
   if ((m = /^(.+) · perfil (?:del vault \((.+)\)|(.+))$/.exec(s))) {
-    const where = m[1] === 'en tu máquina' ? tr('en tu máquina') : m[1] === 'construido' ? tr('construido') : m[1];
+    // the snapshot it ran (`e-commerce@ba962d6`) as code: whole on one line, never cut at its hyphen
+    const where = m[1] === 'en tu máquina' ? tr('en tu máquina') : m[1] === 'construido' ? tr('construido') : `\`${m[1]}\``;
     return m[2] !== undefined ? tr('{where} · perfil del vault ({key})', { where, key: m[2] }) : tr('{where} · perfil {profile}', { where, profile: m[3] === 'por defecto' ? tr('por defecto') : m[3] });
   }
   const fixed: Record<string, string> = {

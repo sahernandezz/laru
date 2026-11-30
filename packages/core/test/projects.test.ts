@@ -9,9 +9,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addRepo, changesFromWorktrees, context, evaluateConventions, freshness, initWorkspace, knowledgeWrite, linkRepo, loadGraph, loadKnowledge, loadWorkspace, preEdit, refreshMap, repoStatus, scanFolder, shareFolder, verify, WorkspaceError, writeAgentFiles,
+  addRepo, changesFromWorktrees, checkWorkspace, context, coverage, evaluateConventions, freshness, initWorkspace, knowledgeWrite, linkRepo, loadGraph, loadKnowledge, loadWorkspace, preEdit, refreshMap, repoStatus, scanFolder, shareFolder, verify, WorkspaceError, writeAgentFiles,
 } from '../src/index.ts';
 import { locate } from '../src/hooks.ts';
+import { STANDARD } from '../src/knowledge/standard.ts';
 import { BILLING, makeFixture, snapshotOf } from './fixture.ts';
 
 const SHOP = {
@@ -292,6 +293,34 @@ test('a front is where people go, never a call of a service; a local port is the
   // a folder whose Dockerfile only builds FROM postgres is a store like its master, never a service of its own
   assert.equal(map.nodes.find((n) => n.id === 'ds:postgres-replica')?.kind, 'relational');
   assert.ok(!map.nodes.some((n) => n.id === 'svc:postgres-replica'));
+});
+
+test('a documented compose service the map reads as a store now keeps its documentation, its runbook and its links', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
+  const code = join(fx.tmp, 'code', 'shop');
+  fx.write(code, { 'docker-compose.yml': 'services:\n  postgres-master:\n    image: postgres:16\n  postgres-replica:\n    build: ./replica\n', 'replica/Dockerfile': 'FROM postgres:16\n' });
+  await addRepo(ws, code, { name: 'shop' });
+  // written while the map read it as a service
+  const e = STANDARD.application.example;
+  const ok = (r: { ok: boolean }) => assert.ok(r.ok, JSON.stringify(r));
+  ok(knowledgeWrite(ws, { type: 'application', title: e.title, kind: e.kind, status: e.status, summary: e.summary, fields: e.fields as never }));
+  ok(knowledgeWrite(ws, { type: 'service', in: 'app:tienda', id: 'svc:postgres-replica', title: 'postgres-replica', status: 'active', summary: 'Copia de solo lectura del maestro.', fields: {} }));
+  ok(knowledgeWrite(ws, { type: 'guide', in: 'app:tienda', title: 'Levantar en local', status: 'active', summary: 'Cómo levantar la tienda.', fields: { goal: 'Tener [[ds:postgres-master]] y [[svc:postgres-replica]] arriba.', steps: ['laru up local'] } }));
+  await refreshMap(ws);
+  const g = loadGraph(ws), k = loadKnowledge(ws);
+  assert.ok(g.nodes.has('ds:postgres-replica') && !g.nodes.has('svc:postgres-replica'));
+  // the runbook that names it by its old id still covers it
+  const operate = coverage(ws, k, g, k.byId.get('app:tienda')!).find((c) => c.stage === 'operate')!;
+  assert.equal(operate.state, 'full', JSON.stringify(operate.reasons));
+  // the check says what to do with its id, and owes no documentation of the store
+  const issues = (await checkWorkspace(ws, g)).issues;
+  assert.ok(issues.some((i) => i.key === 'moved-on-map' && i.id === 'svc:postgres-replica' && i.params?.to === 'ds:postgres-replica' && i.params?.type === 'datastore'), JSON.stringify(issues.map((i) => i.key)));
+  assert.ok(!issues.some((i) => i.key === 'undocumented' && i.id === 'ds:postgres-replica'));
+  // its context is the store's, with its piece's sections
+  const said = context(g, ws, 'svc:postgres-replica');
+  assert.match(said, /^# ds:postgres-replica/);
+  assert.match(said, /\(docs\/services\/postgres-replica\/service\.md\)/);
 });
 
 test('a project’s group (the application it belongs to) is read, kept when the project is added again, reaches the map, and is refused empty', async () => {

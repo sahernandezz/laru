@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Exchange, Participant, Trace } from '@laru/trace';
 import type { Fact, MapNode, SystemMap } from '@laru/core';
-import { appsOf, archGraph, expectedGraph, flowGraph, groupsOf, homeOf, LABEL_H, layout, litBy, NODE_H, NODE_W, type MapEdge } from '../src/lib/sysmap.ts';
+import { appsOf, archGraph, expectedGraph, flowGraph, groupsOf, homeOf, LABEL_H, layout, litBy, NODE_H, NODE_W, pieceOn, type MapEdge } from '../src/lib/sysmap.ts';
 
 const nodes: MapNode[] = [
   { id: 'svc:frontend', type: 'service', name: 'frontend', kind: 'web' },
@@ -135,6 +135,15 @@ test('a table is shown by the store that contains it, not by whoever else points
   assert.equal(homeOf(x, 'svc:frontend'), 'svc:frontend');
   assert.equal(homeOf(x, 'svc:postgres'), 'ds:postgres', 'an address of the kind it was read as before opens what it is now');
   assert.equal(homeOf(x, 'svc:nope'), 'svc:nope');
+});
+
+test('a node keeps the piece written under the id it had before the map read it as another kind', () => {
+  const x = index(nodes, []);
+  const replica = { id: 'svc:postgres' }, front = { id: 'svc:frontend' };
+  assert.equal(pieceOn(x, [replica, front], 'ds:postgres'), replica);
+  assert.equal(pieceOn(x, [replica, front], 'svc:frontend'), front);
+  assert.equal(pieceOn(x, [replica, { id: 'ds:postgres' }], 'ds:postgres')?.id, 'ds:postgres', 'its own id first');
+  assert.equal(pieceOn(x, [{ id: 'mod:pagos' }], 'ds:postgres'), undefined);
 });
 
 test('a store that only sends (a broker whose publisher was not seen) is placed, with its edge', () => {

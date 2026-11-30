@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VarIssue } from '@laru/runtime';
-import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, lacksText, laruLine, pct, probeText, twinText, workspaceError, faultText, findingText, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
+import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, lacksText, laruLine, pct, probeText, reasonText, runbooksText, twinText, workspaceError, faultText, findingText, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
 import { toSpanish } from '../src/lib/service-es.ts';
 
 const issue = (code: VarIssue['code'], key: string): VarIssue => ({ level: 'error', code, key, service: 'api', at: 'compose.yml:12', message: `${key}: english` });
@@ -57,7 +57,10 @@ test('findings read in Spanish from their key and message shapes', () => {
   // production's contrast in a sentence of its own: the aspect by its word, with no parentheses inside parentheses
   assert.equal(f('fidelity-gap', 'env:local', 'external:smtp.gmail.com:mode', 'local: smtp.gmail.com (external) runs sink, mocks/smtp.gmail.com; production: Real: SMTP 587 con STARTTLS y las credenciales de `MAIL_USERNAME` (infra:produccion)'),
     'En local, modo de smtp.gmail.com: sink, mocks/smtp.gmail.com. En producción: Real: SMTP 587 con STARTTLS y las credenciales de `MAIL_USERNAME`. Lo dice infra:produccion.');
-  assert.equal(f('fidelity-gap', 'env:local', 'resources:backend:cpus', 'local: backend (resources) runs cpus sin límite; production: 2 (k8s/api.yaml:9)'), 'En local, CPUs de backend: cpus sin límite. En producción: 2. Lo dice k8s/api.yaml:9.');
+  assert.equal(f('fidelity-gap', 'env:local', 'resources:backend:cpus', 'local: backend (resources) runs cpus sin límite; production: 2 (k8s/api.yaml:9)'), 'En local, CPUs de backend: sin límite. En producción: 2. Lo dice k8s/api.yaml:9.');
+  // the local value does not say its aspect again
+  assert.equal(f('fidelity-gap', 'env:local', 'resources:backend:memory', 'local: backend (resources) runs memoria sin límite; production: 512Mi (k8s/api.yaml:9)'), 'En local, memoria de backend: sin límite. En producción: 512Mi. Lo dice k8s/api.yaml:9.');
+  assert.equal(f('fidelity-gap', 'env:local', 'service:backend:profile', 'local: backend (service) runs e-commerce@ba962d6 · perfil docker; production: prod (infra:produccion)'), 'En local, perfil de backend: docker · `e-commerce@ba962d6`. En producción: prod. Lo dice infra:produccion.');
 });
 
 test('every passive DAST finding reads in Spanish', () => {
@@ -214,6 +217,9 @@ test('what a piece lacks is one sentence with its own pieces, and a share is wri
   assert.equal(lacksText(['test-plan']), 'Le falta su plan de pruebas.');
   assert.equal(lacksText(['plan'], 'planificar'), 'Para planificar le falta su plan.');
   assert.equal(lacksText(['plan', 'test-plan'], 'probar'), 'Para probar le faltan su plan y su plan de pruebas.');
+  assert.equal(runbooksText('ds:postgres-replica', 'operar'), 'Para operar le falta el runbook de ds:postgres-replica.');
+  assert.equal(runbooksText('ds:a, ds:b', 'operar'), 'Para operar le faltan los runbooks de ds:a y ds:b.');
+  assert.equal(reasonText({ key: 'operate-guide-missing', params: { list: 'ds:a' }, text: 'No runbook for ds:a' }), 'Le falta el runbook de ds:a.');
   assert.equal(pct({ covered: 1385, total: 10039 }), '13,8');
   assert.equal(pct({ covered: 0, total: 0 }), undefined);
   assert.equal(dec(2.5), '2,5');

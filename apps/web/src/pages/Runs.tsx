@@ -899,7 +899,8 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
             ...(trace.spans?.length ? [{ key: 'spans' as const, label: tr('Spans'), n: trace.spans.length }] : []),
             ...(story && run.kind !== 'session' ? [{ key: 'behavior' as const, label: tr('Comportamiento'), n: run.results[slug]?.drift }] : []),
-            ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
+            // the studio's side, a few hundred pixels wide, keeps its tabs in two rows with the short name
+            ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: studio ? tr('Visual') : tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
             { key: 'files', label: tr('Evidencias') },
           ]} />
           <div role="tabpanel" id={`run-${run.id}-${slug}-panel`} aria-labelledby={`run-${run.id}-${slug}-tab-${side}`} className="run-tab">

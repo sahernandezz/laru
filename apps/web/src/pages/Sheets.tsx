@@ -403,7 +403,7 @@ export function FidelityTable({ env, compact }: { env: string; compact?: boolean
   const rows = f.data.rows.filter((r) => r.prod !== '—' && r.verdict !== 'sin referencia' && (!compact || r.verdict === 'distinto' || r.verdict === 'aceptado'));
   if (!rows.length) return <div className="empty">{compact ? tr('Todo lo que producción declara coincide con este entorno.') : tr('Nada que contrastar todavía: declara aspectos de producción en la infraestructura.')}</div>;
   return (
-    <div className="body scroll-x"><table className="t">
+    <div className="body scroll-x"><table className="t fidelity">
       <thead><tr><th>{tr('Quién')}</th><th>{tr('Aspecto')}</th><th>{tr('Producción')}</th><th>{tr('Este entorno')}</th><th>{tr('Veredicto')}</th></tr></thead>
       <tbody>{rows.map((r, i) => (
         <tr key={i}><td className="mono" style={{ overflowWrap: 'normal', whiteSpace: 'nowrap' }}>{r.name}</td><td>{FIDELITY_WORDS[r.aspect ?? ''] ?? r.aspect ?? r.kind}</td><td className="wrap">{r.prod !== null && r.prod !== undefined ? <Inline text={fidelityText(r.prod)} /> : <span className="faint">{tr('sin referencia')}</span>}</td><td className="wrap"><Inline text={fidelityText(r.local)} /></td>

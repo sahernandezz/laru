@@ -42,6 +42,10 @@ export function homeOf(g: Indexed, id: string): string {
   return n?.type === 'table' || n?.type === 'topic' ? g.in(id).find((f) => f.p === 'contains')?.s ?? id : id;
 }
 
+/** The piece that documents a node: the one with its id, or one written under the id it had before the map read it as another kind (homeOf). */
+export const pieceOn = <P extends { id: string }>(g: Indexed, pieces: P[] | undefined, id: string): P | undefined =>
+  pieces?.find((p) => p.id === id) ?? pieces?.find((p) => !g.nodes.has(p.id) && homeOf(g, p.id) === id);
+
 /** Facts folded into one edge per pair and kind: a gateway's forty forwards are one line. */
 export function edgesOf(g: Indexed): MapEdge[] {
   const by = new Map<string, MapEdge>();

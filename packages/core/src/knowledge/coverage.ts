@@ -12,7 +12,7 @@ import { gitOf } from '../folder.ts';
 import { readBlobs } from '../git.ts';
 import { configStamp, runSemgrep, semgrepConfig, type SemgrepResult } from '../semgrep.ts';
 import { loadExtraction } from '../extract.ts';
-import type { Graph } from '../graph.ts';
+import { onMap, type Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
 import { stateDir, type Workspace } from '../workspace.ts';
 import type { Row } from './piece.ts';
@@ -51,12 +51,24 @@ const DOCUMENTED_AS: Partial<Record<MapNode['type'], 'project' | 'service' | 'da
  * The map's projects, services, stores and external systems that no piece documents yet: what documenting still owes.
  * A store only the Terraform declares and no code uses is the infrastructure piece's, which lists every resource.
  */
-export const undocumented = (g: Graph, k: Pick<Knowledge, 'byId'>) =>
-  [...g.nodes.values()].flatMap((n) => {
+export const undocumented = (g: Graph, k: Pick<Knowledge, 'byId'>) => {
+  const moved = movedOnMap(g, k);
+  return [...g.nodes.values()].flatMap((n) => {
     const type = DOCUMENTED_AS[n.type];
     if (n.attrs?.source === 'terraform' && !g.inOf(n.id).some((f) => f.p === 'uses')) return [];
-    return type && !k.byId.has(n.id) ? [{ id: n.id, type }] : [];
+    return type && !k.byId.has(n.id) && !moved.has(n.id) ? [{ id: n.id, type }] : [];
   });
+};
+
+/**
+ * The pieces written under the id a node had before the map read it as another kind, by the node's id now: the
+ * documentation of svc:postgres-replica is ds:postgres-replica's once its Dockerfile builds from postgres's image.
+ */
+export const movedOnMap = (g: Graph, k: Pick<Knowledge, 'byId'>) => new Map([...k.byId.values()].flatMap((p): Array<[string, Loaded]> => { const to = onMap(g, p.id); return to && to !== p.id ? [[to, p]] : []; }));
+/** The piece that documents a node: the one with its id, or the one written under the id it had before (movedOnMap). */
+export const pieceOn = (g: Graph, k: Pick<Knowledge, 'byId'>, id: string) => k.byId.get(id) ?? movedOnMap(g, k).get(id);
+/** The ids a guide names, as the map has them now: a runbook of svc:postgres-replica is ds:postgres-replica's too. */
+export const guideNames = (g: Graph | null, x: Pick<Loaded, 'fields'>) => [...JSON.stringify(x.fields).matchAll(/\[\[([^\]]+)\]\]/g)].flatMap((m) => [m[1], (g && onMap(g, m[1])) ?? m[1]]);
 
 /**
  * Each service's endpoints that no contract declares as an operation: what a documentation scan still owes. One its
@@ -320,8 +332,8 @@ export function coverage(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded
         const targets = p.type === 'application' && g ? [...g.ofType('service'), ...g.ofType('datastore')].map((n) => n.id) : ['service', 'datastore', 'external'].includes(p.type) ? [p.id] : [];
         if (!targets.length) return done('miss', []);
         // Operating it is written as a runbook, a guide that names it (`[[ds:kafka]]`): there is no piece type of its own for that.
-        const named = (t: string) => k.pieces.some((x) => x.type === 'guide' && JSON.stringify(x.fields).includes(`[[${t}]]`));
-        const covered = targets.filter(named);
+        const named = new Set(k.pieces.filter((x) => x.type === 'guide').flatMap((x) => guideNames(g, x)));
+        const covered = targets.filter((t) => named.has(t));
         const missing = targets.filter((t) => !covered.includes(t));
         if (!covered.length) return done('miss', [R('operate-guide-missing', `No runbook for ${missing.join(', ')}`, { list: missing.join(', ') })]);
         return missing.length ? done('part', [R('operate-guide-missing', `No runbook for ${missing.join(', ')}`, { list: missing.join(', ') })]) : done('full', [R('operate-guides-ok', `${covered.length} runbooks`, { count: covered.length })]);

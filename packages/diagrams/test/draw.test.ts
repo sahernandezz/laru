@@ -33,6 +33,7 @@ test('the branches and releases of a repository draw a lane per branch and the t
   assert.equal(r.error, undefined);
   assert.match(r.svg!, /develop/);
   assert.match(r.svg!, /v1\.0\.0/);
+  assert.match(r.svg!, /class="pd-diagram pd-git"/, 'drawn at its own size: the page lets it scroll instead of shrinking its labels');
   // a trunk that is not called main is named as Mermaid names it, in its init or in its front matter
   const master = ['gitGraph', '    commit', '    branch feature/x', '    commit', '    checkout master', '    merge feature/x'];
   assert.match(drawMermaid(master.join('\n')).error ?? '', /checkout of master, a branch that does not exist.*mainBranchName/);

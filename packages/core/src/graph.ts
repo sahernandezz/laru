@@ -30,6 +30,16 @@ export class Graph {
   ofType = (type: MapNode['type']) => this.map.nodes.filter((n) => n.type === type);
 }
 
+/**
+ * The map's id for a documented one: its own, or the same name under the kind the map reads it as now (svc:postgres-replica,
+ * a store since its Dockerfile builds from postgres's image, is ds:postgres-replica). Undefined when the map has neither.
+ */
+export function onMap(g: Graph, id: string): string | undefined {
+  if (g.nodes.has(id)) return id;
+  const name = /^(?:svc|ds|ext):(.+)$/.exec(id)?.[1];
+  return name === undefined ? undefined : ['svc', 'ds', 'ext'].map((p) => `${p}:${name}`).find((x) => g.nodes.has(x));
+}
+
 /** How a service declares a library (its version, scope, property, the BOM that fixes it): its `depends-on` fact's, or on a map written before facts said it, the library node's. */
 export const declaredOf = (g: Graph, f: Fact): Record<string, unknown> => f.attrs ?? g.nodes.get(f.o)?.attrs ?? {};
 

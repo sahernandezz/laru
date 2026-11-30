@@ -3,7 +3,7 @@
  * and where they disagree. Pure, so the service sheet, the reference and the inspector say the same thing. The same
  * rules as the core's findings (contract-drift) and coverage (contract-missing-in-code, endpoint-without-contract).
  */
-import type { DocPiece, MapNode, SeenEndpoint } from '../api.ts';
+import type { DocPiece, Finding, MapNode, SeenEndpoint } from '../api.ts';
 
 type Row = Record<string, string>;
 const rows = (p: DocPiece, f: string) => ((p.fields[f] ?? []) as Row[]);
@@ -95,6 +95,18 @@ export function opOfCall(service: string, method: string | undefined, path: stri
 
 /** `forward`: the services an endpoint that only passes calls on (a gateway's `/api/x/**`) forwards to; its contract is theirs. */
 export interface ApiRow { key: string; method: string; path: string; ep?: MapNode; op?: Op; drift?: 'no-contract' | 'not-in-code'; forward?: string[] }
+
+/**
+ * A service's open contract-drift findings that no row of its API stands for: what the runs saw reach it that neither
+ * its code nor its contracts have (`OPTIONS /graphql`), with the operation each names (`op`). One about a row's operation
+ * (an error status its contract does not list) is that row's difference already.
+ */
+export function strayDrift(fs: Finding[], service: Pick<MapNode, 'id' | 'name'>, rows: Array<Pick<ApiRow, 'method' | 'path'>>): Array<Finding & { op: string }> {
+  return fs.filter((f) => f.type === 'contract-drift' && !f.accepted && (f.subject === service.name || f.subject === service.id)).flatMap((f) => {
+    const op = f.key.slice(`${f.type}:${f.subject}:`.length);
+    return rows.some((r) => op === `${r.method} ${r.path}` || op.startsWith(`${r.method} ${r.path} `)) ? [] : [{ ...f, op }];
+  });
+}
 
 /**
  * A service's API: each endpoint the code exposes with the operation that documents it, then the operations its

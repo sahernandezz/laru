@@ -13,8 +13,8 @@ function titleOf(code: string): string {
   return /^---\s*\n[\s\S]*?title:\s*(.+?)\s*\n[\s\S]*?---/.exec(code)?.[1] ?? /^\s*title\s+(.+)$/m.exec(code)?.[1]?.trim() ?? '';
 }
 const body = (code: string) => code.replace(/^---[\s\S]*?---\s*\n/, '').split('\n');
-const wrap = (w: number, h: number, inner: string, title: string, id: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" role="img" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="0 0 ${Math.round(w)} ${Math.round(h)}" class="pd-diagram" font-family="${esc(FONT)}">`
+const wrap = (w: number, h: number, inner: string, title: string, id: string, kind?: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" role="img" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="0 0 ${Math.round(w)} ${Math.round(h)}" class="pd-diagram${kind ? ` pd-${kind}` : ''}" font-family="${esc(FONT)}">`
   + `<title>${esc(title || id)}</title><rect width="${Math.round(w)}" height="${Math.round(h)}" style="fill: ${GROUND}"/>`
   + (title ? `<text x="28" y="40" font-size="24" font-weight="600" fill="${TITLE_INK}">${esc(title)}</text>` : '') + inner + '</svg>';
 
@@ -158,7 +158,8 @@ export function drawGitGraph(code: string, idPrefix = 'pd'): string {
     out += `<text x="${cx(c.i)}" y="${above ? y - 16 : y + 27}" font-size="11" fill="${INK2}" text-anchor="middle"><title>${esc(c.id)}</title>${esc(labels[c.i])}</text>`;
     if (c.tag) out += `<rect x="${cx(c.i) - 26}" y="${above ? y + 14 : y - 32}" width="52" height="18" rx="9" fill="${TONES.channel.fill}" stroke="${TONES.channel.stroke}"/><text x="${cx(c.i)}" y="${above ? y + 27 : y - 19}" font-size="11" fill="${TONES.channel.ink}" text-anchor="middle">${esc(c.tag)}</text>`;
   }
-  return wrap(W, H, out, titleOf(code), idPrefix + '-versioning');
+  // drawn at its own size (pd-git): its labels read at 11 px, and a history wider than its column scrolls sideways
+  return wrap(W, H, out, titleOf(code), idPrefix + '-versioning', 'git');
 }
 
 /* ---- classDiagram ---- */

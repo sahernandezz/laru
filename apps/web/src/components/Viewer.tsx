@@ -55,6 +55,9 @@ function Stage({ data, height }: { data: DiagramData; height: number }) {
       setT({ s: READABLE, x: 16 - x0 * READABLE, y: 16 - y0 * READABLE });
       return;
     }
+    // a tall drawing whose width fits at a readable scale (a dependency map of many pieces) opens at that width, from its
+    // top, and is dragged down from there: fitted whole, its names would read at a few pixels
+    if (s < READABLE && r.width / w >= READABLE) { const sw = Math.min(r.width / w, 1); setT({ s: sw, x: (r.width - w * sw) / 2, y: 0 }); return; }
     setT({ s, x: w * s > r.width ? 0 : (r.width - w * s) / 2, y: h * s > r.height ? 0 : (r.height - h * s) / 2 });
   };
   useEffect(() => { fit(); const on = () => fit(); addEventListener('resize', on); document.addEventListener('fullscreenchange', on); return () => { removeEventListener('resize', on); document.removeEventListener('fullscreenchange', on); }; }, [data]); // eslint-disable-line react-hooks/exhaustive-deps

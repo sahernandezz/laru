@@ -15,7 +15,7 @@ import { ArchitectureRules, DebtPanel, RULE } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { ago, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
@@ -666,8 +666,9 @@ export function owedItemText(k: KnowledgeData, p: DocPiece, o: OwedItem): string
   if (o.key === 'retired-decision') return tr('Está retirado: falta el ADR que lo retiró.');
   if (o.key.startsWith('stage-') && o.stage) {
     const rest = o.key.slice(`stage-${o.stage}-`.length), said = reasonText({ key: rest, params: prm, text: rest });
-    // the pieces a stage lacks, in one sentence: «Para planificar le falta su plan.»
-    return rest === 'no-pieces' && prm.pieces ? lacksText(String(prm.pieces).split(', '), STAGE[o.stage].toLowerCase()) : `${STAGE[o.stage]}: ${said}`;
+    // what a stage lacks, in one sentence: «Para planificar le falta su plan.», «Para operar le falta el runbook de ds:x.»
+    if (rest === 'no-pieces' && prm.pieces) return lacksText(String(prm.pieces).split(', '), STAGE[o.stage].toLowerCase());
+    return rest === 'operate-guide-missing' && prm.list ? runbooksText(String(prm.list), STAGE[o.stage].toLowerCase()) : `${STAGE[o.stage]}: ${said}`;
   }
   return o.key;
 }
@@ -694,7 +695,7 @@ function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
       <summary id="owed-h" title={tr('Cada cosa que falta baja una de las dos notas')}>{tr('Lo que debe (')}{owed.length + mine.length}){' '}<NoteChip note={p.note} shown={p.sheet?.shown} /></summary>
       <ul className="owed-list">
         {owed.map((i, n) => (
-          <li key={n}><span className="owed-kind">{i.kind === 'structure' ? tr('Estructura') : tr('Contraste')}</span><span className="owed-text">{owedItemText(k, p, i)}</span>
+          <li key={n}><span className="owed-kind">{i.kind === 'structure' ? tr('Estructura') : tr('Contraste')}</span><span className="owed-text"><Inline text={owedItemText(k, p, i)} /></span>
             <span className="owed-btns">{go(i)}{i.accept && <button className="btn sm" onClick={() => setAccepting(i)}>{tr('Aceptar con motivo')}</button>}</span></li>
         ))}
       </ul>
@@ -706,7 +707,7 @@ function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
               <button className="btn sm" onClick={() => copy(fixPrompt(f, k.pieces.find((x) => x.type === 'application')?.title ?? ''), tr('Copiado: pégalo en Claude Code y lo coge el agente developer'))}>{tr('Pedir arreglo')}</button></span></li>
         ))}</ul>
       )}
-      {done.length > 0 && <details className="owed-done"><summary>{tr('Aceptados (')}{done.length})</summary><ul>{done.map((i, n) => <li key={n}>{owedItemText(k, p, i)} <span className="faint">— {i.accepted!.reason}{i.accepted!.until ? tr('. Hasta el {until}', { until: i.accepted!.until }) : ''}</span></li>)}</ul></details>}
+      {done.length > 0 && <details className="owed-done"><summary>{tr('Aceptados (')}{done.length})</summary><ul>{done.map((i, n) => <li key={n}><Inline text={owedItemText(k, p, i)} /> <span className="faint">— {i.accepted!.reason}{i.accepted!.until ? tr('. Hasta el {until}', { until: i.accepted!.until }) : ''}</span></li>)}</ul></details>}
       {acceptingFinding && <Accept f={{ key: acceptingFinding.key, title: tr('el hallazgo'), text: `${FINDING[acceptingFinding.type] ?? acceptingFinding.type}. ${findingText(acceptingFinding)}` }} onClose={() => setAcceptingFinding(null)} onDone={() => { setAcceptingFinding(null); fl.reload(); }} />}
       {accepting && <Accept f={{ key: accepting.accept!, title: pieceLabel(p.type).toLowerCase(), text: owedItemText(k, p, accepting) }} onClose={() => setAccepting(null)} onDone={() => location.reload()} />}
     </details>

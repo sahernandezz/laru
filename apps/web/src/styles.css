@@ -399,10 +399,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .t tr.sel td { background: var(--accent-soft); }
 .t td.r, .t th.r { text-align: right; }
 .t td.wrap { white-space: normal; min-width: 14em; overflow-wrap: anywhere; padding-top: 6px; padding-bottom: 6px; height: auto; line-height: 1.4; }
-/* a piece's own tables: a column keeps room to read and a URL, a path or a name never breaks inside itself; a table wider
-   than its column scrolls inside it, as every wide table does */
-.field-view .t td.wrap, .md .md-table td.wrap { min-width: 11em; overflow-wrap: break-word; }
-.field-view .t td.wrap code, .md .md-table td.wrap code { white-space: nowrap; }
+/* a piece's own tables, and the fidelity one: a column keeps room to read and a URL, a path or a name never breaks inside
+   itself; a table wider than its column scrolls inside it, as every wide table does */
+.field-view .t td.wrap, .md .md-table td.wrap, .t.fidelity td.wrap { min-width: 11em; overflow-wrap: break-word; }
+.field-view .t td.wrap code, .md .md-table td.wrap code, .t.fidelity td.wrap code { white-space: nowrap; }
+/* the fidelity table's aspect wraps («Modo (real, contrato, imitado…)»), so its verdict stays in sight beside the values */
+.t.fidelity td:nth-child(2) { white-space: normal; min-width: 8em; }
 /* a long path or name that only tells where: one line, cut with «…», whole on hover (title) */
 /* a path or an id breaks where it must (its end is what tells two apart), never pushing the table past its box */
 .t td.mono { white-space: normal; overflow-wrap: anywhere; min-width: 10em; max-width: 460px; padding-top: 6px; padding-bottom: 6px; height: auto; line-height: 1.45; }
@@ -1174,7 +1176,7 @@ ol.phases { list-style: none; padding: 0; margin: 0 0 16px; }
 /* a narrow panel's tabs wrap to a second row: every one in sight, none behind a hidden scroll; the studio's side, a
    few pixels tighter so its rows stay few */
 .run-bottom .tabs > *, .st-side .tabs > * { flex: none; }
-.st-side .tabs > * { height: 34px; padding: 0 8px; font-size: var(--t-13); }
+.st-side .tabs > * { height: 34px; padding: 0 6px; font-size: var(--t-13); }
 .run-bottom .inspector { grid-template-columns: minmax(0, 1fr); }
 .run-bottom .inspector > div + div { border-left: 0; border-top: 1px solid var(--line-1); }
 .inspector .json { max-height: 360px; overflow: auto; }
@@ -2113,6 +2115,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; } /
 /* no frame of its own: the section it sits in is one already, and in a dark theme its ground is that section's surface */
 .diagram-stage { border-radius: var(--r-lg); background: var(--pd-paper); padding: 8px; overflow-x: auto; max-width: 100%; }
 .diagram-stage svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+/* a branch history is read at its own size and scrolls sideways: scaled to the column its labels read at 7 px */
+.diagram-stage svg.pd-git { max-width: none; }
 .diagram details { margin-top: 6px; font-size: var(--t-12); color: var(--ink-3); }
 .diagram summary { cursor: pointer; }
 .std { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; margin-top: 16px; align-items: start; }
@@ -2494,7 +2498,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
     /* A box that scrolls sideways shows at its edges what it hides: a fade where there is more (a Mac shows no
        scrollbar until it is used, and a cut column read as the table's end), and a shade on the column that stays while
        others pass under it. None of it while everything fits: the timeline of a box that does not scroll is inactive. */
-    .scroll-x { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent); animation: edge-fade linear both; animation-timeline: scroll(self x); }
+    .scroll-x, .diagram-stage { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent); animation: edge-fade linear both; animation-timeline: scroll(self x); }
     .scroll-x:has(.c-act) { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l)); }
     .scroll-x:has(.c-key) { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade-r)), transparent); }
     .t .c-act { animation: edge-shade-r linear both; animation-timeline: scroll(nearest x); }

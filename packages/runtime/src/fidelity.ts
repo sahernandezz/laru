@@ -150,20 +150,29 @@ export function declaredRefs(ws: Workspace): ProdRef[] {
     })).filter((r) => r.participant && r.value));
 }
 
-const BYTES: Record<string, number> = { '': 1, k: 1e3, m: 1e6, g: 1e9, t: 1e12, ki: 1024, mi: 1024 ** 2, gi: 1024 ** 3, ti: 1024 ** 4, b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
+const BYTES: Record<string, number> = { '': 1, k: 1e3, m: 1e6, g: 1e9, t: 1e12, ki: 1024, mi: 1024 ** 2, gi: 1024 ** 3, ti: 1024 ** 4, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3, tib: 1024 ** 4, b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
 /** `1g`, `1Gi`, `1024M` and `1073741824` as bytes; docker's units are binary */
 export const bytesOf = (s: string) => { const m = /^([\d.]+)\s*([a-z]*)$/i.exec(s.trim()); if (!m) return NaN; const u = m[2].toLowerCase(); return Number(m[1]) * (/^[kmgt]$/.test(u) ? 1024 ** ' kmgt'.indexOf(u) : BYTES[u] ?? NaN); };
 const cpusOf = (s: string) => (s.endsWith('m') ? Number(s.slice(0, -1)) / 1000 : Number(s));
-/** two values of one aspect that say the same thing (a memory in other units, an image's `docker.io/library/` prefix) */
+/** the value said first, before what explains it: «docker (SPRING_PROFILES_ACTIVE en …)» is docker */
+const lead = (s: string) => s.trim().split(/[\s(]/)[0].replace(/[.,;:]+$/, '').toLowerCase();
+/** an amount said first, before its prose («512M en el compose»), or none at all (`Infinity`): «Sin límite: …» */
+const amountOf = (s: string, of: (x: string) => number) => (/^(sin l[ií]mite|ilimitad[oa]|unlimited|no limit|none)\b/i.test(s.trim()) ? Infinity : of(/^[\d.]+\s*(?:[kmgt]i?b?|b)?(?![a-z])/i.exec(s.trim())?.[0] ?? s));
+/** two values of one aspect that say the same thing (a memory in other units, an image's `docker.io/library/` prefix); a declared value by what it says first */
 export function same(aspect: Aspect, a: string, b: string): boolean {
-  if (aspect === 'memory') return Math.abs(bytesOf(a) - bytesOf(b)) < 0.02 * bytesOf(b);
-  if (aspect === 'cpus') return cpusOf(a) === cpusOf(b);
-  if (aspect === 'upload-limit' || aspect === 'read-limit') return Number.isFinite(bytesOf(a)) && Number.isFinite(bytesOf(b)) ? Math.abs(bytesOf(a) - bytesOf(b)) < 0.02 * bytesOf(b) : a.trim().toLowerCase() === b.trim().toLowerCase();
-  if (aspect === 'image') { const n = (s: string) => s.replace(/^(docker\.io\/)?(library\/)?/, '').replace(/^([^:@]+)$/, '$1:latest'); return n(a) === n(b); }
+  const of = aspect === 'cpus' ? cpusOf : aspect === 'memory' || aspect === 'upload-limit' || aspect === 'read-limit' ? bytesOf : undefined;
+  if (of) {
+    const x = amountOf(a, of), y = amountOf(b, of);
+    // no limit is only the same as no limit
+    if (x === Infinity || y === Infinity) return x === y;
+    if (Number.isFinite(x) && Number.isFinite(y)) return aspect === 'cpus' ? x === y : Math.abs(x - y) < 0.02 * y;
+    return a.trim().toLowerCase() === b.trim().toLowerCase();
+  }
+  if (aspect === 'image') { const n = (s: string) => lead(s).replace(/^(docker\.io\/)?(library\/)?/, '').replace(/^([^:@]+)$/, '$1:latest'); return n(a) === n(b); }
   // a protocol by its name, whatever is said after it: «HTTP en 8080, sin TLS» is HTTP
   if (aspect === 'protocol') { const name = (s: string) => /^[a-z][\w+.-]*/i.exec(s.trim())?.[0].toLowerCase(); return name(a) !== undefined && name(a) === name(b); }
   if (aspect === 'auth') { const x = authClass(a), y = authClass(b); return x === 'other' || y === 'other' ? a.trim().toLowerCase() === b.trim().toLowerCase() : x === y; }
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
+  return lead(a) === lead(b);
 }
 
 export const FIDELITY_KINDS: Record<FidelityKind, string> = { service: 'Servicio', dependency: 'Dependencia', external: 'Externo', network: 'Red', resources: 'Recursos', security: 'Seguridad', limits: 'Límites' };

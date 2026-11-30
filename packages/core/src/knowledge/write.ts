@@ -17,7 +17,7 @@ import { agreementPath, anchorResolver, containerOf, DOCS_DIR, fingerprint, fres
 import { isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './standard.ts';
 import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
-import { coverage, endpointsWithoutContract, evaluateConventions, undocumented } from './coverage.ts';
+import { coverage, endpointsWithoutContract, evaluateConventions, movedOnMap, undocumented } from './coverage.ts';
 import { unmigrated } from '../migrations.ts';
 import { deliveryOf } from '../pipelines.ts';
 import { flagsOf } from '../flags.ts';
@@ -347,6 +347,12 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
   }
   // Every project, service, store and external system of the map has its piece, with the map's id.
   if (g) for (const n of undocumented(g, k)) out.push({ level: 'warning', at: 'id', key: 'undocumented', message: `in the map and not documented: write it with knowledge_write, type ${n.type}, id ${n.id}`, params: { type: n.type }, path: n.id, id: n.id, block: 'contrast' });
+  // A piece written under the id its node had before the map read it as another kind: it documents that node until it is
+  // written again with the node's id (svc:postgres-replica, now a store, is ds:postgres-replica).
+  if (g) for (const [to, p] of movedOnMap(g, k)) {
+    const type = g.nodes.get(to)!.type;
+    out.push({ level: 'warning', at: 'id', key: 'moved-on-map', message: `the map reads it as a ${type} now, ${to}: write it again as a ${type} with that id (knowledge_write, type ${type}, id ${to}) and delete ${p.id}; until then it documents ${to}`, params: { id: p.id, to, type }, path: p.path, id: p.id, block: 'contrast' });
+  }
   // A data model against the migrations that make the schema: an entity whose table none of them creates.
   if (g) for (const u of unmigrated(g, k)) out.push({ level: 'warning', at: 'fields.entities', key: 'entity-no-migration', message: `${u.entity}: no migration creates its table ${u.table}`, params: { entity: u.entity, table: u.table }, path: u.piece.path, id: u.piece.id, block: 'contrast' });
   // A test plan against what proves it: a level it asks for that nothing proves, a coverage under its minimum.

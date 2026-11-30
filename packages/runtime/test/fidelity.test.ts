@@ -69,6 +69,17 @@ test('two values are the same in other units or spellings, never by default', ()
   assert.ok(!same('protocol', 'HTTP', 'HTTPS en 443'));
   assert.ok(!same('protocol', 'HTTP', 'SMTP con STARTTLS'));
   assert.ok(!same('memory', 'sin límite', '512Mi'), 'no limit here against a limit in production is a gap');
+  // a declared value is read by what it says first, whatever explains it after
+  assert.ok(same('profile', 'docker', 'docker (SPRING_PROFILES_ACTIVE en docker-compose.yml y en el Dockerfile)'));
+  assert.ok(!same('profile', 'default', 'docker (SPRING_PROFILES_ACTIVE en docker-compose.yml)'));
+  assert.ok(same('memory', 'sin límite', 'Sin límite: docker-compose.yml no fija memoria y la JVM toma la de la máquina'));
+  assert.ok(!same('memory', '1g', 'Sin límite: docker-compose.yml no fija memoria'));
+  assert.ok(same('memory', '512Mi', '512M en el compose de producción'));
+  assert.ok(!same('memory', '512Mi', '1 GiB (deploy.resources)'));
+  assert.ok(same('memory', '1g', '1 GiB (deploy.resources)'));
+  assert.ok(same('cpus', '0.5', '0.5 por réplica'));
+  assert.ok(same('cpus', 'sin límite', 'unlimited'));
+  assert.ok(same('image', 'postgres:16', 'postgres:16 (RDS gestionado)'));
   // authentication compares by class: the local value is a class, the declared one free text
   assert.ok(same('auth', 'idp', 'Keycloak'));
   assert.ok(same('auth', 'jwt', 'JWT propio del gateway'));
