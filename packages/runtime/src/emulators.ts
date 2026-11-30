@@ -59,15 +59,20 @@ export function emulatorUsers(g: Graph | null, doc: ComposeDoc, cloud: Cloud, na
  * Adds an env's emulators to its compose, before anything reads it: each user waits for them and has their values in
  * its environment (over any the compose sets, a `${…}` included, so the vault does not ask for it). A compose that
  * already runs an emulator of that cloud keeps its own. `projects` (a joint env): one emulator of each cloud for all,
- * its users chosen in each project that asks for that cloud as in an env of its own.
+ * its users chosen in each project that asks for that cloud as in an env of its own (one that runs its own keeps it).
  */
 export function addEmulators(doc: ComposeDoc, clouds: Cloud[], g: Graph | null, projects?: Array<{ services: string[]; clouds: Cloud[] }>): { added: string[]; users: Record<string, string[]>; warnings: string[] } {
   const out = { added: [] as string[], users: {} as Record<string, string[]>, warnings: [] as string[] };
   for (const cloud of clouds) {
     const e = emulatorsOf(cloud);
-    const already = Object.keys(doc.services).find((n) => e.image.test(String(doc.services[n].image ?? '')));
-    if (already) { out.warnings.push(`emulators: ${cloud}: the compose already runs ${already}; Laru adds no other`); continue; }
-    const users = (projects ? projects.filter((p) => p.clouds.includes(cloud)).flatMap((p) => emulatorUsers(g, doc, cloud, p.services)) : emulatorUsers(g, doc, cloud)).filter((n) => !out.added.includes(n));
+    const asking = projects ? projects.filter((p) => p.clouds.includes(cloud)).map((p) => p.services) : [Object.keys(doc.services)];
+    const need = asking.filter((names) => {
+      const already = names.find((n) => e.image.test(String(doc.services[n].image ?? '')));
+      if (already) out.warnings.push(`emulators: ${cloud}: the compose already runs ${already}; Laru adds none for its project`);
+      return !already;
+    });
+    if (!need.length) continue;
+    const users = need.flatMap((names) => emulatorUsers(g, doc, cloud, names)).filter((n) => !out.added.includes(n));
     for (const [n, s] of Object.entries(e.services)) {
       if (doc.services[n]) { out.warnings.push(`emulators: ${cloud}: the compose has a service named ${n}; Laru adds no other`); continue; }
       doc.services[n] = s;

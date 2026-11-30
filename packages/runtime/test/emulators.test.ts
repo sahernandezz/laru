@@ -75,7 +75,15 @@ test('the emulators join a compose: pinned, their users pointed at them with val
   assert.ok(String((azure.services.azurite.environment as Record<string, string>).AZURITE_ACCOUNTS).startsWith('larulocal:'), 'Azurite knows the account its users are given');
 
   const own: ComposeDoc = { services: { api: { build: { context: '.' } }, aws: { image: 'localstack/localstack:3' } } };
-  assert.deepEqual(addEmulators(own, ['aws'], null), { added: [], users: {}, warnings: ['emulators: aws: the compose already runs aws; Laru adds no other'] });
+  assert.deepEqual(addEmulators(own, ['aws'], null), { added: [], users: {}, warnings: ['emulators: aws: the compose already runs aws; Laru adds none for its project'] });
+  // a joint env: another project's own emulator is that project's; shop, which asks for one, still gets Laru's and its values
+  const joint = (ledger: EnvSpec['emulators']) => {
+    const d: ComposeDoc = { services: { api: { build: { context: '.' }, environment: { AWS_SECRET_ACCESS_KEY: '${AWS_SECRET_ACCESS_KEY}' } }, 'ledger-aws': { image: 'localstack/localstack:3' }, books: { build: { context: '.' } } } };
+    const r = addEmulators(d, ['aws'], null, [{ services: ['api'], clouds: ['aws'] }, { services: ['ledger-aws', 'books'], clouds: ledger ?? [] }]);
+    return [r.added, r.users, r.warnings, (d.services.api.environment as Record<string, string>).AWS_ENDPOINT_URL, d.services.books.environment];
+  };
+  assert.deepEqual(joint([]), [['localstack'], { aws: ['api'] }, [], 'http://localstack:4566', undefined]);
+  assert.deepEqual(joint(['aws']), [['localstack'], { aws: ['api'] }, ['emulators: aws: the compose already runs ledger-aws; Laru adds none for its project'], 'http://localstack:4566', undefined], 'one that asks for it and runs its own keeps it');
 
   const legacy = new Graph({ nodes: [{ id: 'svc:api', type: 'service', name: 'api' }, { id: 'dep:npm:aws-sdk', type: 'dependency', name: 'aws-sdk' }], facts: [{ s: 'svc:api', p: 'depends-on', o: 'dep:npm:aws-sdk', origin: 'extracted' }] } as unknown as SystemMap);
   const old: ComposeDoc = { services: { api: { build: { context: '.' } } } };
