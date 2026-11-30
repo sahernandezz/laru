@@ -68,5 +68,5 @@ test('laru ci init writes the workspace\'s own pipeline at the root of its git, 
   assert.ok(existsSync(join(root, '.gitlab-ci.yml')));
   const help = capture();
   assert.equal(await run(['ci', '--help'], help.io, root), 0);
-  assert.equal(help.out.join('\n').split('\n').length, 2, 'laru ci and laru ci init');
+  assert.equal(help.out.join('\n').split('\n').length, 4, 'laru ci, ci init, ci status and ci local');
 });

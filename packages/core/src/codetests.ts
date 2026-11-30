@@ -247,7 +247,7 @@ export function withStates<T extends Pick<LiveTest, 'file' | 'cases'>>(ws: Works
  * How to run some test files of one project: its folder, the commands in order, and a config file to write first
  * (Vitest's), then remove. `name` is the project as the screens say it (`repo:folder`).
  */
-export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo' | MutationTool;
+export interface TestPlan { project: string; name: string; tool: 'maven' | 'gradle' | 'vitest' | 'jest' | 'pytest' | 'go' | 'dotnet' | 'rspec' | 'minitest' | 'phpunit' | 'cargo' | 'act' | 'gitlab-ci-local' | MutationTool;
   /** a tool with no report of its own: what it prints is read into one (`go test -json`, `cargo test`) */
   parse?: { kind: 'go-json' | 'cargo'; to: string }; files: string[]; steps: Array<{ cmd: string; args: string[] }>; write?: { path: string; text: string }; reports?: string; env?: Record<string, string>; note?: string;
   /** what it prints, kept as it is in this file: the report of a mutation tool that writes none (`mutant`, `go-mutesting`) */
@@ -388,7 +388,7 @@ const GRADLE_JACOCO = [
 /** Why Laru could not measure a build, by a code the pages say in their language. */
 export type CoverageSkip = { name: string; key: string; why: string };
 /** Where a command is on this machine: on its PATH, or in the folder its tool installs to (`~/.cargo/bin`, `~/go/bin`, `~/.dotnet/tools`), which an app opened from the desktop may not have on its PATH. */
-const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin'), join(homedir(), 'go', 'bin'), join(homedir(), '.dotnet', 'tools')].filter(Boolean).map((d) => join(d, cmd)).find((f) => existsSync(f));
+export const onPath = (cmd: string) => [...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.cargo', 'bin'), join(homedir(), 'go', 'bin'), join(homedir(), '.dotnet', 'tools')].filter(Boolean).map((d) => join(d, cmd)).find((f) => existsSync(f));
 const read = (f: string) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
 
 /** Folders a build's walk never enters: dependencies, outputs, environments and hidden ones. */

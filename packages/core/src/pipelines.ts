@@ -13,7 +13,8 @@ import type { Knowledge } from './knowledge/store.ts';
 import type { Workspace } from './workspace.ts';
 
 export type PipelineTool = 'github' | 'gitlab' | 'jenkins' | 'azure' | 'bitbucket';
-export interface PipelineJob { name: string; needs: string[]; environment?: string; does: string[] }
+/** `id`: a GitHub job's key under `jobs:`, which its `needs` and `act -j` name it by when it has a `name:` of its own. */
+export interface PipelineJob { name: string; id?: string; needs: string[]; environment?: string; does: string[] }
 export interface Pipeline { repo: string; file: string; tool: PipelineTool; name: string; triggers: string[]; jobs: PipelineJob[] }
 
 /** What a step does, by its command or the action it uses. */
@@ -42,7 +43,7 @@ function github(y: Y): Omit<Pipeline, 'repo' | 'file' | 'tool'> {
   const jobs = Object.entries(obj(y.jobs)).map(([id, j]): PipelineJob => {
     const job = obj(j), steps = Array.isArray(job.steps) ? job.steps : [];
     const text = [id, job.name, ...steps.map(stepText), typeof job.uses === 'string' ? job.uses : ''].join('\n');
-    return { name: String(job.name ?? id), needs: list(job.needs), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf(text) };
+    return { name: String(job.name ?? id), id, needs: list(job.needs), ...(envName(job.environment) ? { environment: envName(job.environment) } : {}), does: doesOf(text) };
   });
   return { name: String(y.name ?? ''), triggers, jobs };
 }

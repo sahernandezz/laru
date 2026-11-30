@@ -29,7 +29,7 @@ export async function ciCommand(cmd: string, args: string[], o: Opts, ws: () => 
     return r.every((c) => c.ok || c.skipped) ? 0 : 1;
   }
   if (args[0] === 'init') return init(w, o, io);
-  if (args.length) { io.err('usage: laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>] | ci init --github|--gitlab [--force]'); return 2; }
+  if (args.length) { io.err('usage: laru ci [--env <env> [--yes] [--base <commit>] [--evidence <dir>]] [--junit <file>] [--summary <file>] | ci init --github|--gitlab [--force] | ci status [--json] | ci local <repo> [--file <pipeline file>] [--job <id>]'); return 2; }
 
   const report: CiReport = { title: w.title, steps: [], gates: [], flows: [], ...(o.env ? { env: String(o.env) } : {}) };
   const step = async (name: string, fn: () => Promise<string | Pick<Gate, 'summary' | 'failures'>>) => {
