@@ -444,7 +444,7 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
   return (
     <>
       {variants}
-      <Player key={`${at}/${device}`} run={run} slug={slug} trace={shown!} story={test.story ?? true} flow={flow} g={g} view={view} onView={onView} k={k}
+      <Player key={`${at}/${device}`} run={run} slug={slug} trace={shown!} story={test.story ?? true} main={at === 0} flow={flow} g={g} view={view} onView={onView} k={k}
         arch={arch} lit={arch?.lits[at]} address={address} stop={!device ? asked : undefined} devices={follow || undefined} studioFirst={studio} only={only} variants={pick || undefined} />
     </>
   );
@@ -501,7 +501,7 @@ type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
 
-function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants }: Evidence & { trace: Trace; story: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
+function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants }: Evidence & { trace: Trace; story: boolean; /** the flow's story itself (trace.json), not another of its Variantes: the play its approved screenshots are of */ main?: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
   const layout = useMemo(() => layoutSeq(trace), [trace]);
   const ch = useMemo(() => chainOf(trace), [trace]);
   const ctx = useMemo(() => sayCtx({ trace, rows: layout.rows, chain: ch, map: g?.map, pieces: k?.pieces }), [trace, layout, ch, g, k]);
@@ -889,7 +889,7 @@ function Player({ run, slug, trace, story, flow, g, view: asked, onView, k, arch
             { key: 'logs', label: tr('Logs'), n: trace.logs.length },
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
             ...(story && run.kind !== 'session' ? [{ key: 'behavior' as const, label: tr('Comportamiento'), n: run.results[slug]?.drift }] : []),
-            ...(story && run.kind !== 'session' ? [{ key: 'visual' as const, label: tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
+            ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
             { key: 'files', label: tr('Evidencias') },
           ]} />
           <div role="tabpanel" id={`run-${run.id}-${slug}-panel`} aria-labelledby={`run-${run.id}-${slug}-tab-${side}`} className="run-tab">

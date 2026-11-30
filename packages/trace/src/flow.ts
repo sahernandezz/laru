@@ -5,6 +5,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { crc32 } from 'node:zlib';
 import { test as base, expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type Request, type TestInfo } from '@playwright/test';
 
 export { expect };
@@ -297,6 +298,7 @@ function drawCursor() {
     at = [e.clientX, e.clientY];
     place();
     const ring = document.createElement('div');
+    ring.className = 'ks-ring';
     ring.setAttribute('aria-hidden', 'true');
     ring.style.cssText = `position:fixed;left:${at[0] - 14}px;top:${at[1] - 14}px;width:28px;height:28px;border-radius:50%;border:2px solid rgba(239,68,68,.9);z-index:2147483646;pointer-events:none`;
     document.documentElement.appendChild(ring);
@@ -593,8 +595,26 @@ export async function caption(text: string): Promise<void> {
 }
 
 const STEP_HOLD_MS = Math.max(0, Number(process.env.KS_STEP_HOLD_MS) || 0);
-/** What a step's screenshot leaves out: the caption and the cursor Laru draws on the video, never the app's. */
-const SHOT_STYLE = `#${CAPTION}, #ks-cursor { visibility: hidden !important; }`;
+/**
+ * What Laru draws over the page on the video: the caption, the cursor and a click's ring. A step's screenshot is taken
+ * as the video shows it (a style or animations changed for it would change the recording too), naming these boxes in
+ * the PNG, in device pixels, for the visual regression to leave out: a ring at its full size, which it grows to.
+ */
+const drawnBoxes = (page: Page) => page.evaluate((sel) => [...document.querySelectorAll(sel)].flatMap((el) => {
+  const r = el.getBoundingClientRect(), k = devicePixelRatio, ring = el.classList.contains('ks-ring');
+  const [x, y, w, h] = ring ? [r.left + r.width / 2 - 23, r.top + r.height / 2 - 23, 46, 46] : [r.left, r.top, r.width, r.height];
+  return w && h ? [[Math.floor(x * k) - 2, Math.floor(y * k) - 2, Math.ceil(w * k) + 4, Math.ceil(h * k) + 4]] : [];
+}), `#${CAPTION}, #ks-cursor, .ks-ring`).catch(() => [] as number[][]);
+/** A PNG with those boxes in a `ks-drawn` text chunk before its end, as visual.ts reads them (this file imports nothing of its package). */
+function withDrawn(png: Buffer, boxes: number[][]): Buffer {
+  const end = png.length - 12;
+  if (!boxes.length || png.toString('latin1', end + 4, end + 8) !== 'IEND') return png;
+  const body = Buffer.from(`ks-drawn\0${JSON.stringify(boxes)}`, 'latin1'), head = Buffer.alloc(8), crc = Buffer.alloc(4);
+  head.writeUInt32BE(body.length, 0);
+  head.write('tEXt', 4, 'latin1');
+  crc.writeUInt32BE(crc32(body, crc32(head.subarray(4))), 0);
+  return Buffer.concat([png.subarray(0, end), head, body, crc, png.subarray(end)]);
+}
 /**
  * One row of the flow's Pasos table. A failure leaves `s<n>.png` next to the run's output; a recorded story leaves it at
  * the end of every step, its screen as the visual regression compares it with the approved one.
@@ -606,9 +626,9 @@ export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
     const shot = async () => {
       const { page, info } = current;
       if (page && info && !page.isClosed()) {
-        const path = info.outputPath(`s${n}.png`);
-        // animations at their end, so the same screen is the same pixels run after run
-        await page.screenshot({ path, animations: 'disabled', style: SHOT_STYLE }).catch(() => undefined);
+        const path = info.outputPath(`s${n}.png`), drawn = await drawnBoxes(page);
+        const png = await page.screenshot({ path }).catch(() => undefined);
+        if (png && drawn.length) writeFileSync(path, withDrawn(png, drawn));
         await info.attach(`s${n}`, { path, contentType: 'image/png' }).catch(() => undefined);
       }
     };

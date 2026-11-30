@@ -5,10 +5,10 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { acceptFinding, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
-import { visualDiffOf, visualLines } from '@laru/core';
+import { visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
-  sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
+  sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
   rebuildText, setVar, status, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 
@@ -647,8 +647,8 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       const d = driftOf(a, behaviorIn(w, runId, flow).behavior);
       io.log(d.length ? `run ${runId}: ${d.length} hop(s) differ from run ${a.approved.run}` : `run ${runId} does what run ${a.approved.run} approved`);
       for (const x of d) io.log(`  «${x.step}» ${x.kind === 'missing' ? '−' : x.kind === 'new' ? '+' : '~'} ${x.hop}${x.kind === 'cause' ? `: ⟵ ${x.was} → ${x.now}` : ''}`);
-      // its screens against the approved screenshots, as the run compared them when it ended
-      const v = visualDiffOf(w, runId, flow.replace(/^flow:/, ''));
+      // its screens against the screenshots approved now
+      const v = readVisual(w, runId, flow).diff;
       if (v) io.log(visualLines(v).map((l) => `  ${l.slice(2)}`).join('\n'));
       return d.length || v?.steps.some((s) => s.drift) ? 1 : 0;
     }

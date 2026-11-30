@@ -139,9 +139,13 @@ export function visualDrift(ws: Workspace, run: string, flow: string): VisualDif
   return diff;
 }
 
-/** A run's story against the approved screenshots, for the Run screen: which run they are from, how many, and the comparison. */
+/**
+ * A run's story against the screenshots approved now, for the Run screen, `behavior diff` and the agent: which run they
+ * are from, how many, and the comparison: the one the run kept, or made again when an approval since moved the baseline.
+ */
 export function readVisual(ws: Workspace, run: string, flow: string): { approvedRun: string | null; shots: number; diff: VisualDiff | null } {
   const f = flowOf(ws, flow), base = join(ws.root, f.dir, 'visual');
   const shots = existsSync(base) ? readdirSync(base).filter((n) => /^s\d+\.png$/.test(n)).length : 0;
-  return { approvedRun: shots ? readApproved(ws, flow)?.approved.run ?? null : null, shots, diff: visualDiffOf(ws, run, f.slug) };
+  const approvedRun = shots ? readApproved(ws, flow)?.approved.run ?? null : null, kept = visualDiffOf(ws, run, f.slug);
+  return { approvedRun, shots, diff: !approvedRun ? null : kept?.approvedRun === approvedRun ? kept : visualDrift(ws, run, f.slug) };
 }

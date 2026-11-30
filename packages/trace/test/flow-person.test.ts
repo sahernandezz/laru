@@ -17,6 +17,7 @@ test('a story glides its cursor and types its fills, keeping what the keys leave
   writeFileSync(join(dir, 'page.html'), `<!doctype html><body><label>Nombre <input value="viejo"></label><label>Fecha <input type="date"></label><label>Colores <input oninput="this.value = this.value.replace(/,/g, '').trimEnd()"></label>
 <div style="height:900px"></div><button onclick="out.textContent = document.querySelector('input').value + '|' + document.querySelector('[type=date]').value">Enviar</button><p id="out"></p>
 <button id="far" style="position:fixed;left:600px;top:300px;width:80px;height:40px">Ver</button>
+<style>@keyframes slow { to { opacity: .5 } }</style><p id="slow" style="animation: slow 60s linear">.</p>
 <script>window.keys = 0; addEventListener('keydown', () => keys++, true);</script></body>`);
   writeFileSync(join(dir, 'person.spec.ts'), `import { story, step, test, expect } from '${join(src, 'flow.ts')}';
 story('humano', async ({ page }) => {
@@ -40,6 +41,8 @@ story('humano', async ({ page }) => {
 story('mira', async ({ page }) => {
   await page.goto('${page}');
   await step('Ver', async () => { await page.locator('#far').click(); });
+  // the step's screenshot left the page as the video records it: the app's animation still runs, nothing finished it
+  expect(await page.evaluate(() => document.getAnimations().find((a) => (a as CSSAnimation).animationName === 'slow')?.playState)).toBe('running');
 });
 story('falla', async ({ page }) => {
   await step('Pulsar lo que no está', async () => {
@@ -73,14 +76,17 @@ test('caso', async ({ page }) => {
   assert.equal(failed.status, 'failed');
   assert.match(failed.error, /^TimeoutError: locator\.click:/);
   assert.equal(failed.known, true, 'the failure is on the spec\'s `// app:` line');
-  // a story's step that passed leaves its screen too, as the visual regression reads it: without the cursor and the caption drawn on the video
+  // a story's step that passed leaves its screen too, as the video shows it, naming the boxes of what Laru drew over it
+  assert.equal(end('mira').status, 'passed', end('mira').error);
   const shot = (readdirSync(join(dir, 'out'), { recursive: true }) as string[]).find((f) => f.endsWith('s1.png') && f.includes('mira'));
   assert.ok(shot, 'the story\'s step left s1.png');
   const img = decodePng(readFileSync(join(dir, 'out', shot)));
   assert.deepEqual([img.width, img.height], [1280, 720]);
+  const drawn = (x: number, y: number) => (img.drawn ?? []).some(([bx, by, w, h]) => x >= bx && x < bx + w && y >= by && y < by + h);
   // the cursor rests on the middle of #far (640, 320), its arrow down and right over the button, between its text and its border
   let dark = 0;
-  for (let y = 328; y < 337; y++) for (let x = 642; x < 652; x++) if (img.data[(y * 1280 + x) * 4] < 100) dark++;
-  assert.equal(dark, 0, 'the cursor is not in the screenshot');
-  assert.ok(img.data[(693 * 1280 + 16) * 4] > 200, 'nor the caption, in the bottom left corner');
+  for (let y = 328; y < 337; y++) for (let x = 642; x < 652; x++) if (img.data[(y * 1280 + x) * 4] < 100 && drawn(x, y)) dark++;
+  assert.ok(dark > 0, 'the cursor is in the screenshot, inside a drawn box');
+  assert.ok(img.data[(693 * 1280 + 16) * 4] < 100 && drawn(16, 693), 'and so is the caption, in the bottom left corner');
+  assert.ok(!drawn(400, 200), 'the app\'s own screen is compared');
 });

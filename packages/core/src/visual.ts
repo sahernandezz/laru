@@ -29,8 +29,14 @@ export interface VisualStep {
 export interface VisualDiff { flow: string; run: string; approvedRun: string; /** the policy it was held to, in % */ threshold: number; steps: VisualStep[] }
 
 const read = <T>(f: string): T | null => { try { return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as T) : null; } catch { return null; } };
-/** What a run's story looked like against the approved screenshots, when it was compared. */
-export const visualDiffOf = (ws: Pick<Workspace, 'root'>, run: string, slug: string) => (/^[\w-]+$/.test(run) && /^[\w-]+$/.test(slug) ? read<VisualDiff>(join(stateDir(ws), 'runs', run, 'flows', slug, 'visual-diff.json')) : null);
+/**
+ * What a run's story looked like against the approved screenshots, when it was compared. Its `run` is the id it is read
+ * by: shared evidence imported from another machine is a run of this one, under an id of its own.
+ */
+export const visualDiffOf = (ws: Pick<Workspace, 'root'>, run: string, slug: string): VisualDiff | null => {
+  const d = /^[\w-]+$/.test(run) && /^[\w-]+$/.test(slug) ? read<VisualDiff>(join(stateDir(ws), 'runs', run, 'flows', slug, 'visual-diff.json')) : null;
+  return d && { ...d, run };
+};
 
 /**
  * A flow's newest played run against the screenshots approved now: none when it has no baseline, or when its run was

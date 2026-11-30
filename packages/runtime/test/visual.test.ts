@@ -1,18 +1,18 @@
 /** Approving a behavior keeps its step screenshots as the visual baseline; a later run's are compared with them, and approving it moves the baseline. */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { computeFindings, context, Graph, initWorkspace, knowledgeWrite, lastVisual, loadKnowledge, visualLines } from '@laru/core';
+import { computeFindings, context, Graph, initWorkspace, knowledgeWrite, lastVisual, loadKnowledge, visualDiffOf, visualLines } from '@laru/core';
 import { decodePng, encodePng } from '@laru/trace';
 import { approveBehavior, readVisual, runsDir, visualDrift } from '../src/index.ts';
 
-/** A 100×50 screen, light gray, with the top-left `w`×`h` pixels red. */
-const screen = (w = 0, h = 0) => {
+/** A 100×50 screen, light gray, with the top-left `w`×`h` pixels red, and the boxes of what Laru drew over it. */
+const screen = (w = 0, h = 0, drawn?: number[][]) => {
   const data = new Uint8Array(100 * 50 * 4);
   for (let i = 0; i < data.length; i += 4) { const x = (i / 4) % 100, y = Math.floor(i / 400); data.set(x < w && y < h ? [220, 20, 20, 255] : [240, 240, 240, 255], i); }
-  return encodePng({ width: 100, height: 50, data });
+  return encodePng({ width: 100, height: 50, data, drawn });
 };
 
 function fixture() {
@@ -93,4 +93,39 @@ test('a step screenshot the trace names out of its folder is never copied into t
   writeFileSync(t, JSON.stringify(trace));
   assert.equal(approveBehavior(ws, id, { run: '1' }).shots, 1);
   assert.ok(!existsSync(join(base, 's1.png')));
+});
+
+test('a title the story repeats compares each of its steps with its own approved screen; what Laru drew over one is left out', () => {
+  const { ws, play, id } = fixture();
+  play('1', [screen(), screen(10, 5)], { second: 'Pedir' });
+  approveBehavior(ws, id, { run: '1' });
+  play('2', [screen(), screen(10, 5)], { second: 'Pedir' });
+  assert.deepEqual(visualDrift(ws, '2', id)!.steps, [{ n: 1, step: 'Pedir', pct: 0 }, { n: 2, step: 'Pedir', pct: 0 }]);
+  play('3', [screen(10, 5, [[0, 0, 10, 5]]), screen(10, 5)], { second: 'Pedir' });
+  assert.deepEqual(visualDrift(ws, '3', id)!.steps.map((s) => s.pct), [0, 0], 'the red block is the cursor it drew, not the app');
+});
+
+test('a run imported under another id is named by its own; a comparison with screenshots approved before is made again against the ones approved now', async () => {
+  const { ws, play, id, dir } = fixture();
+  play('1', [screen(), screen()]);
+  approveBehavior(ws, id, { run: '1' });
+  play('2', [screen(), screen(10, 5)]);
+  visualDrift(ws, '2', id);
+  // shared evidence imported on another machine: run 2's folder as that machine's run 9
+  cpSync(join(runsDir(ws), '2'), join(runsDir(ws), '9'), { recursive: true });
+  writeFileSync(join(runsDir(ws), 'index.jsonl'), JSON.stringify({ run: '9', flow: 'pedir', status: 'passed' }) + '\n', { flag: 'a' });
+  assert.equal(lastVisual(ws, dir, 'pedir')!.run, '9');
+  const f = (await computeFindings(ws, null, loadKnowledge(ws))).find((x) => x.type === 'visual-drift');
+  assert.equal(f?.evidence, '9');
+  assert.match(f.message, /approved in run 1, in run 9;/);
+
+  // run 3 looks as run 2 and was compared with run 1; then run 2 is approved
+  play('3', [screen(), screen(10, 5)]);
+  visualDrift(ws, '3', id);
+  approveBehavior(ws, id, { run: '2' });
+  assert.equal(visualDiffOf(ws, '3', 'pedir')!.approvedRun, '1');
+  assert.equal(lastVisual(ws, dir, 'pedir'), null, 'the findings never hold it to the baseline before');
+  const now = readVisual(ws, '3', id).diff!;
+  assert.deepEqual([now.approvedRun, now.steps.filter((s) => s.drift).length], ['2', 0], 'behavior diff, the agent and the Run screen read it against the baseline approved now');
+  assert.equal(lastVisual(ws, dir, 'pedir')!.approvedRun, '2');
 });

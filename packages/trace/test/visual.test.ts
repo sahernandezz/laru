@@ -37,6 +37,14 @@ test('a PNG written is read back pixel for pixel', () => {
   assert.ok(Buffer.from(back.data).equals(Buffer.from(img.data)));
 });
 
+test('the boxes of what Laru drew over a screen travel in its PNG; a chunk that says something else is read as none', () => {
+  const back = decodePng(encodePng({ ...image(4, 4), drawn: [[1, 2, 3, 4], [0, 0, 1.5, 2]] }));
+  assert.deepEqual(back.drawn, [[1, 2, 3, 4], [0, 0, 1.5, 2]]);
+  assert.equal(decodePng(encodePng(image(4, 4))).drawn, undefined);
+  const odd = encodePng({ ...image(4, 4), drawn: [[1, 2, 3]] });
+  assert.equal(decodePng(odd).drawn, undefined, 'a box of three numbers is no box');
+});
+
 test('RGB and RGBA PNGs with every row filter are read as RGBA, an opaque alpha for RGB', () => {
   const img = image(9, 10);
   assert.ok(Buffer.from(decodePng(filtered(img, 4)).data).equals(Buffer.from(img.data)), 'RGBA with filters none, sub, up, average and paeth');
@@ -67,4 +75,18 @@ test('two screenshots compare by the share of pixels a channel moved more than t
   assert.equal(diffImages(was, now, 255).share, 0, 'a tolerance of the whole range sees nothing');
   // another screen size is another screen
   assert.deepEqual(diffImages(was, image(100, 60)), { share: 1, pixels: 6000 });
+});
+
+test('what Laru drew over either screen (its cursor where it was then and where it is now) is not compared', () => {
+  const gray = () => [240, 240, 240, 255];
+  const cursorAt = (cx: number) => (x: number, y: number) => (x >= cx && x < cx + 10 && y < 10 ? [10, 10, 10, 255] : gray());
+  const was = { ...image(100, 50, cursorAt(0)), drawn: [[0, 0, 10, 10]] }, now = { ...image(100, 50, cursorAt(50)), drawn: [[50, 0, 10, 10]] };
+  assert.equal(diffImages(was, now).share, 0);
+  assert.equal(diffImages({ ...was, drawn: undefined }, { ...now, drawn: undefined }).pixels, 200, 'without its boxes, the cursor that moved is a change');
+  // a change beside them counts over the pixels compared: 50 of the 4800 left
+  const red = { ...image(100, 50, (x, y) => (x >= 80 && x < 90 && y < 5 ? [220, 20, 20, 255] : cursorAt(50)(x, y))), drawn: now.drawn };
+  const d = diffImages(was, red);
+  assert.equal(d.pixels, 50);
+  assert.equal(d.share, 50 / 4800);
+  assert.ok(diffImages(was, { ...now, drawn: [[-5, -5, 500, 500]] }).share === 0, 'a box past the edges is cut to the screen');
 });

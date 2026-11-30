@@ -3,9 +3,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { VERSION } from './version.ts';
-import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
+import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
-import { visualDiffOf, visualLines } from '@laru/core';
+import { visualLines } from '@laru/core';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -372,7 +372,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     if (!a) return text(`${flow} has no approved behavior yet: behavior_approve({flow:"${flow}"}) from a run whose story played every step`);
     const id = run ?? listRuns(w, 200).find((r) => r.results[slug] && r.results[slug].status !== 'cached')?.id;
     if (!id) return text(`${flow} has no run to compare`);
-    const d = driftOf(a, behaviorIn(w, id, slug).behavior), v = visualDiffOf(w, id, slug);
+    const d = driftOf(a, behaviorIn(w, id, slug).behavior), v = readVisual(w, id, slug).diff;
     return text(`${d.length ? `run ${id}: ${d.length} hop(s) differ from the behavior approved in run ${a.approved.run}\n${d.map((x) => `«${x.step}» ${x.kind}: ${x.hop}${x.kind === 'cause' ? ` (was ⟵ ${x.was}, now ⟵ ${x.now})` : ''}`).join('\n')}` : `run ${id} does what run ${a.approved.run} approved`}${v ? `\nVisual regression:\n${visualLines(v).join('\n')}` : ''}`);
   });
 
