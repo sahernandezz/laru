@@ -3,7 +3,7 @@
  * the sheet extracted from what the map read (a repo's reference branch, a folder's content now).
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
+import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, Download, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
 import { api, useApi, type AppCoverage, type DiffCoverage, type DiskReport, type EnvSummary, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
 import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { KIND, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
@@ -14,6 +14,7 @@ import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
 import { Ring, type TestRun } from '../components/TestList.tsx';
+import { download } from '../components/Viewer.tsx';
 
 const ROLE: Record<string, string> = { service: tr('Servicio'), frontend: tr('Front'), library: tr('Librería'), infra: tr('Infraestructura'), docs: tr('Documentación') };
 
@@ -374,7 +375,8 @@ function RepoSheet({ g, k, repo, snapshots, refresh, tab: asked }: { g: Indexed;
       )}
       {tab === 'coverage' && <><CoveragePanel cov={cov} repo={repo.name} reload={covApi.reload} /><MutationPanel repo={repo.name} /></>}
       {tab === 'code' && (
-        <section className="panel">
+        <section className="panel" aria-labelledby="code-h">
+          <header><h3 id="code-h">{tr('Su código')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Download} title={tr('CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base')} run={() => api(`/api/sbom?id=${encodeURIComponent(node.id)}`).then((b) => download(`${repo.name}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton></div></header>
           <div className="grid cols-2" style={{ gap: 0 }}>
             <div style={{ borderRight: '1px solid var(--line-1)' }}>
               {tree.loading ? <div className="body"><div className="sk" style={{ height: 120 }} /></div> : (

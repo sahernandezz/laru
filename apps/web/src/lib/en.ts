@@ -772,6 +772,7 @@ export const EN: Record<string, string> = {
   'Corregida en {v}': 'Fixed in {v}',
   'En la {v} que instala su lockfile': 'In the {v} its lockfile installs',
   'Descargar el SBOM': 'Download the SBOM',
+  'CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base': 'CycloneDX 1.5: the libraries of its services at the version their lockfile resolved, in every language, and their base images',
   'CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base': 'CycloneDX 1.5: its libraries at the version their lockfile resolved, in every language, and its base image',
   'Su imagen': 'Its image',
   'Revisándola con Trivy…': 'Checking it with Trivy…',
