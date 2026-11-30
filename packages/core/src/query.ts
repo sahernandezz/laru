@@ -19,6 +19,7 @@ import { mutationLines, repoMutation } from './mutation.ts';
 import { coverageDir } from './codetests.ts';
 import { auditLines, imageAuditLines, lastAudit, lastImageAudit } from './vulns.ts';
 import { lastDast, loadAccepted } from './findings.ts';
+import { migrationLines, storeMigrations } from './migrations.ts';
 import { isContainer } from './knowledge/standard.ts';
 import { featuresIn, pieceSections, pieceSummaryLine, piecesForFile } from './knowledge/context.ts';
 import { conventionsFor, undocumented } from './knowledge/coverage.ts';
@@ -242,6 +243,7 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
       features,
       { title: 'Endpoints', lines: endpointLines(g, ws, exposed, home), more: `context ep:${n.name}:<METHOD> <path>` },
       { title: 'Data', lines: dataLines(g, outs, home) },
+      { title: 'Migrations (each history in the order it plays)', lines: migrationLines(n) },
       { title: 'Calls and uses', lines: group(outs, 'out', ['calls', 'uses']) },
       { title: 'Called by', lines: callerLines(g, exposed, ins, home) },
       flows,
@@ -282,6 +284,8 @@ function nodeContext(g: Graph, n: MapNode, budget: number, ws?: Workspace, k?: K
     features,
     ...(checkout ? [{ title: 'Coverage of its code, by the reports its build left', lines: covered }] : []),
     ...(mutated?.reports.length ? [{ title: 'Mutation testing of what changed: the mutants its tests let live are tests to write', lines: mutationLines(mutated, 5) }] : []),
+    // a store's schema is made by the migrations of the services that use it; a project's, by those no service holds
+    { title: 'Migrations (each history in the order it plays)', lines: n.type === 'datastore' ? storeMigrations(g, n.id).flatMap((s) => migrationLines(s).map((l) => `- ${s.id} ${l.slice(2)}`)) : migrationLines(n) },
     { title: 'Inbound', lines: lines(g, ins, 'in', home) },
     { title: 'Outbound', lines: lines(g, outs, 'out', home) },
     flows,

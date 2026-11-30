@@ -4,7 +4,7 @@
  */
 import { Braces, Database, Download, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type ImageAudit, type ImageScan, type Audit, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
+import { api, useApi, type ImageAudit, type ImageScan, type Audit, type DbMigration, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData } from '../api.ts';
 import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
@@ -135,9 +135,9 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
       <div role="tabpanel" id="node-panel" aria-labelledby={`node-tab-${tab}`}>
         {tab === 'contracts' && <ServiceContracts g={g} node={node} k={k} seen={seen} flows={flows} />}
         {tab === 'contract' && <MockedFrom g={g} node={node} k={k} seen={seen} />}
-        {tab === 'content' && <Content g={g} held={held} />}
+        {tab === 'content' && <><Content g={g} held={held} /><Migrations owners={[...new Set(inn.filter((f) => f.p === 'uses').map((f) => g.nodes.get(f.s)!))].filter((n) => n?.attrs?.migrations)} /></>}
         {tab === 'links' && <Links g={g} node={node} links={links} k={k} />}
-        {tab === 'data' && <ServiceData g={g} node={node} k={k} tables={[...tables]} />}
+        {tab === 'data' && <><ServiceData g={g} node={node} k={k} tables={[...tables]} /><Migrations owners={[node]} /></>}
         {tab === 'vars' && <ServiceVars g={g} vars={vars} k={k} />}
         {tab === 'flags' && <ServiceFlags g={g} flags={flags} k={k} />}
         {tab === 'tests' && <ServiceTests g={g} node={node} flows={flows} mine={mine} />}
@@ -877,6 +877,35 @@ function ServiceData({ g, node, k, tables }: { g: Indexed; node: MapNode; k?: Kn
         return rules.length ? <section key={m.id} className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Reglas de «')}{m.title}»</h3></header><ul className="rules">{rules.map((x, i) => <li key={i}><Inline text={x} /></li>)}</ul></section> : null;
       })}
     </>
+  );
+}
+
+const SHOWN = 20;
+/** The migrations that make a schema: the version each history leaves the database at, then every migration, newest first. */
+function Migrations({ owners }: { owners: MapNode[] }) {
+  const [all, setAll] = useState(false);
+  const list = owners.flatMap((n) => ((n.attrs?.migrations ?? []) as DbMigration[]).map((m) => ({ n, m })));
+  if (!list.length) return null;
+  const last = new Map<string, { n: MapNode; m: DbMigration }>();
+  for (const x of list) if (x.m.version) last.set(`${x.n.id} ${x.m.group}`, x);
+  const tables = (ts?: string[]) => ts?.join(', ') ?? '';
+  return (
+    <section className="panel" aria-labelledby="mig-h" style={{ marginTop: 16 }}>
+      <header><h3 id="mig-h">{tr('Migraciones')}</h3><div className="meta">{plural(list.length, tr('migración'), tr('migraciones'))}</div></header>
+      <Lead>{tr('Lo que crea y cambia el esquema, en el orden en que se aplica: cada historial deja la base de datos en su última versión.')}</Lead>
+      <ul className="rules">{[...last.values()].map(({ n, m }) => <li key={`${n.id} ${m.group}`}>{owners.length > 1 ? `${n.name}, ` : ''}{m.group}: {tr('última versión')} <code>{m.version}</code> «{m.name}»</li>)}</ul>
+      <div className="scroll-x"><table className="t">
+        <thead><tr><th>{tr('Versión')}</th><th>{tr('Nombre')}</th><th>{tr('Crea')}</th><th>{tr('Cambia')}</th><th>{tr('Archivo')}</th></tr></thead>
+        <tbody>{[...list].reverse().slice(0, all ? undefined : SHOWN).map(({ n, m }) => (
+          <tr key={`${n.id} ${m.file} ${m.line}`}>
+            <td className="mono">{m.version || <span className="faint">{tr('repetible')}</span>}</td><td>{m.name}</td>
+            <td className="mono wrap">{tables(m.creates)}</td><td className="mono wrap">{tables(m.alters)}</td>
+            <td className="mono" title={`${m.tool}, ${n.name}`}>{m.file}{m.line > 1 ? `:${m.line}` : ''}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      {list.length > SHOWN && <button type="button" className="btn sm" onClick={() => setAll(!all)}>{all ? tr('Ver solo las {n} últimas', { n: SHOWN }) : tr('Ver las {n}', { n: list.length })}</button>}
+    </section>
   );
 }
 

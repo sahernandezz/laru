@@ -12,6 +12,8 @@ export type Ecosystem = 'maven' | 'npm' | 'pypi' | 'go' | 'nuget' | 'rubygems' |
  * caller (`required`), or one with a role, a permission or a scope (`roles`; none named: nobody may, as @DenyAll). `via`: what says so.
  */
 export interface Auth { need: 'none' | 'required' | 'roles'; roles?: string[]; via: string }
+/** The tool a migration is written for, which says how it is named and in what order it plays. */
+export type MigrationTool = 'flyway' | 'liquibase' | 'alembic' | 'django' | 'rails' | 'ef-core' | 'prisma' | 'golang-migrate' | 'goose' | 'dbmate' | 'laravel' | 'doctrine' | 'diesel' | 'sqlx' | 'knex' | 'sequelize' | 'typeorm';
 
 export type Finding =
   /** `stack`: what a front is made with (react, angular, expo, flutter, android…); `platform`: where a mobile front runs */
@@ -39,6 +41,11 @@ export type Finding =
   | { kind: 'proxy'; prefix: string; target: string; line: number }
   | { kind: 'constant'; name: string; value: string; line: number }
   /** A feature flag the code reads: by its key in a flag SDK (LaunchDarkly, Unleash, OpenFeature, ConfigCat, Flagsmith, GrowthBook), a Spring property under `feature.`, or a `FEATURE_*`/`FF_*` variable */
-  | { kind: 'flag'; name: string; line: number };
+  | { kind: 'flag'; name: string; line: number }
+  /**
+   * A database migration: its tool, its version (none for a repeatable one, played after the versioned) and its name;
+   * `after`: the revision it follows, for a tool that chains them (Alembic); the tables it creates or alters, where read
+   */
+  | { kind: 'migration'; tool: MigrationTool; version: string; name: string; line: number; after?: string; creates?: string[]; alters?: string[] };
 
 export type FindingOf<K extends Finding['kind']> = Extract<Finding, { kind: K }>;

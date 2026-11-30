@@ -304,7 +304,7 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} has no running Redis': '{0} no tiene ningún Redis en marcha',
   '{0} has no running SQS (ElasticMQ or LocalStack)': '{0} no tiene ningún SQS en marcha (ElasticMQ o LocalStack)',
   '{0} has no running database': '{0} no tiene ninguna base de datos en marcha',
-  '{0} has no setup: write {1}/{2}.setup.ts, or make it extend one that has': '{0} no tiene preparación: escribe {1}/{2}.setup.ts, o haz que extienda uno que la tenga',
+  '{0} has no setup: write {1}/{2}.setup.ts (or its data, {3}.<store>.sql), or make it extend one that has': '{0} no tiene preparación: escribe {1}/{2}.setup.ts (o sus datos, {3}.<store>.sql), o haz que extienda uno que la tenga',
   '{0} has no snapshot of scenario {1}': '{0} no tiene ninguna instantánea del escenario {1}',
   '{0} has no snapshot yet; take one with laru snapshot': '{0} todavía no tiene instantánea: haz una con laru snapshot',
   '{0} has not been played yet: laru test {1}': '{0} todavía no se ha jugado: laru test {1}',
@@ -366,6 +366,11 @@ export const SERVICE_ES: Record<string, string> = {
   'no repo has Terraform: there is nothing to price': 'ningún repo tiene Terraform: no hay nada que calcular',
   'infracost is not installed: install it (https://www.infracost.io/docs/) and run `infracost auth login`, which gives it its free API key; it sends infracost\'s pricing API the type, size and region of each resource, not your code': 'infracost no está instalado: instálalo (https://www.infracost.io/docs/) y ejecuta `infracost auth login`, que le da su clave gratuita; infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, no tu código',
   'infracost has no API key yet: run `infracost auth login`, which gives it a free one; it sends infracost\'s pricing API the type, size and region of each resource, not your code': 'infracost aún no tiene su clave: ejecuta `infracost auth login`, que le da una gratuita; infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, no tu código',
+  '--rows is a whole number from 1 to 10000, not {0}': '--rows es un número entero de 1 a 10000, no {0}',
+  '{0} is neither in the map nor in the documentation': '{0} no está ni en el mapa ni en la documentación',
+  '{0} holds no table Laru knows: the map finds none in it and no data model under it names one': '{0} no guarda ninguna tabla que Laru conozca: el mapa no encuentra ninguna en él y ningún modelo de datos suyo nombra una',
+  'no CREATE TABLE in the repos for {0}: Laru makes data from the DDL it reads (SQL files and migrations, the ORMs\' migrations, Rails\' db/schema.rb) or from a data model\'s erDiagram': 'No hay ningún CREATE TABLE en los repos para {0}: Laru hace los datos desde el DDL que lee (ficheros SQL y migraciones, las migraciones de los ORM, el db/schema.rb de Rails) o desde el erDiagram de un modelo de datos',
+  '--dialect is one of {0}, not {1}': '--dialect es uno de {0}, no {1}',
 };
 
 const BLANK = /\{(\d+)\}/g;

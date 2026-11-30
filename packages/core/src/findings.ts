@@ -283,7 +283,9 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   // A scenario with no setup to play, or whose setup failed on an env (the runtime keeps that in .laru/envs/<env>/scenarios/).
   for (const p of k.pieces.filter((x) => x.type === 'scenario')) {
     const slug = p.id.replace(/^scn:/, '');
-    if (!p.meta?.extends && !existsSync(join(ws.root, p.dir, `${slug}.setup.ts`))) add({ type: 'scenario-broken', subject: p.id, detail: 'setup', severity: 'warning', message: `${p.id} has no setup to play: ${p.dir}/${slug}.setup.ts` });
+    // its data alone (`<slug>.<store>.sql`, as `laru scenario synth` writes it) is a setup too
+    const data = () => { try { return readdirSync(join(ws.root, p.dir)).some((f) => f.startsWith(`${slug}.`) && f.endsWith('.sql')); } catch { return false; } };
+    if (!p.meta?.extends && !existsSync(join(ws.root, p.dir, `${slug}.setup.ts`)) && !data()) add({ type: 'scenario-broken', subject: p.id, detail: 'setup', severity: 'warning', message: `${p.id} has no setup to play: ${p.dir}/${slug}.setup.ts` });
   }
   const envs = join(stateDir(ws), 'envs');
   for (const env of existsSync(envs) ? readdirSync(envs) : []) {

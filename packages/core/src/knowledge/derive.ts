@@ -3,8 +3,6 @@
  * topology of an environment, the dependency map and the landscape of processes are all read from the map and the
  * documentation. A model leaves here without positions; the engine places and paints it.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { emptyModel, type DiagramEdge, type DiagramKind, type DiagramModel, type DiagramNode } from '@laru/diagrams';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
@@ -12,6 +10,7 @@ import { PROVIDER_LABEL, providerOf, terraformOf, TF_KINDS, type Terraform, type
 import { IMAGE_KINDS, targetsIn } from '../build.ts';
 import { k8sOf, WORKLOADS, type K8sObject } from '../k8s.ts';
 import type { Workspace } from '../workspace.ts';
+import { readDdl } from './ddl.ts';
 import type { Row } from './piece.ts';
 import { RELATIONS, type Piece } from './piece.ts';
 import { isContainer } from './standard.ts';
@@ -116,42 +115,6 @@ export function deriveContext(ws: Workspace, k: Knowledge, g: Graph): DiagramMod
 /** A table as the DDL names it: `schema.name` (the map's name already is, unless the schema was unknown). */
 const qualified = (t: MapNode) => (t.name.includes('.') || !t.attrs?.schema ? t.name : `${t.attrs.schema}.${t.name}`);
 
-/** A table of the repositories' own DDL: its columns (name, type, key) and the tables its columns reference. */
-export interface DdlTable { columns: string[]; refs: Array<{ column: string; table: string }> }
-
-/**
- * Every `CREATE TABLE schema.name (…)` in the checkouts' .sql files, read as text: the columns and the foreign keys the
- * extraction does not keep. Tables are keyed as the map names them (`schema.name`).
- */
-export function readDdl(ws: Workspace): Map<string, DdlTable> {
-  const out = new Map<string, DdlTable>();
-  const walk = (dir: string, depth: number) => {
-    if (depth > 6) return;
-    for (const n of readdirSync(dir)) {
-      if (/^(node_modules|target|build|dist|\.git)$/.test(n)) continue;
-      const f = join(dir, n);
-      const st = statSync(f);
-      if (st.isDirectory()) walk(f, depth + 1);
-      else if (/\.sql$/i.test(n) && st.size < 2_000_000) {
-        const text = readFileSync(f, 'utf8').replace(/--[^\n]*/g, '');
-        for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)\s*\(([\s\S]*?)\n?\)\s*;/gi)) {
-          const name = m[1].replace(/"/g, ''), t: DdlTable = { columns: [], refs: [] };
-          for (const line of m[2].split(/,\s*\n|\n/).map((l) => l.trim().replace(/,$/, '')).filter(Boolean)) {
-            const col = /^([a-z_][\w]*)\s+([A-Za-z][\w() ,]*?)(?:\s+(?:not\s+null|primary|default|references|unique|check)\b.*)?$/i.exec(line);
-            if (!col || /^(primary|foreign|constraint|unique|check|index|key)$/i.test(col[1])) continue;
-            const ref = /references\s+([\w."]+)/i.exec(line);
-            t.columns.push(`${col[1]} ${col[2].trim().toUpperCase().replace(/TIMESTAMP WITH(?:OUT)? TIME ZONE/, 'TIMESTAMPTZ').replace(/CHARACTER VARYING/, 'VARCHAR')}${/primary\s+key/i.test(line) ? ' PK' : ref ? ' FK' : ''}`);
-            if (ref) t.refs.push({ column: col[1], table: ref[1].replace(/"/g, '') });
-          }
-          out.set(name, t);
-        }
-      }
-    }
-  };
-  for (const dir of Object.values(ws.checkouts ?? {})) { try { if (dir && existsSync(dir)) walk(dir, 0); } catch { /* an unreadable folder has no DDL */ } }
-  return out;
-}
-
 /**
  * The physical model: every table the code has, or (with a piece) only the tables the entities of the data models in
  * or under that piece name, so a model's page draws its own tables and not the whole system's.
@@ -164,10 +127,10 @@ export function deriveEr(ws: Workspace, g: Graph, k?: Knowledge, owner?: string)
   const m = emptyModel('data-model', piece ? T(ws, `${piece.title}, modelo físico`, `${piece.title}, physical model`) : T(ws, `${ws.title}, modelo físico`, `${ws.title}, physical model`));
   for (const t of g.ofType('table').filter((x) => !tables || tables.has(x.id))) {
     const writers = g.inOf(t.id).filter((f) => f.p === 'writes' || f.p === 'maps-table').map((f) => g.nodes.get(f.s)?.name).filter(Boolean);
-    m.nodes.push({ id: safe(t.id), shape: 'entity', name: t.name, description: [t.attrs?.schema ? `schema ${t.attrs.schema}` : '', writers.length ? T(ws, `la escribe ${[...new Set(writers)].join(', ')}`, `written by ${[...new Set(writers)].join(', ')}`) : ''].filter(Boolean).join(' · ') || undefined, attributes: ddl.get(qualified(t))?.columns ?? [`schema ${t.attrs?.schema ?? 'public'}`], ref: [...new Set(g.inOf(t.id).map((f) => f.s))].find((s) => g.nodes.get(s)?.type === 'datastore'), x: 0, y: 0 });
+    m.nodes.push({ id: safe(t.id), shape: 'entity', name: t.name, description: [t.attrs?.schema ? `schema ${t.attrs.schema}` : '', writers.length ? T(ws, `la escribe ${[...new Set(writers)].join(', ')}`, `written by ${[...new Set(writers)].join(', ')}`) : ''].filter(Boolean).join(' · ') || undefined, attributes: ddl.get(qualified(t).toLowerCase())?.columns ?? [`schema ${t.attrs?.schema ?? 'public'}`], ref: [...new Set(g.inOf(t.id).map((f) => f.s))].find((s) => g.nodes.get(s)?.type === 'datastore'), x: 0, y: 0 });
   }
   // the foreign keys between the tables drawn
-  const drawn = new Map(g.ofType('table').filter((x) => m.nodes.some((n) => n.id === safe(x.id))).map((x) => [qualified(x), safe(x.id)]));
+  const drawn = new Map(g.ofType('table').filter((x) => m.nodes.some((n) => n.id === safe(x.id))).map((x) => [qualified(x).toLowerCase(), safe(x.id)]));
   for (const [name, id] of drawn) for (const r of ddl.get(name)?.refs ?? []) { const to = drawn.get(r.table); if (to) m.edges.push({ id: `fk${m.edges.length}`, from: id, to, label: r.column }); }
   return m;
 }

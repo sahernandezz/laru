@@ -74,6 +74,8 @@ export { ciFlows, ciJunit, ciPassed, ciPipeline, ciSummary, gates, planEnv, type
 export { exportEvidence } from './evidence.ts';
 export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type CiRun, type CiSkip, type CiState, type CiExec, type Forge, type RepoCi } from './ci.ts';
 export { flagsOf, type Flag, type FlagRow, type Flags } from './flags.ts';
+export { inOrder, lastOf, migrationLines, migrationsOf, storeMigrations, unmigrated, versionCmp, type DbMigration } from './migrations.ts';
+export { dialectOf, synthesize, synthSql, type Dialect } from './synth.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
 export { mutationLines, mutationScore, parseCargoMutants, parseGoMutesting, parseGremlinsJson, parseInfectionJson, parseMutantOutput, parseMutmutMeta, parsePitXml, parseStrykerJson, planMutation, recordMutation, repoMutation, type Mutant, type MutantStatus, type MutationCounts, type MutationReport, type RepoMutation, type Survivor } from './mutation.ts';
 export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationPlan, mutationDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';

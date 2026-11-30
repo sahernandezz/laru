@@ -66,7 +66,7 @@ export function Scenarios({ embedded }: { embedded?: boolean }) {
 
 function stateOf(s: ScenarioRow): [string, DotState, string] {
   const st = s.state;
-  if (!s.setup && !s.extends) return [tr('Sin preparación'), 'idle', tr('Falta {dir}/{slug}.setup.ts', { dir: s.dir, slug: s.slug })];
+  if (!s.setup && !s.data.length && !s.extends) return [tr('Sin preparación'), 'idle', tr('Falta {dir}/{slug}.setup.ts', { dir: s.dir, slug: s.slug })];
   if (!st) return [tr('Sin aprovisionar'), 'idle', tr('La primera vez juega su preparación')];
   if (st.broken) return [tr('Roto'), 'err', st.broken.split('\n')[0]];
   return st.mode === 'snapshot' ? [tr('Desde instantáneas'), 'ok', tr('Escribe en {p0}', { p0: st.touched.join(', ') || tr('nada') })] : [tr('Vuelve a prepararse'), 'run', tr('{join} no tienen instantánea: conservan lo de antes', { join: st.keeps.join(', ') })];
@@ -105,6 +105,7 @@ function Card({ s, env, on, users, flows, base, children, onApplied }: { s: Scen
               {kind === 'identity' && ids.length > 0 && <ul className="scn-ids" aria-label={tr('Cuentas que dejó su preparación en {env}', { env })}>{ids.map((i) => <li key={i.name}><span>{i.name}</span>{(i.username ?? i.email) && <><code>{i.username ?? i.email}</code><CopyButton value={i.username ?? i.email!} label={tr('Copiar el usuario')} /></>}</li>)}</ul>}
             </div>
           ))}
+          {s.data.length > 0 && <div className="scn-part"><h4><Database size={14} aria-hidden="true" />{tr('Sus datos, antes de su preparación')}</h4><ul>{s.data.map((d) => <li key={d.file}><code>{d.file.split('/').pop()}</code> {tr('en')} <Node id={`ds:${d.store}`} /></li>)}</ul></div>}
           {s.mocks.length > 0 && <div className="scn-part"><h4><Plug size={14} aria-hidden="true" />{tr('Cómo responden sus mocks')}</h4><ul>{s.mocks.map((m) => <li key={m.service}><Node id={`ext:${m.service}`} /> {MOCK_MODE[m.mode]?.label ?? m.mode}<span className="faint"> · {MOCK_MODE[m.mode]?.hint}</span></li>)}</ul></div>}
           {s.faults.length > 0 && <div className="scn-part"><h4><Zap size={14} aria-hidden="true" />{tr('Sus fallos')}</h4><ul>{s.faults.map((f, i) => <li key={i}><span className="mono">{f.service}</span>: {faultText(f.rule)}</li>)}</ul></div>}
           {s.mailbox.length > 0 && <div className="scn-part"><h4><Mail size={14} aria-hidden="true" />{tr('Buzón')}</h4><ul>{s.mailbox.map((m, i) => <li key={i}>{m.action === 'clear' ? tr('Se vacía al aplicarlo') : <>{tr('Llega un SMS al aplicativo:')} <code>{m.detail}</code></>}</li>)}</ul></div>}
@@ -124,9 +125,9 @@ function Card({ s, env, on, users, flows, base, children, onApplied }: { s: Scen
       </div>
       <div className="scn-foot">
         <div className="scn-btns">
-          <ActionButton icon={DatabaseBackup} disabled={!s.setup && !s.extends} run={apply}>{tr('Aplicar')}</ActionButton>
-          <ActionButton icon={DatabaseBackup} disabled={!s.setup} run={provision} title={tr('Vuelve a jugar su preparación desde «base» y guarda lo que pueda como instantáneas')}>{tr('Aprovisionar')}</ActionButton>
-          <ActionButton icon={Play} disabled={!s.setup && !s.extends} run={live}>{tr('Probar en vivo')}</ActionButton>
+          <ActionButton icon={DatabaseBackup} disabled={!s.setup && !s.data.length && !s.extends} run={apply}>{tr('Aplicar')}</ActionButton>
+          <ActionButton icon={DatabaseBackup} disabled={!s.setup && !s.data.length} run={provision} title={tr('Vuelve a jugar su preparación desde «base» y guarda lo que pueda como instantáneas')}>{tr('Aprovisionar')}</ActionButton>
+          <ActionButton icon={Play} disabled={!s.setup && !s.data.length && !s.extends} run={live}>{tr('Probar en vivo')}</ActionButton>
         </div>
       </div>
     </section>

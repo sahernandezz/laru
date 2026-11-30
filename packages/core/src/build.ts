@@ -10,6 +10,7 @@ import { normalizePath, type Finding, type FindingOf, type Tech } from '@laru/de
 import type { RepoExtraction } from './extract.ts';
 import type { Anchor, Fact, MapNode, Origin, Relation, SystemMap } from './model.ts';
 import { MESSAGING, placeholder } from './messaging.ts';
+import { groupOf, inOrder, type DbMigration } from './migrations.ts';
 import type { ServiceOverride, StoreDecl, Workspace } from './workspace.ts';
 
 /** A finding with the file it came from. `file`, not `path`: endpoints and calls have a `path` of their own. */
@@ -66,6 +67,14 @@ interface Service {
   findings: Located[]; ports: Set<number>; /** the ports its compose publishes on the host: what `localhost:<port>` reaches */ published?: Set<number>; config: Map<string, Array<{ value: string; profile?: string; at: Anchor }>>;
   /** what laru.yaml says of it; `container`: it is a compose container of its project, not a folder of code */
   declared?: ServiceOverride; container?: boolean;
+}
+
+/** A service's (or a project's) migrations in the order they play; sqlx writes golang-migrate's `.up.sql` too. */
+function migrationsIn(fs: Located[], tech?: Tech): DbMigration[] {
+  return inOrder(fs.filter((f): f is Located<FindingOf<'migration'>> => f.kind === 'migration').map(({ kind: _, file, repo: _r, commit: _c, ...m }) => {
+    const tool = m.tool === 'golang-migrate' && tech === 'rust' ? 'sqlx' : m.tool;
+    return { ...m, tool, file, group: groupOf(tool, file) };
+  }));
 }
 
 export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): SystemMap {
@@ -158,8 +167,9 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     const tests = { unit: 0, integration: 0, e2e: 0 };
     for (const f of s.findings) if (f.kind === 'tests') tests[f.level] += f.count;
     const group = s.declared?.group ? { group: s.declared.group } : {};
+    const migrations = migrationsIn(s.findings, s.tech);
     if (!s.repo) { b.node({ id: s.id, type: 'service', name: s.name, kind: s.tech, attrs: { tech: s.tech, declared: true, tests, ports: [], ...group } }); b.fact(appId, 'contains', s.id, 'declared'); continue; }
-    b.node({ id: s.id, type: 'service', name: s.name, kind: s.tech, repo: s.repo, attrs: { dir: s.dir || '.', tech: s.tech, ...(s.stack ? { stack: s.stack } : {}), ...(s.platform ? { platform: s.platform } : {}), ...(s.base ? { base: s.base } : {}), tests, ports: [...s.ports].sort((a, b) => a - b), ...group }, anchor: { repo: s.repo, commit: s.commit, path: s.dir || '.' } });
+    b.node({ id: s.id, type: 'service', name: s.name, kind: s.tech, repo: s.repo, attrs: { dir: s.dir || '.', tech: s.tech, ...(s.stack ? { stack: s.stack } : {}), ...(s.platform ? { platform: s.platform } : {}), ...(s.base ? { base: s.base } : {}), tests, ports: [...s.ports].sort((a, b) => a - b), ...group, ...(migrations.length ? { migrations } : {}) }, anchor: { repo: s.repo, commit: s.commit, path: s.dir || '.' } });
     b.fact(`repo:${s.repo}`, 'contains', s.id, 'extracted', { repo: s.repo, commit: s.commit, path: s.dir || '.' });
   }
 
@@ -360,6 +370,7 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
         b.fact(s.id, f.op === 'maps' ? 'maps-table' : 'defines-table', id, 'extracted', at);
         if (stores.relational) b.fact(stores.relational, 'contains', id, 'derived', undefined, `${s.name} maps it through its datasource`);
       }
+      if (f.kind === 'migration') migrated(s.id, f, stores.relational);
       if (f.kind === 'topic' || f.kind === 'channel') {
         let name: string | undefined;
         let op: 'publishes' | 'consumes' | 'defines';
@@ -403,6 +414,18 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
         }
         pendingCalls.push({ s, f: f as Located<FindingOf<'outbound'>>, target, origin, note });
       }
+    }
+  }
+
+  /** The tables a migration creates are defined by its owner, as a CREATE TABLE is: an ORM's too (`create_table`, `Schema::create`). */
+  function migrated(owner: string, f: Located<FindingOf<'migration'>>, store?: string) {
+    for (const t of f.creates ?? []) {
+      const id = `tbl:${t}`;
+      // its SQL already said it, with the line of its CREATE TABLE
+      if (b.facts.some((x) => x.s === owner && x.p === 'defines-table' && x.o === id && x.anchor?.path === f.file)) continue;
+      b.node({ id, type: 'table', name: t, attrs: { schema: t.includes('.') ? t.slice(0, t.indexOf('.')) : undefined } });
+      b.fact(owner, 'defines-table', id, 'extracted', anchorOf(f), `migration ${f.tool}${f.version ? ` ${f.version}` : ''}`);
+      if (store) b.fact(store, 'contains', id, 'derived', undefined, `created by a migration of ${b.nodes.get(owner)?.name ?? owner}`);
     }
   }
 
@@ -483,6 +506,14 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     }
     b.fact(c.s.id, t.type === 'service' ? 'calls' : 'uses', c.target, c.origin, at, across(c.s, c.target, [label, c.note].filter(Boolean).join(', ')));
   }
+  // A service no datasource setting ties to a store (Rails, Django, Laravel, Node, Go, .NET: a URL, an env var) keeps
+  // its tables in the one relational store it uses.
+  for (const s of services) {
+    if (datastoreOf.get(s.id)?.relational) continue;
+    const used = [...new Set(b.facts.filter((f) => f.s === s.id && f.p === 'uses' && b.nodes.get(f.o)?.type === 'datastore' && b.nodes.get(f.o)?.kind === 'relational').map((f) => f.o))];
+    if (used.length !== 1) continue;
+    for (const f of b.facts.filter((x) => x.s === s.id && (x.p === 'defines-table' || x.p === 'maps-table'))) b.fact(used[0], 'contains', f.o, 'derived', undefined, `${s.name} uses it, and no other relational store`);
+  }
 
   // Env vars declared by example files and compose, at repo level.
   for (const f of located) {
@@ -495,6 +526,13 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       b.node({ id, type: 'table', name: f.schema ? `${f.schema}.${f.name}` : f.name, attrs: { schema: f.schema } });
       b.fact(`repo:${f.repo}`, 'defines-table', id, 'extracted', anchorOf(f));
     }
+    if (f.kind === 'migration' && !owned.has(f)) migrated(`repo:${f.repo}`, f);
+  }
+  // A project's migrations that no service holds (a schema project, a folder of Liquibase changelogs) are the project's.
+  for (const ex of extractions) {
+    const migrations = migrationsIn(located.filter((f) => f.repo === ex.repo && !owned.has(f)));
+    const node = b.nodes.get(`repo:${ex.repo}`);
+    if (node && migrations.length) node.attrs = { ...node.attrs, migrations };
   }
 
   // A dependency that is the artifact of another repo of this application is a dependency on that repo.

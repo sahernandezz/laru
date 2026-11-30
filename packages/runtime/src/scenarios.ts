@@ -4,7 +4,8 @@
  * of the scenario's own. Applying puts every relational store back (the scenario's snapshot, else «base»), sets its
  * mocks and faults, restarts what keeps state in memory and hands out who can sign in. A store with no snapshot that
  * the setup wrote (MinIO, Kafka, MongoDB, Redis…) cannot be put back: such a scenario plays its setup again each time,
- * and says what those stores keep from before. State lives in .laru/envs/<env>/scenarios/ (0600).
+ * and says what those stores keep from before. A scenario's data (`<slug>.<store>.sql` beside its scenario.md, as `laru
+ * scenario synth` writes it) is played on that store before its setup. State lives in .laru/envs/<env>/scenarios/ (0600).
  * On a persistent env applying asks first (`applyPlan` says what it would do); the passwords of who can sign in never
  * leave this process (`shown`).
  */
@@ -13,7 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import { loadGraph, loadKnowledge, type Row, type Workspace } from '@laru/core';
 import { sqlTarget } from '@laru/trace';
-import { hasSnapshot, reset, snapshot, standby, stores, type Store } from './db.ts';
+import { hasSnapshot, reset, seed, snapshot, standby, stores, type Store } from './db.ts';
 import { docker, envLock, inspectEnv, withLock } from './docker.ts';
 import { envDir, envMasker, loadEnvSpec } from './env.ts';
 import * as mail from './explore/mail.ts';
@@ -26,8 +27,10 @@ import { flowsVars } from './vault.ts';
 
 export interface Scenario {
   id: string; slug: string; title: string; summary: string; dir: string;
-  /** the setup's workspace path; none for one that only `extends` */
+  /** the setup's workspace path; none for one that only `extends`, or that only has data */
   setup?: string;
+  /** its data: SQL beside its scenario.md (`<slug>.<store>.sql`), played on that store before its setup */
+  data: Array<{ store: string; file: string }>;
   env?: string; extends?: string; needs: string[];
   /** needs the whole env to itself: it runs alone and restored, instead of seeded beside other flows */
   exclusive: boolean;
@@ -75,9 +78,12 @@ export function listScenarios(ws: Workspace): Scenario[] {
   return loadKnowledge(ws).pieces.filter((p) => p.type === 'scenario').map((p) => {
     const slug = p.id.replace(/^scn:/, '');
     const setup = join(p.dir, `${slug}.setup.ts`);
+    let here: string[] = [];
+    try { here = readdirSync(join(ws.root, p.dir)).sort(); } catch { /* no folder: no files beside it */ }
     const num = (s: unknown) => (s === undefined || s === '' ? undefined : Number(s));
     return {
       id: p.id, slug, title: p.title, summary: p.summary, dir: p.dir, setup: existsSync(join(ws.root, setup)) ? setup : undefined,
+      data: here.flatMap((f) => { const m = /^(.+)\.([\w-]+)\.sql$/.exec(f); return m?.[1] === slug ? [{ store: m[2], file: join(p.dir, f) }] : []; }),
       env: one(p.meta?.env), extends: one(p.meta?.extends), exclusive: one(p.meta?.exclusive) === 'true', needs: ([] as string[]).concat((p.meta?.needs as string[] | string | undefined) ?? []),
       steps: rows(p.fields.steps).filter((r) => r.step).map((r) => ({ step: String(r.step), ...(r.service ? { service: String(r.service).replace(/^svc:/, '') } : {}) })),
       given: rows(p.fields.given),
@@ -104,7 +110,7 @@ function chainOf(ws: Workspace, s: Scenario): Scenario[] {
     if (out.includes(x)) throw new ScenarioError(`${s.id} extends itself through ${x.id}`);
     out.unshift(x);
   }
-  if (!out[0].setup) throw new ScenarioError(`${out[0].id} has no setup: write ${out[0].dir}/${out[0].slug}.setup.ts, or make it extend one that has`);
+  if (!out[0].setup && !out[0].data.length) throw new ScenarioError(`${out[0].id} has no setup: write ${out[0].dir}/${out[0].slug}.setup.ts (or its data, ${out[0].slug}.<store>.sql), or make it extend one that has`);
   return out;
 }
 
@@ -130,7 +136,8 @@ export function appliedOn(ws: Workspace, env: string): { slug: string; at: strin
 async function keyOf(ws: Workspace, env: string, s: Scenario): Promise<string> {
   const h = createHash('sha256');
   const add = (f: string) => { if (existsSync(f)) h.update(f).update(readFileSync(f)); };
-  add(join(ws.root, s.setup!));
+  if (s.setup) add(join(ws.root, s.setup));
+  for (const d of s.data) add(join(ws.root, d.file));
   add(join(ws.root, s.dir, 'scenario.md'));
   const support = join(ws.root, 'support');
   if (existsSync(support)) for (const f of (readdirSync(support, { recursive: true }) as string[]).sort()) if (statSync(join(support, f)).isFile()) add(join(support, f));
@@ -176,6 +183,18 @@ async function playSetup(ws: Workspace, env: string, s: Scenario, out: string, o
   const result = setupResult(out);
   if (exit !== 0 || !result) return { ok: false, error: log.split('\n').filter((l) => /Error|✘|failed|expect/i.test(l)).slice(0, 6).join('\n') || `the setup exited with ${exit}`, identities: [], signedIn: false, t0, t1 };
   return { ok: true, ...result, t0, t1 };
+}
+
+/** Plays the scenario's data on its stores; what went wrong, if anything: a store the env does not run, SQL it refused. */
+async function playData(ws: Workspace, env: string, s: Scenario): Promise<string | undefined> {
+  if (!s.data.length) return undefined;
+  const all = await stores(ws, env);
+  for (const d of s.data) {
+    const x = all.find((y) => y.service === d.store);
+    if (!x) return `${d.file} is data for ${d.store}, and ${env} runs no database by that name: ${all.map((y) => y.service).join(', ') || 'none'}`;
+    try { await seed(x, readFileSync(join(ws.root, d.file), 'utf8')); } catch (e) { return `${d.file}: ${(e as Error).message}`; }
+  }
+  return undefined;
 }
 
 /** What a setup left in out/ (the runner's word, so real files only): the identities it made, and whether it ended signed in. */
@@ -230,11 +249,13 @@ export async function provisionScenario(ws: Workspace, name: string, o: { env: s
     for (const x of relational) { if (await standby(x)) continue; if (await hasSnapshot(x)) await reset(x); else await snapshot(x); }
     await setChain(ws, o.env, chain.slice(0, 1));
     const out = join(dirOf(ws, o.env), s.slug);
-    const r = await playSetup(ws, o.env, s, out);
+    // its data first, store by store, then its setup, which may build on those rows
+    const failed = await playData(ws, o.env, s);
+    const r = failed ? { ok: false, error: failed, identities: [], signedIn: false, t0: 0, t1: 0 } : s.setup ? await playSetup(ws, o.env, s, out) : { ok: true, identities: [], signedIn: false, t0: 0, t1: 0 };
     const key = await keyOf(ws, o.env, s);
     const base = { slug: s.slug, env: o.env, key, provisionedAt: new Date().toISOString(), identities: r.identities, signedIn: r.signedIn };
     if (!r.ok) { const broken: ScenarioState = { ...base, ms: Date.now() - t, mode: 'replay', touched: [], keeps: [], broken: r.error }; saveState(ws, broken); return broken; }
-    const touched = await written(ws, o.env, r.t0, r.t1);
+    const touched = [...new Set([...(s.setup ? await written(ws, o.env, r.t0, r.t1) : []), ...s.data.map((d) => d.store)])].sort();
     const snap = relational.filter((x) => touched.includes(x.service));
     for (const x of snap) await snapshot(x, s.slug);
     const keeps = touched.filter((x) => !relational.some((y) => y.service === x));
@@ -333,9 +354,10 @@ export async function applyScenario(ws: Workspace, name: string, o: { env?: stri
   return { slug: leaf.slug, env, ms, provisioned: plan.plays, mode: state.mode, keeps: state.keeps, identities: state.identities, signedIn: state.signedIn };
 }
 
-/** Whether a scenario needs the whole env: it asks to be, or it changes what every flow playing would notice (mocks, faults, restarts). */
+/** Whether a scenario needs the whole env: it asks to be, it changes what every flow playing would notice (mocks, faults, restarts), or it has data. */
 export function isExclusive(ws: Workspace, name: string): boolean {
-  return chainOf(ws, scenarioOf(ws, name)).some((s) => s.exclusive || s.mocks.length > 0 || s.faults.length > 0 || s.restart.length > 0);
+  // its data's keys are fixed: played twice beside other flows, the second would repeat them
+  return chainOf(ws, scenarioOf(ws, name)).some((s) => s.exclusive || s.mocks.length > 0 || s.faults.length > 0 || s.restart.length > 0 || s.data.length > 0);
 }
 
 /**
