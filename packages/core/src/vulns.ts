@@ -13,7 +13,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { inflateRawSync } from 'node:zlib';
 import { parse as parseYaml } from 'yaml';
-import type { Graph } from './graph.ts';
+import { declaredOf, type Graph } from './graph.ts';
 import { laruHome, stateDir, type Workspace } from './workspace.ts';
 
 export type Ecosystem = 'npm' | 'Maven' | 'PyPI' | 'Go' | 'NuGet' | 'RubyGems' | 'Packagist' | 'crates.io';
@@ -121,22 +121,28 @@ const severityOf = (e: OsvEntry) => (e.id.startsWith('MAL-') ? 'MALICIOUS' : (e.
 
 /* ------------------------------------------------------------- lockfiles */
 
+/** What a lockfile resolved; `dev` when the lockfile says only the tests and the build bring it in. */
+type Locked = Array<{ name: string; version: string; dev?: true }>;
+const devOnly = (dev: unknown) => (dev === true ? { dev: true as const } : {});
+
 /** Every package a lockfile resolved, with its version: package-lock.json, pnpm-lock.yaml or yarn.lock, the first found. */
-export function lockPackages(dir: string, stop: string): Array<{ name: string; version: string }> | null {
+// package-lock's `devOptional` is not dev-only: installing without dev still brings it in as an optional dependency
+export function lockPackages(dir: string, stop: string): Locked | null {
   for (let d = dir; ; d = dirname(d)) {
     const at = (f: string) => join(d, f);
     try {
       if (existsSync(at('package-lock.json'))) {
-        const l = JSON.parse(readFileSync(at('package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string; name?: string }>; dependencies?: Record<string, { version?: string }> };
-        if (l.packages) return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version! }));
-        return Object.entries(l.dependencies ?? {}).filter(([, v]) => v.version).map(([name, v]) => ({ name, version: v.version! }));
+        const l = JSON.parse(readFileSync(at('package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string; name?: string; dev?: boolean }>; dependencies?: Record<string, { version?: string; dev?: boolean }> };
+        if (l.packages) return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version!, ...devOnly(v.dev) }));
+        return Object.entries(l.dependencies ?? {}).filter(([, v]) => v.version).map(([name, v]) => ({ name, version: v.version!, ...devOnly(v.dev) }));
       }
       if (existsSync(at('pnpm-lock.yaml'))) {
-        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, unknown> };
-        return Object.keys(l.packages ?? {}).map((k) => /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/.exec(k)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1], version: m[2] }));
+        // up to lockfile 6 a package says `dev`; 9 says it only per importer
+        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, { dev?: boolean } | null> };
+        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/.exec(k); return m ? [{ name: m[1], version: m[2], ...devOnly(v?.dev) }] : []; });
       }
       if (existsSync(at('yarn.lock'))) {
-        const out: Array<{ name: string; version: string }> = [];
+        const out: Locked = [];
         for (const m of readFileSync(at('yarn.lock'), 'utf8').matchAll(/^"?((?:@[^@\s"]+\/)?[^@\s",]+)@[^\n]*:\n(?:[ \t]+[^\n]*\n)*?[ \t]+version:?\s+"?([^"\s]+)"?/gm)) out.push({ name: m[1], version: m[2] });
         return out;
       }
@@ -152,17 +158,19 @@ function upwards<T>(dir: string, stop: string, names: string[], read: (file: str
     if (d === stop || dirname(d) === d || !d.startsWith(stop)) return null;
   }
 }
-type Locked = Array<{ name: string; version: string }>;
-/** `[[package]]` tables with a name and a version: poetry.lock, uv.lock, Cargo.lock. */
-const tomlPackages = (text: string): Locked => text.split(/^\[\[package\]\]\s*$/m).slice(1).flatMap((b) => { const n = /^name\s*=\s*"([^"]+)"/m.exec(b)?.[1], v = /^version\s*=\s*"([^"]+)"/m.exec(b)?.[1]; return n && v ? [{ name: n, version: v }] : []; });
+/** `[[package]]` tables with a name and a version: poetry.lock, uv.lock, Cargo.lock; poetry's dev ones by their `category` (lock 1) or their `groups` with no `main` (lock 2). */
+const tomlPackages = (text: string): Locked => text.split(/^\[\[package\]\]\s*$/m).slice(1).flatMap((block) => {
+  const b = block.split(/^\[/m)[0], n = /^name\s*=\s*"([^"]+)"/m.exec(b)?.[1], v = /^version\s*=\s*"([^"]+)"/m.exec(b)?.[1], groups = /^groups\s*=\s*\[([^\]]*)\]/m.exec(b)?.[1];
+  return n && v ? [{ name: n, version: v, ...devOnly(/^category\s*=\s*"dev"/m.test(b) || (groups !== undefined && !/"main"/.test(groups))) }] : [];
+});
 const LOCKS: Partial<Record<Ecosystem, [string[], (file: string, text: string) => Locked]>> = {
   PyPI: [['poetry.lock', 'uv.lock', 'Pipfile.lock'], (f, t) => f === 'Pipfile.lock'
-    ? Object.values(JSON.parse(t) as Record<string, Record<string, { version?: string }>>).filter((g) => typeof g === 'object').flatMap((g) => Object.entries(g).filter(([, x]) => typeof x?.version === 'string').map(([name, x]) => ({ name, version: x.version!.replace(/^==/, '') })))
+    ? Object.entries(JSON.parse(t) as Record<string, Record<string, { version?: string }>>).filter(([, g]) => typeof g === 'object').flatMap(([group, g]) => Object.entries(g).filter(([, x]) => typeof x?.version === 'string').map(([name, x]) => ({ name, version: x.version!.replace(/^==/, ''), ...devOnly(group === 'develop') })))
     : tomlPackages(t)],
   Go: [['go.mod'], (_f, t) => [...t.matchAll(/^(?:require\s+|\s+)([^\s/()][^\s()]*\/[^\s()]+)\s+(v[^\s]+)/gm)].map((m) => ({ name: m[1], version: m[2] }))],
   NuGet: [['packages.lock.json'], (_f, t) => Object.values((JSON.parse(t) as { dependencies?: Record<string, Record<string, { resolved?: string }>> }).dependencies ?? {}).flatMap((fw) => Object.entries(fw).filter(([, x]) => x.resolved).map(([name, x]) => ({ name, version: x.resolved! })))],
   RubyGems: [['Gemfile.lock'], (_f, t) => [...t.matchAll(/^ {4}([\w.-]+) \(([^)]+)\)$/gm)].map((m) => ({ name: m[1], version: m[2].replace(/-(?=[a-z])[\w-]*$/, '') }))],
-  Packagist: [['composer.lock'], (_f, t) => { const l = JSON.parse(t) as { packages?: Array<{ name: string; version: string }>; 'packages-dev'?: Array<{ name: string; version: string }> }; return [...(l.packages ?? []), ...(l['packages-dev'] ?? [])].map((x) => ({ name: x.name, version: x.version })); }],
+  Packagist: [['composer.lock'], (_f, t) => { const l = JSON.parse(t) as { packages?: Array<{ name: string; version: string }>; 'packages-dev'?: Array<{ name: string; version: string }> }; return [...(l.packages ?? []).map((x) => ({ name: x.name, version: x.version })), ...(l['packages-dev'] ?? []).map((x) => ({ name: x.name, version: x.version, dev: true as const }))]; }],
   'crates.io': [['Cargo.lock'], (_f, t) => tomlPackages(t)],
 };
 /** What a service's lockfile resolved in an ecosystem, from its folder up to its checkout; null when it has none. */
@@ -203,8 +211,16 @@ export function auditLines(a: Audit, only?: string): string[] {
   ]);
 }
 
-/** A version written whole, not a range: what can be matched without a lockfile. */
-export const exact = (eco: Ecosystem, v: string) => (eco === 'Maven' ? !!v && !v.includes('${') && !/[[\](),]/.test(v) : eco === 'Go' ? /^v\d+\.\d+\.\d+/.test(v) : /^v?\d+(\.\d+)+([-.+]?[\w.]+)?$/.test(v) && !/[<>=^~*|, ]/.test(v));
+/**
+ * The version written whole, not a range: what can be matched without a lockfile; undefined when it is a range. npm's
+ * and Cargo's are semver's: `1.2` is a range there, and Cargo's bare `1.2.3` is `^1.2.3`, so only its `=1.2.3` is one.
+ */
+export const exact = (eco: Ecosystem, v: string): string | undefined => {
+  const semver = /^\d+\.\d+\.\d+(-[\w.-]+)?(\+[\w.-]+)?$/;
+  if (eco === 'npm') { const x = v.replace(/^=?v?/, ''); return semver.test(x) ? x : undefined; }
+  if (eco === 'crates.io') { const x = /^=\s*(.+)$/.exec(v)?.[1]; return x && semver.test(x) ? x : undefined; }
+  return (eco === 'Maven' ? !!v && !v.includes('${') && !/[[\](),]/.test(v) : eco === 'Go' ? /^v\d+\.\d+\.\d+/.test(v) : /^v?\d+(\.\d+)+([-.+]?[\w.]+)?$/.test(v) && !/[<>=^~*|, ]/.test(v)) ? v : undefined;
+};
 
 const auditFile = (ws: Pick<Workspace, 'root'>) => join(stateDir(ws), 'vulnerabilities.json');
 /** The last audit of this workspace, or null when none was run. */
@@ -221,7 +237,7 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
   const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean }> = [];
   const services: Record<string, ServiceAudit> = {};
   for (const s of g.ofType('service')) {
-    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => g.nodes.get(f.o)!).filter((d) => d && OSV_ECOSYSTEM[d.kind ?? '']);
+    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => ({ ...g.nodes.get(f.o)!, attrs: declaredOf(g, f) })).filter((d) => d.id && OSV_ECOSYSTEM[d.kind ?? '']);
     if (!deps.length) continue;
     const a: ServiceAudit = (services[s.id] = { packages: [], checked: 0, unresolved: [] });
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
@@ -231,8 +247,8 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       const lock = checkout ? lockedOf(eco, join(checkout, String(s.attrs?.dir ?? '')), checkout) : null;
       if (lock?.length) { for (const p of lock) wanted.push({ service: s.id, eco, name: normName(eco, p.name), version: p.version, direct: direct.has(normName(eco, p.name)) }); continue; }
       for (const d of mine) {
-        const v = String(d.attrs?.version ?? '').trim();
-        if (exact(eco, v)) wanted.push({ service: s.id, eco, name: normName(eco, d.name), version: v, direct: true });
+        const v = exact(eco, String(d.attrs?.version ?? '').trim());
+        if (v) wanted.push({ service: s.id, eco, name: normName(eco, d.name), version: v, direct: true });
         else a.unresolved.push(d.id);
       }
     }

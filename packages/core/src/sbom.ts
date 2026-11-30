@@ -6,8 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { Graph } from './graph.ts';
-import type { MapNode } from './model.ts';
+import { declaredOf, type Graph } from './graph.ts';
 import { exact, lockedOf, normName, OSV_ECOSYSTEM } from './vulns.ts';
 import { WorkspaceError, type Workspace } from './workspace.ts';
 
@@ -47,18 +46,25 @@ export function sbom(ws: Workspace, g: Graph, target: string, opts: { tool?: str
   const services = node.type === 'service' ? [node] : g.ofType('service').filter((s) => s.repo === node.name);
   const components = new Map<string, SbomComponent>(), direct = new Set<string>();
   for (const s of services) {
-    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => g.nodes.get(f.o)).filter((d): d is MapNode => !!d && !!PURL[d.kind ?? '']);
+    // each library as this service declares it: the node is shared by every service that does
+    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).flatMap((f) => { const d = g.nodes.get(f.o); return d && PURL[d.kind ?? ''] ? [{ name: d.name, kind: d.kind!, how: declaredOf(g, f) }] : []; });
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
-    for (const kind of new Set(deps.map((d) => d.kind!))) {
+    for (const kind of new Set(deps.map((d) => d.kind))) {
       const eco = OSV_ECOSYSTEM[kind], mine = deps.filter((d) => d.kind === kind);
-      // what its build declares, and how: what only its tests and build use is not in what it runs
-      const scope = new Map(mine.map((d) => [normName(eco, d.name), /^(test|dev)$/i.test(String(d.attrs?.scope ?? '')) ? 'excluded' as const : 'required' as const]));
       const lock = (checkout ? lockedOf(eco, join(checkout, String(s.attrs?.dir ?? '')), checkout) : null) ?? [];
       const locked = new Set(lock.map((p) => normName(eco, p.name)));
-      const declared = mine.filter((d) => !locked.has(normName(eco, d.name))).map((d) => { const v = String(d.attrs?.version ?? '').trim(); return { name: d.name, version: exact(eco, v) ? v : undefined }; });
-      for (const r of [...lock, ...declared]) {
-        const p = purl(kind, r.name, r.version), sc = scope.get(normName(eco, r.name));
-        if (sc) direct.add(p);
+      // what its build declares, and how: what only its tests and build use (provided too) is not in what it runs; declared both ways, it is
+      const scope = new Map<string, 'required' | 'excluded'>(), declared = new Map<string, { name: string; version?: string }>();
+      for (const d of mine) {
+        const k = normName(eco, d.name);
+        if (scope.get(k) !== 'required') scope.set(k, /^(test|dev|provided)$/i.test(String(d.how.scope ?? '')) ? 'excluded' : 'required');
+        if (!locked.has(k) && !declared.get(k)?.version) declared.set(k, { name: d.name, version: exact(eco, String(d.how.version ?? '').trim()) });
+      }
+      // what it does not declare is as its lockfile says: dev-only, or run with it when that lockfile tells them apart
+      const tells = lock.some((p) => p.dev);
+      for (const r of [...lock, ...declared.values()]) {
+        const p = purl(kind, r.name, r.version), own = scope.get(normName(eco, r.name)), sc = own ?? ('dev' in r && r.dev ? 'excluded' : tells ? 'required' : undefined);
+        if (own) direct.add(p);
         if (!components.has(p)) components.set(p, { type: 'library', 'bom-ref': p, name: r.name, ...(r.version ? { version: r.version } : {}), purl: p, ...(sc ? { scope: sc } : {}) });
       }
     }

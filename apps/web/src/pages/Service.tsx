@@ -405,7 +405,9 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
   const mine = last?.services[id], unresolved = new Set(mine?.unresolved ?? []);
   const vulnsOf = (name: string) => mine?.packages.find((p) => p.direct && p.name === name);
   const transitive = mine?.packages.filter((p) => !p.direct) ?? [];
-  const dev = (f: Fact) => /^(test|dev|provided)$/i.test(String(g.nodes.get(f.o)?.attrs?.scope ?? ''));
+  // how this service declares it: the library's node is shared by every service that does
+  const how = (f: Fact) => f.attrs ?? g.nodes.get(f.o)?.attrs ?? {};
+  const dev = (f: Fact) => /^(test|dev|provided)$/i.test(String(how(f).scope ?? ''));
   const parts: Array<[string, string, Fact[]]> = [
     [tr('Con las que corre'), tr('Van dentro de la aplicación: sin ellas no arranca o no hace su trabajo.'), libs.filter((f) => !dev(f))],
     [tr('Solo para pruebas y build'), tr('Las usan sus pruebas o su compilación; no viajan con la aplicación.'), libs.filter(dev)],
@@ -427,7 +429,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
             <thead><tr><th>{tr('Librería')}</th><th>{tr('Para qué sirve')}</th><th>{tr('Versión')}</th>{mine && <th>{tr('Vulnerabilidades')}</th>}</tr></thead>
             <tbody>{fs.map((f) => {
               const n = g.nodes.get(f.o), coords = n?.name ?? f.o.replace(/^dep:[^:]+:/, ''), info = libInfo(coords), reason = whyOf(k, coords), reg = registryOf(coords, n?.kind);
-              const v = String(n?.attrs?.version ?? ''), managed = n?.attrs?.managedBy ? managedName(String(n.attrs.managedBy)) : '', prop = n?.attrs?.property ? String(n.attrs.property) : '';
+              const a = how(f), v = String(a.version ?? ''), managed = a.managedBy ? managedName(String(a.managedBy)) : '', prop = a.property ? String(a.property) : '';
               return (
                 <tr key={f.o + full(f)}>
                   <td className="two"><span className="lib-name">{n && <TechIcon g={g} node={n} size={14} fallback={Package} />}{f.o.startsWith('repo:') ? <a className="rowlink" href={href('repos', f.o.slice(5))}>{f.o}</a> : info?.name ?? coords.split(':').pop()}</span><span className="sub mono" title={full(f)}>{coords} · {where(f)}</span></td>

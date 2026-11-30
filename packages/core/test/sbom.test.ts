@@ -7,7 +7,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { imagePurl, purl, sbom, type Graph, type Workspace } from '../src/index.ts';
+import type { Finding } from '@laru/detect';
+import { buildSystemMap } from '../src/build.ts';
+import { exact } from '../src/vulns.ts';
+import { Graph, imagePurl, lockPackages, purl, sbom, type Workspace } from '../src/index.ts';
 
 test('each ecosystem\'s purl, as its type writes names and versions', () => {
   assert.deepEqual([
@@ -87,4 +90,64 @@ test('a service\'s SBOM: its lockfile\'s versions (a dependency\'s dependency to
 
   assert.throws(() => sbom(ws, g, 'dep:npm:lodash'), /"dep:npm:lodash" is not a service or a project of the map: give svc:<name> or repo:<name>/);
   assert.throws(() => sbom(ws, g, 'svc:nope'), /not a service or a project/);
+});
+
+test('a library two services share is in each one\'s SBOM as that service declares it: its version, and provided as build-only', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'laru-sbom-shared-'));
+  const dep = (ecosystem: 'maven' | 'npm', name: string, version: string, scope?: string): Finding => ({ kind: 'dependency', ecosystem, name, version, ...(scope ? { scope } : {}) });
+  const files: Record<string, Finding[]> = {
+    'a/pom.xml': [{ kind: 'service-root', tech: 'spring', name: 'a' }, dep('maven', 'org.postgresql:postgresql', '42.6.0'), dep('maven', 'org.projectlombok:lombok', '1.18.30', 'provided')],
+    'b/pom.xml': [{ kind: 'service-root', tech: 'spring', name: 'b' }, dep('maven', 'org.postgresql:postgresql', '42.7.1'), dep('maven', 'org.projectlombok:lombok', '1.18.30')],
+    'web/package.json': [{ kind: 'service-root', tech: 'node', name: 'web' }, dep('npm', 'lodash', '^4.17.0', 'dev')],
+    'admin/package.json': [{ kind: 'service-root', tech: 'node', name: 'admin' }, dep('npm', 'lodash', '4.17.21')],
+  };
+  const ws = { root: join(dir, 'ws'), app: 'shop', title: 'Shop', repos: [{ name: 'app', source: 'git', url: 'https://x.test/app.git', branch: 'main', role: 'service' }], services: [], checkouts: { app: dir }, lock: {}, docsLanguage: 'en' } as unknown as Workspace;
+  const map = buildSystemMap(ws, [{ repo: 'app', commit: 'c0ffee', ref: 'main', detectors: 0, tree: {}, files: Object.fromEntries(Object.entries(files).map(([p, findings]) => [p, { blob: p, findings }])) }]);
+  assert.deepEqual(map.facts.filter((f) => f.o === 'dep:maven:org.postgresql:postgresql').map((f) => [f.s, f.attrs?.version]).sort(), [['svc:a', '42.6.0'], ['svc:b', '42.7.1']], 'each service\'s version on its own fact');
+  const g = new Graph(map), libs = (id: string) => sbom(ws, g, id).components.map((c) => [c.purl, c.scope]);
+  assert.deepEqual(libs('svc:a'), [['pkg:maven/org.postgresql/postgresql@42.6.0', 'required'], ['pkg:maven/org.projectlombok/lombok@1.18.30', 'excluded']]);
+  assert.deepEqual(libs('svc:b'), [['pkg:maven/org.postgresql/postgresql@42.7.1', 'required'], ['pkg:maven/org.projectlombok/lombok@1.18.30', 'required']], 'not the version nor the scope of the service read first');
+  assert.deepEqual([libs('svc:web'), libs('svc:admin')], [[['pkg:npm/lodash', 'excluded']], [['pkg:npm/lodash@4.17.21', 'required']]]);
+});
+
+test('what its lockfile says only the tests and the build bring in is excluded; a requirement is not a version', () => {
+  const root = mkdtempSync(join(tmpdir(), 'laru-sbom-dev-')), shop = join(root, 'shop');
+  const files: Record<string, string> = {
+    'web/package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/lodash': { version: '4.17.20' }, 'node_modules/jest-cli': { version: '29.0.0', dev: true }, 'node_modules/fsevents': { version: '2.3.3', devOptional: true } } }),
+    'php/composer.lock': JSON.stringify({ packages: [{ name: 'guzzlehttp/guzzle', version: 'v7.4.0' }], 'packages-dev': [{ name: 'sebastian/diff', version: '5.0.0' }] }),
+    'pipenv/Pipfile.lock': JSON.stringify({ _meta: { hash: { sha256: 'x' } }, default: { requests: { version: '==2.31.0' } }, develop: { pytest: { version: '==7.4.0' } } }),
+    'poetry1/poetry.lock': '[[package]]\nname = "django"\nversion = "4.2.0"\ncategory = "main"\n\n[[package]]\nname = "pytest"\nversion = "7.4.0"\ncategory = "dev"\n\n[package.dependencies]\ncolorama = "*"\n',
+    'poetry2/poetry.lock': '[[package]]\nname = "django"\nversion = "4.2.0"\ngroups = ["main"]\n\n[[package]]\nname = "pytest"\nversion = "7.4.0"\ngroups = ["dev", "lint"]\n',
+  };
+  for (const [f, t] of Object.entries(files)) { mkdirSync(join(shop, f, '..'), { recursive: true }); writeFileSync(join(shop, f), t); }
+  mkdirSync(join(shop, 'rs')); mkdirSync(join(shop, 'js'));
+  const plan: Record<string, Array<[string, string, string]>> = {
+    'svc:web': [['npm', 'lodash', '^4.17.0']], 'svc:php': [['packagist', 'guzzlehttp/guzzle', '^7.4']], 'svc:pipenv': [['pypi', 'requests', '2.31.0']],
+    'svc:poetry1': [['pypi', 'django', '^4.2']], 'svc:poetry2': [['pypi', 'django', '^4.2']],
+    'svc:rs': [['cargo', 'tokio', '1.18'], ['cargo', 'serde', '=1.0.190'], ['cargo', 'rand', '0.8.5']], 'svc:js': [['npm', 'chalk', '5.3'], ['npm', 'left-pad', '=1.3.0']],
+  };
+  const nodes = new Map<string, object>();
+  for (const [id, deps] of Object.entries(plan)) {
+    nodes.set(id, { id, type: 'service', name: id.slice(4), repo: 'shop', attrs: { dir: id.slice(4) } });
+    for (const [kind, name, version] of deps) nodes.set(`dep:${kind}:${name}`, { id: `dep:${kind}:${name}`, type: 'dependency', name, kind, attrs: { version } });
+  }
+  const g = { nodes, ofType: (t: string) => [...nodes.values()].filter((n) => (n as { type?: string }).type === t), outOf: (id: string) => (plan[id] ?? []).map(([k, n]) => ({ s: id, p: 'depends-on', o: `dep:${k}:${n}` })) } as unknown as Graph;
+  const ws = { root: join(root, 'ws'), checkouts: { shop } } as unknown as Workspace;
+  const libs = (id: string) => sbom(ws, g, id).components.map((c) => [c.purl, c.scope]);
+  assert.deepEqual(libs('svc:web'), [['pkg:npm/fsevents@2.3.3', 'required'], ['pkg:npm/jest-cli@29.0.0', 'excluded'], ['pkg:npm/lodash@4.17.20', 'required']], 'package-lock\'s dev; devOptional is installed without dev too');
+  assert.deepEqual(libs('svc:php'), [['pkg:composer/guzzlehttp/guzzle@v7.4.0', 'required'], ['pkg:composer/sebastian/diff@5.0.0', 'excluded']], 'composer\'s packages-dev');
+  assert.deepEqual(libs('svc:pipenv'), [['pkg:pypi/pytest@7.4.0', 'excluded'], ['pkg:pypi/requests@2.31.0', 'required']], 'Pipfile.lock\'s develop');
+  for (const id of ['svc:poetry1', 'svc:poetry2']) assert.deepEqual(libs(id), [['pkg:pypi/django@4.2.0', 'required'], ['pkg:pypi/pytest@7.4.0', 'excluded']], `${id}: poetry's category, or its groups with no main`);
+  assert.deepEqual(libs('svc:rs'), [['pkg:cargo/rand', 'required'], ['pkg:cargo/serde@1.0.190', 'required'], ['pkg:cargo/tokio', 'required']], 'with no Cargo.lock only `=x.y.z` is a version: a bare one is a caret range');
+  assert.deepEqual(libs('svc:js'), [['pkg:npm/chalk', 'required'], ['pkg:npm/left-pad@1.3.0', 'required']], 'npm\'s 5.3 is 5.3.x');
+
+  mkdirSync(join(root, 'pnpm'));
+  writeFileSync(join(root, 'pnpm', 'pnpm-lock.yaml'), "lockfileVersion: '6.0'\npackages:\n  /lodash@4.17.21:\n    resolution: {}\n    dev: false\n  /vitest@1.0.0:\n    resolution: {}\n    dev: true\n");
+  assert.deepEqual(lockPackages(join(root, 'pnpm'), root), [{ name: 'lodash', version: '4.17.21' }, { name: 'vitest', version: '1.0.0', dev: true }], 'pnpm\'s dev, up to its lockfile 6');
+});
+
+test('a version written whole, per ecosystem: semver\'s ranges and Cargo\'s caret are not one', () => {
+  assert.deepEqual([exact('crates.io', '1.18'), exact('crates.io', '1.18.0'), exact('crates.io', '=1.18.0'), exact('crates.io', '= 1.18.0-rc.1'), exact('crates.io', '=1.18')], [undefined, undefined, '1.18.0', '1.18.0-rc.1', undefined]);
+  assert.deepEqual([exact('npm', '1.2'), exact('npm', '1.2.3'), exact('npm', '=v1.2.3'), exact('npm', '^1.2.3'), exact('npm', '1.2.x'), exact('npm', '1.0.0-beta.2')], [undefined, '1.2.3', '1.2.3', undefined, undefined, '1.0.0-beta.2']);
+  assert.deepEqual([exact('Maven', '2.13.4'), exact('Maven', '${v}'), exact('Go', 'v1.9.0'), exact('PyPI', '4.2'), exact('RubyGems', '~> 2.2'), exact('Packagist', 'v7.4.0')], ['2.13.4', undefined, 'v1.9.0', '4.2', undefined, 'v7.4.0']);
 });

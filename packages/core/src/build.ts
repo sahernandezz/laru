@@ -52,11 +52,11 @@ class Builder {
     this.nodes.set(n.id, n);
     return n;
   }
-  fact(s: string, p: Relation, o: string, origin: Origin, anchor?: Anchor, note?: string) {
+  fact(s: string, p: Relation, o: string, origin: Origin, anchor?: Anchor, note?: string, attrs?: Record<string, unknown>) {
     const key = `${s}|${p}|${o}|${anchor?.path ?? ''}:${anchor?.line ?? ''}`;
     if (this.seen.has(key) || s === o) return;
     this.seen.add(key);
-    this.facts.push({ s, p, o, origin, ...(anchor ? { anchor } : {}), ...(note ? { note } : {}) });
+    this.facts.push({ s, p, o, origin, ...(anchor ? { anchor } : {}), ...(note ? { note } : {}), ...(attrs ? { attrs } : {}) });
   }
 }
 
@@ -354,8 +354,10 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       }
       if (f.kind === 'dependency') {
         const id = `dep:${f.ecosystem}:${f.name}`;
-        b.node({ id, type: 'dependency', name: f.name, kind: f.ecosystem, attrs: { version: f.version, scope: f.scope, ...(f.property ? { property: f.property } : {}), ...(f.managedBy ? { managedBy: f.managedBy } : {}) } });
-        b.fact(s.id, 'depends-on', id, 'extracted', at);
+        // the node is shared by every service that declares it, each with its own version and scope: those go on its fact
+        const how = { version: f.version, scope: f.scope, ...(f.property ? { property: f.property } : {}), ...(f.managedBy ? { managedBy: f.managedBy } : {}) };
+        b.node({ id, type: 'dependency', name: f.name, kind: f.ecosystem, attrs: how });
+        b.fact(s.id, 'depends-on', id, 'extracted', at, undefined, { ...how });
       }
       if (f.kind === 'outbound') {
         let target: string | null = null, origin: Origin = 'extracted', note: string | undefined;

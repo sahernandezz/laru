@@ -333,7 +333,8 @@
     "repo": "billing",
     "commit": "328c138f2c45e2b0023654b8dd20c8ea311dd1dd",
     "path": "api/pom.xml"
-   }
+   },
+   "attrs": {}
   },
   {
    "s": "svc:billing-api",
