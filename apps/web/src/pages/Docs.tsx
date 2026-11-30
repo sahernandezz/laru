@@ -999,7 +999,7 @@ function ReleaseLive() {
         <ul className="feed">{notes.map((n) => 'error' in n ? <li key={n.repo}><span className="main mono">{n.repo}</span> <span className="faint">{fromService(n.error)}</span></li> : (
           <li key={n.repo} className="feed-2 piece-row">
             <span className="piece-row-h"><span className="main mono">{n.repo}</span><span className="faint">{n.since ? tr('desde {tag}', { tag: n.since.tag }) : tr('sin etiquetas todavía')}{n.next ? ` → ${n.next}` : ''}</span></span>
-            <span className="piece-row-d faint">{tr('{s} Specs hechas · {a} ADR · {c} commits', { s: n.specs.length, a: n.adrs.length, c: n.commits.length })}</span>
+            <span className="piece-row-d faint">{tr('{s} Specs hechas · {a} ADR · {c} commits', { s: n.specs.length, a: n.adrs.length, c: n.commits.length })}{n.contracts.some((c) => c.breaking) && <> · <span className="pending">{tr('{n} cambios incompatibles en contratos', { n: n.contracts.filter((c) => c.breaking).length })}</span></>}</span>
             <details><summary className="linkish">{tr('Ver las notas')}</summary><pre className="trun-tail">{n.md}</pre><CopyButton value={n.md} label={tr('Copiar las notas')} /></details>
           </li>
         ))}</ul>

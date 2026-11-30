@@ -4,7 +4,7 @@
  * are settled at the method they decorate. One top-level type per file, as Java mandates.
  */
 import type { Finding, Param } from './types.ts';
-import { annotationValue, enclosed, envName, EXCEPTION_STATUS, lineIndex, STATUS_NAME, strings, stripComments, topLevel } from './text.ts';
+import { annotationValue, enclosed, envName, EXCEPTION_STATUS, flagReads, lineIndex, STATUS_NAME, strings, stripComments, topLevel } from './text.ts';
 
 const TOKEN = /@(\w+)(\s*\((?:[^()"']|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()"]|"(?:[^"\\]|\\.)*")*\))*\))?|\b(class|interface|record|enum)\s+(\w+)|\b([A-Za-z_]\w*)\s*\(/g;
 const NOT_METHODS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new', 'super', 'this', 'synchronized', 'throw']);
@@ -243,7 +243,7 @@ export function detectJava(path: string, raw: string): Finding[] {
     const fields = [...body.matchAll(/(?<=^|[;{}])\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:private|protected|public)\s+(?!static\b)(?:final\s+)?([\w.]+(?:<[^;=(){}]*>)?(?:\[\])?)\s+(\w+)\s*(?:=[^;]*)?;/g)].map((f) => ({ name: f[2], type: f[1].replace(/\s+/g, ' ') }));
     if (fields.length) out.push({ kind: 'shape', name: m[2], fields: fields.slice(0, 40), line: lineOf(m.index + m[1].length) });
   }
-  return out;
+  return [...out, ...flagReads(src, lineOf, out)];
 }
 
 /** The message a listener takes: the type of its first parameter that is no header nor acknowledgement, unwrapped from a record or a message, with that record's key. */
@@ -265,4 +265,12 @@ function typeOf(src: string, expr: string, before: number): string | undefined {
   if (!/^\w+$/.test(expr)) return undefined;
   const decl = [...src.slice(0, before).matchAll(new RegExp(`([\\w.]+(?:<[^<>;=()]*>)?)\\s+${expr}\\s*[=;,)]`, 'g'))].at(-1)?.[1];
   return decl && !/^(?:return|var|new|else|final)$/.test(decl) ? decl : undefined;
+}
+
+/** Kotlin's code, for the flags it reads (its tests are `detectKtTests`'). */
+export function detectKotlin(path: string, raw: string): Finding[] {
+  if (/\/src\/test\//.test('/' + path) || /Tests?\.kt$/.test(path)) return [];
+  const src = stripComments(raw), at = lineIndex(src);
+  const env = [...src.matchAll(/System\.getenv\(\s*"([^"]+)"/g)].map((m): Finding => ({ kind: 'env-var', name: m[1], via: 'getenv', line: at(m.index) }));
+  return flagReads(src, at, env);
 }

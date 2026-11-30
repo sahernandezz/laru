@@ -333,6 +333,10 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
         // That a default exists, never the value: it is often a secret's dev stand-in. The vault reads a note here as "has a default or is overridden".
         b.fact(s.id, 'reads-var', `var:${f.name}`, 'extracted', at, [f.via === 'config-mapping' ? `overrides ${f.configKey}` : '', f.hasDefault ? 'has a default' : ''].filter(Boolean).join(', ') || undefined);
       }
+      if (f.kind === 'flag') {
+        b.node({ id: `flag:${f.name}`, type: 'flag', name: f.name });
+        b.fact(s.id, 'reads-flag', `flag:${f.name}`, 'extracted', at);
+      }
       if (f.kind === 'table') {
         const id = `tbl:${f.schema ? f.schema + '.' : ''}${f.name}`;
         b.node({ id, type: 'table', name: f.schema ? `${f.schema}.${f.name}` : f.name, attrs: { schema: f.schema } });

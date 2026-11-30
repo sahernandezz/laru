@@ -3,7 +3,7 @@
  * a file makes — `fetch`, axios and Angular's HttpClient — with the base URL followed through constants.
  */
 import type { Finding, Param } from './types.ts';
-import { enclosed, EXCEPTION_STATUS, lineIndex, stripComments, topLevel } from './text.ts';
+import { enclosed, EXCEPTION_STATUS, flagReads, lineIndex, stripComments, topLevel } from './text.ts';
 
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 const SERVER_CTOR = /\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:express\s*\(|express\.Router\s*\(|Router\s*\(|fastify\s*\(|Fastify\s*\(|new\s+Koa\s*\(|new\s+Hono\s*\()/g;
@@ -165,5 +165,5 @@ export function detectJs(path: string, raw: string): Finding[] {
   for (const m of src.matchAll(/\.subscribe\(\s*\{\s*topics?\s*:\s*\[?([^\]}]*)/g)) {
     for (const t of m[1].matchAll(/['"`]([^'"`]+)['"`]/g)) out.push({ kind: 'topic', name: t[1], op: 'consumes', line: lineOf(m.index) });
   }
-  return out;
+  return [...out, ...flagReads(src, lineOf, out)];
 }

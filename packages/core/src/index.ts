@@ -53,6 +53,7 @@ export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource 
 export { affects, auditLines, auditWorkspace, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type PackageVulns, type ServiceAudit, type Vuln } from './vulns.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
+export { changeText, contractChanges, openApiChanges, pieceChanges, type ChangeKind, type ContractChange, type ContractDiff } from './breaking.ts';
 export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
 export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
@@ -62,6 +63,7 @@ export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCov
 export { ciFlows, ciJunit, ciPassed, ciPipeline, ciSummary, gates, planEnv, type CiReport, type CiTool, type Gate } from './gates.ts';
 export { exportEvidence } from './evidence.ts';
 export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type CiRun, type CiSkip, type CiState, type CiExec, type Forge, type RepoCi } from './ci.ts';
+export { flagsOf, type Flag, type FlagRow, type Flags } from './flags.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
 export { mutationLines, mutationScore, parseCargoMutants, parseGoMutesting, parseGremlinsJson, parseInfectionJson, parseMutantOutput, parseMutmutMeta, parsePitXml, parseStrykerJson, planMutation, recordMutation, repoMutation, type Mutant, type MutantStatus, type MutationCounts, type MutationReport, type RepoMutation, type Survivor } from './mutation.ts';
 export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationPlan, mutationDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';

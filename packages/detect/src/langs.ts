@@ -6,7 +6,7 @@
  * Doctrine) and Rust (Axum, Actix, Rocket, Diesel). Read as text, by the framework's usual shapes.
  */
 import type { Finding } from './types.ts';
-import { lineIndex } from './text.ts';
+import { flagReads, lineIndex } from './text.ts';
 
 /** A path from its parts: `/api` and `refunds/{id}` are `/api/refunds/{id}`. */
 const join = (...parts: Array<string | undefined>) => '/' + parts.map((p) => (p ?? '').replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
@@ -21,6 +21,8 @@ const TEST = /(^|\/)(tests?|spec|__tests__)\/|_test\.(go|py)$|(^|\/)test_[^/]+\.
 
 interface Out { out: Finding[]; at: (i: number) => number }
 const start = (src: string): Out => ({ out: [], at: lineIndex(src) });
+/** What a file says, with the feature flags it reads. */
+const done = (o: Out, src: string) => [...o.out, ...flagReads(src, o.at, o.out)];
 /** Each variable a pattern names (its first group that matched). */
 const env = (o: Out, src: string, re: RegExp) => { for (const m of src.matchAll(re)) { const name = m.slice(1).find(Boolean); if (name) o.out.push({ kind: 'env-var', name, via: 'getenv', line: o.at(m.index) }); } };
 /** Each class of a Python or Ruby file with its bases and its body, up to the next class. */
@@ -52,7 +54,7 @@ export function detectPython(path: string, src: string): Finding[] {
   topics(o, src, /KafkaConsumer\(\s*["']([\w.-]+)["']/g, 'consumes');
   topics(o, src, /\.subscribe\(\s*\[\s*["']([\w.-]+)["']/g, 'consumes');
   for (const m of src.matchAll(/\b(?:requests|httpx|session|client|aiohttp)\.(get|post|put|patch|delete)\(\s*f?["'](https?:\/\/[^"'{]+)/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
-  return o.out;
+  return done(o, src);
 }
 
 export function detectGo(path: string, src: string): Finding[] {
@@ -75,7 +77,7 @@ export function detectGo(path: string, src: string): Finding[] {
   topics(o, src, /ReaderConfig\s*\{[^}]*?Topic:\s*"([^"]+)"/g, 'consumes');
   for (const m of src.matchAll(/http\.(Get|Post|Head)\(\s*"(https?:\/\/[^"]+)"/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
   for (const m of src.matchAll(/http\.NewRequest(?:WithContext)?\([^"]*?(?:http\.Method(\w+)|"(\w+)")\s*,\s*"(https?:\/\/[^"]+)"/g)) o.out.push(call(m[1] ?? m[2], m[3], o.at(m.index)));
-  return o.out;
+  return done(o, src);
 }
 
 export function detectCSharp(path: string, src: string): Finding[] {
@@ -107,7 +109,7 @@ export function detectCSharp(path: string, src: string): Finding[] {
   topics(o, src, /\.Produce(?:Async)?\(\s*"([\w.-]+)"/g, 'publishes');
   topics(o, src, /\.Subscribe\(\s*"([\w.-]+)"/g, 'consumes');
   for (const m of src.matchAll(/\.(Get|Post|Put|Patch|Delete)(?:FromJson|AsJson|String)?Async\(\s*"(https?:\/\/[^"]+)"/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
-  return o.out;
+  return done(o, src);
 }
 
 /** Rails' REST actions of `resources`: the API's five (and PUT beside PATCH), filtered by `only:` or `except:`. */
@@ -151,7 +153,7 @@ export function detectRuby(path: string, src: string): Finding[] {
   topics(o, src, /(?:deliver_message|produce(?:_sync|_async)?)\([^)]*?topic:\s*['"]([\w.-]+)['"]/g, 'publishes');
   topics(o, src, /^\s*topic\s+:([\w.-]+)\s+do/gm, 'consumes');
   for (const m of src.matchAll(/\b(?:Faraday|HTTParty|RestClient|HTTP)\.(get|post|put|patch|delete)\(\s*['"](https?:\/\/[^'"#{]+)/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
-  return o.out;
+  return done(o, src);
 }
 
 /** Laravel's REST actions of `resource` (and `apiResource`, without the two forms). */
@@ -187,7 +189,7 @@ export function detectPhp(path: string, src: string): Finding[] {
   env(o, src, /(?:getenv|\benv)\(\s*['"]([A-Z_][A-Z0-9_]*)['"]|\$_ENV\[\s*['"]([A-Z_][A-Z0-9_]*)['"]/g);
   for (const m of src.matchAll(/Http::(get|post|put|patch|delete)\(\s*['"](https?:\/\/[^'"]+)['"]/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
   for (const m of src.matchAll(/->request\(\s*['"](\w+)['"]\s*,\s*['"](https?:\/\/[^'"]+)['"]/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
-  return o.out;
+  return done(o, src);
 }
 
 export function detectRust(path: string, src: string): Finding[] {
@@ -206,6 +208,6 @@ export function detectRust(path: string, src: string): Finding[] {
   topics(o, src, /FutureRecord::to\(\s*"([\w.-]+)"/g, 'publishes');
   topics(o, src, /\.subscribe\(\s*&\[\s*"([\w.-]+)"/g, 'consumes');
   for (const m of src.matchAll(/(?:reqwest::|client\.|\.)(get|post|put|patch|delete)\(\s*"(https?:\/\/[^"]+)"/g)) o.out.push(call(m[1], m[2], o.at(m.index)));
-  return o.out;
+  return done(o, src);
 }
 
