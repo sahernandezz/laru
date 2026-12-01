@@ -24,7 +24,7 @@ import { docsTab } from '../lib/menu.ts';
 import { setTreeSection, useTreeSection } from '../lib/treeSection.ts';
 import { AgreementView } from './Agreement.tsx';
 import { Vars } from './Vars.tsx';
-import { BUILD, CONTAINERS, iconOf, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
+import { BUILD, CONTAINERS, iconOf, inDocs, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
 /** The menu's groups in the order a person goes through them. */
 const GROUPS = [SEE, TRY, BUILD, RUN];
 import { FlowList } from './FlowList.tsx';
@@ -356,14 +356,18 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   const nFronts = g ? frontNodes(g).length : 0;
   const tabs = [
     // a container's sections in the groups of the menu, each with its icon: they read as places, not as a line of words
-    ...(TABS_OF[p.type] ? sectionsOf(k, byId, p, tab.startsWith('p-') ? tab.slice(2) : undefined, nFronts).filter((x) => p.type !== 'application' || !x.key.startsWith('p-')).map((x) => ({ key: x.key, label: x.label, n: x.n, icon: x.icon, group: x.group })).sort((a, b) => GROUPS.indexOf(a.group ?? '') - GROUPS.indexOf(b.group ?? '')) : kinds.map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined }))),
+    ...(TABS_OF[p.type] ? sectionsOf(k, byId, p, tab.startsWith('p-') ? tab.slice(2) : undefined, nFronts).filter((x) => p.type !== 'application' || !inDocs(x.key)).map((x) => ({ key: x.key, label: x.label, n: x.n, icon: x.icon, group: x.group })).sort((a, b) => GROUPS.indexOf(a.group ?? '') - GROUPS.indexOf(b.group ?? '')) : kinds.map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined }))),
     ...(TABS_OF[p.type] ? [] : [{ key: 'summary', label: p.type === 'contract' || p.type === 'data-model' ? tr('Referencia') : tr('Resumen') }]),
     ...(CONTAINERS.includes(p.type) && !TABS_OF[p.type] ? [{ key: 'facets', label: tr('Facetas'), n: facets.length + inherited.length }] : []),
     ...(p.anchors?.length && !TABS_OF[p.type] ? [{ key: 'code', label: tr('Código'), n: p.anchors.length }] : []),
   ];
   const toCode = () => { pick('code'); requestAnimationFrame(() => document.getElementById('piece-tab-code')?.focus()); };
   // «Documentación»: one kind of the application's pieces, its list alone; the section's menu, beside it, is its way around
-  if (p.type === 'application' && tab.startsWith('p-')) return <div className="page"><PieceList k={k} p={p} type={tab.slice(2)} under={under} /></div>;
+  if (p.type === 'application' && inDocs(tab)) return (
+    <div className="page">
+      {tab === 'modules' ? <ModuleCards k={k} p={p} /> : tab === 'processes' ? <ModuleCards k={k} p={p} type="process" /> : tab === 'fronts' ? <FrontCards g={g} envs={envs} /> : <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}
+    </div>
+  );
   return (
     <div className="page">
       <nav className="crumbs" aria-label={tr('Ruta')}>{[...chain, p].map((x, i) => <span key={x.id} style={{ display: 'contents' }}>{i > 0 && <ChevronRight />}<a href={pageOf(x.id)}>{x.title}</a></span>)}</nav>

@@ -12,7 +12,7 @@ import type { DocPiece, EnvSummary, FlowInfo, Indexed, KnowledgeData, MapNode, R
 import type { DotState } from '../components/ui.tsx';
 import { envState, KIND, lastWord, flowDot, pieceLabel } from './es.ts';
 import { nodeParts, nodeTab, type NodeTab } from './nodeTabs.ts';
-import { CONTAINERS, DOCS_SECTION, FLOW_TABS, iconOf, sectionsOf, TABS_OF } from './pieceMenu.ts';
+import { CONTAINERS, DOCS_SECTION, FLOW_TABS, iconOf, inDocs, sectionsOf, TABS_OF } from './pieceMenu.ts';
 import { href, pageOf, splitStop } from './route.ts';
 import { inProgress } from './service.ts';
 import { homeOf } from './sysmap.ts';
@@ -136,15 +136,15 @@ function docsMenu(id: string, rest: string[], d: MenuData): Menu {
   if (!owner) return { kind: 'main', active: 'docs' };
   const tab = docsTab(p, second === 't' ? third : undefined) ?? 'summary';
   const active = owner === p ? tab : `p-${p.type}`;
-  if (owner.type === 'application' && active.startsWith('p-')) return {
+  if (owner.type === 'application' && inDocs(active)) return {
     kind: 'scope', back: { label: owner.title, to: pageOf(owner.id) }, card: { icon: DOCS_SECTION.icon, kind: tr('Sección'), title: DOCS_SECTION.label },
-    sections: sectionsOf(k, byId, owner, active.slice(2), d.fronts ?? 0).filter((s) => s.key.startsWith('p-')), active, app: DOCS_SECTION.key,
+    sections: sectionsOf(k, byId, owner, active.startsWith('p-') ? active.slice(2) : undefined, d.fronts ?? 0).filter((s) => inDocs(s.key)), active, app: DOCS_SECTION.key,
   };
   if (owner.type === 'application') return { kind: 'main', active: 'docs', app: active };
   const parent = byId.get(owner.parent ?? '');
   return {
     kind: 'scope',
-    app: owner.type === 'module' ? 'modules' : undefined,
+    app: owner.type === 'module' ? DOCS_SECTION.key : undefined,
     back: parent ? { label: parent.title, to: pageOf(parent.id) } : { label: tr('Resumen'), to: href('overview') },
     card: { icon: iconOf(owner), kind: pieceLabel(owner.type), title: owner.title },
     sections: sectionsOf(k, byId, owner, active.startsWith('p-') ? active.slice(2) : undefined, d.fronts ?? 0),

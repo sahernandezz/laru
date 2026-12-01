@@ -98,6 +98,8 @@ export function sectionsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner:
 
 /** The application's written pieces as one section of the menu, with a menu of its own: one per kind. */
 export const DOCS_SECTION = { key: 'pieces', label: tr('Documentación'), icon: Library };
+/** What «Documentación» holds of the application: its modules, processes and clients, and every kind of its pieces. */
+export const inDocs = (key: string) => key === 'modules' || key === 'processes' || key === 'fronts' || key.startsWith('p-');
 
 /**
  * The application's own menu: what is written about it (summary, diagrams, modules, flows and every kind of living piece),
@@ -107,7 +109,8 @@ export function appMenuOf(k: KnowledgeData, fronts = 0): { sections: Section[] }
   const app = k.pieces.find((x) => x.type === 'application');
   if (!app) return undefined;
   const all = sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs');
-  // its pieces (ADRs, conventions, guides…) are one entry, «Documentación», a section with its own menu of them
-  const pieces = all.filter((x) => x.key.startsWith('p-')), n = pieces.reduce((s, x) => s + (x.n ?? 0), 0);
-  return { sections: [...all.filter((x) => !x.key.startsWith('p-')), ...(pieces.length ? [{ ...DOCS_SECTION, to: (pieces.find((x) => x.n) ?? pieces[0]).to, n: n || undefined, group: BUILD }] : [])] };
+  // its modules, clients and pieces (ADRs, conventions, guides…) are one entry, «Documentación», first of «Ver» (right
+  // under «Aplicación»), a section with its own menu of them
+  const docs = all.filter((x) => inDocs(x.key)), n = docs.reduce((s, x) => s + (x.n ?? 0), 0);
+  return { sections: [...(docs.length ? [{ ...DOCS_SECTION, to: (docs.find((x) => x.n) ?? docs[0]).to, n: n || undefined, group: SEE }] : []), ...all.filter((x) => !inDocs(x.key))] };
 }

@@ -500,7 +500,7 @@ function useClock(video: HTMLVideoElement | null, duration: number) {
   return { now, playing, toggle, play, pause, seek, speed, setSpeed, duration };
 }
 
-type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'spans' | 'behavior' | 'visual' | 'files';
+type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'spans' | 'visual' | 'files';
 type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
@@ -891,7 +891,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             { key: 'logs', label: tr('Logs'), n: trace.logs.length },
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
             ...(trace.spans?.length ? [{ key: 'spans' as const, label: tr('Spans'), n: trace.spans.length }] : []),
-            ...(story && run.kind !== 'session' ? [{ key: 'behavior' as const, label: tr('Comportamiento'), n: run.results[slug]?.drift }] : []),
             // the studio's side, a few hundred pixels wide, keeps its tabs in two rows with the short name
             ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: studio ? tr('Visual') : tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
             { key: 'files', label: tr('Evidencias') },
@@ -905,7 +904,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             {side === 'logs' && <LogsTab logs={trace.logs} seek={logAt} approximate={trace.concurrent} />}
             {side === 'data' && <DataTab run={run} exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
             {side === 'spans' && <SpansTab spans={trace.spans ?? []} />}
-            {side === 'behavior' && <BehaviorTab run={run.id} flow={slug} complete={trace.steps.length >= stepsTotal} />}
             {side === 'visual' && <VisualTab run={run.id} flow={slug} steps={trace.steps} complete={trace.steps.length >= stepsTotal} />}
             {side === 'files' && <FilesTab id={run.id} detail={'retention' in run ? (run as RunDetail) : undefined} />}
           </div>
@@ -1480,50 +1478,6 @@ function SpansTab({ spans }: { spans: Span[] }) {
 }
 
 const FILE_ICON: Array<[RegExp, typeof Film]> = [[/\.(webm|mp4)$/, Film], [/\.png$/, Image], [/\.json$/, FileCode], [/\.(log|jsonl)$/, ScrollText]];
-interface BehaviorData { approved: (BehaviorDoc & { approved: { run: string; at: string; soft: number } }) | null; now: BehaviorDoc; drifts: Array<{ step: string; kind: 'missing' | 'new' | 'cause'; hop: string; was?: string; now?: string }> }
-interface BehaviorDoc { steps: Array<{ step: string; hops: string[]; causes: Record<string, string> }> }
-const DRIFT = { new: ['+', tr('ahora lo hace')], missing: ['−', tr('ya no lo hace')], cause: ['~', tr('otra causa')] } as const;
-
-/**
- * «Comportamiento»: what the system did under each step of this story, against what was approved. Reads
- * are shown but never drift; what changes something and anything that fails does. Approving writes behavior.yaml,
- * which goes in the workspace's PR with the change.
- */
-/** A hop as behavior.yaml keeps it (`browser → backend POST /graphql 2xx`), in the words of the rest of the page. */
-/** A hop as a person reads it: «Navegador de ana → backend POST /graphql 2xx», never the trace's `browser:ana`. */
-const hopWords = (h: string) => h.replace(/^browser(?::(\S+))?/, (_, who?: string) => (who ? tr('Navegador de {who}', { who }) : tr('Navegador'))).replace(/ ok$/, ` ${tr('correcto')}`);
-
-function BehaviorTab({ run, flow, complete }: { run: string; flow: string; complete: boolean }) {
-  const d = useApi<BehaviorData>(`/api/behavior?run=${encodeURIComponent(run)}&flow=${encodeURIComponent(flow)}`);
-  if (d.error) return <div className="notice" role="alert"><CircleX />{d.error}</div>;
-  if (!d.data) return <Skeleton lines={6} />;
-  const { approved, now, drifts } = d.data;
-  const approve = () => api<{ run: string; hops: number }>('/api/behavior/approve', { method: 'POST', body: { flow, run } }).then(() => d.reload());
-  return (
-    <div className="behavior">
-      <div className="behavior-head">
-        {approved ? <span><Dot state={drifts.length ? 'err' : 'ok'} />{drifts.length ? tr('{plural} del comportamiento aprobado en el run {run}', { plural: plural(drifts.length, tr('salto distinto'), tr('saltos distintos')), run: approved.approved.run }) : tr('Hace lo aprobado en el run {run}', { run: approved.approved.run })}</span>
-          : <span className="faint">{tr('Este flujo no tiene comportamiento aprobado: lo que hizo este run puede serlo.')}</span>}
-        <span className="grow" />
-        {(!approved || approved.approved.run !== run) && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Escribe behavior.yaml junto a flow.md, para commitearlo con el cambio') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Comportamiento aprobado: behavior.yaml escrito')}>{tr('Aprobar este comportamiento')}</ActionButton>}
-      </div>
-      {now.steps.map((s, i) => {
-        const mine = drifts.filter((x) => x.step === s.step);
-        const gone = mine.filter((x) => x.kind === 'missing');
-        return (
-          <section key={i} className="behavior-step">
-            <h4>{i + 1}. {s.step}</h4>
-            <ul>
-              {s.hops.map((h) => { const x = mine.find((y) => y.hop === h && y.kind !== 'missing'); return <li key={h} className={x ? `drift ${x.kind}` : ''}><span className="mark">{x ? DRIFT[x.kind][0] : ''}</span><code title={h}>{hopWords(h)}</code>{s.causes[h] && <span className="faint"> ⟵ {hopWords(s.causes[h])}</span>}{x && <span className="why">{DRIFT[x.kind][1]}{x.kind === 'cause' ? tr(': antes ⟵ {was}', { was: hopWords(x.was ?? '') }) : ''}</span>}</li>; })}
-              {gone.map((x) => <li key={`-${x.hop}`} className="drift missing"><span className="mark">−</span><code title={x.hop}>{hopWords(x.hop)}</code><span className="why">{DRIFT.missing[1]}</span></li>)}
-            </ul>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
 interface VisualData { approvedRun: string | null; shots: number; diff: VisualDiff | null }
 /** A step against its approved screen: within the policy, past it, not compared (it failed, left no capture), or with no approved one. */
 type Look = 'same' | 'off' | 'skip' | 'none';
