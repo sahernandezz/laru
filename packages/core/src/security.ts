@@ -1,0 +1,99 @@
+/**
+ * The application's security in one read, for the agent (MCP `security_context`), the CLI (`laru security`) and the web:
+ * its attack surface (what each service exposes, what of it takes calls with no auth in its code, which external
+ * systems it calls), what it brings from others (its libraries' known vulnerabilities), what its code and its running
+ * app showed (secrets written in the code, what the runs saw), and its design (the threat model, what the map suggests
+ * it consider). Each part says what is missing to know it, and the command that fills it in.
+ */
+import type { Graph } from './graph.ts';
+import type { Finding } from './findings.ts';
+import { openEndpoints, threatsToConsider, type Stride } from './knowledge/security.ts';
+import type { Row } from './knowledge/piece.ts';
+import type { Knowledge } from './knowledge/store.ts';
+import { SEVERITIES, type Audit } from './vulns.ts';
+
+/** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-');
+
+export interface SecurityContext {
+  /** what each service exposes and calls */
+  surface: Array<{ service: string; name: string; endpoints: number; open: string[]; externals: string[] }>;
+  /** its libraries, service by service: how many were checked and are vulnerable, the gravest first */
+  libraries: Array<{ service: string; checked: number; vulnerable: number; grave: number; fixable: number; top: Array<{ name: string; version: string; severity: string; direct: boolean; fixed?: string }> }>;
+  /** what its code and its running app showed */
+  findings: Array<Pick<Finding, 'type' | 'subject' | 'severity' | 'message'>>;
+  /** the threat model, and what the map suggests it consider */
+  threats: { open: Array<{ element: string; stride: Stride; threat: string; mitigation?: string }>; mitigated: number; accepted: number; suggested: Array<{ element: string; stride: Stride; text: string }> };
+  audit: { at: string } | null;
+  /** what is missing to know the rest, each with the command that fills it in */
+  missing: string[];
+}
+
+const GRAVE = new Set(['MALICIOUS', 'CRITICAL', 'HIGH']);
+const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1);
+
+/**
+ * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
+ * `findings` are the workspace's own (computeFindings), accepted ones left out.
+ */
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string): SecurityContext {
+  const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
+  const surface: SecurityContext['surface'] = [];
+  for (const svc of g?.ofType('service') ?? []) {
+    if (!mine(svc.id)) continue;
+    const endpoints = g!.outOf(svc.id).filter((f) => f.p === 'exposes').length;
+    const externals = [...new Set(g!.map.facts.filter((f) => (f.p === 'calls' || f.p === 'uses') && (f.s === svc.id || g!.nodes.get(f.s)?.service === svc.id))
+      .map((f) => g!.nodes.get(f.o)).filter((n) => n?.type === 'external' && n.kind !== 'infra').map((n) => n!.name))];
+    surface.push({ service: svc.id, name: svc.name, endpoints, open: openEndpoints(g!, svc.id), externals });
+  }
+  const libraries: SecurityContext['libraries'] = Object.entries(audit?.services ?? {}).filter(([id]) => mine(id)).map(([id, a]) => {
+    const graded = a.packages.map((p) => {
+      const v = [...p.vulns].sort((x, y) => rank(x.severity) - rank(y.severity))[0];
+      return { name: p.name, version: p.version, severity: v?.severity ?? 'UNKNOWN', direct: p.direct, ...(p.vulns.find((x) => x.fixed)?.fixed ? { fixed: p.vulns.find((x) => x.fixed)!.fixed } : {}) };
+    }).sort((x, y) => rank(x.severity) - rank(y.severity) || Number(y.direct) - Number(x.direct));
+    return { service: id, checked: a.checked, vulnerable: a.packages.length, grave: graded.filter((p) => GRAVE.has(p.severity)).length, fixable: graded.filter((p) => p.fixed).length, top: graded.slice(0, 5) };
+  });
+  const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => (p.fields.threats ?? []) as Row[]).filter((r) => mine(String(r.element ?? '').trim()));
+  const status = (r: Row) => r.status || 'open';
+  const missing: string[] = [];
+  if (!audit) missing.push('No library audit yet: `laru vulns audit` (or «Revisar las librerías» on a service) checks them against OSV, on this machine.');
+  if (!k.pieces.some((p) => p.type === 'architecture' && ((p.fields.threats ?? []) as Row[]).length)) missing.push('No threat model yet: write the «threats» table of the Architecture piece (knowledge_write, type architecture); `suggested` below is where to start.');
+  if (!g) missing.push('No map yet: `laru map` reads the code (map_refresh).');
+  return {
+    surface,
+    libraries,
+    findings: findings.filter((f) => isSecurityFinding(f) && !f.accepted && (!service || f.subject === service || f.subject.startsWith(service.replace(/^svc:/, '')))).map(({ type, subject, severity, message }) => ({ type, subject, severity, message })),
+    threats: {
+      open: rows.filter((r) => status(r) === 'open').map((r) => ({ element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}) })),
+      mitigated: rows.filter((r) => status(r) === 'mitigated').length,
+      accepted: rows.filter((r) => status(r) === 'accepted').length,
+      suggested: threatsToConsider(k, g).filter((h) => !h.modeled && mine(h.element)).map(({ element, stride, text }) => ({ element, stride, text })),
+    },
+    audit: audit ? { at: audit.at } : null,
+    missing,
+  };
+}
+
+/** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
+export function securityText(c: SecurityContext): string {
+  const out: string[] = [];
+  out.push('## Attack surface');
+  for (const s of c.surface) out.push(`- ${s.name}: ${s.endpoints} endpoints${s.open.length ? `, ${s.open.length} with no auth in their code (${s.open.slice(0, 8).join(', ')}${s.open.length > 8 ? ', …' : ''})` : ''}${s.externals.length ? `; calls ${s.externals.join(', ')}` : ''}`);
+  if (!c.surface.length) out.push('- (no service on the map)');
+  out.push('', `## Libraries (others' code: fixed by upgrading)${c.audit ? `, audited ${c.audit.at.slice(0, 10)}` : ''}`);
+  for (const l of c.libraries) {
+    out.push(`- ${l.service}: ${l.vulnerable} of ${l.checked} vulnerable, ${l.grave} grave, ${l.fixable} with a fix`);
+    for (const p of l.top) out.push(`  - ${p.severity} ${p.name} ${p.version}${p.direct ? '' : ' (transitive)'}${p.fixed ? `, fixed in ${p.fixed}` : ', no fix published'}`);
+  }
+  out.push('', '## The application (your code and its running app: fixed by changing the code)');
+  for (const f of c.findings) out.push(`- [${f.severity}] ${f.type} ${f.subject}: ${f.message}`);
+  if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');
+  out.push('', `## Threats (the design): ${c.threats.open.length} open, ${c.threats.mitigated} mitigated, ${c.threats.accepted} accepted`);
+  for (const t of c.threats.open) out.push(`- ${t.stride} on ${t.element}: ${t.threat}${t.mitigation ? ` (mitigation written: ${t.mitigation})` : ' (no mitigation)'}`);
+  if (c.threats.suggested.length) {
+    out.push('', '## Suggested by the map, not modeled');
+    for (const t of c.threats.suggested) out.push(`- ${t.stride} on ${t.element}: ${t.text}`);
+  }
+  if (c.missing.length) out.push('', '## Missing', ...c.missing.map((m) => `- ${m}`));
+  return out.join('\n');
+}

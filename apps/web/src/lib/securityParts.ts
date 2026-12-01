@@ -1,0 +1,10 @@
+/** The parts of «Seguridad» in the order of its menu, each with its icon and group: the area's page and the tab's title read them. */
+import { Code2, Gauge, Package, ShieldAlert, type LucideIcon } from 'lucide-react';
+import { tr } from './i18n.ts';
+
+export const SEC_PARTS: Array<{ key: string; label: string; icon: LucideIcon; group: string }> = [
+  { key: 'summary', label: tr('Resumen'), icon: Gauge, group: tr('Seguridad') },
+  { key: 'libs', label: tr('Librerías'), icon: Package, group: tr('Lo que traes de fuera') },
+  { key: 'code', label: tr('Código y ejecución'), icon: Code2, group: tr('Tu aplicativo') },
+  { key: 'threats', label: tr('Amenazas'), icon: ShieldAlert, group: tr('Tu aplicativo') },
+];

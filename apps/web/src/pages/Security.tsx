@@ -4,7 +4,7 @@
  * version) and tu aplicativo (what was written here, fixed by changing the code or the design). Then each part on its
  * own page: the libraries service by service, what the code and the running app showed, and the design's threats.
  */
-import { Code2, FileWarning, Gauge, KeyRound, Package, ShieldAlert, ShieldCheck, Workflow, type LucideIcon } from 'lucide-react';
+import { Code2, FileWarning, KeyRound, Package, ShieldCheck, Workflow } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
@@ -14,6 +14,7 @@ import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
+import { SEC_PARTS } from '../lib/securityParts.ts';
 
 const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name ?? id.replace(/^\w+:/, '');
 const SEV_TONE: Record<string, Tone> = { MALICIOUS: 'err', CRITICAL: 'err', HIGH: 'err', MEDIUM: 'warn', LOW: 'idle', UNKNOWN: 'idle' };
@@ -41,13 +42,13 @@ function useSecurity() {
 }
 type Sec = ReturnType<typeof useSecurity>;
 
-/** The parts of the area, in the order of its menu, each with its icon and what it counts. */
-const PARTS: Array<{ key: string; label: string; icon: LucideIcon; n?: (x: Sec) => number; group: string }> = [
-  { key: 'summary', label: tr('Resumen'), icon: Gauge, group: tr('Seguridad') },
-  { key: 'libs', label: tr('Librerías'), icon: Package, n: (x) => x.vulnerable, group: tr('Lo que traes de fuera') },
-  { key: 'code', label: tr('Código y ejecución'), icon: Code2, n: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0), group: tr('Tu aplicativo') },
-  { key: 'threats', label: tr('Amenazas'), icon: ShieldAlert, n: (x) => x.open.length, group: tr('Tu aplicativo') },
-];
+/** What each part of the menu counts. */
+const COUNT: Partial<Record<string, (x: Sec) => number>> = {
+  libs: (x) => x.vulnerable,
+  code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
+  threats: (x) => x.open.length,
+};
+const PARTS = SEC_PARTS.map((p) => ({ ...p, n: COUNT[p.key] }));
 
 export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
   const x = useSecurity();

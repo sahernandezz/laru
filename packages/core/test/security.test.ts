@@ -17,8 +17,11 @@ import {
   initWorkspace,
   knowledgeWrite,
   loadKnowledge,
+  securityContext,
+  securityText,
   threatsToConsider,
 } from '../src/index.ts';
+import type { Audit } from '../src/vulns.ts';
 import type { Workspace } from '../src/workspace.ts';
 
 const ep = (
@@ -422,4 +425,36 @@ test('a contract whose operations, or an architecture whose threats, are no list
     },
     'fields.threats',
   );
+});
+
+test("the security context: each service's surface, its libraries split from what the code and the runs showed, the threats, and what is missing", () => {
+  const { ws, g } = shop();
+  const k = loadKnowledge(ws);
+  const audit: Audit = { at: '2026-11-30T10:00:00Z', db: {}, services: { 'svc:shop-api': { checked: 40, unresolved: [], packages: [
+    { ecosystem: 'Maven', name: 'org.acme:core', version: '1.0', direct: true, vulns: [{ id: 'GHSA-1', summary: 'x', severity: 'CRITICAL', fixed: '1.1' }] },
+    { ecosystem: 'Maven', name: 'org.acme:util', version: '2.0', direct: false, vulns: [{ id: 'GHSA-2', summary: 'y', severity: 'LOW' }] },
+  ] } } };
+  const findings = [
+    { key: 'secret-in-code:shop:api/Keys.java', type: 'secret-in-code', subject: 'shop:api/Keys.java', severity: 'error', message: 'a key written' },
+    { key: 'dast-csp:svc:shop-api', type: 'dast-csp', subject: 'svc:shop-api', severity: 'warning', message: 'no CSP' },
+    { key: 'untested-endpoint:x', type: 'untested-endpoint', subject: 'svc:shop-api', severity: 'info', message: 'not security' },
+    { key: 'dast-hsts:svc:shop-api', type: 'dast-hsts', subject: 'svc:shop-api', severity: 'warning', message: 'accepted', accepted: { reason: 'internal only' } },
+  ] as never;
+  const c = securityContext(k, g, audit, findings);
+  const api = c.surface.find((s) => s.service === 'svc:shop-api')!;
+  assert.ok(api.open.includes('DELETE /refunds/{id}') && !api.open.some((e) => e.includes('/health')), 'an endpoint with no auth is open; a health probe is not');
+  assert.deepEqual(api.externals, ['api.stripe.com']);
+  assert.deepEqual(c.libraries[0], { service: 'svc:shop-api', checked: 40, vulnerable: 2, grave: 1, fixable: 1, top: [
+    { name: 'org.acme:core', version: '1.0', severity: 'CRITICAL', direct: true, fixed: '1.1' },
+    { name: 'org.acme:util', version: '2.0', severity: 'LOW', direct: false },
+  ] });
+  assert.deepEqual(c.findings.map((f) => f.type), ['secret-in-code', 'dast-csp'], 'only security findings, the accepted ones left out');
+  assert.ok(c.threats.suggested.length > 0 && c.missing.some((m) => /threat model/.test(m)), 'no model yet: the map suggests where to start');
+  const text = securityText(c);
+  assert.match(text, /## Libraries \(others' code: fixed by upgrading\), audited 2026-11-30/);
+  assert.match(text, /CRITICAL org\.acme:core 1\.0, fixed in 1\.1/);
+  assert.match(text, /\[error\] secret-in-code/);
+  const one = securityContext(k, g, audit, findings, 'svc:portal');
+  assert.deepEqual([one.surface.map((s) => s.service), one.libraries.length], [['svc:portal'], 0], 'one service: its own surface and libraries');
+  assert.match(securityText(securityContext(k, null, null, [])), /No library audit yet[\s\S]*No map yet/);
 });

@@ -14,6 +14,7 @@ import { FromFlow } from './components/FromFlow.tsx';
 import { frontNodes } from './lib/fronts.ts';
 import { appMenuOf, iconOf, TABS_OF } from './lib/pieceMenu.ts';
 import { homeOf } from './lib/sysmap.ts';
+import { SEC_PARTS } from './lib/securityParts.ts';
 import { tr } from './lib/i18n.ts';
 
 /**
@@ -82,6 +83,7 @@ export function App() {
     ?? (piece && TABS_OF[piece.type]?.find(([x]) => x === key)?.[1]) ?? SECTION[key] ?? Object.values(TABS_OF).flat().find(([x]) => x === key)?.[1] ?? (key.startsWith('p-') ? piecesLabel(key.slice(2)) : key);
   const said = screen === 'docs' && parts[0] === 'new' ? [tr('Nueva pieza'), pieceLabel(parts[1] ?? ''), ...parts.slice(2).filter((p) => p !== '-').map((p) => titles.get(p) ?? p)]
     : screen === 'standard' || screen === 'diagrams' ? parts.map(pieceLabel)
+    : screen === 'security' ? parts.map((p) => SEC_PARTS.find((x) => x.key === p)?.label ?? p)
     : parts[1] === 't' ? [thing, sectionName(section)]
     : screen === 'docs' && parts[1] === 'edit' ? [thing, tr('Editar')]
     : screen === 'flowdata' ? [parts[0], ({ data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), mail: tr('Correo y mensajes'), vars: tr('Variables y secretos') } as Record<string, string>)[parts[1] ?? 'data'] ?? parts[1]]

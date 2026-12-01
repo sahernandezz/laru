@@ -110,6 +110,20 @@ const midSentence = (s: string) => (/^\p{Lu}\p{Ll}+\s+\p{Ll}/u.test(s) ? s[0].to
 const some = (xs: string[], n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ', …' : '');
 export const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
 
+/** A service's endpoints its code serves (not only declared, not a catch-all `/**`). */
+const endpointsOf = (g: Graph, svc: string) =>
+  g
+    .outOf(svc)
+    .filter((f) => f.p === 'exposes')
+    .map((f) => g.nodes.get(f.o))
+    .filter((n): n is MapNode => n?.type === 'endpoint' && !n.attrs?.declared && !String(n.attrs?.path).endsWith('/**'));
+/** A service's endpoints that take calls with no auth in their code, health probes aside; those that change something first: they are the ones an anonymous caller hurts most. */
+export const openEndpoints = (g: Graph, svc: string): string[] =>
+  endpointsOf(g, svc)
+    .filter((n) => [undefined, 'none'].includes((n.attrs?.auth as Auth | undefined)?.need) && !probe(n))
+    .sort((a, b) => Number(a.attrs?.method === 'GET') - Number(b.attrs?.method === 'GET'))
+    .map((n) => n.name);
+
 /** What a threat model should consider, from the map and the Secrets pieces; `modeled` when a row of an Architecture's «Modelo de amenazas» has its element (or the far end of its flow) and category. */
 export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null): ThreatHint[] {
   if (!g) return [];
@@ -132,18 +146,8 @@ export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null)
     });
 
   for (const svc of g.ofType('service')) {
-    const eps = g
-      .outOf(svc.id)
-      .filter((f) => f.p === 'exposes')
-      .map((f) => g.nodes.get(f.o))
-      .filter(
-        (n): n is MapNode => n?.type === 'endpoint' && !n.attrs?.declared && !String(n.attrs?.path).endsWith('/**'),
-      );
-    // those that change something first: they are the ones an anonymous caller hurts most
-    const open = eps
-      .filter((n) => [undefined, 'none'].includes((n.attrs?.auth as Auth | undefined)?.need) && !probe(n))
-      .sort((a, b) => Number(a.attrs?.method === 'GET') - Number(b.attrs?.method === 'GET'))
-      .map((n) => n.name);
+    const eps = endpointsOf(g, svc.id);
+    const open = openEndpoints(g, svc.id);
     if (open.length)
       add(
         svc.id,

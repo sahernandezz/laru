@@ -70,7 +70,8 @@ export { levelsOf, pieceCoverage, pieceCoverageIn, testPlanContrast, type PlanRo
 export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractProgress, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
 export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus, type TraceTest } from './knowledge/traceability.ts';
-export { authCell, authMismatches, authText, threatsToConsider, type AuthMismatch, type Stride, type ThreatHint } from './knowledge/security.ts';
+export { authCell, authMismatches, authText, openEndpoints, threatsToConsider, type AuthMismatch, type Stride, type ThreatHint } from './knowledge/security.ts';
+export { isSecurityFinding, securityContext, securityText, type SecurityContext } from './security.ts';
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
 export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
