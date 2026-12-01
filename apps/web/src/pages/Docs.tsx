@@ -14,7 +14,7 @@ import { ContractCheck, ContractReference, DataModelReference, DesignList, type 
 import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
-import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, copy, copyLater, CopyButton, Dot, Lead, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
@@ -572,7 +572,7 @@ function TestPlans({ k, p, under, tests, flows }: { k: KnowledgeData; p: DocPiec
   return (
     <section className="panel" aria-labelledby="plans-h">
       <header><h3 id="plans-h">{tr('Planes de pruebas')}</h3><div className="meta"><Origin of="declared" /><a className="btn sm" href={write}><Plus />{tr('Crear plan de pruebas')}</a></div></header>
-      <p className="api-note">{tr('Qué debe probarse de este módulo y a qué nivel —unitarias, de integración, de contrato o flujos de punta a punta— y lo mínimo que tiene que pasar, según los planes de pruebas que lo nombran.')}</p>
+      <Lead short={tr('Qué debe probarse de este módulo y cuánto debe pasar')}>{tr('Qué debe probarse de este módulo y a qué nivel —unitarias, de integración, de contrato o flujos de punta a punta— y lo mínimo que tiene que pasar, según los planes de pruebas que lo nombran.')}</Lead>
       {rows.length > 0 && (
         <div className="tsum">
           <Ring t={t} size={34} />
@@ -617,7 +617,7 @@ function ModuleSecrets({ k, g, p, under }: { k: KnowledgeData; g: Indexed | null
   return (
     <>
       <ServiceVars g={g} k={k} vars={vars} action={<a className="btn sm" href={write}><Plus />{tr('Crear secretos')}</a>}
-        lead={tr('Lo que lee el código de este módulo al arrancar: para qué es cada variable y, si es un secreto, dónde vive, quién lo rota y cada cuánto, como lo dice una pieza «Secretos»; dónde la lee y qué valor tiene en cada entorno. Un secreto se muestra solo si lo pides.')} />
+        lead={<Lead short={tr('Lo que lee al arrancar: sus variables y secretos')}>{tr('Lo que lee el código de este módulo al arrancar: para qué es cada variable y, si es un secreto, dónde vive, quién lo rota y cada cuánto, como lo dice una pieza «Secretos»; dónde la lee y qué valor tiene en cada entorno. Un secreto se muestra solo si lo pides.')}</Lead>} />
       {unread.length > 0 && (
         <section className="panel" style={{ marginTop: 16 }} aria-labelledby="unread-h"><header><h3 id="unread-h">{tr('Declarados y que su código no lee')}</h3><div className="meta"><Origin of="declared" /></div></header>
           <ul className="feed">{unread.map(({ x, r }, i) => <li key={i} className="feed-2"><span className="piece-row-h"><span className="mono">{r.secret}</span><a className="faint rowlink" href={pageOf(x.id)}>{x.title}</a></span>{r.purpose && <span className="piece-row-d"><Inline text={r.purpose} /></span>}</li>)}</ul>
@@ -1136,7 +1136,7 @@ function ReleaseLive() {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="rel-h">
       <header><h3 id="rel-h">{tr('Lo que trae la siguiente versión')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('De cada proyecto, desde su última etiqueta: las Specs hechas, los ADR aceptados y sus commits por tipo (Conventional Commits), con la versión que piden.')}</p>
+      <Lead short={tr('Lo que entra en la próxima versión de cada proyecto')}>{tr('De cada proyecto, desde su última etiqueta: las Specs hechas, los ADR aceptados y sus commits por tipo (Conventional Commits), con la versión que piden.')}</Lead>
       {!notes ? <div className="body"><Skeleton lines={2} /></div> : !notes.length ? <div className="empty">{tr('Ningún proyecto con git.')}</div> : (
         <ul className="feed">{notes.map((n) => 'error' in n ? <li key={n.repo}><span className="main mono">{n.repo}</span> <span className="faint">{fromService(n.error)}</span></li> : (
           <li key={n.repo} className="feed-2 piece-row">
@@ -1186,7 +1186,7 @@ function SpecWork({ id }: { id: string }) {
           {t?.pr?.cli && <ActionButton sm icon={GitPullRequestArrow} title={tr('Lo lee tu {cli}', { cli: t.pr.cli })} run={async () => setPr(await api<PrState>(`/api/spec-pr?id=${q}`))}>{tr('Ver el estado del PR')}</ActionButton>}
           <ActionButton sm icon={Copy} run={() => copyLater(api<PrBody>(`/api/pr-body?id=${q}`).then((b) => b.body), tr('Descripción del PR copiada'))}>{tr('Copiar la descripción del PR')}</ActionButton>
         </div>
-        <p className="api-note">{tr('La descripción sale de la Spec: su objetivo, sus cambios, sus criterios con sus flujos y sus últimos resultados, el impacto de los cambios actuales, su diff coverage, la evidencia y la línea Spec que vuelve a ella. Abrir el PR (o el merge request de GitLab) o cerrar el ticket lo hace tu gh, glab o jira, cuando lo pides:')} <code>laru pr open {id} --yes</code> · <code>laru spec close {id} --yes</code></p>
+        <Lead short={tr('La descripción del PR sale de la Spec')}>{tr('La descripción sale de la Spec: su objetivo, sus cambios, sus criterios con sus flujos y sus últimos resultados, el impacto de los cambios actuales, su diff coverage, la evidencia y la línea Spec que vuelve a ella. Abrir el PR (o el merge request de GitLab) o cerrar el ticket lo hace tu gh, glab o jira, cuando lo pides:')} <code>laru pr open {id} --yes</code> · <code>laru spec close {id} --yes</code></Lead>
       </div>
     </section>
   );
@@ -1208,7 +1208,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tp-h">
       <header><h3 id="tp-h">{tr('Contrastado con lo que lo prueba')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Cada objetivo del alcance con las pruebas de su código (en cualquier lenguaje), los flujos que lo prueban y la cobertura de su código frente a su mínimo.')}</p>
+      <Lead short={tr('Cada objetivo con lo que lo prueba')}>{tr('Cada objetivo del alcance con las pruebas de su código (en cualquier lenguaje), los flujos que lo prueban y la cobertura de su código frente a su mínimo.')}</Lead>
       {!rows ? <div className="body"><Skeleton lines={2} /></div> : !rows.length ? <div className="empty">{tr('El alcance no nombra ningún objetivo.')}</div> : (
         <>
           <SummaryHead parts={[{ tone: 'err', n: unmet, label: tr('sin cumplir') }, { tone: 'ok', n: rows.length - unmet, label: tr('se cumplen') }]}
@@ -1257,7 +1257,7 @@ function TestPlanLoad({ id }: { id: string }) {
       <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <SummaryHead parts={[{ tone: 'err', n: over, label: tr('por encima del presupuesto') }, { tone: 'ok', n: ran.length - over, label: tr('dentro del presupuesto') }, { tone: 'idle', n: idle, label: tr('sin correr') }]} total={rows.length}
         headline={over ? tr('{n} de {all} por encima de su presupuesto', { n: over, all: rows.length }) : !ran.length ? tr('{n} de {all} sin correr', { n: idle, all: rows.length }) : idle ? tr('{n} de {all} dentro de su presupuesto', { n: ran.length, all: rows.length }) : tr('Todas dentro de su presupuesto')} />
-      <p className="api-note">{tr('Cada fila de su carga con lo que midió k6 la última vez, frente a sus presupuestos. Se corren con')} <code>laru test load {env} --plan {id}</code></p>
+      <Lead short={tr('Lo que midió k6, frente a su presupuesto')}>{tr('Cada fila de su carga con lo que midió k6 la última vez, frente a sus presupuestos. Se corren con')} <code>laru test load {env} --plan {id}</code></Lead>
       <div className="scroll-x"><table className="t">
         <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Carga')}</th><th>p95</th><th>{tr('Errores')}</th><th>{tr('Peticiones/s')}</th><th>{tr('Cuándo')}</th></tr></thead>
         <tbody>{rows.map((r) => {
@@ -1296,7 +1296,7 @@ function SecretsLive() {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="leak-h">
       <header><h3 id="leak-h">{tr('Secretos escritos en el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs, contraseñas escritas en la configuración y claves largas escritas en el código en una constante con nombre de secreto (SECRET_KEY = "a1b2c3…"). Nunca muestra el valor.')}</p>
+      <Lead short={tr('Claves y contraseñas escritas en el código')}>{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs, contraseñas escritas en la configuración y claves largas escritas en el código en una constante con nombre de secreto (SECRET_KEY = "a1b2c3…"). Nunca muestra el valor.')}</Lead>
       {!fl.data ? <div className="body"><Skeleton lines={2} /></div> : !hits.length ? <div className="empty">{tr('Ningún secreto escrito en el código.')}</div> : (
         <ul className="owed-list">{hits.map((f) => (
           <li key={f.key}><span className="owed-kind">{tr('Hallazgo')}</span><span className="owed-text" title={f.subject}><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> <Inline text={findingText(f)} /></span>
@@ -1383,7 +1383,7 @@ function SloLive({ id }: { id: string }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="slo-h">
       <header><h3 id="slo-h">{tr('SLO frente a lo medido')}</h3><div className="meta"><Origin of="observed" /></div></header>
-      <p className="api-note">{tr('Cada objetivo frente a las peticiones que el tap vio llegarle en los últimos runs, sin las ejecuciones con un fallo inyectado, los mocks ni los ficheros estáticos. La tasa de errores cuenta las respuestas 5xx; la disponibilidad, las respondidas sin un 5xx.')}{rows?.some((r) => r.load) && <> {tr('Bajo carga, el último resultado de cada fila de «Carga» de los planes de pruebas sobre esa operación o ese servicio: se compara su p95, porque sus peticiones fallidas cuentan también los 4xx.')}</>}</p>
+      <Lead short={tr('Cada objetivo de servicio frente a lo medido en los runs')}>{tr('Cada objetivo frente a las peticiones que el tap vio llegarle en los últimos runs, sin las ejecuciones con un fallo inyectado, los mocks ni los ficheros estáticos. La tasa de errores cuenta las respuestas 5xx; la disponibilidad, las respondidas sin un 5xx.')}{rows?.some((r) => r.load) && <> {tr('Bajo carga, el último resultado de cada fila de «Carga» de los planes de pruebas sobre esa operación o ese servicio: se compara su p95, porque sus peticiones fallidas cuentan también los 4xx.')}</>}</Lead>
       {!rows ? <div className="body"><Skeleton lines={2} /></div> : (
         <>
         <SummaryHead parts={[{ tone: 'ok', n: rows.filter((r) => r.got && !r.breached.length).length, label: tr('se cumplen') }, { tone: 'err', n: broken, label: tr('sin cumplir') }, { tone: 'idle', n: rows.filter((r) => !r.got).length, label: tr('sin medir') }]}
@@ -1492,7 +1492,7 @@ function PipelineInit({ tool: first }: { tool: CiTool }) {
   return (
     <div className="body" aria-live="polite">
       <h4>{tr('El pipeline del workspace')}</h4>
-      <p className="faint">{tr('En la raíz del git del workspace, nunca en un proyecto: instala esta versión de Laru, corre laru ci y lo que pide la documentación (pruebas de contrato y de carga, mutation testing, la revisión de las imágenes, los cambios incompatibles) y termina con laru gate.')}</p>
+      <Lead short={tr('El pipeline que comprueba cada cambio')} className="bare">{tr('En la raíz del git del workspace, nunca en un proyecto: instala esta versión de Laru, corre laru ci y lo que pide la documentación (pruebas de contrato y de carga, mutation testing, la revisión de las imágenes, los cambios incompatibles) y termina con laru gate.')}</Lead>
       <div style={{ margin: '8px 0 12px' }}><Segmented label={tr('Dónde corre el pipeline')} value={tool} onChange={(t) => void show(t).catch((e: Error) => toast(e.message))} options={(Object.keys(CI_TOOL) as CiTool[]).map((key) => ({ key, label: CI_TOOL[key] }))} /></div>
       <div className={`notice ${shown.env ? 'info' : 'warn'}`}><CircleDashed /><div>{shown.env ? tr('Juega en {env}, el entorno que nombran los planes de pruebas, los flujos que afecta cada cambio.', { env: shown.env }) : tr('Sin entorno: ningún plan de pruebas nombra uno, así que no juega flujos ni pruebas contra un entorno.')}</div></div>
       {shown.written ? <div className="notice info"><CircleCheck /><div>{tr('Escrito: haz commit de {file} en el repo del workspace.', { file: shown.file })}</div></div>
@@ -1522,7 +1522,7 @@ function InfraCostPanel({ priceable }: { priceable?: boolean }) {
         {(priceable !== false || last) && <ActionButton sm icon={Coins} disabled={running} run={() => api('/api/infra-cost', { method: 'POST' }).then(cost.reload)}>{running ? tr('Calculando…') : last ? tr('Calcular de nuevo') : tr('Calcular el coste')}</ActionButton>}</div></header>
       {error && <div className="notice warn"><CircleAlert /><div>{fromService(error)}</div></div>}
       {!last && !running && priceable === false && <div className="empty">{tr('Sin Terraform en los repos: no hay nada que valorar.')}</div>}
-      {!last && !running && priceable !== false && <p className="api-note">{tr('Laru corre tu infracost sobre el Terraform de los repos solo cuando lo pides: infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código. Necesita infracost instalado y su clave gratuita (infracost auth login).')}</p>}
+      {!last && !running && priceable !== false && <Lead short={tr('Calcula el coste en la nube; tu código no sale de aquí')}>{tr('Laru corre tu infracost sobre el Terraform de los repos solo cuando lo pides: infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código. Necesita infracost instalado y su clave gratuita (infracost auth login).')}</Lead>}
       {last?.failed.map((f) => <div key={f.repo} className="notice warn"><CircleAlert /><div>{tr('infracost no pudo calcular {repo}: {error}', { repo: f.repo, error: f.error })}</div></div>)}
       {last && (!last.resources.length ? <div className="empty">{tr('infracost no encontró recursos con precio en el Terraform de los repos.')}</div> : (
         <div className="scroll-x"><table className="t">
@@ -1562,7 +1562,7 @@ function ThreatsLive({ id, written }: { id: string; written: boolean }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="threats-h">
       <header><h3 id="threats-h">{tr('Amenazas a considerar, según el mapa')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Endpoints sin auth en su código, llamadas a sistemas externos, almacenes que guardan secretos según la pieza Secretos y endpoints que reciben ficheros. Escribe cada una en «Modelo de amenazas» con su mitigación, o acéptala como un riesgo asumido.')}</p>
+      <Lead short={tr('Riesgos que el mapa sugiere revisar')}>{tr('Endpoints sin auth en su código, llamadas a sistemas externos, almacenes que guardan secretos según la pieza Secretos y endpoints que reciben ficheros. Escribe cada una en «Modelo de amenazas» con su mitigación, o acéptala como un riesgo asumido.')}</Lead>
       {!list ? <div className="body"><Skeleton lines={2} /></div> : !list.length ? <div className="empty">{tr('El mapa no sugiere ninguna amenaza: o no hay mapa todavía, o nada de lo que lee la pide.')}</div> : (
         <>
           <SummaryHead parts={[{ tone: 'err', n: open, label: tr('por modelar') }, { tone: 'ok', n: list.length - open, label: tr('en el modelo') }]}
@@ -1590,7 +1590,7 @@ function RunbookLive({ id }: { id: string }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="rb-h">
       <header><h3 id="rb-h">{tr('Verificado contra el mapa')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Cada nombre que da el runbook, contra lo que tienen ahora el mapa y Laru: las piezas que enlaza, los comandos de laru que corre, los entornos en los que actúa y los servicios, variables, temas, tablas y almacenes que nombra en código.')}</p>
+      <Lead short={tr('Si lo que nombra el runbook sigue existiendo')}>{tr('Cada nombre que da el runbook, contra lo que tienen ahora el mapa y Laru: las piezas que enlaza, los comandos de laru que corre, los entornos en los que actúa y los servicios, variables, temas, tablas y almacenes que nombra en código.')}</Lead>
       {!r ? <div className="body"><Skeleton lines={2} /></div> : !r.items.length ? <div className="empty">{tr('No nombra nada que se pueda comprobar.')}</div> : (
         <>
           <SummaryHead parts={[{ tone: 'err', n: r.missing.length, label: tr('ya no existen') }, { tone: 'ok', n: r.items.filter((i) => i.ok).length, label: tr('existen') }]}
@@ -1710,7 +1710,7 @@ function CodeHomes({ p, g }: { p: DocPiece; g: Indexed }) {
   ];
   return (
     <section className="panel" aria-labelledby="homes-h"><header><h3 id="homes-h">{tr('Dónde vive su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Los servicios en los que cae lo anclado: su ficha en Mapa y estado muestra el servicio entero. Lo que es de este módulo está en sus pestañas, junto a las piezas que lo explican.')}</p>
+      <Lead short={tr('Los servicios donde vive el código de este módulo')}>{tr('Los servicios en los que cae lo anclado: su ficha en Mapa y estado muestra el servicio entero. Lo que es de este módulo está en sus pestañas, junto a las piezas que lo explican.')}</Lead>
       {(p.homes?.projects.length ?? 0) > 0 && <p className="api-note">{tr('En el proyecto')}{' '}{p.homes!.projects.map((r, i) => <span key={r}>{i ? ', ' : ''}<a className="rowlink" href={pageOf(r)}><GitBranch size={13} style={{ verticalAlign: '-2px' }} /> {r.slice(5)}</a></span>)}{tr(': su ficha en Proyectos dice cómo se trabaja en él.')}</p>}
       {homes.length ? <ul className="feed homes">{homes.map((s) => {
         const here = eps.filter((e) => e.service === s.id).length, all = g.out(s.id).filter((f) => f.p === 'exposes').length;

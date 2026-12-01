@@ -8,7 +8,7 @@ import { api, useApi, type ContractRun, type ImageAudit, type ImageScan, type Au
 import { Count, Donut, Gaps, jobSpec, LiveAction, SEVERITIES, SEVERITY_WORDS, SeverityBar, SummaryHead, useJob, type Part, type Severity, type Tone } from '../components/Live.tsx';
 import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
-import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
+import { ActionButton, CopyButton, Dot, Lead, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, seenOfOp, serviceApi, strayDrift, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
 import { ago, FINDING, findingText, findingTextAfter, KIND, kindOf, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
@@ -178,7 +178,7 @@ function Received({ id, seen }: { id: string; seen: boolean }) {
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="dast-h">
       <header><h3 id="dast-h"><ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{tr('Lo que el navegador recibió de él (DAST pasivo)')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <SummaryHead parts={ring} headline={hits.length === 1 ? tr('1 cabecera o respuesta que corregir') : tr('{n} cabeceras o respuestas que corregir', { n: hits.length })} sub={tr('en los últimos runs')} />
-      <p className="api-note">{tr('Lo que las respuestas de este servicio en los últimos runs no deberían llevar, o les falta: cabeceras de seguridad, cookies, CORS, versiones, secretos en URLs y stack traces. Se lee de las trazas; a la aplicación no se le envía nada.')}</p>
+      <Lead short={tr('Fallos de seguridad en lo que responde este servicio')}>{tr('Lo que las respuestas de este servicio en los últimos runs no deberían llevar, o les falta: cabeceras de seguridad, cookies, CORS, versiones, secretos en URLs y stack traces. Se lee de las trazas; a la aplicación no se le envía nada.')}</Lead>
       <ul className="owed-list">{hits.map((f) => {
         // the run and the step its evidence comes from: «run 32 registrar-cliente · Registrar un cliente»
         const ev = f.evidence?.match(/^run (\d+) \S+ · (.+)$/);
@@ -222,7 +222,7 @@ function Content({ g, held }: { g: Indexed; held: MapNode[] }) {
   const said = (fs: Fact[]) => [...Map.groupBy(fs, (f) => f.s)].map(([s, x]) => `${nameOf(g, s)} ${[...new Set(x.map((f) => VERB[f.p]))].join(' y ')}`).join(' · ');
   return (
     <section className="panel"><header><h3>{tr('Contenido')}</h3><div className="meta">{held.every((n) => n.type === 'topic') ? plural(held.length, tr('tema'), tr('temas')) : plural(held.length, tr('tabla'), tr('tablas'))}</div></header>
-      <Lead>{tr('Lo que guarda: quién lo mapea o lo crea en el código y, aparte, quién lo leyó o escribió en los runs.')}</Lead><div className="scroll-x"><table className="t">
+      <Lead short={tr('Quién crea sus datos y quién los usó en los runs')}>{tr('Lo que guarda: quién lo mapea o lo crea en el código y, aparte, quién lo leyó o escribió en los runs.')}</Lead><div className="scroll-x"><table className="t">
       <thead><tr><th>{held.every((n) => n.type === 'topic') ? tr('Tema@@Kafka') : tr('Tabla')}</th><th>{tr('En el código')}</th><th><Origin of="observed" label={false} />{' '}{tr('Datos reales')}</th></tr></thead>
       <tbody>{held.map((n) => {
         const inn = g.in(n.id);
@@ -246,11 +246,8 @@ const VERB: Record<string, [string, string]> = {
   reads: [tr('Lee'), tr('Lo lee')], writes: [tr('Escribe en'), tr('Lo escribe')],
 };
 
-/** What a tab is for, said once at its top. */
-// one run of prose: .api-note is a flex row, and every link of a sentence would be an item of its own
 /** How many endpoints the runs saw, in one env or in any. */
 const seenText = (n: number, env?: string) => (env ? (n === 1 ? tr('{n} visto en {env}', { n, env }) : tr('{n} vistos en {env}', { n, env })) : plural(n, tr('visto en los runs'), tr('vistos en los runs')));
-const Lead = ({ children }: { children: ReactNode }) => <p className="api-note"><span>{children}</span></p>;
 const real = (f: Fact) => f.origin === 'observed' || Boolean(f.seen);
 
 /**
@@ -293,7 +290,7 @@ function Links({ g, node, links, k, seen }: { g: Indexed; node: MapNode; links: 
   return (
     <section className="panel" aria-labelledby="links-h">
       <header><h3 id="links-h">{tr('Conexiones')}</h3><div className="meta">{plural(new Set(links.map(other)).size, tr('pieza'), tr('piezas'))}</div></header>
-      <Lead>{tr('Con quién habla, en los dos sentidos: quién lo llama y a quién llama él. Cada llamada sale de su código; los runs dicen si la han visto pasar.')}</Lead>
+      <Lead short={tr('Quién lo llama y a quién llama él')}>{tr('Con quién habla, en los dos sentidos: quién lo llama y a quién llama él. Cada llamada sale de su código; los runs dicen si la han visto pasar.')}</Lead>
       {!links.length ? <div className="empty"><Missing how={tr('El mapa sale del código: si llama a algo por una URL que Laru no ve (un .env, una variable sin valor de ejemplo), decláralo en laru.yaml bajo services.<nombre>.calls y relee el mapa.')}>{tr('Ni el código ni los runs muestran con quién habla.')}</Missing></div> : groups.map(([label, fs]) => (
         <section key={label} className="link-group" aria-label={label}>
           <h4>{label} <span className="faint">{plural(new Set(fs.map(other)).size, tr('pieza'), tr('piezas'))}</span></h4>
@@ -401,7 +398,7 @@ export function ServiceVars({ g, vars, k, lead, action }: { g: Indexed; vars: Fa
     <section className="panel" aria-labelledby="vars-h">
       <header><h3 id="vars-h">{tr('Variables y secretos')}</h3>
         <div className="meta"><Origin of="extracted" />{' '}{tr('+ vault')}{env && <> · <a className="rowlink" href={href('vars', env)}>{tr('Editar ›')}</a></>}{own.length > 1 && <select aria-label={tr('Entorno')} value={env} onChange={(e) => setPick(e.target.value)} style={{ marginLeft: 8 }}>{own.map((e) => <option key={e.env}>{e.env}</option>)}</select>}{action}</div></header>
-      <Lead>{lead ?? tr('La configuración que recibe al arrancar: para qué es cada variable, dónde la lee su código y qué valor tiene. Un secreto se muestra solo si lo pides.')}</Lead>
+      {lead ?? <Lead short={tr('Su configuración: cada variable, dónde se lee y su valor')}>{tr('La configuración que recibe al arrancar: para qué es cada variable, dónde la lee su código y qué valor tiene. Un secreto se muestra solo si lo pides.')}</Lead>}
       {!byVar.length ? <div className="empty">{tr('Su código no lee variables de entorno.')}</div> : (
         <div className="scroll-x"><table className="t var-t">
           <thead><tr><th>{tr('Variable')}</th><th>{tr('Para qué es')}</th><th>{env ? tr('Valor en {env}', { env }) : tr('Valor')}</th></tr></thead>
@@ -445,7 +442,7 @@ function ServiceFlags({ g, flags, k }: { g: Indexed; flags: Fact[]; k?: Knowledg
   return (
     <section className="panel" aria-labelledby="flags-h">
       <header><h3 id="flags-h">{tr('Feature flags')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <Lead>{tr('Los feature flags que lee su código, y lo que dice de cada uno la pieza Versionamiento: para qué es, de quién es y cuándo debe quitarse.')}</Lead>
+      <Lead short={tr('Los feature flags que usa y para qué sirve cada uno')}>{tr('Los feature flags que lee su código, y lo que dice de cada uno la pieza Versionamiento: para qué es, de quién es y cuándo debe quitarse.')}</Lead>
       <div className="scroll-x"><table className="t var-t">
         <thead><tr><th>{tr('Flag')}</th><th>{tr('Para qué')}</th><th>{tr('Dónde lo lee')}</th></tr></thead>
         <tbody>{[...Map.groupBy(flags, (f) => f.o)].map(([id, fs]) => {
@@ -579,8 +576,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
         <Gaps subject={[id, `repo:${g.nodes.get(id)?.repo}`]} of={(x) => x.key === 'old-map' || (!running && AUDIT_GAPS.has(x.key) && !(needTree && x.key === 'versions'))} onEnd={job.reload} />
         {failed && !own.some((x) => x.key === 'tree-failed') && <div className="notice warn">{tr('{tool} no pudo resolver su árbol de dependencias (terminó con {code}):', { tool: failed.tool === 'gradle' ? 'Gradle' : 'Maven', code: String(failed.code) })}{' '}<span className="mono">{failed.said ?? ''}</span></div>}
         {mine?.tree && <p className="api-note">{tr('Sus versiones salen del árbol que resolvió su build {ago}; si su build cambia, deja de valer hasta que lo resuelvas otra vez.', { ago: ago(mine.tree) })}</p>}
-        {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
-        <Lead>{tr('Las librerías que declara su build (pom.xml, Gradle, package.json, requirements o pyproject, go.mod, .csproj, Gemfile, composer.json, Cargo.toml), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
+        {libs.length > 0 && !last && !running && <Lead short={tr('Revisa sus versiones con OSV; tus librerías no salen de aquí')}>{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</Lead>}
+        <Lead short={tr('Lo que usa este servicio y si es seguro')}>{tr('Las librerías que declara su build (pom.xml, Gradle, package.json, requirements o pyproject, go.mod, .csproj, Gemfile, composer.json, Cargo.toml), qué es cada una y, cuando la documentación lo dice, por qué la necesita esta aplicación.')}</Lead>
         {!libs.length ? <div className="empty"><Missing how={<>{tr('Laru las lee de los manifiestos de Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust; un build de otro tipo no las muestra aquí.')}{' '}{tr('Si su build sí las declara, el mapa es del {date}, quizá de antes de que Laru las leyera: pulsa «Releer el código» en', { date: new Date(g.map.builtAt).toLocaleDateString(LOCALE) })}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</>}>{tr('Su build no declara dependencias que Laru lea.')}</Missing></div> : parts.filter(([, , rs]) => rs.length).map(([label, why, rs]) => (
           <section key={label} className="link-group" aria-label={label}>
             <h4>{label} <span className="faint">{rs.length}</span></h4>
@@ -654,7 +651,7 @@ function ServiceImages({ id }: { id: string }) {
         sub={newest ? tr('revisada {ago}', { ago: ago(newest.x.at) }) : up ? tr('Pulsa «Revisar la imagen»: Trivy la lee del entorno levantado.') : trx('Ninguna imagen revisada: levanta un entorno ({cmd}) y pulsa «Revisar la imagen».', { cmd: <code>laru up {envs?.[0]?.env ?? '<entorno>'}</code> })}
         action={<LiveAction job={job} icon={ShieldCheck} disabled={!up && !running} title={up ? undefined : tr('Levanta un entorno para revisar su imagen')} label={scans.length ? tr('Revisar de nuevo la imagen') : tr('Revisar la imagen')} again={tr('Revisar de nuevo la imagen')}
           result={(r, fresh) => (fresh ? <><Count n={r.images} from={0} /> {r.images === 1 ? tr('imagen revisada') : tr('imágenes revisadas')}</> : null)} />} />
-      <p className="api-note">{tr('Lo que trae la imagen que Laru construye para sus entornos: el sistema de su imagen base y lo instalado en ella, revisado con Trivy. Trivy descarga su base pública; la imagen no sale de esta máquina.')}</p>
+      <Lead short={tr('Vulnerabilidades del sistema dentro de su imagen')}>{tr('Lo que trae la imagen que Laru construye para sus entornos: el sistema de su imagen base y lo instalado en ella, revisado con Trivy. Trivy descarga su base pública; la imagen no sale de esta máquina.')}</Lead>
       {scans.length > 0 && <div className="scroll-x"><table className="t lib-t">
         <thead><tr><th>{tr('Entorno')}</th><th>{tr('Imagen')}</th><th className="vulns">{tr('Vulnerabilidades')}</th></tr></thead>
         <tbody>{scans.map(({ env, x }) => (
@@ -744,8 +741,8 @@ export function TestsPanel({ files: got, reload, eps, flows, mine, empty, title 
   return (
     <section className="panel" aria-labelledby="tests-h">
       <header><h3 id="tests-h">{title}</h3><div className="meta"><Origin of="extracted" />{got && <> · {plural(files.reduce((n, x) => n + x.count, 0), tr('prueba'), tr('pruebas'))}{' '}{tr('en')}{' '}{plural(files.length, tr('fichero'), tr('ficheros'))}</>}</div></header>
-      <Lead>{tr('Lo que comprueban sus pruebas automáticas y cómo les fue la última vez: según el informe de su herramienta de pruebas (Maven, Gradle, Vitest, Jest…), o el que Laru pide al ejecutarlas desde aquí.')}{guessed ? ' ' + tr('Los casos sin @DisplayName se leen del nombre de su método.') : ''}</Lead>
-      {note && <Lead>{note}</Lead>}
+      <Lead short={tr('Sus pruebas automáticas y cómo les fue la última vez')}>{tr('Lo que comprueban sus pruebas automáticas y cómo les fue la última vez: según el informe de su herramienta de pruebas (Maven, Gradle, Vitest, Jest…), o el que Laru pide al ejecutarlas desde aquí.')}{guessed ? ' ' + tr('Los casos sin @DisplayName se leen del nombre de su método.') : ''}</Lead>
+      {note && <p className="api-note"><span>{note}</span></p>}
       {files.length > 0 && <TestsSummary files={files} runs={runs} />}
       <RunBox files={files} runs={runs} />
       {!got ? <div className="body"><Skeleton lines={4} /></div> : !files.length ? <div className="empty">{empty}</div> : <TestLevels files={files} eps={eps} runs={runs} />}
@@ -786,7 +783,7 @@ function NodeFlows({ g, node, flows, mine, here }: { g: Indexed; node: MapNode; 
   return (
     <section className="panel" aria-labelledby="flows-h">
       <header><h3 id="flows-h">{tr('Flujos')}</h3><div className="meta"><Origin of="observed" /> · {plural(mine.length, tr('flujo'), tr('flujos'))}</div></header>
-      <Lead>{tr('Los flujos cuyo último run pasó por aquí: cómo les fue en sus últimos runs, qué endpoints suyos recorrieron y, si fallaron aquí, en qué salto; y los que ninguno recorre.')}</Lead>
+      <Lead short={tr('Los flujos que pasan por aquí y cómo les fue')}>{tr('Los flujos cuyo último run pasó por aquí: cómo les fue en sus últimos runs, qué endpoints suyos recorrieron y, si fallaron aquí, en qué salto; y los que ninguno recorre.')}</Lead>
       {!flows ? <div className="empty">{tr('No se pudo leer el historial de runs.')}</div> : !mine.length ? (
         <div className="empty"><Missing how={tr('Escribe un flujo que lo use (Documentación › Crear un flujo), o graba una sesión de «Probar en vivo» y conviértela en flujo; su primer run lo trae aquí.')}>{tr('Ningún flujo lo ha recorrido en su último run.')}</Missing></div>
       ) : (
@@ -884,7 +881,7 @@ export function ServiceContracts({ g, node, k, seen, flows, env, title = tr('Con
   return (
     <ApiView g={g} k={k} seen={seen} flows={flows} rows={rows} services={[node.id]} title={title} env={env} write={href('docs', 'new', 'contract', piece?.id ?? '-')}
       own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)} apart loose={loose} strays={strayDrift(fl.data ?? [], node, rows)} onAccepted={fl.reload}
-      lead={lead ?? tr('Lo que expone y lo que publica o consume, contrato a contrato: para qué sirve cada operación, qué recibe y sus estados —lo que su contrato dice de cada respuesta, lo que responde su código y lo que vieron los runs—, y cada evento con lo que lleva y lo que se vio de él.')}
+      lead={lead ?? <Lead short={tr('Lo que expone y publica, contrato a contrato')}>{tr('Lo que expone y lo que publica o consume, contrato a contrato: para qué sirve cada operación, qué recibe y sus estados —lo que su contrato dice de cada respuesta, lo que responde su código y lo que vieron los runs—, y cada evento con lo que lleva y lo que se vio de él.')}</Lead>}
       empty={<>{called.length > 0 && <p style={{ margin: '0 0 8px' }}>{trx('Llama a {list}: sus contratos están en la ficha de cada uno.', { list: called.map((id, i) => <span key={id}>{i ? ', ' : ''}<a className="rowlink" href={href('map', id, 't', 'contracts')}>{g.nodes.get(id)?.name ?? id}</a></span>) })}</p>}<Missing how={trx('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo {endpoints} y relee el mapa; otra mensajería, bajo {publishes} y {consumes}.', { endpoints: <code>{`services.<${tr('nombre')}>.endpoints`}</code>, publishes: <code>{`services.<${tr('nombre')}>.publishes`}</code>, consumes: <code>consumes</code> })}>{tr('Ni su código ni sus contratos le dan endpoints HTTP o eventos a {name}.', { name: node.name })}</Missing></>} />
   );
 }
@@ -921,8 +918,8 @@ export function ModuleApi({ g, k, p, seen, flows, eps, own }: { g: Indexed; k: K
   return (
     <ApiView g={g} k={k} seen={seen} flows={flows} rows={rows} services={services} title={tr('Contratos')} write={write} own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)}
       action={<a className="btn sm" href={write}><Plus />{tr('Crear contrato')}</a>}
-      lead={<>{tr('Lo que este módulo expone o consume, contrato a contrato: para qué sirve cada uno y cómo se identifica quien llama; cada operación, qué recibe, qué responde y qué errores da, con lo que dice su código y lo que vieron los runs.')}
-        {services.length > 0 && <>{' '}{tr('Su código está en')}{' '}{services.map((s, i) => <span key={s}>{i ? ', ' : ''}<a className="rowlink" href={href('map', s, 't', 'contracts')}>{g.nodes.get(s)?.name ?? s}</a></span>)}{tr(': en Mapa y estado está el servicio entero.')}</>}</>}
+      lead={<Lead short={tr('Lo que este módulo expone o consume, contrato a contrato')}>{tr('Lo que este módulo expone o consume, contrato a contrato: para qué sirve cada uno y cómo se identifica quien llama; cada operación, qué recibe, qué responde y qué errores da, con lo que dice su código y lo que vieron los runs.')}
+        {services.length > 0 && <>{' '}{tr('Su código está en')}{' '}{services.map((s, i) => <span key={s}>{i ? ', ' : ''}<a className="rowlink" href={href('map', s, 't', 'contracts')}>{g.nodes.get(s)?.name ?? s}</a></span>)}{tr(': en Mapa y estado está el servicio entero.')}</>}</Lead>}
       empty={<>{tr('Ni su código expone endpoints ni lo documenta ningún contrato.')}{' '}<a className="rowlink" href={write}>{tr('Crear contrato')}</a></>} />
   );
 }
@@ -987,7 +984,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
         return <SummaryHead parts={[{ tone: 'ok', n: fine, label: fine === 1 ? tr('visto sin diferencias') : tr('vistos sin diferencias') }, { tone: 'warn', n: offIds.size, label: tr('con diferencias') }, { tone: 'idle', n: unseen, label: tr('sin ver en los runs') }]} total={all}
           headline={nSeen === all ? tr('Los runs vieron sus {all} endpoints', { all }) : tr('{n} de {all} endpoints vistos en los runs', { n: nSeen, all })} />;
       })()}
-      <p className="api-note"><span>{lead}</span></p>
+      {lead}
       {seen.error && <p className="api-note err-ink">{env ? tr('No se pudo leer lo que vio el interceptor de {env}:', { env }) : tr('No se pudo leer lo que vieron los runs:')}{' '}{seen.error}</p>}
       {!groups.length && !loose.length && !strays.length ? <div className="empty">{empty}</div> : groups.map((gr) => {
         const list = shown(gr.rows), evs = gr.contract && events ? events(gr.contract) : [];
@@ -1068,7 +1065,7 @@ function ServiceData({ g, node, k, tables }: { g: Indexed; node: MapNode; k?: Kn
     <>
       <section className="panel" aria-labelledby="data-h">
         <header><h3 id="data-h">{tr('Tablas y modelos de datos')}</h3><div className="meta">{plural(tables.length, tr('tabla'), tr('tablas'))}{k ? tr(' · {length} en modelos de datos', { length: rows.filter((r) => r.e).length }) : ''}</div></header>
-        <Lead>{tr('Cada tabla que mapea o que los runs le vieron tocar: lo que dice su modelo de datos, lo que dice el código y, aparte, lo que hicieron los runs con ella.')}</Lead>
+        <Lead short={tr('Sus tablas: lo que dicen el modelo, el código y los runs')}>{tr('Cada tabla que mapea o que los runs le vieron tocar: lo que dice su modelo de datos, lo que dice el código y, aparte, lo que hicieron los runs con ella.')}</Lead>
         <div className="ents">{rows.map(({ t, e }) => <EntityRow key={t} e={e ?? { table: g.nodes.get(t)?.name ?? t.replace(/^tbl:/, '') }} g={g} self={node.id} />)}</div>
       </section>
       {models.map((m) => {
@@ -1097,7 +1094,7 @@ function Migrations({ owners, hint }: { owners: MapNode[]; hint?: boolean }) {
   return (
     <section className="panel" aria-labelledby="mig-h" style={{ marginTop: 16 }}>
       <header><h3 id="mig-h">{tr('Migraciones')}</h3><div className="meta">{plural(list.length, tr('migración'), tr('migraciones'))}</div></header>
-      <Lead>{tr('Lo que crea y cambia el esquema, en el orden en que se aplica: cada historial deja la base de datos en su última versión.')}</Lead>
+      <Lead short={tr('Los cambios del esquema, en el orden en que se aplican')}>{tr('Lo que crea y cambia el esquema, en el orden en que se aplica: cada historial deja la base de datos en su última versión.')}</Lead>
       <ul className="rules">{[...last.values()].map(({ n, m }) => <li key={`${n.id} ${m.group}`}>{owners.length > 1 ? `${n.name}, ` : ''}{m.group}: {tr('última versión')} <code>{m.version}</code> «{m.name}»</li>)}</ul>
       <div className="scroll-x"><table className="t">
         <thead><tr><th>{tr('Versión')}</th><th>{tr('Nombre')}</th><th>{tr('Crea')}</th><th>{tr('Cambia')}</th><th>{tr('Archivo')}</th></tr></thead>
@@ -1126,7 +1123,7 @@ function MockedFrom({ g, node, k, seen }: { g: Indexed; node: MapNode; k?: Knowl
     <>
       <section className="panel" aria-labelledby="mock-h">
         <header><h3 id="mock-h">{tr('Cómo lo imita Laru')}</h3><div className="meta"><AllButton o={o} keys={keys} /></div></header>
-        <Lead>{tr('Lo que usamos de un sistema que no es nuestro: cómo lo imita Laru en cada entorno y desde qué contrato; aparte, lo que vieron los runs al hablarle.')}</Lead>
+        <Lead short={tr('Cómo se imita cada sistema externo que usa')}>{tr('Lo que usamos de un sistema que no es nuestro: cómo lo imita Laru en cada entorno y desde qué contrato; aparte, lo que vieron los runs al hablarle.')}</Lead>
         {mc.error ? <p className="api-note err-ink">{tr('No se pudieron leer los mocks:')}{' '}{mc.error}</p> : !mc.data ? <div className="body"><Skeleton lines={2} /></div> : !m ? (
           <div className="empty">{tr('Ningún entorno lo imita: los runs hablan con el')}{' '}{node.name}{' '}{tr('real. Un mock se declara en')}{' '}<code>{tr('envs/<entorno>.yaml')}</code>{' '}{tr('bajo')}{' '}<code>mocks:</code>.</div>
         ) : (

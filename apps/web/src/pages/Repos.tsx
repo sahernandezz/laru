@@ -5,7 +5,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, Download, FileCode, Folder, FolderOpen, GitBranch, LoaderCircle, Pencil, Plus, RefreshCw, ScanText, Server, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { api, useApi, type AppCoverage, type AppDebt, type Audit, type DiffCoverage, type DiskReport, type EnvSummary, type Gap, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
-import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, slashed, Status, Tabs, toast } from '../components/ui.tsx';
+import { ActionButton, CopyButton, Dialog, Lead, Origin, PathChip, Segmented, Skeleton, slashed, Status, Tabs, toast } from '../components/ui.tsx';
 import { KIND, kindOf, MUTATION_SKIPPED, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
@@ -48,7 +48,7 @@ export function Repos({ g, selected, tab, reloadMap }: { g: Indexed | null; sele
       <div className="head">
         <div>
           <h1>{tr('Proyectos')}</h1>
-          <p>{tr('Cada proyecto es un repositorio git o una carpeta. Laru solo los lee: dónde está cada uno en esta máquina es un dato local que no se versiona.')}</p>
+          <Lead short={tr('Los repositorios del workspace; Laru solo los lee')}>{tr('Cada proyecto es un repositorio git o una carpeta. Laru solo los lee: dónde está cada uno en esta máquina es un dato local que no se versiona.')}</Lead>
         </div>
         <div className="actions">
           <button className="btn" onClick={() => setAdding(true)}><Plus />{tr('Añadir proyecto')}</button>
@@ -230,7 +230,7 @@ function CoveragePanel({ cov, repo, job }: { cov?: RepoCoverage; repo: string; j
         headline={has ? tr('Sus pruebas ejecutan el {pct} % de sus líneas', { pct: pct(cov.lines) }) : tr('Sin medir')}
         sub={has && cov.branches && <span>{pct(cov.branches)} % {tr('de {n} ramas', { n: cov.branches.total })}</span>}
         action={<CoverageAction job={job} lines={has ? cov.lines : undefined} />} />}
-      <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build en su formato: JaCoCo, lcov, Cobertura, go test, Clover o SimpleCov. «Medir la cobertura» corre todas sus pruebas con cobertura, con la herramienta de cada lenguaje.')}</p>
+      <Lead short={tr('Qué parte del código prueban sus pruebas')}>{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build en su formato: JaCoCo, lcov, Cobertura, go test, Clover o SimpleCov. «Medir la cobertura» corre todas sus pruebas con cobertura, con la herramienta de cada lenguaje.')}</Lead>
       <Gaps subject={`repo:${repo}`} of={(x) => x.key === 'coverage-tool'} />
       {diff && (diff.lines.total > 0 || diff.unmeasured.length > 0) && (
         <section className="link-group" aria-label={tr('Lo que cambiaste')}>
@@ -301,7 +301,7 @@ function MutationPanel({ repo }: { repo: string }) {
         sub={m.minimum === undefined ? undefined : has ? <span style={WIDE}><Meter value={m.score!} target={m.minimum} max={100} label={tr('Mutantes muertos')} format={pctText} /></span> : <span>{tr('mínimo {m} %', { m: m.minimum })}</span>}
         action={<LiveAction job={live} icon={Bug} label={tr('Mutar lo cambiado')} disabled={still && job.state !== 'running'} title={still ? tr('Nada ha cambiado desde la referencia') : undefined} phase={building((v) => tr('Mutando {name} con {tool}…', v))}
           result={(_r, fresh) => (fresh && has ? <span>{tr('{pct} % de los mutantes muertos', { pct: dec(m.score!) })}</span> : null)} />} />}
-      <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, Stryker.NET, PIT, mutmut, Infection, cargo-mutants, mutant y, en Go, gremlins o go-mutesting. Cada mutante que sobrevive es una prueba por escribir.')}</p>
+      <Lead short={tr('Si sus pruebas detectan errores metidos a propósito')}>{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, Stryker.NET, PIT, mutmut, Infection, cargo-mutants, mutant y, en Go, gremlins o go-mutesting. Cada mutante que sobrevive es una prueba por escribir.')}</Lead>
       <Gaps subject={`repo:${repo}`} of={(x) => x.key === 'mutation-tool'} />
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {MUTATION_SKIPPED[s.key] ?? s.why}</div></div>)}
       {(asked?.unplanned.length ?? 0) > 0 && <div className="notice info"><TriangleAlert /><div>{tr('Sin mutar, porque ningún build de un lenguaje que Laru muta lo tiene:')}{' '}<span className="mono">{asked!.unplanned.join(', ')}</span></div></div>}
@@ -393,7 +393,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
       {tab === 'features' && (
         <section className="panel" aria-labelledby="feat-h">
           <header><h3 id="feat-h">{tr('Features en su código')}</h3><div className="meta"><Origin of="declared" /></div></header>
-          <p className="api-note">{tr('Los módulos y procesos documentados cuyo código vive en este proyecto, por sus anclas, y el servicio que guarda cada uno: lo que Laru une del mapa y de la documentación.')}</p>
+          <Lead short={tr('Los módulos documentados cuyo código está aquí')}>{tr('Los módulos y procesos documentados cuyo código vive en este proyecto, por sus anclas, y el servicio que guarda cada uno: lo que Laru une del mapa y de la documentación.')}</Lead>
           {!k ? <div className="body"><Skeleton lines={3} /></div> : features.length ? (
             <ul className="feed">{features.map((p) => (
               <li key={p.id} className="feed-2 piece-row">
@@ -481,7 +481,7 @@ function SbomPanel({ id, name, services, jvm }: { id: string; name: string; serv
             title={jvm.length ? tr('Su propio Maven o Gradle resuelve el árbol de sus dependencias y se cruzan todas con OSV') : undefined} result={(_r, fresh) => (fresh ? tr('Revisión terminada') : null)} />} />
       )}
       {vulnerable > 0 && <div className="body" style={{ paddingTop: 0 }}><SeverityBar counts={severities} /></div>}
-      <p className="api-note">{tr('CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base')}</p>
+      <Lead short={tr('La lista de sus librerías e imágenes base (CycloneDX)')}>{tr('CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base')}</Lead>
       <Gaps subject={services} of={(x) => x.key === 'versions' || x.key === 'lockfile' || x.key === 'tree-failed'} />
     </section>
   );

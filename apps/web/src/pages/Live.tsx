@@ -8,7 +8,7 @@ import { AppWindow, ArrowLeft, ArrowRight, CircleX, DatabaseBackup, ExternalLink
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { chain as chainOf } from '@laru/trace/chain';
 import { api, apiUrl, indexMap, useApi, type SystemMap, type EnvSummary, type KnowledgeData, type ScenariosData, type Exchange, type Indexed, type RunInfo, type Trace } from '../api.ts';
-import { ActionButton, Dialog, Dot, Segmented, Skeleton, Tabs, toast } from '../components/ui.tsx';
+import { ActionButton, Dialog, Dot, Lead, Segmented, Skeleton, Tabs, toast } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
@@ -73,7 +73,7 @@ export function Start({ preset }: { preset?: Preset }) {
   }, tr('Aplicar y empezar'));
   return (
     <div className={preset ? undefined : 'page'}>
-      {!preset && <div className="head"><div><h1>{tr('En vivo')}</h1><p>{tr('Usa el aplicativo y mira, mientras lo haces, cada salto que provoca: de servicio en servicio, en las bases y en las colas. Al parar, la sesión queda guardada como un run.')}</p></div></div>}
+      {!preset && <div className="head"><div><h1>{tr('En vivo')}</h1><Lead short={tr('Usa la app y mira cada salto que provoca')}>{tr('Usa el aplicativo y mira, mientras lo haces, cada salto que provoca: de servicio en servicio, en las bases y en las colas. Al parar, la sesión queda guardada como un run.')}</Lead></div></div>}
       {envs.error ? <div className="notice" role="alert"><CircleX />{envs.error}</div> : !envs.data ? <Skeleton lines={4} /> : !ready.length ? (
         <section className="panel"><div className="empty">{tr('Ningún entorno está arriba.')}{' '}{preset ? <>{tr('Aprovisiona el de este flujo aquí arriba, o levanta otro en')}{' '}</> : <>{tr('Levanta uno en')}{' '}</>}<a className="rowlink" href={href('envs')}>{tr('Entornos')}</a>{tr(', o con')}{' '}<code>laru up local</code>.{' '}{tr('Si la aplicación ya corre en otra parte, créale allí un entorno por URL.')}</div></section>
       ) : (

@@ -5,7 +5,7 @@
 import { CircleDashed, CircleX, FileDown, Info, Lock, Plus } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { api, recordedRun, useApi, useRecorded, type EnvSummary, type Level, type VarIssue, type VarRow, type VarsData } from '../api.ts';
-import { Dialog, Segmented, Skeleton, toast } from '../components/ui.tsx';
+import { Dialog, Lead, Segmented, Skeleton, toast } from '../components/ui.tsx';
 import { BLOCKS, importWarning, LEVEL, plural, varIssueText } from '../lib/es.ts';
 import { flowOfEnv, useEnvList } from '../lib/useEnvs.ts';
 import { href } from '../lib/route.ts';
@@ -66,7 +66,7 @@ export function Vars({ env: selected, app, repos }: { env?: string; app: string;
   return (
     <div className="page wide">
       <div className="head">
-        <div><h1>{tr('Variables y secretos')}</h1><p>{recorded ? tr('Como quedaron al terminar el run: cada clave dice qué nivel ganaba y qué valor tenía. Los secretos no se graban.') : <>{tr('Fuera de los repos. Cada clave dice qué nivel gana; haz clic en un valor para cambiarlo. Todo está en tu máquina: los secretos se ven y se editan como cualquier valor, y en disco van cifrados.')}</>}</p></div>
+        <div><h1>{tr('Variables y secretos')}</h1><Lead short={recorded ? tr('Cómo quedaron al terminar el run') : tr('Haz clic en un valor para cambiarlo; todo queda en tu máquina')}>{recorded ? tr('Como quedaron al terminar el run: cada clave dice qué nivel ganaba y qué valor tenía. Los secretos no se graban.') : <>{tr('Fuera de los repos. Cada clave dice qué nivel gana; haz clic en un valor para cambiarlo. Todo está en tu máquina: los secretos se ven y se editan como cualquier valor, y en disco van cifrados.')}</>}</Lead></div>
         {!recorded && <div className="actions">
           <button className="btn" onClick={() => setImporting(true)}><FileDown />{tr('Importar .env.example')}</button>
           <button className="btn primary" disabled={!env} onClick={() => setAdding({ key: '' })}><Plus />{tr('Añadir variable')}</button>

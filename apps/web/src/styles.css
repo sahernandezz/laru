@@ -1635,6 +1635,17 @@ a.chip.ctr:hover { border-color: var(--line-3); background: var(--fill-1); }
 .ref { display: grid; gap: 16px; min-width: 0; }
 .panel > header .meta { flex-wrap: wrap; justify-content: flex-end; }
 .api-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line-1); font-size: var(--t-13); line-height: 1.5; color: var(--ink-2); }
+.lead { padding: 10px 16px; border-bottom: 1px solid var(--line-1); font-size: var(--t-13); line-height: 1.5; color: var(--ink-2); }
+/* in a page's head, or where its block already has its own margins: no band of its own */
+.head .lead, .lead.bare { padding: 0; border: 0; }
+.lead.bare { margin: 0 0 12px; }
+.lead-short { display: flex; align-items: center; gap: 6px; margin: 0; }
+.lead-i { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; font-size: 15px; line-height: 1; color: var(--ink-3); cursor: pointer; }
+.lead-i:hover, .lead-i[aria-expanded="true"] { color: var(--ink-1); background: var(--fill-2); }
+.lead-i:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lead-full { margin-top: 8px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--fill-1); overflow-wrap: anywhere; animation: lead-in .15s ease-out; }
+@keyframes lead-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lead-full { animation: none; } }
 .api-p { margin: 0 0 8px; font-size: var(--t-13); }
 .api-path > h4 { margin: 0; padding: 10px 16px 6px; font-size: var(--t-13); font-weight: 500; color: var(--ink-2); background: var(--bg-200); border-bottom: 1px solid var(--line-1); overflow-wrap: anywhere; }
 .ops, .api-path { min-width: 0; }

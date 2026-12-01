@@ -13,7 +13,7 @@ import { pathBase, titles } from '../lib/titles.ts';
 import { LOCALE, tr } from '../lib/i18n.ts';
 import { pageOf } from '../lib/route.ts';
 import { Count, GapButton, jobSpec, LiveAction, Meter, SEVERITIES, SeverityBar, SummaryHead, useJob, type Severity } from './Live.tsx';
-import { CopyButton, Origin, Skeleton, slashed, Status } from './ui.tsx';
+import { CopyButton, Lead, Origin, Skeleton, slashed, Status } from './ui.tsx';
 
 export const RULE: Record<string, string> = { forbidden: tr('Prohibida'), allowed: tr('Permitida') };
 
@@ -39,7 +39,7 @@ export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="arch-rules-h">
       <header><h3 id="arch-rules-h">{tr('Reglas de dependencias, contra el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Las importaciones de cada fichero, en cualquier lenguaje y sin contar las pruebas, llevadas a los ficheros del workspace y a los módulos que los anclan.')}{base && <>{' '}{tr('Rutas bajo')}{' '}<code>{base}</code>.</>}</p>
+      <Lead short={tr('Qué importa cada fichero y si respeta las reglas')}>{tr('Las importaciones de cada fichero, en cualquier lenguaje y sin contar las pruebas, llevadas a los ficheros del workspace y a los módulos que los anclan.')}{base && <>{' '}{tr('Rutas bajo')}{' '}<code>{base}</code>.</>}</Lead>
       {all.error ? <div className="empty">{all.error}</div> : !all.data ? <div className="body"><Skeleton lines={2} /></div> : !a ? <div className="empty">{tr('Sin reglas: añade la sección «Reglas de dependencias» (Desde · Hacia · Regla · Motivo) con «Editar»; laru check las contrasta con las importaciones del código.')}</div> : (
         <>
           <SummaryHead total={rules.length}
@@ -175,7 +175,7 @@ export function DebtPanel({ id }: { id: string }) {
   return (
     <section className="panel" style={{ marginTop: 24 }} aria-labelledby="debt-h">
       <header><h3 id="debt-h">{tr('Deuda técnica')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Medida en el código de sus anclas, sin contar las pruebas: su tamaño, la complejidad aproximada de cada función (sus decisiones contadas), los bloques de 6 líneas o más que se repiten y las marcas de deuda de sus comentarios.')}</p>
+      <Lead short={tr('Cuánto código tiene, qué tan complejo es y qué se repite')}>{tr('Medida en el código de sus anclas, sin contar las pruebas: su tamaño, la complejidad aproximada de cada función (sus decisiones contadas), los bloques de 6 líneas o más que se repiten y las marcas de deuda de sus comentarios.')}</Lead>
       {r.error ? <div className="empty">{r.error}</div> : d === undefined ? <div className="body"><Skeleton lines={3} /></div> : !d?.files ? <div className="empty">{tr('Sus anclas no encuentran código que medir.')}</div> : (
         <>
           <div className="body"><Stats d={d} dup={d.duplicated?.lines} /></div>
@@ -301,7 +301,7 @@ export function GatesPanel({ k }: { k?: KnowledgeData }) {
             parts={[{ tone: 'err', n: failed, label: failed === 1 ? tr('falla') : tr('fallan') }, { tone: 'ok', n: passed, label: passed === 1 ? tr('pasa') : tr('pasan') }, { tone: 'idle', n: unmeasured.length, label: tr('sin medir') }, { tone: 'idle', n: nothing.length, label: tr('sin nada que medir') }]}
             headline={failed ? (failed === 1 ? tr('1 de {all} falla', { all }) : tr('{n} de {all} fallan', { n: failed, all })) : passed ? tr('{n} de {all} pasan', { n: passed, all }) : tr('Sin medir')}
             sub={!failed && passed > 0 && tr('ninguna falla')} />
-          <p className="api-note">{tr('Las que dice laru gate y a las que el pipeline somete cada cambio: los errores de la documentación y cada política de laru.yaml (policies), con lo último que se midió en esta máquina.')}</p>
+          <Lead short={tr('Las reglas que cada cambio debe pasar')}>{tr('Las que dice laru gate y a las que el pipeline somete cada cambio: los errores de la documentación y cada política de laru.yaml (policies), con lo último que se midió en esta máquina.')}</Lead>
           {failing.length > 0 && (
             <section className="link-group" aria-label={tr('Fallan')}>
               <h4>{tr('Fallan')} <span className="faint">{failing.length}</span></h4>

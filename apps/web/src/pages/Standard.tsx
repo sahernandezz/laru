@@ -9,7 +9,7 @@ import { Copy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { useApi, type KnowledgeData, type Shape, type StandardData } from '../api.ts';
-import { copy, Skeleton } from '../components/ui.tsx';
+import { copy, Lead, Skeleton } from '../components/ui.tsx';
 import { pieceLabel, plural, STAGE, STATUS } from '../lib/es.ts';
 import { Diagram, Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
@@ -67,7 +67,7 @@ export function Standard({ parts }: { parts: string[] }) {
   const containers = types.filter((t) => CONTAINER.includes(t.type));
   return (
     <div className="page wide">
-      <div className="head"><div><span className="eyebrow">{tr('Manual')}</span><h1>{tr('Cómo se documenta aquí')}</h1><p>{tr('El catálogo tiene')}{' '}{plural(types.length, tr('tipo de pieza'), tr('tipos de pieza'))}{tr(': unos son contenedores (lo que se documenta) y otros facetas (lo que se escribe sobre ellos). Aquí está qué cabe dentro de qué y cómo se escribe cada una. Lo que falta en una pieza no impide guardarla: baja su nota y aparece en «Lo que debe».')}</p></div></div>
+      <div className="head"><div><span className="eyebrow">{tr('Manual')}</span><h1>{tr('Cómo se documenta aquí')}</h1><Lead short={tr('Qué piezas hay y cómo se escribe cada una')}>{tr('El catálogo tiene')}{' '}{plural(types.length, tr('tipo de pieza'), tr('tipos de pieza'))}{tr(': unos son contenedores (lo que se documenta) y otros facetas (lo que se escribe sobre ellos). Aquí está qué cabe dentro de qué y cómo se escribe cada una. Lo que falta en una pieza no impide guardarla: baja su nota y aparece en «Lo que debe».')}</Lead></div></div>
 
       <h2 className="section-h">{tr('El modelo')}</h2>
       <ModelMap types={types} count={inCatalog} />
@@ -123,7 +123,7 @@ export function DiagramsManual({ parts }: { parts: string[] }) {
   const shown = one ? [one] : classes;
   return (
     <div className="page wide">
-      <div className="head"><div><span className="eyebrow">{tr('Manual')}</span><h1>{tr('Cómo se dibuja aquí')}</h1><p>{tr('Un diagrama no es un dibujo libre: cada clase tiene su dialecto, sus formas y sus reglas, y quien lo lee debe entenderlo sin preguntar. Se escribe en un bloque')}{' '}<code>```mermaid</code>{tr('; esto es lo que se espera de cada clase, con su plantilla dibujada.')}</p></div></div>
+      <div className="head"><div><span className="eyebrow">{tr('Manual')}</span><h1>{tr('Cómo se dibuja aquí')}</h1><Lead short={tr('Cómo se dibuja cada clase de diagrama')}>{tr('Un diagrama no es un dibujo libre: cada clase tiene su dialecto, sus formas y sus reglas, y quien lo lee debe entenderlo sin preguntar. Se escribe en un bloque')}{' '}<code>```mermaid</code>{tr('; esto es lo que se espera de cada clase, con su plantilla dibujada.')}</Lead></div></div>
       <div className="chips-row" role="group" aria-label={tr('Clases de diagrama')}>
         <a className={`chip pick${one ? '' : ' on'}`} href={href('diagrams')}>{tr('Todas las clases')}</a>
         {classes.map((c) => <a key={c.kind} className={`chip pick${one?.kind === c.kind ? ' on' : ''}`} href={href('diagrams', c.kind)}>{c.label}</a>)}

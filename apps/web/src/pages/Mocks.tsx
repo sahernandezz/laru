@@ -8,7 +8,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode }
 import { api, useApi, type EnvSummary, type FaultRule, type FlowInfo, type Indexed, type JournalEndpoint, type JournalOther, type Pulse, type KnowledgeData, type MockContract, type MocksData, type Seen, type TapRoute, type TrafficRecord, apiUrl } from '../api.ts';
 import { AllButton, MockContractView, useOpen } from '../components/Contract.tsx';
 import { ServiceContracts } from './Service.tsx';
-import { ActionButton, Code, CopyButton, HttpStatus, Kind, Skeleton, Status, toast } from '../components/ui.tsx';
+import { ActionButton, Code, CopyButton, HttpStatus, Kind, Lead, Skeleton, Status, toast } from '../components/ui.tsx';
 import { langOf } from '../lib/syntax.ts';
 import { ago, faultText, MOCK_MODE, plural, secs, faultLabel } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
@@ -57,7 +57,7 @@ export function Mocks({ parts, g }: { parts: string[]; g: Indexed | null }) {
 
   const head = (
     <div className="head">
-      <div><h1>{tr('Mocks y fallos')}</h1><p>{tr('Cada dependencia que el interceptor tiene delante: su modo, sus fallos y las peticiones que recibe en vivo. Los fallos se aplican al momento y solo pasan a')}{' '}<span className="mono">envs/{env ?? tr('<entorno>')}.yaml</span>{' '}{tr('al guardarlos.')}</p></div>
+      <div><h1>{tr('Mocks y fallos')}</h1><Lead short={tr('Cómo responde cada dependencia y qué fallos le inyectas')}>{tr('Cada dependencia que el interceptor tiene delante: su modo, sus fallos y las peticiones que recibe en vivo. Los fallos se aplican al momento y solo pasan a')}{' '}<span className="mono">envs/{env ?? tr('<entorno>')}.yaml</span>{' '}{tr('al guardarlos.')}</Lead></div>
       {list.length > 1 && <div className="actions"><nav className="seg" aria-label={tr('Entorno')}>{list.map((e) => <a key={e.env} href={href('mocks', e.env)} aria-current={e.env === env ? 'page' : undefined}>{e.env}</a>)}</nav></div>}
     </div>
   );
@@ -151,7 +151,7 @@ function Dependency({ env, route, data, peers, reload, g }: { env: string; route
       {node && g && (
         <div className="block">
           <ServiceContracts g={g} node={node} k={k.data} seen={seen} flows={flows.data} env={env} title={tr('Contratos que expone')}
-            lead={tr('Lo que {svc} expone, contrato a contrato, con los estados que vio el interceptor de {env}: cuántas veces respondió cada uno, un ejemplo y lo que se sale de su contrato. Solo de este entorno; lo de los runs de todos está en Mapa y estado.', { svc, env })} />
+            lead={<Lead short={tr('Lo que {svc} respondió en {env}, contrato a contrato', { svc, env })}>{tr('Lo que {svc} expone, contrato a contrato, con los estados que vio el interceptor de {env}: cuántas veces respondió cada uno, un ejemplo y lo que se sale de su contrato. Solo de este entorno; lo de los runs de todos está en Mapa y estado.', { svc, env })}</Lead>} />
         </div>
       )}
       {contract && (contract.operations || contract.sources?.length || contract.error) && (

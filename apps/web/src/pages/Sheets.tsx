@@ -7,7 +7,7 @@ import { ArrowLeftRight, CircleDashed, Container, Database, Gauge, HardDrive, Ke
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
 import { api, useApi, type Dora, type TraceRow, type TraceStatus, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
-import { ActionButton, CopyButton, Dot, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
+import { ActionButton, CopyButton, Dot, Lead, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
 import { Donut, jobSpec, SummaryHead, useJob, type Tone } from '../components/Live.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
@@ -207,7 +207,7 @@ export function Traceability({ k }: { k: KnowledgeData }) {
   return (
     <section className="panel" aria-labelledby="trace-h">
       <header><h3 id="trace-h">{tr('Matriz de trazabilidad')}</h3><div className="meta"><Origin of="observed" /></div></header>
-      <p className="api-note">{tr('Cada criterio de aceptación (de las Specs y de los módulos) y cada caso de uso, con el flujo que lo prueba, las pruebas del código que lo nombran (en cualquier lenguaje) y su último resultado.')}</p>
+      <Lead short={tr('Qué prueba cada criterio de aceptación y cómo le fue')}>{tr('Cada criterio de aceptación (de las Specs y de los módulos) y cada caso de uso, con el flujo que lo prueba, las pruebas del código que lo nombran (en cualquier lenguaje) y su último resultado.')}</Lead>
       {rows.error ? <div className="empty">{rows.error}</div> : !rows.data ? <div className="body"><Skeleton lines={4} /></div> : !all.length ? <div className="empty">{tr('Ningún criterio de aceptación ni caso de uso escrito todavía: los escriben las Specs y los módulos, cada uno con el flujo que lo prueba.')}</div> : (
         <>
           <SummaryHead total={all.length}
@@ -361,7 +361,7 @@ export function FlowLive({ p, flow, g, sid }: { p: DocPiece; flow?: FlowInfo; g:
   if (sid) return <><p style={{ margin: '0 0 12px' }}><a className="rowlink" href={href('docs', p.id, 't', 'live')}>{tr('‹ Sesiones de este flujo')}</a></p><Session id={sid} g={g} embedded /></>;
   return (
     <>
-      <p className="faint" style={{ maxWidth: '72ch', margin: '0 0 12px' }}>{tr('Usa el aplicativo con los datos de este flujo y mira, mientras lo haces, cada salto que provoca: de servicio en servicio, en las bases y en las colas. Al parar, la sesión queda guardada como un run de «')}{p.title}».</p>
+      <Lead short={tr('Usa la app con los datos de este flujo y mira cada salto')} className="bare">{tr('Usa el aplicativo con los datos de este flujo y mira, mientras lo haces, cada salto que provoca: de servicio en servicio, en las bases y en las colas. Al parar, la sesión queda guardada como un run de «')}{p.title}».</Lead>
       <Start preset={preset} />
     </>
   );

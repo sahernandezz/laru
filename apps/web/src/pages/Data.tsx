@@ -9,7 +9,7 @@ import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type For
 import { api, useApi, useRecorded, type Column, type EnvSummary, type Filter, type Indexed, type MongoStoreInfo, type QueryResult, type RedisStoreInfo, type StoreInfo, type Table } from '../api.ts';
 import { MongoView, RedisView } from './NoSql.tsx';
 import { CustomView, type CustomStoreInfo } from './Custom.tsx';
-import { Code, CodeBlock, copy, Dialog, Field, Origin, Reveal, Segmented, Skeleton, Tabs, toast } from '../components/ui.tsx';
+import { Code, CodeBlock, copy, Dialog, Field, Lead, Origin, Reveal, Segmented, Skeleton, Tabs, toast } from '../components/ui.tsx';
 import { plural } from '../lib/es.ts';
 import { useEnvList } from '../lib/useEnvs.ts';
 import { href } from '../lib/route.ts';
@@ -52,7 +52,7 @@ export function Data({ parts, g }: { parts: string[]; g: Indexed | null }) {
 
   const head = (
     <div className="head">
-      <div><h1>{tr('Bases')}</h1><p>{recorded ? tr('Las bases como quedaron al terminar el run: relacionales, MongoDB y Redis. Se recorren, se filtran y se ordenan; no se cambian.') : tr('Las bases del entorno en marcha: relacionales, MongoDB y Redis. Se leen sin escribir; editar una fila enseña antes el UPDATE exacto, y borrar una clave de Redis pide confirmarlo.')}</p></div>
+      <div><h1>{tr('Bases')}</h1><Lead short={recorded ? tr('Las bases como quedaron al terminar el run') : tr('Las bases del entorno, para leerlas sin riesgo')}>{recorded ? tr('Las bases como quedaron al terminar el run: relacionales, MongoDB y Redis. Se recorren, se filtran y se ordenan; no se cambian.') : tr('Las bases del entorno en marcha: relacionales, MongoDB y Redis. Se leen sin escribir; editar una fila enseña antes el UPDATE exacto, y borrar una clave de Redis pide confirmarlo.')}</Lead></div>
     </div>
   );
   const error = envs.error ?? (failed.length === lists.length ? failed[0].r.error : undefined);

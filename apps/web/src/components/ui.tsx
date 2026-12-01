@@ -75,6 +75,20 @@ export function Field({ label, value }: { label: string; value?: string }) {
   );
 }
 
+/** What a panel is for, in one short line; the rest of its explanation one click away, behind ⓘ. */
+export function Lead({ short, children, className }: { short: ReactNode; children?: ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={className ? `lead ${className}` : 'lead'}>
+      <p className="lead-short"><span>{short}</span>
+        {children != null && <button type="button" className="lead-i" aria-expanded={open} aria-controls={id} aria-label={tr('Más detalle')} title={tr('Más detalle')} onClick={() => setOpen((o) => !o)}>ⓘ</button>}
+      </p>
+      {children != null && <div id={id} className="lead-full" hidden={!open}>{children}</div>}
+    </div>
+  );
+}
+
 export function Skeleton({ lines = 4 }: { lines?: number }) {
   return <div className="panel"><div className="body" style={{ display: 'grid', gap: 10 }}>{Array.from({ length: lines }, (_, i) => <div key={i} className="sk" style={{ height: 14, width: `${[62, 90, 76, 84, 70][i % 5]}%` }} />)}</div></div>;
 }

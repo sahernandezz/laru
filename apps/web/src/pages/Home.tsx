@@ -6,7 +6,7 @@ import { ArrowRight, Check, ChevronDown, Cpu, FolderPlus, Plus, Square, Trash2 }
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, useApi, type MachineInfo, type WorkspaceProbe, type WorkspaceRow, type WorkspacesDisk } from '../api.ts';
 import { LiveNotices, noticeCleanups, type Cleanups } from '../components/Notices.tsx';
-import { Dialog, Dot, Logo, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
+import { Dialog, Dot, Lead, Logo, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, probeText, RUN_DOT, RUN_STATUS, size, twinText, workspaceError } from '../lib/es.ts';
 import { HOME, homeRedirect, wsPage } from '../lib/route.ts';
 import { Destroy } from './Envs.tsx';
@@ -35,7 +35,7 @@ export function Home() {
       <main id="main" tabIndex={-1}>
         <div className="page">
           <div className="head">
-            <div><h1>{tr('Workspaces')}</h1><p>{tr('Cada workspace es un aplicativo que desarrollas desde su documentación viva, con sus proyectos, sus entornos y sus pruebas. Este servicio los sirve todos, cada uno en su dirección.')}</p></div>
+            <div><h1>{tr('Workspaces')}</h1><Lead short={tr('Cada workspace es una aplicación que desarrollas')}>{tr('Cada workspace es un aplicativo que desarrollas desde su documentación viva, con sus proyectos, sus entornos y sus pruebas. Este servicio los sirve todos, cada uno en su dirección.')}</Lead></div>
             <div className="actions"><button className="btn primary" onClick={() => setAdding(true)}><Plus />{tr('Añadir workspace')}</button></div>
           </div>
           {rows.error ? <div className="notice" role="alert">{rows.error}</div> : !rows.data || going ? <Skeleton lines={3} /> : !list.length ? (
@@ -128,8 +128,8 @@ function Weights() {
           <span className="faint">·</span>
           <span>{tr('Caché de compilación de Docker')}{' '}<span className="num">{x.buildCache.bytes === null ? '—' : size(x.buildCache.bytes)}</span>{x.buildCache.gb ? <span className="faint">{tr(', tope')}{' '}{x.buildCache.gb}{' '}{tr('GB')}</span> : <span className="faint">{tr(', sin tope')}</span>}</span>
         </div>
-        <p className="retention">{tr('Las imágenes se cuentan antes de que Docker comparta capas, y los workspaces de una misma app comparten instantáneas: en disco puede ser menos.')}{' '}{tr('Laru limpia Docker tras cada levantamiento y cada run, al arrancar y cada 6 horas, y avisa cuando borra algo.')}{lc ? tr(' Última limpieza: {ago}{p1}.', { ago: ago(lc.at), p1: lc.buildCache?.error ? tr(', la caché no se pudo recortar: {error}', { error: lc.buildCache.error }) : '' }) : ''}
-        </p>
+        <Lead short={tr('En disco puede ocupar menos; Docker se limpia solo')}>{tr('Las imágenes se cuentan antes de que Docker comparta capas, y los workspaces de una misma app comparten instantáneas: en disco puede ser menos.')}{' '}{tr('Laru limpia Docker tras cada levantamiento y cada run, al arrancar y cada 6 horas, y avisa cuando borra algo.')}{lc ? tr(' Última limpieza: {ago}{p1}.', { ago: ago(lc.at), p1: lc.buildCache?.error ? tr(', la caché no se pudo recortar: {error}', { error: lc.buildCache.error }) : '' }) : ''}
+        </Lead>
       </>}
     </section>
   );

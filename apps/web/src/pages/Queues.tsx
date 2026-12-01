@@ -7,7 +7,7 @@
 import { CircleX, Eye, RefreshCw, Send } from 'lucide-react';
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, recordedRun, useApi, useRecorded, type BrokerInfo, type SqsMessageInfo, type SqsQueueInfo, type TopicContract, type EnvSummary, type KafkaLine, type MocksData, type QueuesData, type RabbitData, type RabbitMessage, type RabbitRoute } from '../api.ts';
-import { Code, CodeBlock, Dialog, Segmented, Skeleton, Status, toast } from '../components/ui.tsx';
+import { Code, CodeBlock, Dialog, Lead, Segmented, Skeleton, Status, toast } from '../components/ui.tsx';
 import { langOf } from '../lib/syntax.ts';
 import { ago, bindingMatch, isDefaultExchange, plural, rabbitText, routeText } from '../lib/es.ts';
 import { useEnvList } from '../lib/useEnvs.ts';
@@ -46,7 +46,7 @@ export function Queues({ parts }: { parts: string[] }) {
 
   const head = (
     <div className="head">
-      <div><h1>{tr('Colas')}</h1><p>{tr('Los brokers del entorno: los temas de Kafka con lo que lleva cada consumidor de retraso, y las colas de RabbitMQ con sus enlaces. Publicar enseña antes el mensaje exacto.')}</p></div>
+      <div><h1>{tr('Colas')}</h1><Lead short={tr('Los temas y colas del entorno, con su retraso')}>{tr('Los brokers del entorno: los temas de Kafka con lo que lleva cada consumidor de retraso, y las colas de RabbitMQ con sus enlaces. Publicar enseña antes el mensaje exacto.')}</Lead></div>
       <div className="actions">
         {!recorded && list.length > 1 && <nav className="seg" aria-label={tr('Entorno')}>{list.map((e) => <a key={e.env} href={href('queues', e.env)} aria-current={e.env === env ? 'page' : undefined}>{e.env}</a>)}</nav>}
         {env && broker && (brokers.data?.length ?? 0) > 1 && (

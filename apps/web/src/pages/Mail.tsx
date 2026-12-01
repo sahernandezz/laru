@@ -6,7 +6,7 @@
 import { CircleX, Copy, ExternalLink, Inbox, Mail as MailIcon, MessageSquare, Paperclip, Send, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, apiUrl, recordedRun, useApi, useRecorded, type EnvSummary } from '../api.ts';
-import { Code, CopyButton, Dialog, Segmented, Skeleton, toast } from '../components/ui.tsx';
+import { Code, CopyButton, Dialog, Lead, Segmented, Skeleton, toast } from '../components/ui.tsx';
 import { ago, plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { useEnvList } from '../lib/useEnvs.ts';
@@ -42,7 +42,7 @@ export function Mail({ parts }: { parts: string[] }) {
   const env = recorded ? envArg : list.find((e) => e.env === envArg)?.env ?? list.find((e) => e.state === 'ready')?.env ?? list[0]?.env;
   const head = (right?: React.ReactNode) => (
     <div className="head">
-      <div><h1>{tr('Correo y mensajes de texto')}</h1><p>{tr('Lo que la aplicación envía en este entorno llega aquí y no sale de tu máquina, sea cual sea su sistema: lo recibe un buzón de Laru (SMTP, Twilio o la API de cualquier proveedor) o lo publica aquí el mock de mensajería que lo recibe.')}</p></div>
+      <div><h1>{tr('Correo y mensajes de texto')}</h1><Lead short={tr('Correos y SMS que envía la app; no salen de aquí')}>{tr('Lo que la aplicación envía en este entorno llega aquí y no sale de tu máquina, sea cual sea su sistema: lo recibe un buzón de Laru (SMTP, Twilio o la API de cualquier proveedor) o lo publica aquí el mock de mensajería que lo recibe.')}</Lead></div>
       <div className="actions">
         {!recorded && list.length > 1 && <nav className="seg" aria-label={tr('Entorno')}>{list.map((e: EnvSummary) => <a key={e.env} href={href('mail', e.env)} aria-current={e.env === env ? 'page' : undefined}>{e.env}</a>)}</nav>}
         {right}

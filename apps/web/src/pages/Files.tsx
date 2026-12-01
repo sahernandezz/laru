@@ -6,7 +6,7 @@ import { Eraser, Film, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { api, useApi, type DiskReport, type PruneReport } from '../api.ts';
 import { Count, jobSpec, LiveAction, phaseText, SummaryHead, useJob } from '../components/Live.tsx';
-import { ActionButton, Dialog, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
+import { ActionButton, Dialog, Lead, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, RUN_DOT, RUN_STATUS, size } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr, trx, LOCALE } from '../lib/i18n.ts';
@@ -30,7 +30,7 @@ export function Files() {
 
   const head = (
     <div className="head">
-      <div><h1>{tr('Archivos locales')}</h1><p>{tr('Dónde guarda Laru el código, los entornos y la evidencia de este workspace, y cuánto ocupa cada cosa. Nada sale de esta máquina.')}</p></div>
+      <div><h1>{tr('Archivos locales')}</h1><Lead short={tr('Dónde guarda Laru cada cosa y cuánto ocupa')}>{tr('Dónde guarda Laru el código, los entornos y la evidencia de este workspace, y cuánto ocupa cada cosa. Nada sale de esta máquina.')}</Lead></div>
       <div className="actions">
         <ActionButton icon={RefreshCw} run={async () => disk.reload()}>{tr('Actualizar')}</ActionButton>
         <button className="btn" onClick={() => setPruning(true)}><Eraser />{tr('Liberar espacio…')}</button>
@@ -73,9 +73,9 @@ export function Files() {
         <div className="retention" style={{ borderBottom: 0, borderTop: '1px solid var(--line-1)' }}>
           {d.images ? <>{tr('Imágenes de Docker:')}{' '}{d.images.count}{' '}{tr('etiquetas')}{' '}<span className="mono">{tr('ks-')}{d.vaultKey.account}/…</span>{d.images.old ? `${tr(', {old} de Laru que ningún contenedor usa (se conserva la más nueva de cada servicio y las que use un contenedor)', { old: d.images.old })}.` : ''}</> : tr('Docker no responde: no se pueden contar las imágenes.')}
         </div>
-        <p className="retention">{tr('Limpieza de Docker: tras cada levantamiento, tras cada run, al arrancar el servicio y cada 6 horas. Se borran las imágenes de Laru que ningún contenedor usa (queda la más nueva de cada servicio), las imágenes y volúmenes de apps sin espacio de trabajo en esta máquina y los contenedores que el compose ya no declara; el')}{' '}<span className="mono">compose.yml</span>{' '}{tr('de cada entorno se queda.')}{' '}{tr('Caché de compilación de Laru (su propio builder, «laru»; la de Docker, que comparten tus otros proyectos, nunca se toca):')}{' '}{d.docker.buildCacheBytes === null ? tr('Docker no responde') : size(d.docker.buildCacheBytes)}{d.docker.buildCacheGB ? tr(', tope {buildCacheGB} GB: primero se borra lo que ninguna compilación usó en {days} días; por encima del tope, lo menos usado y, si no baja, toda la que ninguna compilación usa (solo se pierde tiempo de la siguiente compilación)', { buildCacheGB: d.docker.buildCacheGB, days: d.docker.buildCacheDays }) : tr(', Laru no la toca (buildCacheGB: 0)')}.
+        <Lead short={tr('Laru limpia Docker solo, tras cada uso y cada 6 horas')}>{tr('Limpieza de Docker: tras cada levantamiento, tras cada run, al arrancar el servicio y cada 6 horas. Se borran las imágenes de Laru que ningún contenedor usa (queda la más nueva de cada servicio), las imágenes y volúmenes de apps sin espacio de trabajo en esta máquina y los contenedores que el compose ya no declara; el')}{' '}<span className="mono">compose.yml</span>{' '}{tr('de cada entorno se queda.')}{' '}{tr('Caché de compilación de Laru (su propio builder, «laru»; la de Docker, que comparten tus otros proyectos, nunca se toca):')}{' '}{d.docker.buildCacheBytes === null ? tr('Docker no responde') : size(d.docker.buildCacheBytes)}{d.docker.buildCacheGB ? tr(', tope {buildCacheGB} GB: primero se borra lo que ninguna compilación usó en {days} días; por encima del tope, lo menos usado y, si no baja, toda la que ninguna compilación usa (solo se pierde tiempo de la siguiente compilación)', { buildCacheGB: d.docker.buildCacheGB, days: d.docker.buildCacheDays }) : tr(', Laru no la toca (buildCacheGB: 0)')}.
           {d.docker.lastCleanup ? tr(' Última limpieza: {ago}, {plural} y {plural2}{p3}.', { ago: ago(d.docker.lastCleanup.at), plural: plural(d.docker.lastCleanup.images, tr('imagen'), tr('imágenes')), plural2: plural(d.docker.lastCleanup.volumes, tr('volumen'), tr('volúmenes')), p3: d.docker.lastCleanup.buildCache?.error ? tr('; la caché no se pudo recortar: {error}', { error: d.docker.lastCleanup.buildCache.error }) : d.docker.lastCleanup.buildCache?.before !== undefined && d.docker.lastCleanup.buildCache.after !== undefined ? tr('; caché de compilación de {size} a {size2}', { size: size(d.docker.lastCleanup.buildCache.before), size2: size(d.docker.lastCleanup.buildCache.after) }) : '' }) : ''}
-          {' '}{tr('El tope se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(buildCacheGB y buildCacheDays).')}</p>
+          {' '}{tr('El tope se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(buildCacheGB y buildCacheDays).')}</Lead>
       </section>
 
       <section className="panel block" aria-labelledby="f-runs">

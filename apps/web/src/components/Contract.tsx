@@ -15,7 +15,7 @@ import { ago, plural, secs, STATUS } from '../lib/es.ts';
 import { Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { langOf, langOfPath } from '../lib/syntax.ts';
-import { CodeBlock, HttpStatus, Method, Origin, Segmented, Skeleton, Status, type DotState } from './ui.tsx';
+import { CodeBlock, HttpStatus, Lead, Method, Origin, Segmented, Skeleton, Status, type DotState } from './ui.tsx';
 import { fromService } from '../lib/service-es.ts';
 import { jobSpec, LiveAction, SummaryHead, useJob } from './Live.tsx';
 import { tr, trx } from '../lib/i18n.ts';
@@ -481,7 +481,7 @@ export function ContractCheck({ p, envs }: { p: DocPiece; envs?: EnvSummary[] })
           action={<LiveAction job={job} icon={Play} label={tr('Verificar contra el entorno')} body={{ env, contract: p.id }} disabled={!env} title={env ? undefined : tr('Levanta un entorno para verificar el contrato')}
             result={(r, fresh) => (fresh && ours ? tr('Verificado en {env}', { env: r.env }) : null)} />} />
       )}
-      <p className="api-note">{tr('Envía cada operación a su servicio en el entorno, con la ruta y el cuerpo de su ejemplo, y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato.')}</p>
+      <Lead short={tr('Prueba cada operación contra el entorno en marcha')}>{tr('Envía cada operación a su servicio en el entorno, con la ruta y el cuerpo de su ejemplo, y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato.')}</Lead>
       {/* those that do not comply first, as the tests' failures */}
       {shown && <ul className="plain body">{[...shown.cases].sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed')).map((c) => (
         <li key={`${c.method} ${c.path}`}>

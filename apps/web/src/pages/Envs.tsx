@@ -7,7 +7,7 @@ import { openStudio } from './Live.tsx';
 import { AppWindow, ArrowLeftRight, ArrowDown, CircleX, Database, FlaskConical, GitBranch, Globe, Hammer, Laptop, Play, Plus, RotateCcw, Square, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, useApi, type Address, type Admission, type DestroyReport, type EnvDetail, type EnvEvent, type EnvSummary, type JointProposal, type RepoStatus, type ServiceStatus, type WorkspaceRow, apiUrl, type Indexed } from '../api.ts';
-import { ActionButton, Code, CodeBlock, CopyButton, Dialog, Dot, Level, MoreMenu, PathChip, Segmented, Skeleton, Status, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, Code, CodeBlock, CopyButton, Dialog, Dot, Lead, Level, MoreMenu, PathChip, Segmented, Skeleton, Status, toast, type DotState } from '../components/ui.tsx';
 import { askFirst, Cancelled } from '../lib/ask.ts';
 import { admissionText, BUILT, envState, HEALTH, laruLine, MODE, PHASE, phaseNote, plural, secs, upError } from '../lib/es.ts';
 import { HOME, href } from '../lib/route.ts';
@@ -147,7 +147,7 @@ function NewJoint({ envs, onClose, onDone }: { envs: EnvSummary[]; onClose: () =
 
 const NoEnvs = ({ onUrl }: { onUrl: () => void }) => (
   <div className="page">
-    <div className="head"><div><h1>{tr('Entornos')}</h1><p>{tr('Producción en local a partir del compose de cada proyecto: las mismas imágenes, direcciones estables y datos que se pueden tirar.')}</p></div></div>
+    <div className="head"><div><h1>{tr('Entornos')}</h1><Lead short={tr('Tu producción en local, con datos que puedes tirar')}>{tr('Producción en local a partir del compose de cada proyecto: las mismas imágenes, direcciones estables y datos que se pueden tirar.')}</Lead></div></div>
     <section className="panel">
       <div className="empty">
         <span>{tr('Todavía no hay entornos. Crea el primero a partir del compose de un proyecto:')}</span>

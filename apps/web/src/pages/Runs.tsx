@@ -16,7 +16,7 @@ import { ExchangeContract } from '../components/Contract.tsx';
 import { Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
-import { ActionButton, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, Lead, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
 import { ago, KIND, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
@@ -138,7 +138,7 @@ function RunList() {
   const filtered = Boolean(filters.flujo || filters.estado);
   return (
     <div className="page wide">
-      <div className="head"><div><h1>Runs</h1><p>{tr('Cada ejecución de flujos, con su vídeo, su traza y lo que el entorno vio mientras corría. Se guardan en')}{' '}<a className="rowlink mono" href={href('files')} title={tr('Archivos locales: dónde está cada run y cuánto ocupa')}>.laru/runs</a>.</p></div></div>
+      <div className="head"><div><h1>Runs</h1><Lead short={tr('Cada ejecución, con su vídeo y su traza')}>{tr('Cada ejecución de flujos, con su vídeo, su traza y lo que el entorno vio mientras corría. Se guardan en')}{' '}<a className="rowlink mono" href={href('files')} title={tr('Archivos locales: dónde está cada run y cuánto ocupa')}>.laru/runs</a>.</Lead></div></div>
       <ChangesBar />
       {all.length > 0 && (
         <div className="run-filters" role="search" aria-label={tr('Filtrar runs')}>

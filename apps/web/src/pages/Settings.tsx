@@ -1,7 +1,7 @@
 /** «Información del sistema»: this machine as Laru sees it, and what the doctor checks on it. Where each thing lives is «Archivos locales». */
 import { CircleX, FolderOpen, RefreshCw } from 'lucide-react';
 import { useApi, type Check, type MachineInfo } from '../api.ts';
-import { Status } from '../components/ui.tsx';
+import { Lead, Status } from '../components/ui.tsx';
 import { checkName, checkNote } from '../lib/es.ts';
 import { HOME, href } from '../lib/route.ts';
 import { plural } from '../lib/es.ts';
@@ -18,7 +18,7 @@ export function Settings() {
 
   return (
     <div className="page">
-      <div className="head"><div><h1>{tr('Información del sistema')}</h1><p>{tr('Lo que esta máquina necesita para levantar entornos. Dónde guarda Laru cada cosa, con su tamaño:')}{' '}<a className="rowlink" href={href('files')}><FolderOpen size={13} aria-hidden="true" style={{ verticalAlign: -2 }} />{' '}{tr('Archivos locales')}</a>{tr('. Cuántos entornos pueden correr a la vez:')}{' '}<a className="rowlink" href={HOME}>{tr('Esta máquina')}</a>.</p></div></div>
+      <div className="head"><div><h1>{tr('Información del sistema')}</h1><Lead short={tr('Lo que esta máquina necesita para levantar entornos')}>{tr('Lo que esta máquina necesita para levantar entornos. Dónde guarda Laru cada cosa, con su tamaño:')}{' '}<a className="rowlink" href={href('files')}><FolderOpen size={13} aria-hidden="true" style={{ verticalAlign: -2 }} />{' '}{tr('Archivos locales')}</a>{tr('. Cuántos entornos pueden correr a la vez:')}{' '}<a className="rowlink" href={HOME}>{tr('Esta máquina')}</a>.</Lead></div></div>
 
       <section className="panel block" aria-labelledby="machine-h">
         <header><h3 id="machine-h">{tr('Esta máquina')}</h3></header>
