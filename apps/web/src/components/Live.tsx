@@ -8,10 +8,10 @@
  *
  * Motion says only «working» or «just changed», and stops when the person asks for less of it.
  */
-import { CircleDashed, CircleX, type LucideIcon } from 'lucide-react';
+import { CircleDashed, CircleX, Gauge, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, useApi, type ApiError, type EnvSummary, type Gap, type Job, type JobName, type JobPhase } from '../api.ts';
-import { dec, gapText, plural, secs } from '../lib/es.ts';
+import { dec, gapText, pct, plural, secs } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { ActionButton, CopyButton } from './ui.tsx';
@@ -171,6 +171,8 @@ const TOOL: Record<string, string> = { maven: 'Maven', gradle: 'Gradle', vitest:
 /** A tool by the name people know it by. */
 export const toolName = (t: string) => TOOL[t] ?? t;
 const bare = (id: string) => id.replace(/^(svc|repo|ctr|app):/, '');
+/** A build by its own name, without the project it is of: «e-commerce:api» is «api». */
+const buildName = (name: string) => name.replace(/^[^:]+:/, '');
 
 /** What a job is doing, in a few words. */
 export function phaseText(p?: JobPhase): string {
@@ -180,7 +182,7 @@ export function phaseText(p?: JobPhase): string {
     case 'tree': return tr('{tool} resuelve el árbol de dependencias de {service}', { tool: toolName(p.tool), service: bare(p.service) });
     case 'match': return tr('Cruzando {n} librerías con OSV ({what})', { n: p.libraries, what: p.what });
     case 'scan': return tr('Trivy revisa la imagen de {service} en {env}', { service: bare(p.service), env: p.env });
-    case 'build': return tr('{tool} en {name}', { tool: toolName(p.tool), name: p.name });
+    case 'build': return tr('{tool} en {name}', { tool: toolName(p.tool), name: buildName(p.name) });
     case 'operation': return tr('{operation} de {contract}', { operation: p.operation, contract: bare(p.contract) });
     case 'ci': return tr('Preguntando por los pipelines de {repo}', { repo: p.repo });
     case 'video': return tr('Reduciendo los vídeos');
@@ -239,9 +241,29 @@ export function LiveAction<R = unknown, D = Record<string, unknown>>({ job, icon
   const said = job.state === 'done' && job.result !== undefined && result ? result(job.result, job.fresh) : null;
   return (
     <div className="lv lv-end">
-      {said !== null && <p className={`lv-result${job.fresh ? ' lv-new' : ''}`} role={job.fresh ? 'status' : undefined}>{said}{job.fresh && job.elapsed > 0 && <span className="lv-time num">{clock(job.elapsed)}</span>}</p>}
+      {/* the sentence one piece, so its words keep their spaces; the gap only parts it from its time */}
+      {said !== null && <p className={`lv-result${job.fresh ? ' lv-new' : ''}`} role={job.fresh ? 'status' : undefined}><span>{said}</span>{job.fresh && job.elapsed > 0 && <span className="lv-time num">{clock(job.elapsed)}</span>}</p>}
       {button}
     </div>
+  );
+}
+
+/** A job's build in its panel's words, without the project the page already is: «Midiendo api con Gradle…». */
+export const building = (say: (v: { name: string; tool: string }) => string) => (j: LiveJob) => (j.phase?.key === 'build' ? say({ name: buildName(j.phase.name), tool: toolName(j.phase.tool) }) : undefined);
+
+const share = (c: { covered: number; total: number }) => Math.round((c.covered / c.total) * 1000) / 10;
+/**
+ * «Medir la cobertura» of a project as it goes, wherever a page shows its coverage: each build it measures in words, and
+ * when it ends, the `lines` covered that the page read again and whether they moved («sin cambios», «+2,5 puntos»).
+ */
+export function CoverageAction({ job, lines }: { job: LiveJob; lines?: { covered: number; total: number } }) {
+  // what it was when a measurement started: the result says whether it moved
+  const before = useRef<number | undefined>(undefined);
+  useEffect(() => { if (job.state === 'running') before.current = lines?.total ? share(lines) : undefined; }, [job.state]); // eslint-disable-line react-hooks/exhaustive-deps -- once per measurement, when it starts
+  const moved = before.current !== undefined && lines?.total ? Math.round((share(lines) - before.current) * 10) / 10 : undefined;
+  return (
+    <LiveAction job={job} icon={Gauge} label={tr('Medir la cobertura')} again={tr('Medir de nuevo')} phase={building((v) => tr('Midiendo {name} con {tool}…', v))}
+      result={(_r, fresh) => (fresh && lines?.total ? <span>{pct(lines)} % {tr('de {n} líneas', { n: lines.total })}{moved !== undefined && <span className="faint">{' · '}{moved ? tr('{d} puntos', { d: `${moved > 0 ? '+' : ''}${dec(moved)}` }) : tr('sin cambios')}</span>}</span> : null)} />
   );
 }
 
@@ -251,16 +273,17 @@ const CHIP: Record<Tone, string> = { ok: 'chip ok', warn: 'chip warn', err: 'chi
 
 /**
  * The head of a feature's panel, one row as the tests' summary: a donut of its parts, one sentence of how it stands, its
- * counts as chips of their tone (those with a label), and its action at the end. `fresh` counts the chips up once.
+ * counts as chips of their tone (those with a label), and its action at the end. A count that changes counts to its new
+ * value; one that did not stays still.
  */
-export function SummaryHead({ parts, total, headline, sub, running, figure, action, fresh }: { parts: Part[]; total?: number; headline: ReactNode; sub?: ReactNode; running?: boolean; figure?: ReactNode; action?: ReactNode; fresh?: boolean }) {
+export function SummaryHead({ parts, total, headline, sub, running, figure, action }: { parts: Part[]; total?: number; headline: ReactNode; sub?: ReactNode; running?: boolean; figure?: ReactNode; action?: ReactNode }) {
   const chips = parts.filter((p) => p.label && p.n > 0);
   return (
     <div className="tsum lv-head">
       <Donut parts={parts} total={total} size={figure !== undefined ? 44 : 34} running={running} figure={figure} />
       <div className="tsum-text" role="status">
         <p className="tsum-h">{headline}</p>
-        {(chips.length > 0 || sub) && <p className="lv-chips">{chips.map((p, i) => <span key={`${i}${fresh ? 'f' : ''}`} className={CHIP[p.tone]}><Count n={p.n} from={fresh ? 0 : undefined} /> {p.label}</span>)}{sub && <span className="tsum-sub">{sub}</span>}</p>}
+        {(chips.length > 0 || sub) && <p className="lv-chips">{chips.map((p) => <span key={p.tone + p.label} className={CHIP[p.tone]}><Count n={p.n} /> {p.label}</span>)}{sub && <span className="tsum-sub">{sub}</span>}</p>}
       </div>
       {action}
     </div>
@@ -282,14 +305,14 @@ export const severityCount = (s: Severity, n: number) => plural(n, SEVERITY_WORD
  * How many there are of each severity as one stacked bar, the gravest first, each its colour and, under it (`legend`),
  * its count in words. Nothing at all says «ninguna».
  */
-export function SeverityBar({ counts, legend = true, fresh }: { counts: Partial<Record<string, number>>; legend?: boolean; fresh?: boolean }) {
+export function SeverityBar({ counts, legend = true }: { counts: Partial<Record<string, number>>; legend?: boolean }) {
   const shown = SEVERITIES.filter((s) => (counts[s] ?? 0) > 0), all = shown.reduce((n, s) => n + counts[s]!, 0);
   if (!all) return <span className="lv-sev-none faint">{tr('Ninguna conocida')}</span>;
   const words = shown.map((s) => severityCount(s, counts[s]!)).join(' · ');
   return (
     <span className="lv-sev">
       <span className="lv-sev-bar" role="img" aria-label={words}>{shown.map((s) => <i key={s} className={`sev-${s.toLowerCase()}`} style={{ flexGrow: counts[s] }} />)}</span>
-      {legend && <span className="lv-sev-legend" aria-hidden="true">{shown.map((s) => <span key={s + (fresh ? 'f' : '')}><i className={`sev-${s.toLowerCase()}`} /><Count n={counts[s]!} from={fresh ? 0 : undefined} /> {SEVERITY_WORDS[s][counts[s] === 1 ? 0 : 1]}</span>)}</span>}
+      {legend && <span className="lv-sev-legend" aria-hidden="true">{shown.map((s) => <span key={s}><i className={`sev-${s.toLowerCase()}`} /><Count n={counts[s]!} /> {SEVERITY_WORDS[s][counts[s] === 1 ? 0 : 1]}</span>)}</span>}
     </span>
   );
 }

@@ -475,7 +475,7 @@ export function ContractCheck({ p, envs }: { p: DocPiece; envs?: EnvSummary[] })
       </header>
       {!shown && !going && last.loading ? <div className="body"><Skeleton lines={2} /></div> : (
         <SummaryHead parts={[{ tone: 'ok', n: t.passed, label: t.passed === 1 ? tr('cumple') : tr('cumplen') }, { tone: 'err', n: t.failed, label: t.failed === 1 ? tr('no cumple') : tr('no cumplen') }, { tone: 'idle', n: t.skipped, label: tr('sin enviar') }]}
-          total={all} running={going} fresh={job.fresh && ours}
+          total={all} running={going}
           headline={going ? tr('Verificando sus {n} operaciones', { n: all }) : !shown ? tr('Sin verificar') : t.failed ? (t.failed === 1 ? tr('1 de {all} operaciones no cumple', { all }) : tr('{n} de {all} operaciones no cumplen', { n: t.failed, all })) : t.passed === all ? tr('Todas sus operaciones cumplen el contrato') : tr('{n} de {all} operaciones cumplen', { n: t.passed, all })}
           sub={going ? undefined : shown ? tr('En {env}, {when}.', { env: shown.env, when: ago(new Date(shown.at).toISOString()) }) : env ? tr('Todavía no se ha verificado contra ningún entorno.') : <span>{trx('Ningún entorno está en marcha: levanta uno ({cmd}) para verificar el contrato.', { cmd: <code>laru up local</code> })}</span>}
           action={<LiveAction job={job} icon={Play} label={tr('Verificar contra el entorno')} body={{ env, contract: p.id }} disabled={!env} title={env ? undefined : tr('Levanta un entorno para verificar el contrato')}

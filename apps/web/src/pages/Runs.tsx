@@ -1316,7 +1316,8 @@ function WebSummary({ steps, budget, going }: { steps: Step[]; budget?: WebBudge
   const gaps = useApi<Gap[]>(measured || going ? null : '/api/gaps').data?.some(unmeasuredWeb);
   const headline = !measured ? (going ? tr('Midiendo la página de cada paso…') : tr('Ningún paso midió su página'))
     : over ? tr('Por encima del presupuesto en {n} de {all} pasos', { n: over, all: steps.length }) : tr('Dentro del presupuesto en {n} de {all} pasos', { n: measured, all: steps.length });
-  const sub = !measured ? (going ? undefined : tr('Sus pasos no dejaron medidas de su página: el run es de antes de que Laru las tomara, o la página no respondió a tiempo. Al volver a ejecutarlo se miden.'))
+  // with the line that says how to measure them under it, the head does not say it too
+  const sub = !measured ? (going ? undefined : tr('Sus pasos no dejaron medidas de su página: el run es de antes de que Laru las tomara, o la página no respondió a tiempo.') + (gaps ? '' : ` ${tr('Al volver a ejecutarlo se miden.')}`))
     : steps.some((s) => s.a11y) ? (rules.size ? accessibility(rules.size, [...rules.values()].filter((i) => overA11y(i, budget)).length) : tr('Accesibilidad: sin incumplimientos')) : undefined;
   return (
     <div style={{ borderBottom: '1px solid var(--line-1)' }}>

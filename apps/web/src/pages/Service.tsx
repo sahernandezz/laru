@@ -569,14 +569,14 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
           {' '}{libs.length > 0 && <ActionButton sm icon={Download} title={tr('CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base')} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${id.replace(/^svc:/, '')}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton>}</div></header>
         {job.loading ? <div className="body"><Skeleton lines={3} /></div> : <>
         {libs.length > 0 && (
-          <SummaryHead parts={ring} total={checked + (mine?.unresolved.length ?? 0) || libs.length} running={running} fresh={job.fresh}
+          <SummaryHead parts={ring} total={checked + (mine?.unresolved.length ?? 0) || libs.length} running={running}
             headline={mine ? (vulnerable ? tr('{n} de {all} librerías con vulnerabilidades', { n: vulnerable, all: checked }) : tr('Ninguna de sus {n} librerías tiene vulnerabilidades conocidas', { n: checked })) : running ? tr('Revisando sus vulnerabilidades con OSV…') : tr('Vulnerabilidades sin revisar')}
             sub={last && mine ? tr('Vulnerabilidades revisadas {ago} con OSV', { ago: ago(last.at) }) : undefined}
             action={running ? audit : <div className="lv">{audit}{jvm && <ActionButton sm primary={needTree} icon={GitBranch} title={tr('Su propio Maven o Gradle resuelve aquí el árbol entero de sus dependencias, y se revisan también las que traen sus librerías.')} run={() => job.start({ resolve: [id] })}>{tr('Resolver su árbol y revisar')}</ActionButton>}</div>} />
         )}
         {/* what it could not work out, with what gets it (the versions, by the button their cells name); while the audit goes, the head says how */}
-        {/* and a map read by an older Laru: what this one reads of its build (developmentOnly) would change these rows */}
-        {!running && <Gaps subject={[id, `repo:${g.nodes.get(id)?.repo}`]} of={(x) => (AUDIT_GAPS.has(x.key) && !(needTree && x.key === 'versions')) || x.key === 'old-map'} onEnd={job.reload} />}
+        {/* and a map read by an older Laru: what this one reads of its build (developmentOnly) would change these rows; an audit does not change it, so it stays while one goes */}
+        <Gaps subject={[id, `repo:${g.nodes.get(id)?.repo}`]} of={(x) => x.key === 'old-map' || (!running && AUDIT_GAPS.has(x.key) && !(needTree && x.key === 'versions'))} onEnd={job.reload} />
         {failed && !own.some((x) => x.key === 'tree-failed') && <div className="notice warn">{tr('{tool} no pudo resolver su árbol de dependencias (terminó con {code}):', { tool: failed.tool === 'gradle' ? 'Gradle' : 'Maven', code: String(failed.code) })}{' '}<span className="mono">{failed.said ?? ''}</span></div>}
         {mine?.tree && <p className="api-note">{tr('Sus versiones salen del árbol que resolvió su build {ago}; si su build cambia, deja de valer hasta que lo resuelvas otra vez.', { ago: ago(mine.tree) })}</p>}
         {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
@@ -600,7 +600,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
                       : !v ? <><span>{managed ? managed.replace(/^.* /, '') : <span className="faint">{tr('sin escribir')}</span>}</span><span className="sub">{managed ? tr('la que fija {by}', { by: managed }) : maven ? tr('La fija su build; revisar sus vulnerabilidades la lee de su árbol.') : tr('la que fije su build')}</span></>
                       : /^\$\{/.test(v) ? <><span className="mono">{v}</span><span className="sub">{tr('una propiedad que su build no define')}</span></>
                       : <><span className="mono">{v}</span>{prop && <span className="sub">{tr('de la propiedad {p}', { p: prop })}</span>}</>}</td>
-                    {mine && <td className="two"><VulnCell p={p} unresolved={unresolved.has(f.o)} declared={ver?.version ?? v} jvm={maven && !mine.tree} fresh={job.fresh} brings={brings(coords)} /></td>}
+                    {mine && <td className="two"><VulnCell p={p} unresolved={unresolved.has(f.o)} declared={ver?.version ?? v} jvm={maven && !mine.tree} brings={brings(coords)} /></td>}
                   </tr>
                 );
               })}</tbody>
@@ -617,7 +617,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
                   <td className="two"><span className="lib-name">{libInfo(p.name)?.name ?? p.name.split(':').pop()}</span><span className="sub mono">{p.name}</span></td>
                   {brought && <td className="two wrap">{p.via?.length ? <span className="chips-inline">{p.via.map((x) => <span key={x} className="chip" title={x}>{libInfo(x)?.name ?? x.split(':').pop()}</span>)}</span> : <span className="faint">{tr('Su lockfile o su árbol no dicen cuál')}</span>}</td>}
                   <td className="two mono">{p.version}</td>
-                  <td className="two"><VulnCell p={p} fresh={job.fresh} /></td>
+                  <td className="two"><VulnCell p={p} /></td>
                 </tr>
               ))}</tbody></table></div>
           </section>
@@ -649,7 +649,7 @@ function ServiceImages({ id }: { id: string }) {
   return (
     <section className="panel" style={{ marginTop: 16 }} aria-labelledby="img-h">
       <header><h3 id="img-h">{tr('Su imagen')}</h3>{scans.length > 0 && <div className="meta">{plural(scans.length, tr('entorno'), tr('entornos'))}</div>}</header>
-      <SummaryHead parts={newest && !newest.x.error ? (total ? severityParts(newest.x.counts) : [{ tone: 'ok', n: 1 }]) : []} total={total || 1} running={running} fresh={job.fresh}
+      <SummaryHead parts={newest && !newest.x.error ? (total ? severityParts(newest.x.counts) : [{ tone: 'ok', n: 1 }]) : []} total={total || 1} running={running}
         headline={running ? tr('Revisándola con Trivy…') : !newest ? tr('Su imagen sin revisar') : newest.x.error ? <>{tr('No se pudo revisar:')}{' '}{fromService(newest.x.error)}</> : total ? tr('{n} en su imagen de {env}', { n: plural(total, tr('vulnerabilidad'), tr('vulnerabilidades')), env: newest.env }) : tr('Ninguna vulnerabilidad conocida en su imagen de {env}', { env: newest.env })}
         sub={newest ? tr('revisada {ago}', { ago: ago(newest.x.at) }) : up ? tr('Pulsa «Revisar la imagen»: Trivy la lee del entorno levantado.') : trx('Ninguna imagen revisada: levanta un entorno ({cmd}) y pulsa «Revisar la imagen».', { cmd: <code>laru up {envs?.[0]?.env ?? '<entorno>'}</code> })}
         action={<LiveAction job={job} icon={ShieldCheck} disabled={!up && !running} title={up ? undefined : tr('Levanta un entorno para revisar su imagen')} label={scans.length ? tr('Revisar de nuevo la imagen') : tr('Revisar la imagen')} again={tr('Revisar de nuevo la imagen')}
@@ -661,7 +661,7 @@ function ServiceImages({ id }: { id: string }) {
           <tr key={env}>
             <td className="two">{env}<span className="sub">{tr('revisada {ago}', { ago: ago(x.at) })}</span></td>
             <td className="two"><span className="mono">{x.image}</span><span className="sub mono" title={x.digest}>{[x.digest?.slice(0, 19), x.os].filter(Boolean).join(' · ')}</span></td>
-            <td className="two">{x.error ? <span className="faint">{tr('No se pudo revisar:')}{' '}{fromService(x.error)}</span> : <ImageVulnCell x={x} fresh={job.fresh} />}</td>
+            <td className="two">{x.error ? <span className="faint">{tr('No se pudo revisar:')}{' '}{fromService(x.error)}</span> : <ImageVulnCell x={x} />}</td>
           </tr>
         ))}</tbody>
       </table></div>}
@@ -670,11 +670,11 @@ function ServiceImages({ id }: { id: string }) {
 }
 
 /** An image's vulnerabilities by severity, and its critical and high ones by id (to OSV's page) with the package that has each. */
-function ImageVulnCell({ x, fresh }: { x: ImageScan; fresh?: boolean }) {
+function ImageVulnCell({ x }: { x: ImageScan }) {
   const grave = x.vulns.filter((v) => v.severity === 'CRITICAL' || v.severity === 'HIGH');
   return (
     <>
-      <SeverityBar counts={x.counts} fresh={fresh} />
+      <SeverityBar counts={x.counts} />
       {grave.length > 0 && (
         <details><summary className="sub">{tr('Las críticas y altas ({n})', { n: grave.length })}</summary>
           <span className="chips-inline">{grave.map((v) => <a key={`${v.id} ${v.pkg} ${v.version}`} className="chip err" href={`https://osv.dev/vulnerability/${encodeURIComponent(v.id)}`} target="_blank" rel="noreferrer" title={`${v.title ?? v.id}\n${v.pkg} ${v.version}${v.fixed ? ` → ${v.fixed}` : ''}`}>{v.id} · {v.pkg}</a>)}</span>
@@ -691,10 +691,10 @@ const names = (xs: PackageVulns[]) => { const all = [...new Set(xs.map((t) => t.
  * A library's known vulnerabilities: a bar of their severities, and one click away each advisory (to OSV's page) with
  * its severity, the version that fixes it and what it is; then the version that fixes them all.
  */
-function VulnCell({ p, unresolved, declared, jvm, fresh, brings = [] }: { p?: PackageVulns; unresolved?: boolean; declared?: string; jvm?: boolean; fresh?: boolean; brings?: PackageVulns[] }) {
+function VulnCell({ p, unresolved, declared, jvm, brings = [] }: { p?: PackageVulns; unresolved?: boolean; declared?: string; jvm?: boolean; brings?: PackageVulns[] }) {
   if (unresolved) return <span className="faint">{jvm ? tr('Sin versión escrita aquí: «Resolver su árbol y revisar» la lee de su build.') : tr('Sin versión escrita aquí: no se puede revisar.')}</span>;
   // none of its own, but it brings some: those are its risk too
-  if (!p && brings.length) return <><SeverityBar counts={bySeverity(brings.flatMap((t) => t.vulns))} fresh={fresh} /><span className="sub">{tr('Ninguna propia; trae {n}: {names}', { n: brings.length, names: names(brings) })}</span></>;
+  if (!p && brings.length) return <><SeverityBar counts={bySeverity(brings.flatMap((t) => t.vulns))} /><span className="sub">{tr('Ninguna propia; trae {n}: {names}', { n: brings.length, names: names(brings) })}</span></>;
   if (!p) return <span className="faint">{tr('Ninguna conocida')}</span>;
   // the version that fixes them all: the highest of their fixes, compared by number (2.10 after 2.9)
   const fixed = p.vulns.map((v) => v.fixed).filter((v): v is string => !!v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
@@ -702,7 +702,7 @@ function VulnCell({ p, unresolved, declared, jvm, fresh, brings = [] }: { p?: Pa
   return (
     <>
       {/* its own and what it brings: both are its risk */}
-      <SeverityBar counts={bySeverity([...p.vulns, ...brings.flatMap((t) => t.vulns)])} fresh={fresh} />
+      <SeverityBar counts={bySeverity([...p.vulns, ...brings.flatMap((t) => t.vulns)])} />
       <details><summary className="sub">{p.vulns.length === 1 ? tr('Ver su aviso') : tr('Ver sus {n} avisos', { n: p.vulns.length })}</summary>
         <ul className="plain" style={{ gap: 8, marginTop: 6, fontSize: 'var(--t-12)' }}>{sorted.map((v) => (
           <li key={v.id}>

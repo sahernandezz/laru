@@ -257,11 +257,13 @@ const failsText = (gate: string, n: number) => { const [one, many] = FAILS[gate]
 const NOTHING = new Set(['no-changed-lines', 'no-load-rows', 'no-slo-rows', 'no-contract']);
 /** What fails a gate shown at once; the rest open with a click. */
 const FEW = 3;
-/** The gates whose failures are libraries or images with vulnerabilities, each said at its gravest. */
-const BY_SEVERITY = new Set(['vulnerabilidades', 'imagenes']);
-const gravest = (lines: string[]) => {
+/**
+ * The advisories of a gate's vulnerable libraries by severity: each line a library with every advisory it has and its
+ * severity. (An image's line names only its first five, so the images' gate says only how many fail it.)
+ */
+const bySeverity = (lines: string[]) => {
   const n: Partial<Record<Severity, number>> = {};
-  for (const l of lines) { const s = SEVERITIES.find((x) => new RegExp(`\\b${x}\\b`).test(l)); if (s) n[s] = (n[s] ?? 0) + 1; }
+  for (const l of lines) for (const s of SEVERITIES) { const k = l.match(new RegExp(`\\b${s}\\b`, 'g'))?.length ?? 0; if (k) n[s] = (n[s] ?? 0) + k; }
   return n;
 };
 /** A gate's gaps: its own (`gate`), or a coverage gate's report never written, said by each project's own gap. */
@@ -352,7 +354,7 @@ export function GatesPanel({ k }: { k?: KnowledgeData }) {
 
 /** What fails a gate: how many, by severity when they are vulnerabilities, the first of them and the rest folded. */
 function Failures({ g }: { g: Gate }) {
-  const sev = BY_SEVERITY.has(g.name) ? gravest(g.failures) : {};
+  const sev = g.name === 'vulnerabilidades' ? bySeverity(g.failures) : {};
   // said as the tests say why a case failed (a .feed's li would take any list inside it for one of its rows)
   const line = (f: string, i: number) => <p key={i} className="case-why"><Inline text={gateFailureText(f)} /></p>;
   return (

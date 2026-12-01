@@ -4,12 +4,12 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, Gauge, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type PlanRowContrast, type RepoCoverage, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
@@ -29,7 +29,7 @@ import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
 import { ownerOf } from '../lib/findingOwner.ts';
 import { PieceForm } from './PieceForm.tsx';
-import { Gaps, jobSpec, LiveAction, Meter, SummaryHead, toolName, useJob, type LiveJob, type Tone } from '../components/Live.tsx';
+import { CoverageAction, Gaps, jobSpec, LiveAction, Meter, SummaryHead, toolName, useJob, type LiveJob, type Tone } from '../components/Live.tsx';
 import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras, Traceability } from './Sheets.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
@@ -522,7 +522,7 @@ function ModuleTests({ k, g, p, under, flows }: { k: KnowledgeData; g: Indexed |
       <TestsPanel title={tr('Pruebas de su código')} files={live.data?.tests ?? (live.error ? [] : undefined)} reload={live.reload} eps={eps} flows={flows} mine={mine}
         note={cov !== undefined && repo ? <span className="module-cov">
           {cov ? (plan ? <Meter value={Math.round((cov.covered / cov.total) * 1000) / 10} target={plan} max={100} label={tr('Cobertura de su código')} format={(n) => `${dec(n)} %`} /> : <b>{tr('Cobertura de su código: {pct} %', { pct: pct(cov) ?? 0 })}</b>) : <span className="faint">{tr('Cobertura de su código sin medir')}</span>}
-          <LiveAction job={job} icon={Gauge} label={tr('Medir la cobertura')} again={tr('Medir de nuevo')} />
+          <CoverageAction job={job} lines={cov ?? undefined} />
           {cov && <span className="faint" style={{ flexBasis: '100%' }}>{cov.unmeasured.length ? tr('{n} líneas de {measured}; {unmeasured} no lo mide ningún informe.', { n: cov.total, measured: cov.measured.join(', ') || '—', unmeasured: cov.unmeasured.join(', ') }) : tr('{n} líneas, según los informes de cobertura más nuevos de sus proyectos.', { n: cov.total })}</span>}
         </span> : undefined}
         empty={p.anchors?.length ? <>{tr('Ninguna prueba cuelga de sus anclas.')}{' '}<span className="faint">{tr('Una prueba es de esta pieza si su fichero cuelga de la carpeta de sus anclas o de su espejo en')}{' '}<code>src/test</code>.</span></> : tr('Sin anclas al código: ánclalo y Laru encontrará sus pruebas.')} />
@@ -1203,7 +1203,8 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
   const unmet = rows?.filter((r) => r.missing.length || r.below).length ?? 0;
   // its coverage column is a measurement: taken from here, in the project of its first target's code
   const repo = rows?.map((r) => k.pieces.find((x) => x.id === r.target)?.homes?.projects[0]).find(Boolean)?.replace(/^repo:/, '');
-  const cov = useJob(repo ? jobSpec('coverage', { repo }) : null, plan.reload);
+  const lines = useApi<RepoCoverage>(repo ? `/api/coverage?repo=${encodeURIComponent(repo)}` : null);
+  const cov = useJob(repo ? jobSpec('coverage', { repo }) : null, () => { plan.reload(); lines.reload(); });
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tp-h">
       <header><h3 id="tp-h">{tr('Contrastado con lo que lo prueba')}</h3><div className="meta"><Origin of="extracted" /></div></header>
@@ -1212,7 +1213,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
         <>
           <SummaryHead parts={[{ tone: 'err', n: unmet, label: tr('sin cumplir') }, { tone: 'ok', n: rows.length - unmet, label: tr('se cumplen') }]}
             headline={unmet ? tr('{n} de {all} sin cumplir', { n: unmet, all: rows.length }) : tr('Todo lo que piden se cumple')} sub={tr('según sus pruebas y el último run de sus flujos')}
-            action={repo ? <LiveAction job={cov} icon={Gauge} label={tr('Medir la cobertura')} again={tr('Medir de nuevo')} /> : undefined} />
+            action={repo ? <CoverageAction job={cov} lines={lines.data?.lines} /> : undefined} />
           <div className="scroll-x"><table className="t">
             <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Pide')}</th><th>{tr('Tiene')}</th><th>{tr('Cobertura')}</th></tr></thead>
             <tbody>{rows.map((r) => (
@@ -1239,11 +1240,13 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
 /** A test plan's «Carga»: each row with what k6 measured last against its budgets, or why it has not run. Absent without one. */
 function TestPlanLoad({ id }: { id: string }) {
   const rows = useApi<LoadRowContrast[]>(`/api/testplan-load?id=${encodeURIComponent(id)}`).data;
+  // the command as the person types it: with the one env the workspace declares (a flow's own is not one), by its name
+  const envs = useApi<EnvSummary[]>('/api/envs').data?.filter((e) => !/^f-/.test(e.env)), env = envs?.length === 1 ? envs[0].env : '<env>';
   if (!rows) return null;
   if (!rows.length) return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tpl-h">
       <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
-      <div className="empty">{trx('Sin pruebas de carga: añade la sección «Carga» (el objetivo, su carga en VU o rps, cuánto dura y su presupuesto de p95 y de errores) con «Editar»; se corren con {cmd}.', { cmd: <code>laru test load &lt;env&gt; --plan {id}</code> })}</div>
+      <div className="empty">{trx('Sin pruebas de carga: añade la sección «Carga» (el objetivo, su carga en VU o rps, cuánto dura y su presupuesto de p95 y de errores) con «Editar»; se corren con {cmd}.', { cmd: <code>laru test load {env} --plan {id}</code> })}</div>
     </section>
   );
   const budget = (b: number | undefined, unit: string) => (b === undefined ? null : <span className="sub">{tr('presupuesto {b}', { b: `${num(b)} ${unit}` })}</span>);
@@ -1254,7 +1257,7 @@ function TestPlanLoad({ id }: { id: string }) {
       <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <SummaryHead parts={[{ tone: 'err', n: over, label: tr('por encima del presupuesto') }, { tone: 'ok', n: ran.length - over, label: tr('dentro del presupuesto') }, { tone: 'idle', n: idle, label: tr('sin correr') }]} total={rows.length}
         headline={over ? tr('{n} de {all} por encima de su presupuesto', { n: over, all: rows.length }) : !ran.length ? tr('{n} de {all} sin correr', { n: idle, all: rows.length }) : idle ? tr('{n} de {all} dentro de su presupuesto', { n: ran.length, all: rows.length }) : tr('Todas dentro de su presupuesto')} />
-      <p className="api-note">{tr('Cada fila de su carga con lo que midió k6 la última vez, frente a sus presupuestos. Se corren con')} <code>laru test load &lt;env&gt; --plan {id}</code></p>
+      <p className="api-note">{tr('Cada fila de su carga con lo que midió k6 la última vez, frente a sus presupuestos. Se corren con')} <code>laru test load {env} --plan {id}</code></p>
       <div className="scroll-x"><table className="t">
         <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Carga')}</th><th>p95</th><th>{tr('Errores')}</th><th>{tr('Peticiones/s')}</th><th>{tr('Cuándo')}</th></tr></thead>
         <tbody>{rows.map((r) => {
@@ -1418,7 +1421,7 @@ function SloLive({ id }: { id: string }) {
  * The delivery panel's head: a ring of the pipelines by their last run on their forge (passed, failed, still going; bare
  * until it is read), how they stand in one sentence, and the forges Laru does not read, said.
  */
-function CiHead({ pipelines, lasts, read, fresh, action }: { pipelines: Pipeline[]; lasts: Array<CiLast | undefined>; read: boolean; fresh: boolean; action?: ReactNode }) {
+function CiHead({ pipelines, lasts, read, action }: { pipelines: Pipeline[]; lasts: Array<CiLast | undefined>; read: boolean; action?: ReactNode }) {
   const n = (...states: string[]) => lasts.filter((l) => l && states.includes(l.state)).length;
   const passed = n('passed'), failed = n('failed'), going = n('running', 'queued'), all = pipelines.length;
   const others = [...new Set(pipelines.filter((p) => p.tool !== 'github' && p.tool !== 'gitlab').map((p) => CI_TOOL[p.tool] ?? p.tool))];
@@ -1426,7 +1429,7 @@ function CiHead({ pipelines, lasts, read, fresh, action }: { pipelines: Pipeline
     : failed ? tr('{n} de {all} fallaron en su último run', { n: failed, all }) : passed === all ? tr('Todos pasaron en su último run') : tr('{n} de {all} pasaron en su último run', { n: passed, all });
   const sub = others.length ? tr('Laru lee el último run de GitHub Actions y de GitLab CI; el de {tools}, no.', { tools: others.join(', ') }) : !read ? tr('Su último run, cuando lo pides') : undefined;
   // what Laru cannot read (a Jenkinsfile) says why it is grey, by its own chip
-  return <SummaryHead parts={[{ tone: 'ok', n: passed, label: tr('pasaron') }, { tone: 'err', n: failed, label: tr('fallaron') }, { tone: 'run', n: going, label: tr('en curso') }, { tone: 'idle', n: read || others.length ? all - passed - failed - going : 0, label: tr('sin leer') }]} total={all} headline={headline} sub={sub} fresh={fresh} action={action} />;
+  return <SummaryHead parts={[{ tone: 'ok', n: passed, label: tr('pasaron') }, { tone: 'err', n: failed, label: tr('fallaron') }, { tone: 'run', n: going, label: tr('en curso') }, { tone: 'idle', n: read || others.length ? all - passed - failed - going : 0, label: tr('sin leer') }]} total={all} headline={headline} sub={sub} action={action} />;
 }
 
 /** What the code says of the infrastructure, beside what its piece says: its SLOs against the runs, the deployment its Terraform declares, and how its pipelines deliver. */
@@ -1447,7 +1450,7 @@ function InfraLive({ id }: { id: string }) {
       <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (
         <>
-          <CiHead pipelines={ci.pipelines} lasts={ci.pipelines.map(lastOf)} read={Boolean(read)} fresh={status.fresh} action={status.state === 'running' ? undefined : ask} />
+          <CiHead pipelines={ci.pipelines} lasts={ci.pipelines.map(lastOf)} read={Boolean(read)} action={status.state === 'running' ? undefined : ask} />
           {/* while it reads, the reading takes the whole width under the head: its ring turns there */}
           {status.state === 'running' && <div style={{ padding: '0 16px 12px' }}>{ask}</div>}
           {ci.undocumented.map((e) => <div key={e} className="notice warn"><CircleAlert /><div>{tr('Un pipeline despliega a {env} y esta pieza no lo nombra entre sus entornos.', { env: e })}</div></div>)}
