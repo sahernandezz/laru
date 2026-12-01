@@ -122,7 +122,7 @@ export function App() {
   else if (screen === 'docs') body = <Docs g={g} parts={route.slice(1)} />;
   else if (screen === 'standard') body = <SettingsLayout active={screen}><Standard parts={route.slice(1)} /></SettingsLayout>;
   else if (screen === 'diagrams') body = <SettingsLayout active={screen}><DiagramsManual parts={route.slice(1)} /></SettingsLayout>;
-  else if (screen === 'security') body = <Security g={g} />;
+  else if (screen === 'security') body = <Security g={g} parts={route.slice(1)} />;
   else if (screen === 'gc') body = <SettingsLayout active={screen}><Gc /></SettingsLayout>;
   else if (screen === 'flows') body = <FlowList />;
   else if (screen === 'envs') body = <Envs selected={arg} g={g} />;

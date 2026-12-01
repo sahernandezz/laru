@@ -1,0 +1,113 @@
+# Plan: la seguridad como apartado central de Laru
+
+Laru ya sabe cosas que un escáner genérico no sabe: el diseño (mapa, contratos, ADRs, convenciones, modelo de
+amenazas), el tráfico real de cada flujo (HTTP y SQL en las trazas), cómo levantar entornos desechables donde atacar sin
+riesgo, quién es quién en cada flujo (actores y roles) y un agente que razona sobre todo eso. Este plan convierte esas
+piezas en un módulo de seguridad que evalúa el **diseño**, no solo una lista de vulnerabilidades.
+
+Cada punto sigue la regla de la casa: está hecho cuando se vio funcionar en un workspace real (una copia aislada), con
+sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el escritorio refrescado.
+
+## Principios
+
+1. **Declarar y verificar.** Lo que el equipo declara (zonas, clasificación de datos, quién puede qué, amenazas) Laru lo
+   contrasta con el código y con lo que pasa de verdad en los runs. Una declaración sin evidencia se ve como tal.
+2. **Atacar solo lo desechable.** Las pruebas activas corren en entornos de flujo (`f-<flujo>`) o en uno creado para la
+   prueba, nunca en uno que use una persona, y nunca contra un host que no sea del entorno.
+3. **Nada sale de la máquina.** Bases de datos de vulnerabilidades y reglas se descargan; el código, los datos y los
+   hallazgos no se envían a ningún sitio.
+4. **Un hallazgo es reproducible.** Cada uno dice dónde, cómo reproducirlo (un flujo, una petición, un comando) y cómo
+   se arregla; se acepta con responsable, motivo y caducidad.
+5. **Para el agente primero.** Todo lo que se ve en la web se puede pedir por MCP y por la CLI, con el mismo texto.
+
+## Fase 0 — La sección
+
+- **0.1 Seguridad con menú propio.** La sección `#/security` pasa de una página a un apartado con su menú interno
+  (como Documentación): Resumen, Superficie y zonas, Datos, Autorización, Amenazas, Pruebas activas, Librerías,
+  Infraestructura, Nivel ASVS, Riesgos aceptados. El Resumen es la página de hoy (librerías frente a aplicativo).
+- **0.2 `security_context(servicio?)`** (MCP y `laru security`): en una llamada, la superficie de ataque, la
+  clasificación de los datos, las zonas, la matriz de autorización, las amenazas y los hallazgos abiertos.
+
+## Fase 1 — El diseño declarado y verificado
+
+- **1. Zonas de confianza.** Cada servicio, almacén y externo pertenece a una zona (internet, perímetro, interna,
+  datos). Se declaran en la Arquitectura (tabla «Zonas»); Laru propone una a partir del mapa (lo que publica un puerto
+  hacia fuera es perímetro; un almacén, datos; un externo, internet). Cada flecha que cruza de zona debe llevar
+  autenticación, TLS y validación: las que no, hallazgo `zone-crossing-unprotected`. En el mapa, una capa «Zonas».
+- **2. Clasificación de datos.** En el Modelo de datos, cada columna puede llevar su clase (pública, interna,
+  personal, financiera, secreta). Laru propone la clase por el nombre (`email`, `password`, `card`, `token`, `dni`).
+  Lo que se hace con ella está en los puntos 13–15.
+- **3. Matriz de autorización.** En cada Contrato, la columna «Roles» de cada operación (quién puede llamarla:
+  `público`, `cliente`, `admin`, `dueño`). La sección Autorización la dibuja: roles en filas, operaciones en columnas.
+  Una operación sin roles declarados es un hueco que se ve.
+- **4. Amenazas con evidencia.** La tabla «Modelo de amenazas» gana la columna «Evidencia»: un caso de abuso (flujo),
+  una convención o un tipo de hallazgo. Una amenaza solo cuenta como mitigada con evidencia en verde; si la evidencia
+  falla, vuelve a abierta sola (`threat-evidence-failing`).
+- **5. ADRs de seguridad que se cumplen.** Un ADR que decide algo de seguridad (lo marca su campo «Ámbito: seguridad»
+  o lo detecta el agente) debe tener una convención con su regla (`semgrep:` o `forbid:`/`require:`). Si no la tiene,
+  `security-adr-unchecked`; la guía del agente le pide escribirla.
+
+## Fase 2 — Pruebas activas en entornos desechables
+
+- **6. Pruebas de autorización (IDOR, BOLA, BFLA).** Con la matriz del punto 3 y las sesiones que ya abren los flujos
+  (sus actores), `laru security authz <env>` llama cada operación con cada rol y sin sesión, y con el identificador de
+  otro usuario. Resultado: la matriz real contra la declarada; cada diferencia, un hallazgo con su petición.
+- **7. Casos de abuso.** Un flujo con `tipo: abuso` describe un ataque (precio cambiado en el carrito, cantidad
+  negativa, pedido de otro). Pasa si la app lo rechaza. El agente los propone desde las amenazas abiertas; cada uno es
+  la evidencia de su amenaza.
+- **8. Inyección dirigida por las trazas.** De las trazas, qué parámetro de cada operación llega a SQL, a una URL
+  saliente o a un comando. Solo esos se prueban con cargas de inyección (SQL, SSRF, plantillas). Hallazgo con la carga
+  y la consulta que provocó.
+- **9. Sesiones y tokens.** JWT con `alg: none`, caducados, firmados con una clave encontrada en el código, reusados
+  tras cerrar sesión; fuerza bruta contra el inicio de sesión y los códigos de recuperación (¿hay límite?).
+- **10. Fuzzing desde los contratos.** Entradas inválidas o extremas según el esquema de cada operación (tipos,
+  tamaños, campos de más). Un 5xx, una traza de error o un dato que se cuela es un hallazgo.
+- **11. DAST activo con OWASP ZAP** en un contenedor fijado, contra el entorno, guiado por los contratos y con la
+  sesión de un flujo. Solo hosts del entorno.
+- **12. Caos que verifica amenazas.** Una amenaza de disponibilidad («si cae la réplica…») se comprueba tumbando esa
+  pieza con los mocks y la inyección de fallos y corriendo los flujos que la usan.
+
+## Fase 3 — Los datos en ejecución
+
+- **13. Datos canario.** Los escenarios siembran valores únicos (`canary-<id>@acme.test`, una contraseña marcada) en
+  las columnas personales y secretas. Tras un run, Laru los busca donde no deben estar: logs, llamadas a externos, la
+  respuesta a otro usuario, la URL, la base en texto plano. Hallazgo `canary-leak` con dónde apareció.
+- **14. Exposición de datos de más.** Lo que la API devuelve frente a lo que la pantalla usa: un campo personal o
+  secreto que se envía y nunca se muestra (`excess-data-exposure`).
+- **15. Secretos guardados sin proteger.** Columnas clasificadas como secretas cuyos valores no parecen un hash
+  (bcrypt, argon2, scrypt, PBKDF2): `secret-stored-plain`.
+
+## Fase 4 — Infraestructura y cadena de suministro
+
+- **16. Configuración de infraestructura.** Trivy en modo configuración (en contenedor, sin red de salida salvo su base)
+  sobre Dockerfiles, compose, Kubernetes y Terraform: contenedores con root, privilegiados, secretos en variables,
+  imágenes sin fijar.
+- **17. Exposición de red.** Qué publica cada servicio hacia fuera según compose o Kubernetes frente a su zona: un
+  almacén con puerto público es un hallazgo.
+- **18. Alcance real de las vulnerabilidades.** De cada librería vulnerable, si se usa: importada por el código (lo
+  dice el grafo) y cargada en un flujo (lo dicen las trazas). La lista se ordena por alcanzable primero.
+- **19. Cadena de suministro.** Licencias del SBOM contra una política (`licencias:` en `laru.yaml`), integridad de los
+  lockfiles, imágenes base sin versión fija y nombres parecidos a paquetes conocidos (typosquatting).
+
+## Fase 5 — El agente como experto en seguridad
+
+- **20. Revisión de seguridad de cada cambio.** Con el impacto que Laru ya calcula: qué amenazas, operaciones, zonas o
+  reglas de autorización toca un cambio; si cambia la superficie de ataque, el modelo de amenazas debe cambiar con él.
+- **21. `security_context`** (fase 0.2) enriquecido con lo de cada fase.
+- **22. Modo equipo rojo.** El agente explora la app en marcha como atacante desde una sesión en vivo, con un
+  presupuesto de tiempo; lo que logra queda grabado y se convierte en un caso de abuso (punto 7).
+- **23. Avisos al editar.** El hook de edición avisa al agente cuando toca autenticación, criptografía o configuración
+  de seguridad y le pide actualizar el ADR o la amenaza que corresponde.
+
+## Fase 6 — Medir el nivel
+
+- **24. Nivel OWASP ASVS.** Cada requisito se cumple con evidencia de Laru (un hallazgo que no está, una prueba, un
+  flujo, una convención) o se declara a mano con caducidad. Se ve por capítulo y nivel (1, 2, 3); una política
+  `asvs: 2` en las puertas de CI.
+- **25. Riesgos aceptados.** Cada hallazgo aceptado con responsable, motivo y caducidad; la puerta falla al caducar.
+  Cada Postmortem deja su caso de abuso o flujo de regresión enlazado a su amenaza.
+
+## Orden
+
+Fase 0 → 1 (el diseño declarado es lo que las pruebas comprueban) → 3.13 canarios y 2.6 autorización (lo más valioso
+y propio de Laru) → resto de fase 2 → 4 → 5 → 6. Cada punto es un commit propio en `main`.
