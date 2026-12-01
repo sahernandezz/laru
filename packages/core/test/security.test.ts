@@ -8,8 +8,10 @@ import type { Finding } from '@laru/detect';
 import { buildSystemMap } from '../src/build.ts';
 import type { RepoExtraction } from '../src/extract.ts';
 import { saveMap } from '../src/graph.ts';
+import { bodyFields } from '../src/canary.ts';
 import {
   authCell,
+  canaries,
   authText,
   authzMatrix,
   checkWorkspace,
@@ -24,6 +26,7 @@ import {
   proofOf,
   securityContext,
   securityDecisions,
+  securityInputs,
   securityText,
   threatProof,
   threatsToConsider,
@@ -588,4 +591,50 @@ test('security decisions: by their title and what they decide (not a word in cod
   const c = securityContext(k, null, null, f, undefined, { proof: { flows: new Map([['flow:abuse-price', 'failed'], ['flow:abuse-ok', 'passed']]), conventions: new Map() } });
   assert.deepEqual(c.threats.rows.map((r) => r.proven), ['failing', 'proven']);
   assert.match(securityText(c), /mitigated: 1 proven by their evidence, 1 whose evidence fails, 0 with none[\s\S]*## Security decisions: 2, 1 no convention with a check keeps[\s\S]*dec:jwt \(accepted\): named by conv:mention, none with a check/);
+});
+
+test("canaries: what a flow's actors send by a sensitive name is followed through its trace to where it must not be", async () => {
+  // built at runtime: no secret-shaped literal in the sources
+  const pw = ['Kanario', String(7 * 13), 'zz'].join('-'), mail = 'ana.canario@acme.test';
+  const gql = JSON.stringify({ query: `mutation { login(email: "${mail}", password: "${pw}") { token } }` });
+  const trace = {
+    flow: 'entrar', run: '4', logs: [{ id: 'api:3', service: 'api', line: `login ok for ${mail}` }, { id: 'api:4', service: 'api', line: 'nothing here' }],
+    participants: [{ id: 'browser', type: 'browser' }, { id: 'api', type: 'service', node: 'svc:api' }, { id: 'db', type: 'datastore', node: 'ds:db' }, { id: 'mailer', type: 'external', node: 'ext:mailer' }],
+    exchanges: [
+      { id: '1', kind: 'http', from: 'browser', to: 'api', label: 'POST /graphql', path: '/graphql', req: { text: gql }, res: { text: `{"data":{"login":{"token":"t","echo":"${pw}"}}}` } },
+      { id: '2', kind: 'http', from: 'browser', to: 'api', label: 'POST /form', path: '/form', req: { text: `card_number=4000${'0'.repeat(12)}&name=x` } },
+      { id: '3', kind: 'http', from: 'browser', to: 'api', label: 'GET /orders', path: '/orders', query: `email=${encodeURIComponent(mail)}` },
+      { id: '4', kind: 'sql', from: 'api', to: 'db', label: 'INSERT users', req: { text: `insert into users (email, password) values ('${mail}', '${pw}')` } },
+      { id: '5', kind: 'http', from: 'api', to: 'mailer', label: 'POST /send', path: '/send', req: { text: `{"to":"${mail}","body":"${'4000' + '0'.repeat(12)}"}` } },
+      { id: '6', kind: 'http', from: 'browser', to: 'api', label: 'POST /short', path: '/short', req: { text: '{"pin":"123","email":"a@b"}' } },
+    ],
+  };
+  assert.deepEqual(bodyFields(gql), [['email', mail], ['password', pw]]);
+  assert.deepEqual(bodyFields('{"a":[{"emailCustomer":"x"}]}'), [['emailCustomer', 'x']]);
+  assert.deepEqual(bodyFields('not a body'), []);
+  const c = canaries([trace]);
+  assert.deepEqual(c.followed.map((f) => `${f.field}:${f.class}`), ['email:personal', 'password:secret', 'card_number:financial'], 'a value too short to tell apart is not followed');
+  assert.deepEqual(c.leaks.map((l) => `${l.where} ${l.subject} ${l.field} ${l.at}`).sort(), [
+    'external ext:mailer card_number POST /send',
+    'log svc:api email api:3',
+    'response svc:api password POST /graphql',
+    'sql ds:db password INSERT users',
+    'url svc:api email GET /orders',
+  ], 'a personal value only in a log or a URL; a secret also in a response, a query as typed or a call out; the email to the mailer is its job');
+
+  const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-canary-')), { app: 'tienda', title: 'Tienda' });
+  const dir = join(ws.root, '.laru', 'runs', '4', 'flows', 'entrar');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'trace.json'), JSON.stringify(trace));
+  writeFileSync(join(ws.root, '.laru', 'runs', 'index.jsonl'), JSON.stringify({ run: '4', flow: 'entrar', status: 'passed', at: '2026-12-01T10:00:00Z' }) + '\n');
+  const k = { pieces: [], byId: new Map(), issues: [] } as never;
+  const f = (await computeFindings(ws, null, k)).filter((x) => x.type === 'canary-leak');
+  assert.deepEqual(f.map((x) => [x.subject, x.severity]).sort(), [['ds:db', 'error'], ['ext:mailer', 'error'], ['svc:api', 'error'], ['svc:api', 'warning'], ['svc:api', 'warning']]);
+  assert.match(f.find((x) => x.subject === 'ds:db')!.message, /^the password \(secret\) that flow:entrar sends in POST \/graphql turns up in a query to ds:db \(INSERT users\), as it was typed/);
+  assert.ok(!f.some((x) => x.message.includes(pw)), 'a finding never repeats the value');
+  const ctx = securityContext(k, null, null, f, 'svc:api', await securityInputs(ws, k));
+  assert.deepEqual(ctx.data.canaries.leaks.map((l) => l.where).sort(), ['log', 'response', 'url'], 'one service asks for its own');
+  assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: canaries([]) })), /^## Attack surface/);
+  assert.match(securityText(ctx), /## Canaries: 3 sensitive fields the flows send \(email, password, card_number\), followed through 1 flows' traces; 3 turn up/);
+  assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: { followed: c.followed, leaks: [] } })), /- none in a log, a URL/);
 });

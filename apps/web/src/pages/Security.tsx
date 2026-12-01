@@ -31,7 +31,8 @@ function useSecurity() {
   const worst: Record<string, number> = {};
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
-  const dast = findings.filter((f) => f.type.startsWith('dast-'));
+  // what the runs showed: passive DAST and the canaries
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -152,7 +153,7 @@ function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
         </section>
         <section>
           <h4><FileWarning aria-hidden="true" />{tr('Probado contra la app en marcha')}<span className="num">{x.dast.length}</span></h4>
-          {x.dast.length ? <ul className="sec-items">{x.dast.map((f) => <li key={f.key} className={f.severity === 'error' ? 't-err' : 't-warn'}><span className="sec-sev">{FINDING[f.type] ?? f.type}</span><span>{nameOf(g, f.subject)}</span><span className="sec-text faint">{findingText(f)}</span></li>)}</ul> : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Los runs no vieron cabeceras que falten, cookies inseguras ni errores que enseñen el código.')}</p>}
+          {x.dast.length ? <ul className="sec-items">{x.dast.map((f) => <li key={f.key} className={f.severity === 'error' ? 't-err' : 't-warn'}><span className="sec-sev">{FINDING[f.type] ?? f.type}</span><span>{nameOf(g, f.subject)}</span><span className="sec-text faint">{findingText(f)}</span></li>)}</ul> : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Los runs no vieron cabeceras que falten, cookies inseguras, errores que enseñen el código ni datos sensibles donde no deben estar.')}</p>}
         </section>
         <section>
           <h4><Workflow aria-hidden="true" />{tr('Endpoints sin autenticación')}<span className="num">{x.auth.reduce((n, a) => n + a.n, 0)}</span></h4>
@@ -358,6 +359,32 @@ function Data({ g, x }: { g: Indexed | null; x: Sec }) {
           ))}
         </ul></section>
       )}
+      <Canaries g={g} c={d.canaries} />
     </>
+  );
+}
+
+const LEAK_WHERE: Record<string, string> = { log: tr('En un log'), url: tr('En una URL'), external: tr('A un externo'), response: tr('En una respuesta'), sql: tr('En SQL tal cual') };
+/**
+ * Canarios: the sensitive values each flow's actors send (by their name: a password, an email, a card), followed through
+ * the run's own trace to where they must not be. What was followed, and where any turned up.
+ */
+function Canaries({ g, c }: { g: Indexed | null; c: SecurityContext['data']['canaries'] }) {
+  const fields = Map.groupBy(c.followed, (f) => f.field);
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('Canarios')}</h3><div className="meta faint">{tr('lo que envía cada flujo, seguido por su traza')}</div></header>
+      <div className="body">
+        {!c.followed.length ? <p className="faint">{tr('Ningún flujo ha enviado todavía un dato con nombre de personal, financiero o secreto: cuando lo hagan, Laru lo sigue por su traza.')}</p> : <>
+          <div className="cls-cols">{[...fields].map(([field, fs]) => <span key={field} className={`cls-chip cls-${fs[0].class}`}><code>{field}</code>{plural(fs.length, tr('flujo'), tr('flujos'))}</span>)}</div>
+          {c.leaks.length ? <ul className="sec-items" style={{ marginTop: 10 }}>{c.leaks.map((l, i) => (
+            <li key={i} className={l.class === 'personal' ? 't-warn' : 't-err'}>
+              <span className="sec-sev">{LEAK_WHERE[l.where]}</span><code>{l.field}</code><span className="grow" /><a className="rowlink faint" href={pageOf(`flow:${l.flow}`)}>{l.flow}</a>
+              <span className="sec-text">{tr('Enviado en {sent}, aparece en {at} de {who}.', { sent: l.sent, at: l.at, who: nameOf(g, l.subject) })}{l.where === 'sql' ? ` ${tr('Se guarda o se compara sin hash.')}` : ''}</span>
+            </li>
+          ))}</ul> : <p className="sec-ok" style={{ marginTop: 10 }}><ShieldCheck aria-hidden="true" />{tr('Ninguno aparece en un log, una URL ni una llamada a un externo; ningún secreto vuelve en una respuesta ni llega a una consulta tal como se escribió.')}</p>}
+        </>}
+      </div>
+    </section>
   );
 }

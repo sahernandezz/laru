@@ -69,9 +69,12 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
 
 ## Fase 3 — Los datos en ejecución
 
-- **13. Datos canario.** Los escenarios siembran valores únicos (`canary-<id>@acme.test`, una contraseña marcada) en
-  las columnas personales y secretas. Tras un run, Laru los busca donde no deben estar: logs, llamadas a externos, la
-  respuesta a otro usuario, la URL, la base en texto plano. Hallazgo `canary-leak` con dónde apareció.
+- **13. Datos canario.** Los valores sensibles que envían los actores de cada flujo (por el nombre de su campo: un
+  correo, una contraseña, una tarjeta) se siguen por la traza de su último run hasta donde no deben estar: el log de un
+  servicio, una URL, una llamada a un externo, una respuesta que devuelve un secreto o una consulta que lo lleva tal
+  como se escribió (sin hash). Hallazgo `canary-leak` con dónde apareció, sin repetir el valor; con el enmascarado
+  activo funciona igual, porque un valor se lee como la misma marca en todo el entorno. Un dato que llega a la
+  respuesta de otro usuario lo comprueban las pruebas de autorización (punto 6), que saben quién es quién.
 - **14. Exposición de datos de más.** Lo que la API devuelve frente a lo que la pantalla usa: un campo personal o
   secreto que se envía y nunca se muestra (`excess-data-exposure`).
 - **15. Secretos guardados sin proteger.** Columnas clasificadas como secretas cuyos valores no parecen un hash

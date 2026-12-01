@@ -17,10 +17,11 @@ import { contractReports } from './contracttests.ts';
 import { webBudget, webIssueLine, worstWebIssues, type QualityStep } from './webquality.ts';
 import { lastVisual } from './visual.ts';
 import { ownService, passiveDast, type DastTrace, type DastType } from './dast.ts';
+import { canaries } from './canary.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak';
 
 export interface Finding {
   key: string;
@@ -233,6 +234,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
 
   // What the browser received from the application's own services: passive DAST of the last traces.
   for (const h of passiveDast(traces, ownOf(ws, g))) add(h);
+
+  // The sensitive values each flow's actors sent, where its own trace shows them and they must not be (canaries).
+  const PLACE = { log: 'the log of', url: 'a URL to', external: 'a call to the external', response: 'a response of', sql: 'a query to' };
+  for (const l of canaries(traces).leaks)
+    add({ type: 'canary-leak', subject: l.subject, detail: `${l.where}:${l.field}`, severity: l.class === 'personal' ? 'warning' : 'error', message: `the ${l.field} (${l.class}) that flow:${l.flow} sends in ${l.sent} turns up in ${PLACE[l.where]} ${l.subject} (${l.at})${l.where === 'sql' ? ', as it was typed: stored or compared in plain text' : ''}`, evidence: `run ${l.run}` });
 
   // A test of the code that flips with its file unchanged: accepting it is its quarantine, as a flow's.
   for (const t of unstableTests(ws)) add({ type: 'test-unstable', subject: t.file, detail: t.name, severity: 'warning', message: `${t.file}: ${t.name} changed result ${t.flips} times in its last ${t.statuses.length} runs of the same code (${t.statuses.join(' ')})` });

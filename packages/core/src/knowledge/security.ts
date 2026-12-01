@@ -323,6 +323,8 @@ const NAMED: Array<[DataClass, RegExp]> = [
 /** A table of people, where a bare `name` is a person's. */
 const PEOPLE = /^(?:customers?|users?|usuarios?|clientes?|persons?|people|personas?|employees?|empleados?|accounts?|cuentas?|profiles?|perfiles?|members?|miembros?|patients?|pacientes?)$/i;
 const snake = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+/** What a name says its value is (`password`, `emailCustomer`, `card_number`): secret, financial or personal, or nothing. */
+export const nameClass = (name: string): DataClass | undefined => NAMED.find(([, re]) => re.test(snake(name)))?.[0];
 /** Every column of the DDL that is personal, financial or secret, by its Data model's row or its name; declared public or internal ones too. */
 export function classifyColumns(ddl: Map<string, DdlTable>, k: Pick<Knowledge, 'pieces'>): ClassifiedColumn[] {
   const rows = k.pieces.filter((p) => p.type === 'data-model').flatMap((p) => (p.fields.classes ?? []) as Row[])
@@ -335,7 +337,7 @@ export function classifyColumns(ddl: Map<string, DdlTable>, k: Pick<Knowledge, '
       const column = written.trim().split(/\s+/)[0].replace(/^["`[]|["`\]]$/g, '');
       const r = said(table, column.toLowerCase());
       if (r) { out.push({ table, column, class: r.class as DataClass, declared: true, ...(r.why ? { why: String(r.why) } : {}) }); continue; }
-      const hit = NAMED.find(([, re]) => re.test(snake(column)))?.[0] ?? (PEOPLE.test(table.split('.').pop()!) && /^(?:name|nombre)$/i.test(column) ? 'personal' : undefined);
+      const hit = nameClass(column) ?? (PEOPLE.test(table.split('.').pop()!) && /^(?:name|nombre)$/i.test(column) ? 'personal' : undefined);
       if (hit) out.push({ table, column, class: hit, declared: false });
     }
   return out;
