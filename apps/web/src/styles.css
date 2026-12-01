@@ -135,9 +135,21 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-columns: var(--side) 1fr; grid-template-rows: var(--top) 1fr; height: 100vh; }
 /* a sheet, an environment or a section with sections of its own: their menu in a panel between the rail and the page */
-.app.scoped { grid-template-columns: var(--side) 232px 1fr; }
-.subnav { border-right: 1px solid var(--line-1); background: var(--bg-100); overflow-y: auto; padding: 10px 8px 16px; min-width: 0; }
-@media (width <= 860px) { .app.scoped { grid-template-columns: var(--side) 1fr; } .subnav { display: none; } }
+/* what is open, unfolded under its entry: indented on a guide line, smaller, its name on top */
+.nav-sub { display: grid; gap: 1px; margin: 2px 0 8px 17px; padding-left: 8px; border-left: 1px solid var(--line-2); }
+.nav-group .nav-sub a { height: 28px; font-size: var(--t-13); }
+.nav-sub a > svg:first-child { width: 15px; height: 15px; }
+.nav-sub-t { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px 2px; font-size: var(--t-12); font-weight: 600; color: var(--ink-1); }
+.nav-sub h2 { margin: 6px 8px 2px; font-size: 11px; }
+@media (width > 860px) {
+  /* folded to the rail: a tinted strip under its entry, its tiles a step smaller, its name and group heads quiet lines */
+  .app.collapsed .nav-sub { margin: 2px 4px 8px; padding: 4px 0; border-left: 0; border-radius: 10px; background: var(--fill-1); }
+  .app.collapsed .nav-sub-t { display: none; }
+  .app.collapsed .nav-sub a { min-height: 30px; padding-left: 10px; }
+  .app.collapsed .side .nav-sub a > svg:first-child { width: 16px; height: 16px; }
+  .app.collapsed .side .nav-sub a[aria-current="page"]::before { left: -12px; }
+  .app.collapsed .side .nav-sub .count { left: 19px; }
+}
 
 .top {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 4px;
@@ -296,9 +308,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
 .nav-group a[aria-current="page"] { background: var(--fill-2); color: var(--ink-1); font-weight: 500; }
 .nav-group a .count { margin-left: auto; font-size: var(--t-12); color: var(--ink-3); }
 /* the menu hides from its foot; the button at the top only brings it back, so it is never under the pointer of «back» */
-.scope-top, .side-top { display: flex; align-items: center; gap: 4px; }
+.side-top { display: flex; align-items: center; gap: 4px; }
 .side-top { justify-content: flex-end; margin-bottom: -6px; }
-.scope-top .scope-back { flex: 1; min-width: 0; }
 .side-hide { flex: none; }
 .side-foot { margin-top: auto; padding: 10px 8px 0; border-top: 1px solid var(--line-1); font-size: var(--t-12); color: var(--ink-3); display: grid; gap: 6px; }
 .side-foot a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 2px; }
@@ -317,7 +328,6 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   /* no scrollbar in the rail (wheel, trackpad and focus still scroll it): a classic one would eat its width */
   .app.collapsed .side { scrollbar-width: none; }
   .app.collapsed { grid-template-columns: var(--rail) 1fr; }
-  .app.collapsed.scoped { grid-template-columns: var(--rail) 232px 1fr; }
   .app.collapsed .side { gap: 6px; }
   .app.collapsed :is(.side-foot, .fold > summary) { display: none; }
   /* each entry a rounded tile; icons quiet at rest, lit on hover, the page you are on in the accent with a bar at the rail's edge */
@@ -2402,16 +2412,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .nav-group.hero a { height: 36px; }
 .nav-group.hero a svg { color: var(--accent); }
 .nav-group a svg { width: 16px; height: 16px; flex: none; }
-.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.scope-back { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--r-sm); color: var(--ink-2); font-size: var(--t-13); }
-.scope-back:hover { background: var(--fill-1); color: var(--ink-1); }
-.scope-back svg { width: 14px; height: 14px; flex: none; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scope-card { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line-2, var(--line-1)); border-radius: var(--r-md); background: var(--bg-100); }
-.scope-card b { display: flex; align-items: center; gap: 8px; font-size: var(--t-14); overflow-wrap: anywhere; }
-.scope-card .faint { font-size: var(--t-12); overflow-wrap: anywhere; }
-.scope-kind { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-12); color: var(--ink-3); }
-.scope-kind svg { width: 13px; height: 13px; }
 @media (width > 860px) { .app.scoped .piece-tabs { display: none; } }
 .envmap th.c, .envmap td.c { text-align: center; }
 .envmap td:first-child, .envmap th:first-child { position: sticky; left: 0; background: var(--bg-100); }

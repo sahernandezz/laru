@@ -3,7 +3,7 @@ import {
   AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, Radio, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
+import { Fragment, lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { api, useApi, WS, type RunInfo, type WorkspaceRow } from '../api.ts';
 import { HOME, href, liveHref, pageHistory, partsOf, screenOnly, wsPage } from '../lib/route.ts';
 import { ago, plural, RUN_PHASE } from '../lib/es.ts';
@@ -238,7 +238,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       </header>
       <nav className="side" aria-label={tr('Secciones')} onPointerOver={tipAt} onFocus={tipAt}>
         <div className="side-top">{hide}</div>
-        {NAV.map(([group, slots]) => {
+        {NAV.map(([group, slots]): [string, Array<[boolean, ReactNode]>] => {
           // each entry with whether it is the page open
           const link = (i: NavItem): [boolean, ReactNode] => {
             const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
@@ -254,9 +254,16 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
             : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode] => [s.key === appOn, (
               <a key={s.key} href={s.to} aria-current={s.key === appOn && !tree ? 'page' : undefined} onClick={() => setTreeSection(false)}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
             )])));
+          return [group, entries];
+        }).map(([group, entries], gi, all) => {
+          // what is open (a flow, an environment, «Documentación») unfolds its sections under its own entry, in the rail:
+          // no panel of its own beside it, so the page keeps its width; the first entry lit is its place, else the top
+          const at = all.flatMap(([g, es]) => es.map(([on], i) => (on ? `${g}:${i}` : ''))).find(Boolean) ?? (scope ? `${all[0][0]}:0` : '');
           return entries.length > 0 && (
             <div className="nav-group" key={group}>
-              <Fold name={group} count={entries.length} here={entries.some(([on]) => on)} at={location.hash}>{entries.map(([, a]) => a)}</Fold>
+              <Fold name={group} count={entries.length} here={entries.some(([on]) => on) || (gi === 0 && Boolean(scope))} at={location.hash}>{entries.map(([, a], i) => (
+                <Fragment key={i}>{a}{scope && at === `${group}:${i}` && <ScopeMenu scope={scope} />}</Fragment>
+              ))}</Fold>
             </div>
           );
         })}
@@ -266,7 +273,6 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           <a href="https://github.com/sahernandezz/laru" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </nav>
-      {scope && <nav className="subnav" aria-label={scope.card.title}><ScopeMenu scope={scope} /></nav>}
       <main id="main" tabIndex={-1}>
         {stale && <div className="docker-bar stale-bar" role="status"><b>{tr('Esta página es de antes de la última versión de Laru')}</b><span>{tr('Lo que ves es lo que cargó entonces: recargarla trae lo nuevo.')}</span><button type="button" className="btn sm primary" onClick={() => location.reload()}>{tr('Recargar')}</button></div>}
         {docker?.ok === false && <div className="docker-bar" role="alert"><b>{tr('Docker no responde')}</b><span>{tr('desde')}{' '}{ago(new Date(docker.since).toISOString())}{tr(': los entornos se muestran sin estado y no se pueden levantar.')}</span>{docker.error && <code title={docker.error}>{docker.error}</code>}</div>}
@@ -287,7 +293,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
 
 /** the rail's tooltip is fixed (the rail's scroll would cut it), so it takes its height from its entry's real place */
 const tipAt = (e: SyntheticEvent) => {
-  const a = (e.target as Element).closest<HTMLElement>('a, .scope-card');
+  const a = (e.target as Element).closest<HTMLElement>('a');
   if (a) a.style.setProperty('--tip-y', `${a.getBoundingClientRect().top + a.offsetHeight / 2}px`);
 };
 const FOLDED = 'laru.menu.closed';
@@ -331,25 +337,20 @@ function Entry({ icon: I, label, n, live }: { icon?: LucideIcon; label: string; 
 }
 
 /** The menu once you are inside something: a way back, what you are in, and its sections. */
+/**
+ * What is open, unfolded under its entry of the rail: its name (with its state's dot), then its sections, each group of
+ * them under a line. Indented on a guide line; folded to the rail, smaller tiles on a tinted strip, each name a tooltip.
+ */
 function ScopeMenu({ scope }: { scope: Scoped }) {
-  const I = scope.card.icon;
   return (
-    <div className="scope">
-      <div className="scope-top"><a className="scope-back" href={scope.back.to}><ArrowLeft /><span className="lbl ellipsis">{scope.back.label}</span></a></div>
-      {/* on the rail, its kind's icon with the state's dot, and the title as a tooltip */}
-      <div className="scope-card">
-        <span className="scope-kind">{I && <I />}<span className="lbl">{scope.card.kind}</span></span>
-        <b>{scope.card.state && <Dot state={scope.card.state} />}<span className="lbl">{scope.card.title}</span></b>
-        {scope.card.sub && <span className="faint lbl">{scope.card.sub}</span>}
-      </div>
-      <div className="nav-group">
-        {scope.sections.map((x, i) => (
-          <span key={x.key} style={{ display: 'contents' }}>
-            {x.group && x.group !== scope.sections[i - 1]?.group && <h2>{x.group}</h2>}
-            <a href={x.to} aria-current={scope.active === x.key ? 'page' : undefined}><Entry icon={x.icon} label={x.label} n={x.n} /></a>
-          </span>
-        ))}
-      </div>
+    <div className="nav-sub" role="group" aria-label={scope.card.title}>
+      <span className="nav-sub-t" title={scope.card.sub ? `${scope.card.title} · ${scope.card.sub}` : scope.card.title}>{scope.card.state && <Dot state={scope.card.state} />}<span className="ellipsis">{scope.card.title}</span></span>
+      {scope.sections.map((x, i) => (
+        <Fragment key={x.key}>
+          {x.group && x.group !== scope.sections[i - 1]?.group && <h2>{x.group}</h2>}
+          <a href={x.to} aria-current={scope.active === x.key ? 'page' : undefined}><Entry icon={x.icon} label={x.label} n={x.n} /></a>
+        </Fragment>
+      ))}
     </div>
   );
 }

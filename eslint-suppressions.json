@@ -243,11 +243,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/Overview.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/PieceForm.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 2
@@ -280,7 +275,7 @@
       "count": 6
     },
     "react-hooks/exhaustive-deps": {
-      "count": 6
+      "count": 5
     }
   },
   "apps/web/src/pages/Scenarios.tsx": {
