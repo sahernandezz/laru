@@ -48,7 +48,7 @@ export function validatePiece(p: Piece, ctx: ValidateContext): Issue[] {
   else if (p.summary.length > 240) warn('summary', 'too-long', 'one sentence, at most 240 characters', { max: 240 });
   if (std.legacyStatuses?.includes(p.status)) warn('status', 'legacy-status', `"${p.status}" is an older status; use ${std.statuses.join(', ')}`, { options: std.statuses.join(', ') });
   else if (!std.statuses.includes(p.status)) warn('status', 'bad-enum', `one of ${std.statuses.join(', ')}`, { options: std.statuses.join(', ') });
-  if (std.kinds && !std.kinds.includes(p.kind ?? '')) warn('kind', 'bad-enum', `one of ${std.kinds.join(', ')}`, { options: std.kinds.join(', ') });
+  if (std.kinds && !std.kinds.includes(p.kind ?? (std.kindOptional ? std.kinds[0] : ''))) warn('kind', 'bad-enum', `one of ${std.kinds.join(', ')}`, { options: std.kinds.join(', ') });
   if (!std.kinds && p.kind) warn('kind', 'not-allowed', `a ${p.type} has no kind`);
   if (p.owner && /\s/.test(p.owner.trim()) && /^[A-Z][a-z]+ [A-Z][a-z]+$/.test(p.owner.trim())) warn('owner', 'owner-person', 'owners are teams or roles, never people');
 

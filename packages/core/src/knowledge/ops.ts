@@ -22,7 +22,7 @@ export function newPiece(ws: Workspace, g: Graph | null, input: { type: PieceTyp
   if (!std) return fail('', 'unknown-type', `unknown type "${input.type}"`);
   const app = loadKnowledge(ws).pieces.find((p) => p.type === 'application');
   const parent = input.in ?? (input.type !== 'application' && std.livesIn.includes('application') ? app?.id : undefined);
-  return knowledgeWrite(ws, { type: input.type, title: input.title, in: parent, kind: input.kind ?? std.kinds?.[0], summary: input.title, fields: {} }, g);
+  return knowledgeWrite(ws, { type: input.type, title: input.title, in: parent, kind: input.kind ?? (std.kindOptional ? undefined : std.kinds?.[0]), summary: input.title, fields: {} }, g);
 }
 
 const holds = (p: Loaded) => (isContainer(p.type) || OWN_FOLDER.includes(p.type) ? dirname(join(p.path)) : p.path);

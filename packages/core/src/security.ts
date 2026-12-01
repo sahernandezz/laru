@@ -7,7 +7,7 @@
  */
 import type { Graph } from './graph.ts';
 import type { Finding } from './findings.ts';
-import { authzMatrix, classifyColumns, openEndpoints, proofOf, securityDecisions, threatProof, threatsToConsider, trustZones, zoneCrossings, type AuthzOp, type ClassifiedColumn, type Crossing, type Proof, type ProofData, type SecurityDecision, type Stride, type ZoneOf } from './knowledge/security.ts';
+import { abuseCases, authzMatrix, classifyColumns, openEndpoints, proofOf, securityDecisions, threatProof, threatsToConsider, trustZones, zoneCrossings, type AbuseCase, type AuthzOp, type ClassifiedColumn, type Crossing, type Proof, type ProofData, type SecurityDecision, type Stride, type ZoneOf } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { SEVERITIES, type Audit } from './vulns.ts';
@@ -19,7 +19,7 @@ import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -41,6 +41,8 @@ export interface SecurityContext {
     rows: Array<{ architecture: string; index: number; element: string; stride: Stride; threat: string; mitigation?: string; status: string; proof: Proof[]; proven: 'proven' | 'failing' | 'unproven' }> };
   /** the decisions about security, and whether a convention with a rule keeps each */
   decisions: SecurityDecision[];
+  /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
+  abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
   audit: { at: string } | null;
   /** what is missing to know the rest, each with the command that fills it in */
   missing: string[];
@@ -78,6 +80,10 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   if (!audit) missing.push('No library audit yet: `laru vulns audit` (or «Revisar las librerías» on a service) checks them against OSV, on this machine.');
   if (!k.pieces.some((p) => p.type === 'architecture' && ((p.fields.threats ?? []) as Row[]).length)) missing.push('No threat model yet: write the «threats» table of the Architecture piece (knowledge_write, type architecture); `suggested` below is where to start.');
   if (!g) missing.push('No map yet: `laru map` reads the code (map_refresh).');
+  const threatRows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ p, r, index }))).filter(({ r }) => mine(String(r.element ?? '').trim())).map(({ p, r, index }) => {
+    const proof = threatProof(r, { flows: o.proof?.flows ?? new Map(), conventions: o.proof?.conventions ?? new Map(), findings });
+    return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof) };
+  });
   return {
     surface,
     libraries,
@@ -90,12 +96,10 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
       mitigated: rows.filter((r) => status(r) === 'mitigated').length,
       accepted: rows.filter((r) => status(r) === 'accepted').length,
       suggested: threatsToConsider(k, g).filter((h) => !h.modeled && mine(h.element)).map(({ element, stride, text }) => ({ element, stride, text })),
-      rows: k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ p, r, index }))).filter(({ r }) => mine(String(r.element ?? '').trim())).map(({ p, r, index }) => {
-        const proof = threatProof(r, { flows: o.proof?.flows ?? new Map(), conventions: o.proof?.conventions ?? new Map(), findings });
-        return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof) };
-      }),
+      rows: threatRows,
     },
     decisions: securityDecisions(k),
+    abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
     missing,
   };
@@ -182,6 +186,16 @@ export function securityText(c: SecurityContext): string {
   for (const t of c.threats.open) out.push(`- ${t.stride} on ${t.element}: ${t.threat}${t.mitigation ? ` (mitigation written: ${t.mitigation})` : ' (no mitigation)'}`);
   const mit = c.threats.rows.filter((r) => r.status === 'mitigated');
   if (mit.length) out.push(`- mitigated: ${mit.filter((r) => r.proven === 'proven').length} proven by their evidence, ${mit.filter((r) => r.proven === 'failing').length} whose evidence fails, ${mit.filter((r) => r.proven === 'unproven').length} with none (write «evidence»: flow:x, conv:x or a finding type)`);
+  const ab = c.abuse, refused = (a: AbuseCase) => (a.last === 'passed' ? 'the app refuses it' : a.last === 'failed' ? 'NOT refused in its last run: the attack may work' : 'not run yet');
+  if (ab.cases.length || ab.uncovered.length) {
+    out.push('', `## Abuse cases (flows of kind abuse: the attack played, passing when the app refuses it): ${ab.cases.length}, ${ab.cases.filter((a) => a.last === 'failed').length} not refused, ${ab.cases.filter((a) => !a.threats.length).length} no threat names`);
+    for (const a of ab.cases) out.push(`- ${a.id}: ${refused(a)}; ${a.threats.length ? `evidence of ${a.threats.map((t) => `${t.stride} on ${t.element}`).join(', ')}` : 'no threat\'s «Evidence» names it'}`);
+    if (ab.uncovered.length) {
+      out.push(`- ${ab.uncovered.length} threats no abuse case attempts yet (open, or mitigated with no flow as evidence). For each, write a flow with kind: abuse whose spec attempts it and asserts the app refuses it, then add flow:<it> to the threat's «Evidence»:`);
+      for (const t of ab.uncovered.slice(0, 10)) out.push(`  - ${t.stride} on ${t.element} (${t.status}): ${t.threat.length > 140 ? `${t.threat.slice(0, 140)}…` : t.threat}`);
+      if (ab.uncovered.length > 10) out.push(`  - and ${ab.uncovered.length - 10} more`);
+    }
+  }
   if (c.decisions.length) {
     out.push('', `## Security decisions: ${c.decisions.length}, ${c.decisions.filter((d) => !d.checked).length} no convention with a check keeps`);
     for (const d of c.decisions) out.push(`- ${d.id} (${d.status}): ${d.checked ? `kept by ${d.conventions.join(', ')}` : d.conventions.length ? `named by ${d.conventions.join(', ')}, none with a check` : 'no convention names it'}`);

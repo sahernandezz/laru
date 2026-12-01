@@ -587,7 +587,7 @@ const UNDER_WHAT = 'the API, fetch, a request context, or a session the script s
  * does, its own imports followed: what the person sees or gets, a check, something underneath, a fake, a failure it
  * swallows, the forms it fills.
  */
-export function lintSpec(src: string, p: Pick<Loaded, 'id' | 'fields'> & { meta?: Loaded['meta'] }, proves: (id: string, data: string) => boolean, read: Read = () => undefined, validates: (id: string) => Set<string> | undefined = () => undefined): Array<{ line: number; key: FlowCheckKey; message: string }> {
+export function lintSpec(src: string, p: Pick<Loaded, 'id' | 'fields'> & { meta?: Loaded['meta']; kind?: string }, proves: (id: string, data: string) => boolean, read: Read = () => undefined, validates: (id: string) => Set<string> | undefined = () => undefined): Array<{ line: number; key: FlowCheckKey; message: string }> {
   const out: Array<{ line: number; key: FlowCheckKey; message: string }> = [];
   const lineAt = (at: number) => src.slice(0, at).split('\n').length;
   const add = (at: number, key: FlowCheckKey, message: string) => out.push({ line: lineAt(at), key, message });
@@ -637,12 +637,15 @@ export function lintSpec(src: string, p: Pick<Loaded, 'id' | 'fields'> & { meta?
   const asValue = preparers.length ? positions(code, new RegExp(`(?<![\\w$.])(?:${preparers.map(esc).join('|')})(?![\\w$])(?!\\s*[(:])`, 'g')).filter((i) => !/\b(?:const|let|var)\s+(?:[\w$]+\s*(?::[^=;]*?)?=\s*)?$/.test(code.slice(Math.max(0, i - 80), i))) : [];
   for (const i of asValue) add(i, 'flow-e2e-prepare', `${/^[\w$]+/.exec(code.slice(i))![0]}() calls prepare() and is handed on as a value: it runs whenever what holds it calls it; call it, awaited, before the story's first step`);
 
-  for (const s of steps) {
+  // An abuse case attacks the way an attacker does, underneath the screen when that is the way in, and what it checks is
+  // the app's answer: it is held to none of the three rules of a person's story below.
+  const attack = p.kind === 'abuse';
+  for (const s of attack ? [] : steps) {
     const a = hit(declared, s, under);
     if (a >= 0) add(a, 'flow-e2e-api', `step('${s.title}') acts underneath the screen (${UNDER_WHAT}): a person does it on screen; what the screen cannot show goes to observed, as a complement`);
     if (hit(code, s, visible) < 0) add(s.at, 'flow-e2e-invisible', `step('${s.title}') checks nothing the person sees or gets: its «Se espera» is an expect on the screen (toBeVisible, toHaveText…) or the download the browser saves`);
   }
-  if (story) {
+  if (story && !attack) {
     const a = hit(blankOut(declared, [...steps.map(span), ...spans]), story, under);
     if (a >= 0) add(a, 'flow-e2e-prepare', `the story acts underneath outside prepare() (${UNDER_WHAT}): data that exists before the flow goes in prepare('<Precondiciones row>', …)`);
   }

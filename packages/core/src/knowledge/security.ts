@@ -352,6 +352,8 @@ export type ProofState = 'ok' | 'failing' | 'unknown';
 export interface Proof { ref: string; state: ProofState; why: 'flow-passed' | 'flow-failed' | 'flow-not-run' | 'conv-kept' | 'conv-broken' | 'conv-unchecked' | 'finding-open' | 'finding-none' | 'unknown-ref' }
 /** What a threat's evidence is read against: each flow's last result, each convention's evaluation, the open findings. */
 export interface ProofData { flows: Map<string, string>; conventions: Map<string, Pick<ConventionResult, 'violations' | 'unchecked' | 'checked'>>; findings: Array<{ type: string; subject: string; accepted?: unknown }> }
+/** The refs a threat row's «Evidence» names, by commas or spaces, a [[link]] as its id. */
+const refsOf = (row: Row) => String(row.evidence ?? '').split(/[\s,;]+/).map((x) => x.replace(/^\[\[|\]\]$/g, '').trim()).filter(Boolean);
 /**
  * A threat row's «Evidencia», each reference with how it stands: a flow (`flow:x`, an abuse case that the attack fails)
  * by its last run, a convention (`conv:x`, a rule the code keeps) by its evaluation, a finding type (`dast-csp`) by
@@ -359,7 +361,7 @@ export interface ProofData { flows: Map<string, string>; conventions: Map<string
  */
 export function threatProof(row: Row, d: ProofData): Proof[] {
   const element = arrow(String(row.element ?? ''));
-  return String(row.evidence ?? '').split(/[\s,;]+/).map((x) => x.replace(/^\[\[|\]\]$/g, '').trim()).filter(Boolean).map((ref): Proof => {
+  return refsOf(row).map((ref): Proof => {
     if (ref.startsWith('flow:')) {
       const st = d.flows.get(ref);
       return { ref, state: st === 'passed' ? 'ok' : st ? 'failing' : 'unknown', why: st === 'passed' ? 'flow-passed' : st ? 'flow-failed' : 'flow-not-run' };
@@ -376,6 +378,17 @@ export function threatProof(row: Row, d: ProofData): Proof[] {
     return { ref, state: open ? 'failing' : 'ok', why: open ? 'finding-open' : 'finding-none' };
   });
 }
+/** An abuse case (a flow of kind `abuse`): how its last run went, and the threats whose «Evidence» names it. */
+export interface AbuseCase { id: string; title: string; last?: string; threats: Array<{ architecture: string; index: number; element: string; stride: string; status: string }> }
+/** Every abuse case, with its last run (`flows`: `flow:x` → its last status) and the threats it is the evidence of. */
+export function abuseCases(k: Pick<Knowledge, 'pieces'>, flows: Map<string, string>): AbuseCase[] {
+  const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ architecture: p.id, index, r })));
+  return k.pieces.filter((p) => p.type === 'flow' && p.kind === 'abuse').map((f) => ({
+    id: f.id, title: f.title, ...(flows.get(f.id) ? { last: flows.get(f.id) } : {}),
+    threats: rows.filter(({ r }) => refsOf(r).includes(f.id)).map(({ architecture, index, r }) => ({ architecture, index, element: String(r.element ?? ''), stride: String(r.stride ?? ''), status: String(r.status ?? 'open') })),
+  }));
+}
+
 /** A threat by its evidence: proven when every piece holds, failing when one fails, unproven when it has none or none says yet. */
 export const proofOf = (ps: Proof[]): 'proven' | 'failing' | 'unproven' => (ps.some((p) => p.state === 'failing') ? 'failing' : ps.length && ps.every((p) => p.state === 'ok') ? 'proven' : 'unproven');
 

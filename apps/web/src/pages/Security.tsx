@@ -48,7 +48,7 @@ type Sec = ReturnType<typeof useSecurity>;
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
-  threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing').length + x.ctx.decisions.filter((d) => !d.checked).length : 0),
+  threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing').length + x.ctx.decisions.filter((d) => !d.checked).length + x.ctx.abuse.cases.filter((a) => a.last === 'failed').length : 0),
   data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched + (x.ctx.authz.tested?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length : 0),
@@ -226,6 +226,21 @@ function Threats({ x }: { x: Sec }) {
                 : <><span className="faint">{d.conventions.length ? tr('la nombra {c}, sin regla', { c: d.conventions.join(', ') }) : tr('ninguna convención la mantiene')}</span><a className="btn sm" href={href('docs', 'new', 'convention', d.parent ?? '-')}>{tr('Escribir la convención')}</a></>}
             </li>
           ))}</ul></div>
+        </section>
+      )}
+      {(c.abuse.cases.length > 0 || c.abuse.uncovered.length > 0) && (
+        <section className="panel sec-block">
+          <header><h3>{tr('Casos de abuso')}</h3><div className="meta faint">{tr('el ataque jugado como un flujo: pasa si la app lo rechaza')}</div></header>
+          <div className="body">
+            {c.abuse.cases.length > 0 && <ul className="sec-items">{c.abuse.cases.map((a) => (
+              <li key={a.id} className={a.last === 'passed' ? 't-ok' : a.last === 'failed' ? 't-err' : 't-warn'}>
+                <a className="rowlink" href={pageOf(a.id)}>{a.title}</a><span className="grow" />
+                <span className="faint">{a.last === 'passed' ? tr('la app lo rechaza') : a.last === 'failed' ? tr('la app no lo rechazó') : tr('sin ejecutar')}</span>
+                <span className="sec-text faint">{a.threats.length ? tr('Evidencia de: {t}', { t: a.threats.map((t) => `${STRIDE_NAME[t.stride] ?? t.stride} · ${t.element}`).join('; ') }) : tr('Ninguna amenaza lo nombra en su «Evidencia».')}</span>
+              </li>
+            ))}</ul>}
+            {c.abuse.uncovered.length > 0 && <p className="faint" style={{ margin: c.abuse.cases.length ? '10px 0 0' : 0 }}>{tr('{n} amenazas sin un caso de abuso que las intente: el agente lo escribe desde security_context (un flujo con kind: abuse) y lo añade a su «Evidencia».', { n: c.abuse.uncovered.length })}</p>}
+          </div>
         </section>
       )}
       {x.suggested.length > 0 && <p className="faint">{plural(x.suggested.length, tr('amenaza sugerida por el mapa sin modelar'), tr('amenazas sugeridas por el mapa sin modelar'))}{model ? <> · <a className="rowlink" href={pageOf(model)}>{tr('verlas en la Arquitectura')}</a></> : null}</p>}

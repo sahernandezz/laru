@@ -9,8 +9,10 @@ import { buildSystemMap } from '../src/build.ts';
 import type { RepoExtraction } from '../src/extract.ts';
 import { saveMap } from '../src/graph.ts';
 import { bodyFields } from '../src/canary.ts';
+import { validatePiece } from '../src/knowledge/validate.ts';
 import {
   authCell,
+  abuseCases,
   canaries,
   authText,
   authzMatrix,
@@ -637,4 +639,35 @@ test("canaries: what a flow's actors send by a sensitive name is followed throug
   assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: canaries([]) })), /^## Attack surface/);
   assert.match(securityText(ctx), /## Canaries: 3 sensitive fields the flows send \(email, password, card_number\), followed through 1 flows' traces; 3 turn up/);
   assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: { followed: c.followed, leaks: [] } })), /- none in a log, a URL/);
+});
+
+test('abuse cases: a flow of kind abuse is the attack played; the threats that name it, how it went, and the threats with none yet', async () => {
+  const flow = (id: string, kind?: string) => ({ id, type: 'flow', ...(kind ? { kind } : {}), title: id.slice(5), status: 'active', summary: 's', dir: `docs/flows/${id.slice(5)}`, fields: {} });
+  const arch = { id: 'arch:a', type: 'architecture', title: 'A', status: 'active', summary: 's', fields: { threats: [
+    { element: 'svc:api', stride: 'tampering', threat: 'Cantidad negativa', status: 'open', evidence: 'flow:cantidad-negativa' },
+    { element: 'svc:api', stride: 'spoofing', threat: 'Pedido de otro', mitigation: 'm', status: 'mitigated', evidence: '[[flow:pedido-ajeno]], dast-csp' },
+    { element: 'svc:api', stride: 'repudiation', threat: 'Sin rastro', status: 'open' },
+    { element: 'svc:api', stride: 'denial-of-service', threat: 'Asumido', status: 'accepted' },
+  ] } };
+  const k = { pieces: [arch, flow('flow:cantidad-negativa', 'abuse'), flow('flow:pedido-ajeno', 'abuse'), flow('flow:suelto', 'abuse'), flow('flow:comprar'), flow('flow:otro-viejo', 'journey')], byId: new Map(), issues: [] } as never;
+  const flows = new Map([['flow:cantidad-negativa', 'failed'], ['flow:pedido-ajeno', 'passed']]);
+  assert.deepEqual(abuseCases(k, flows).map((a) => [a.id, a.last, a.threats.map((t) => `${t.stride}:${t.status}`)]), [
+    ['flow:cantidad-negativa', 'failed', ['tampering:open']], ['flow:pedido-ajeno', 'passed', ['spoofing:mitigated']], ['flow:suelto', undefined, []],
+  ]);
+  const c = securityContext(k, null, null, [], undefined, { proof: { flows, conventions: new Map() } });
+  assert.deepEqual(c.abuse.uncovered.map((t) => t.threat), ['Sin rastro'], 'an accepted risk needs none; a threat with a flow as evidence has one');
+  assert.match(securityText(c), /## Abuse cases \(flows of kind abuse[^)]*\): 3, 1 not refused, 1 no threat names\n- flow:cantidad-negativa: NOT refused in its last run: the attack may work; evidence of tampering on svc:api\n- flow:pedido-ajeno: the app refuses it; evidence of spoofing on svc:api\n- flow:suelto: not run yet; no threat's «Evidence» names it\n- 1 threats no abuse case attempts yet[^\n]*\n  - repudiation on svc:api \(open\): Sin rastro/);
+  const many = securityContext({ pieces: [{ ...arch, fields: { threats: Array.from({ length: 12 }, (_, i) => ({ element: 'svc:api', stride: 'spoofing', threat: i ? 'x' : 'y'.repeat(150), status: 'open' })) } }] } as never, null, null, []);
+  assert.match(securityText(many), /y{140}…[\s\S]*  - and 2 more/);
+
+  const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-abuse-')), { app: 'tienda', title: 'Tienda' });
+  mkdirSync(join(ws.root, '.laru', 'runs'), { recursive: true });
+  writeFileSync(join(ws.root, '.laru', 'runs', 'index.jsonl'), [{ run: '2', flow: 'suelto', status: 'failed', at: '2026-12-01T10:00:00Z' }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const f = (await computeFindings(ws, null, k)).filter((x) => x.type === 'abuse-unlinked');
+  assert.deepEqual(f.map((x) => [x.subject, x.severity]), [['flow:suelto', 'error']]);
+  assert.match(f[0].message, /^flow:suelto is an abuse case that no threat's «Evidence» names, and its last run failed: the attack may work/);
+
+  // a flow may leave its kind out (a journey); abuse is one of its kinds; anything else is not
+  const kinds = (kind?: string) => validatePiece({ ...flow('flow:x', kind), fields: {} } as never, { exists: () => true, resolveAnchor: () => [] }).filter((i) => i.at === 'kind').map((i) => i.key);
+  assert.deepEqual([kinds(), kinds('abuse'), kinds('journey'), kinds('ataque')], [[], [], [], ['bad-enum']]);
 });

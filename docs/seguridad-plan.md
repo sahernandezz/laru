@@ -58,9 +58,11 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   deja fuera. Como envía también lo que cambia datos, solo corre en el entorno de un flujo (`f-<flujo>`) o en uno que
   se declara desechable (`--disposable`). El acceso a lo de otro usuario (IDOR/BOLA) lo prueban los casos de abuso
   (punto 7), que saben qué es de quién.
-- **7. Casos de abuso.** Un flujo con `tipo: abuso` describe un ataque (precio cambiado en el carrito, cantidad
-  negativa, pedido de otro). Pasa si la app lo rechaza. El agente los propone desde las amenazas abiertas; cada uno es
-  la evidencia de su amenaza.
+- **7. Casos de abuso.** Un flujo de clase `abuse` (`kind: abuse`) es un ataque jugado: en pantalla o por el API,
+  como lo haría un atacante, sin las reglas de la historia de una persona. Pasa si la app lo rechaza. Se enlaza con su
+  amenaza escribiéndolo en su «Evidencia», y entonces la prueba o la vuelve a abrir (punto 4). `security_context` lista
+  las amenazas que todavía no tienen un caso de abuso que las intente para que el agente lo escriba; un caso de abuso
+  que ninguna amenaza nombra es el hallazgo `abuse-unlinked`. El pedido de otro usuario (IDOR/BOLA) se prueba así.
 - **8. Inyección dirigida por las trazas.** De las trazas, qué parámetro de cada operación llega a SQL, a una URL
   saliente o a un comando. Solo esos se prueban con cargas de inyección (SQL, SSRF, plantillas). Hallazgo con la carga
   y la consulta que provocó.

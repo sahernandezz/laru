@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Graph } from './graph.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
-import { securityDecisions, threatProof, trustZones, zoneCrossings } from './knowledge/security.ts';
+import { abuseCases, securityDecisions, threatProof, trustZones, zoneCrossings } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
@@ -22,7 +22,7 @@ import { openCalls, readAuthz } from './authztests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked';
 
 export interface Finding {
   key: string;
@@ -240,6 +240,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   const PLACE = { log: 'the log of', url: 'a URL to', external: 'a call to the external', response: 'a response of', sql: 'a query to' };
   for (const l of canaries(traces).leaks)
     add({ type: 'canary-leak', subject: l.subject, detail: `${l.where}:${l.field}`, severity: l.class === 'personal' ? 'warning' : 'error', message: `the ${l.field} (${l.class}) that flow:${l.flow} sends in ${l.sent} turns up in ${PLACE[l.where]} ${l.subject} (${l.at})${l.where === 'sql' ? ', as it was typed: stored or compared in plain text' : ''}`, evidence: `run ${l.run}` });
+
+  // An abuse case no threat's «Evidence» names: what it proves is not on the threat model.
+  const ran = new Map(idx.map((r) => [`flow:${r.flow}`, r.status]));
+  for (const a of abuseCases(k, ran).filter((x) => !x.threats.length))
+    add({ type: 'abuse-unlinked', subject: a.id, severity: a.last === 'failed' ? 'error' : 'warning', message: `${a.id} is an abuse case that no threat's «Evidence» names${a.last === 'failed' ? ', and its last run failed: the attack may work' : ''}: add it to the «Evidence» of the threat it attempts in the Architecture's threat model` });
 
   // What the authorization tests sent and the app let in although the operation's «Auth» leaves that caller out.
   const authz = readAuthz(ws);

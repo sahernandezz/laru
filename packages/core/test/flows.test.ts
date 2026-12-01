@@ -87,6 +87,12 @@ test('flow-e2e-api: the API or fetch inside a step, with the line', () => {
   assert.deepEqual(lint(bound).map((f) => [f.key, f.line]), [['flow-e2e-prepare', lineOf(bound, 'const gw')], ['flow-e2e-api', lineOf(bound, "register(gw, 'x')")]]);
 });
 
+test('an abuse case attacks underneath the screen and checks the app\'s answer: none of a person\'s on-screen rules hold it', () => {
+  const src = swap("    await signIn(page, ana.username);", "    await signIn(page, ana.username);\n    await page.evaluate(() => fetch('/api/me'));");
+  assert.deepEqual(keys(src), ['flow-e2e-api']);
+  assert.deepEqual(keys(src, { ...upload, kind: 'abuse' }), []);
+});
+
 test('flow-e2e-invisible: a step that checks nothing on screen', () => {
   const src = swap("    await expect(page.getByRole('heading', { name: 'Archivos' })).toBeVisible();", '    expect(await tokenOf(page)).toMatch(/^ey/);');
   assert.deepEqual(lint(src).map((f) => [f.key, f.line]), [['flow-e2e-invisible', lineOf(src, "step('Iniciar sesión'")]]);
