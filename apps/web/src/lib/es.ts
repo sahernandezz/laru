@@ -429,7 +429,7 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'), 'visual-drift': tr('Regresión visual'),
-  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'), 'threat-evidence-failing': tr('Amenaza con la evidencia en rojo'), 'security-adr-unchecked': tr('Decisión de seguridad sin regla'), 'canary-leak': tr('Dato sensible fuera de su sitio'), 'authz-open': tr('Deja pasar a quien no debe'), 'abuse-unlinked': tr('Caso de abuso sin amenaza'), injection: tr('Inyección'),
+  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'), 'threat-evidence-failing': tr('Amenaza con la evidencia en rojo'), 'security-adr-unchecked': tr('Decisión de seguridad sin regla'), 'canary-leak': tr('Dato sensible fuera de su sitio'), 'authz-open': tr('Deja pasar a quien no debe'), 'abuse-unlinked': tr('Caso de abuso sin amenaza'), injection: tr('Inyección'), 'session-weak': tr('Sesión débil'),
   'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'), 'fidelity-gap': tr('Distinto de producción'), 'deviation-fixed': tr('Desviación ya corregida'),
   'dast-csp': tr('Sin Content-Security-Policy'), 'dast-hsts': tr('Sin HSTS'), 'dast-nosniff': tr('Sin X-Content-Type-Options'), 'dast-frame': tr('Se puede enmarcar (clickjacking)'), 'dast-referrer': tr('Sin Referrer-Policy'),
   'dast-cookie': tr('Cookie sin sus atributos'), 'dast-cors': tr('CORS abierto con credenciales'), 'dast-version': tr('Versión del servidor a la vista'), 'dast-url-secret': tr('Secreto en la URL'), 'dast-stacktrace': tr('Stack trace en la respuesta'),
@@ -484,6 +484,20 @@ export function findingText(f: { key: string; type: string; subject: string; mes
     case 'zone-skip': return (x = m.match(/^(.+) \((\w+)\) reaches (.+) \((\w+)\) directly/)) ? `${x[1]} (${ZONE_WORD[x[2]] ?? x[2]}) llega directo a ${x[3]} (${ZONE_WORD[x[4]] ?? x[4]}), saltándose las zonas de en medio: si cae, lo que usa para llegar abre ${x[3]}.` : m;
     case 'threat-evidence-failing': return (x = m.match(/^the threat on (.+) \((\w+)\) is marked mitigated but its evidence fails: (.+)$/)) ? `La amenaza sobre ${x[1]} (${x[2]}) figura como mitigada pero su evidencia falla (${x[3]}): cuenta como abierta hasta que vuelva a verde.` : m;
     case 'security-adr-unchecked': return (x = m.match(/^(.+) decides something about security(?:, and (.+) name it)?, but no convention/)) ? `«${x[1]}» decide algo de seguridad${x[2] ? ` y ${x[2]} la nombra` : ''}, pero ninguna convención con regla la mantiene: escribe una (su «check»: forbid:, require: o semgrep:) para que el código no se aparte de ella.` : m;
+    case 'session-weak': {
+      const env = /\(on (\S+)\)$/.exec(m)?.[1] ?? '', d = m.replace(/^[\w-]+: /, '');
+      const SAY: Record<string, (d: string) => string | undefined> = {
+        'alg-none': () => 'acepta un token con alg «none» y sin firma: cualquiera puede hacerse pasar por cualquiera',
+        'bad-signature': () => 'acepta un token firmado con otra clave: no comprueba la firma',
+        'key-in-code': (t) => ((x = /written in (\S+?):? /.exec(t)) ? `los tokens de sesión se firman con la clave escrita en ${x[1]}: quien tenga el código puede falsificar uno para cualquier cuenta` : undefined),
+        expired: () => 'acepta un token que caducó hace una hora',
+        logout: () => 'el token sigue valiendo después de cerrar sesión',
+        'brute-login': (t) => ((x = /^(\d+) wrong passwords in a row for (\S+) at (.+?) were answered alike \((\d+)\)/.exec(t)) ? `${x[1]} contraseñas erróneas seguidas para ${x[2]} en ${x[3]} se respondieron igual (${x[4]}), sin límite ni bloqueo: se pueden adivinar` : undefined),
+        'brute-code': (t) => ((x = /^(\d+) wrong codes in a row at (.+?) were answered alike \((\d+)\)/.exec(t)) ? `${x[1]} códigos erróneos seguidos en ${x[2]} se respondieron igual (${x[3]}), sin límite ni bloqueo: un código se puede adivinar` : undefined),
+      };
+      const said = SAY[detail]?.(d);
+      return said ? `${said[0].toUpperCase()}${said.slice(1)} (en ${env}).` : m;
+    }
     case 'injection': {
       const WHAT: Record<string, string> = { 'SQL injection': 'inyección SQL', 'server-side request forgery': 'falsificación de peticiones del servidor (SSRF)', 'template injection': 'inyección de plantillas' };
       return (x = m.match(/^(.+?): its (\S+) takes (SQL injection|server-side request forgery|template injection): sending «(.+)» on (\S+), (.*)$/)) ? `${x[1]}: su ${x[2]} admite ${WHAT[x[3]]}: con «${x[4]}» en ${x[5]}, ${x[6]}` : m;

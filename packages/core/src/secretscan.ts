@@ -44,22 +44,41 @@ const NOT_TEXT = /\.(png|jpe?g|gif|ico|webp|svg|pdf|zip|gz|tgz|jar|war|class|so|
 const TEST_PATH = /(^|\/)(tests?|spec|__tests__|__mocks__|fixtures?|testdata|test-data|examples?|samples?|mocks?)\/|(^|\/)[^/]*[._-](test|spec)\.\w+$|(^|\/)test_[^/]+$|(^|\/)[^/]*Tests?\.\w+$/i;
 const RULES_VERSION = 'secrets-2'; // 2: a long key written as a literal in code (code-secret)
 
+/** The secret one line holds, by the first rule it meets: its rule and its value. */
+function secretOf(l: string, config: boolean, test: boolean): { rule: string; value: string } | undefined {
+  if (l.length > 2000) return undefined;
+  for (const [rule, re] of RULES) {
+    const m = re.exec(l);
+    if (m && !PLACEHOLDER.test(m[1] ?? '')) return { rule, value: m[1] ?? m[0] };
+  }
+  const c = config ? CONFIG_SECRET.exec(l) : null;
+  if (c && !PLACEHOLDER.test(c[1]) && /[A-Za-z]/.test(c[1]) && /[\d\W_]/.test(c[1])) return { rule: 'config-secret', value: c[1] };
+  const k = config || test ? null : CODE_SECRET.exec(l);
+  return k && !PLACEHOLDER.test(k[1]) && keyLike(k[1]) ? { rule: 'code-secret', value: k[1] } : undefined;
+}
+
 /** The secrets one file's text holds: rule, line and fingerprint, never the value. */
 export function secretsIn(path: string, text: string): Array<{ rule: string; line: number; fingerprint: string }> {
   if (text.includes('\0')) return [];
-  const out: Array<{ rule: string; line: number; fingerprint: string }> = [];
   const config = CONFIG_FILE.test(path), test = TEST_PATH.test(path);
-  text.split('\n').forEach((l, i) => {
-    if (l.length > 2000) return;
-    for (const [rule, re] of RULES) {
-      const m = re.exec(l);
-      if (m && !PLACEHOLDER.test(m[1] ?? '')) { out.push({ rule, line: i + 1, fingerprint: sha1(m[1] ?? m[0]).slice(0, 10) }); return; }
+  return text.split('\n').flatMap((l, i) => { const h = secretOf(l, config, test); return h ? [{ rule: h.rule, line: i + 1, fingerprint: sha1(h.value).slice(0, 10) }] : []; });
+}
+
+/**
+ * The values of the secrets written outside tests, read again from their blobs: only to check a signature on this
+ * machine (is a session token signed with one of them?), never kept, written or said.
+ */
+export async function secretValues(ws: Workspace): Promise<Array<{ where: string; value: string }>> {
+  const hits = (await scanSecrets(ws)).filter((h) => !h.test), out: Array<{ where: string; value: string }> = [];
+  for (const r of ws.repos) {
+    const ex = loadExtraction(ws, r.name), checkout = ws.checkouts?.[r.name], mine = hits.filter((h) => h.repo === r.name);
+    if (!ex || !checkout || !mine.length) continue;
+    const read = await readBlobs(checkout, [...new Set(mine.map((h) => ex.tree[h.file]).filter(Boolean))], gitOf(ws, r.name).env);
+    for (const h of mine) {
+      const v = secretOf(read.get(ex.tree[h.file])?.split('\n')[h.line - 1] ?? '', CONFIG_FILE.test(h.file), false)?.value;
+      if (v) out.push({ where: `${r.name}:${h.file}:${h.line}`, value: v });
     }
-    const c = config ? CONFIG_SECRET.exec(l) : null;
-    if (c && !PLACEHOLDER.test(c[1]) && /[A-Za-z]/.test(c[1]) && /[\d\W_]/.test(c[1])) { out.push({ rule: 'config-secret', line: i + 1, fingerprint: sha1(c[1]).slice(0, 10) }); return; }
-    const k = config || test ? null : CODE_SECRET.exec(l);
-    if (k && !PLACEHOLDER.test(k[1]) && keyLike(k[1])) out.push({ rule: 'code-secret', line: i + 1, fingerprint: sha1(k[1]).slice(0, 10) });
-  });
+  }
   return out;
 }
 

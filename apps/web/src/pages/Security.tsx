@@ -32,7 +32,7 @@ function useSecurity() {
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
   // what the runs showed: passive DAST and the canaries
-  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection');
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -161,7 +161,37 @@ function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
         </section>
       </div>
       {x.ctx && <Injection i={x.ctx.injection} />}
+      {x.ctx && <Sessions r={x.ctx.sessions} />}
     </>
+  );
+}
+
+const CHECK: Record<string, string> = {
+  'alg-none': tr('Token con alg «none»'), 'bad-signature': tr('Token con otra firma'), 'key-in-code': tr('Clave de firma en el código'), expired: tr('Token caducado'),
+  logout: tr('Token tras cerrar sesión'), 'brute-login': tr('Contraseñas a ciegas'), 'brute-code': tr('Códigos a ciegas'),
+};
+const RESULT: Record<string, string> = { weak: tr('débil'), ok: tr('resiste'), skipped: tr('sin probar') };
+/** What each check tries, in a sentence. */
+const TRIED: Record<string, string> = {
+  'alg-none': tr('Un token con alg «none» y sin firma.'), 'bad-signature': tr('Un token firmado con otra clave.'), 'key-in-code': tr('Si la clave que firma los tokens está entre los secretos escritos en el código.'),
+  expired: tr('Un token que caducó hace una hora, firmado con su clave.'), logout: tr('El mismo token después de cerrar sesión en el servidor.'),
+  'brute-login': tr('Doce contraseñas erróneas seguidas contra el inicio de sesión.'), 'brute-code': tr('Doce códigos erróneos seguidos contra un código de recuperación o de un solo uso.'),
+};
+/** Sesiones y tokens: what an attacker tries with a session, check by check, as the newest tests saw it. */
+function Sessions({ r }: { r?: SecurityContext['sessions'] }) {
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('Sesiones y tokens')}</h3><div className="meta faint">{r ? tr('probadas en {env}, {ago}', { env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security session f-…')}</div></header>
+      <div className="body">
+        {!r ? <p className="faint">{tr('Prueba tokens falsificados, caducados o tras cerrar sesión, si la clave que los firma está en el código, y si se pueden adivinar contraseñas y códigos.')}</p>
+          : <ul className="sec-items">{r.results.map((x) => (
+            <li key={x.check} className={x.result === 'weak' ? 't-err' : x.result === 'ok' ? 't-ok' : 't-idle'}>
+              <span>{CHECK[x.check] ?? x.check}</span><span className="grow" /><span className="faint">{RESULT[x.result]}</span>
+              <span className="sec-text faint">{TRIED[x.check]}{x.check === 'key-in-code' && x.result === 'weak' ? ` ${tr('Está en {where}.', { where: /written in (\S+?):?(?: |$)/.exec(x.detail)?.[1] ?? '' })}` : ''}{x.result === 'skipped' ? ` ${tr('No se pudo probar: {why}.', { why: x.detail })}` : ''}</span>
+            </li>
+          ))}</ul>}
+      </div>
+    </section>
   );
 }
 

@@ -20,10 +20,11 @@ import { ownService, passiveDast, type DastTrace, type DastType } from './dast.t
 import { canaries } from './canary.ts';
 import { openCalls, readAuthz } from './authztests.ts';
 import { injectionHits, readInjection } from './injecttests.ts';
+import { readSessions } from './sessiontests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak';
 
 export interface Finding {
   key: string;
@@ -246,6 +247,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   const inj = readInjection(ws), WHAT = { sql: 'SQL injection', url: 'server-side request forgery', reflected: 'template injection' };
   for (const h of injectionHits(inj))
     add({ type: 'injection', subject: h.service, detail: `${h.op}:${h.field}:${h.kind}`, severity: 'error', message: `${h.op}: its ${h.field} takes ${WHAT[h.kind]}: sending «${h.payload}» on ${inj!.env}, ${h.evidence ?? ''}`, evidence: `injection tests, ${inj!.at.slice(0, 16)}` });
+
+  // What the session and token tests found weak: a forged or stale token let in, a password or a code that can be guessed.
+  const ses = readSessions(ws);
+  for (const r of (ses?.results ?? []).filter((x) => x.result === 'weak'))
+    add({ type: 'session-weak', subject: ses!.service ?? 'app', detail: r.check, severity: r.check === 'brute-login' || r.check === 'logout' ? 'warning' : 'error', message: `${r.check}: ${r.detail} (on ${ses!.env})`, evidence: `session tests, ${ses!.at.slice(0, 16)}` });
 
   // An abuse case no threat's «Evidence» names: what it proves is not on the threat model.
   const ran = new Map(idx.map((r) => [`flow:${r.flow}`, r.status]));

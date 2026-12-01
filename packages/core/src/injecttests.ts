@@ -72,7 +72,7 @@ const SSRF = 'http://127.0.0.1:9/laru-ssrf';
 /** One value every common template engine evaluates to 1337 (Jinja, Twig, Freemarker, Thymeleaf, ERB, Pug, JS templates). */
 const SSTI = '{{7*191}}${7*191}<%= 7*191 %>#{7*191}*{7*191}';
 /** Two answers alike: the same status and a length within 3 %. */
-const alike = (a: { status: number; text: string }, b: { status: number; text: string }) => a.status === b.status && Math.abs(a.text.length - b.text.length) <= Math.max(2, a.text.length * 0.03);
+export const alike = (a: { status: number; text: string }, b: { status: number; text: string }) => a.status === b.status && Math.abs(a.text.length - b.text.length) <= Math.max(2, a.text.length * 0.03);
 
 /** A parameter's value replaced in its request, where it was: the body (as JSON writes it) or the query. */
 function withValue(t: Tainted, v: string): { target: string; body?: string } {

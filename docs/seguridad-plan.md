@@ -70,8 +70,14 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   máquina para una URL saliente, expresiones de plantilla para la respuesta. Lo que la app toma como código es el
   hallazgo `injection`, con la carga y la consulta o dirección a la que llegaba el valor. Igual que la 6, solo en el
   entorno de un flujo o uno desechable. Un comando del sistema no se ve en las trazas: queda fuera.
-- **9. Sesiones y tokens.** JWT con `alg: none`, caducados, firmados con una clave encontrada en el código, reusados
-  tras cerrar sesión; fuerza bruta contra el inicio de sesión y los códigos de recuperación (¿hay límite?).
+- **9. Sesiones y tokens.** `laru security session <env>` (y `security_session`) inicia sesión como los flujos y
+  busca una petición de los flujos cuya respuesta cambia sin la sesión (la sonda). Con ella prueba un JWT con
+  `alg: none`, uno firmado con otra clave, si la clave que los firma está entre los secretos escritos en el código
+  (se comprueba en esta máquina; el valor nunca se escribe), uno caducado hace una hora firmado con esa clave, y el
+  token tras cerrar sesión si un flujo la cierra en el servidor. Luego intenta adivinar: doce contraseñas erróneas
+  seguidas contra el inicio de sesión y doce códigos contra uno de recuperación o de un solo uso, y mira si la app las
+  cuenta (429, bloqueo, otra respuesta). Cada debilidad es el hallazgo `session-weak`. Solo en el entorno de un flujo
+  o uno desechable: puede bloquear cuentas.
 - **10. Fuzzing desde los contratos.** Entradas inválidas o extremas según el esquema de cada operación (tipos,
   tamaños, campos de más). Un 5xx, una traza de error o un dato que se cuela es un hallazgo.
 - **11. DAST activo con OWASP ZAP** en un contenedor fijado, contra el entorno, guiado por los contratos y con la
