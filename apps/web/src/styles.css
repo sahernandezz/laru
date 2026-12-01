@@ -577,16 +577,38 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .docs { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
 .tree { border-right: 1px solid var(--line-1); overflow-y: auto; padding: 0 8px 24px; background: var(--bg-100); }
 /* the tree's tools stay put; only the tree scrolls under them */
-.tree-tools { display: flex; gap: 6px; position: sticky; top: 0; z-index: 2; margin: 0 -8px 6px; padding: 12px 12px 10px; background: var(--bg-100); border-bottom: 1px solid var(--line-1); }
+.tree-tools { display: flex; flex-wrap: wrap; gap: 8px 6px; position: sticky; top: 0; z-index: 2; margin: 0 -8px 8px; padding: 12px 12px 10px; background: var(--bg-100); border-bottom: 1px solid var(--line-1); }
+/* the search box with its glass inside; the chips of the flows' states on a row of their own under it */
+.tree-search { position: relative; flex: 1; min-width: 0; display: flex; }
+.tree-search > svg { position: absolute; left: 9px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.tree-search > .tree-filter { flex: 1; padding-left: 29px; }
+.tree-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.tree-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: none; color: var(--ink-2); font-size: var(--t-12); cursor: pointer; }
+.tree-chip .num { color: var(--ink-3); }
+.tree-chip:hover { color: var(--ink-1); border-color: var(--line-3); }
+.tree-chip[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.tree-chip[aria-checked="true"] .num { color: inherit; }
+.tree-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tree-filter {
   flex: 1; height: 30px; border: 1px solid var(--line-1); border-radius: var(--r-sm); padding: 0 8px; background: var(--bg-200); font-size: var(--t-13);
 }
 .tree h4 { margin: 14px 8px 4px; font-size: var(--t-12); font-weight: 500; color: var(--ink-3); }
 .tree ul { list-style: none; margin: 0; padding: 0; }
 .tree li > .node {
-  display: flex; align-items: center; gap: 6px; min-height: 30px; padding-right: 8px; border-radius: var(--r-sm);
-  color: var(--ink-2); cursor: pointer; font-size: var(--t-13); min-width: 0;
+  position: relative; display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 8px 4px 4px; border-radius: var(--r-sm);
+  color: var(--ink-2); cursor: pointer; font-size: var(--t-13); line-height: 18px; min-width: 0;
 }
+/* the branches hang from a guide line, each level a step in */
+.tree ul[role="group"] { margin-left: 11px; padding-left: 7px; border-left: 1px solid var(--line-1); }
+/* the application on top, a module bolder than its flows; a flow's icon quiet, red when it fails */
+.tree li > .node.root { min-height: 38px; font-size: var(--t-14); font-weight: 600; color: var(--ink-1); }
+.tree li > .node.box:not(.root) { font-weight: 500; color: var(--ink-1); }
+.tree li > .node.flow > svg.lucide { stroke: var(--ink-3); }
+.tree li > .node.flow.t-err > svg.lucide { stroke: var(--err); }
+.tree li > .node.flow.t-err .label { color: var(--err-ink); }
+.tree li > .node > svg.lucide { width: 15px; height: 15px; flex: none; }
+/* how a module's flows did: a ring and how many, quiet */
+.tree-roll { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ink-3); }
 /* a search: what it found marked; a row shown only for what it holds, fainter; under a find, where it was found */
 .tree mark { background: var(--accent-soft); color: var(--accent-ink); border-radius: 2px; }
 .tree li > .node.held:not([aria-current="true"]) { color: var(--ink-3); }
@@ -596,13 +618,16 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .tree-none { margin: 14px 8px 8px; color: var(--ink-3); font-size: var(--t-13); }
 .tree-clear { margin: 0 8px; }
 .tree li > .node:hover { background: var(--fill-1); color: var(--ink-1); }
-.tree li > .node[aria-current="true"] { background: var(--fill-2); color: var(--ink-1); font-weight: 500; }
+.tree li > .node[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.tree li > .node[aria-current="true"]::before { content: ''; position: absolute; left: -8px; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.tree li > .node.flow[aria-current="true"] > svg.lucide { stroke: var(--accent-ink); }
 .tree .tw { width: 16px; height: 16px; display: grid; place-items: center; color: var(--ink-3); flex: none; }
 .tree .tw svg { width: 12px; height: 12px; }
-.tree .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+/* a name in up to two lines, so a long one is read, not guessed */
+.tree .label { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .tree .node .dot { flex: none; margin-right: 2px; }
 /* a group of children by type (Módulos, Procesos, Flujos): folds as the menu's groups, with its count */
-.tree .tree-type { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; padding-top: 4px; padding-bottom: 4px; padding-right: 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-3); cursor: pointer; text-align: left; }
+.tree .tree-type { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-3); cursor: pointer; text-align: left; }
 .tree .tree-type:disabled { cursor: default; }
 .tree .tree-type .name { flex: 1; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .tree .tree-type .count { font-size: var(--t-12); }
@@ -2377,7 +2402,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; } /
 }
 
 
-.tree-state { height: 30px; border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-200); color: var(--ink-1); font-size: var(--t-13); padding: 0 4px; max-width: 110px; }
 
 .lifecycle { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .stage { border: 1px solid var(--line-1); border-radius: var(--r-md); padding: 10px 12px; }
@@ -2531,7 +2555,6 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .tree { overflow-x: hidden; }
 .tree-tools { align-items: center; min-width: 0; }
 .tree-filter { min-width: 0; }
-.tree-state { flex: none; width: 88px; max-width: none; }
 /* the two ways to try a flow, each saying what it is */
 .act-g { display: grid; gap: 4px; align-content: start; }
 .act-g small { color: var(--ink-3); font-size: var(--t-12); }

@@ -4,7 +4,7 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  Coins, Container, Gauge, Plug, Workflow, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  Coins, Container, Gauge, Plug, Workflow, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Search, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
@@ -242,8 +242,8 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
     return (
       <li key={p.id} role="none">
         {/* while filtering, a piece shown only for what it holds reads fainter than what was found */}
-        <div className={`node${filtering && !hits.has(p) ? ' held' : ''}${why ? ' has-why' : ''}`} role="treeitem" data-id={p.id} tabIndex={-1} aria-current={p.id === current ? 'true' : undefined} aria-expanded={children.length ? open : undefined}
-          style={{ paddingLeft: 4 + depth * 14 }} onClick={() => { setFocus(p.id); location.hash = href('docs', p.id); }}>
+        <div className={`node${p.type === 'flow' ? ' flow' : ' box'}${st ? ` t-${st}` : ''}${depth === 0 ? ' root' : ''}${filtering && !hits.has(p) ? ' held' : ''}${why ? ' has-why' : ''}`} role="treeitem" data-id={p.id} tabIndex={-1} aria-current={p.id === current ? 'true' : undefined} aria-expanded={children.length ? open : undefined}
+          onClick={() => { setFocus(p.id); location.hash = href('docs', p.id); }}>
           <span className="tw" onClick={(e) => { if (!children.length || filtering) return; e.stopPropagation(); toggle(p.id, !open); }}>
             {children.length ? (open ? <ChevronDown /> : <ChevronRight />) : null}
           </span>
@@ -252,7 +252,9 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
           {p.type !== 'flow' && st && <span className="sr-only">, {SAY[st]}</span>}
           {p.freshness === 'stale' && <CircleAlert size={13} color="var(--run)" aria-label={tr('Desactualizado')} />}
           {typing && ws.length > 0 && p.id === best && <kbd className="tree-enter" aria-hidden="true" title={tr('Intro lo abre')}>↵</kbd>}
-          {st && <Dot state={st} />}
+          {/* a module: how its flows did, as a ring with how many; a flow: only what needs looking at (it fails, it never ran) */}
+          {p.type !== 'flow' && flows && (() => { const own = ownFlows(k, p.id).map((id) => flowDot(byFlow.get(id))); return own.length > 0 && <span className="tree-roll" title={plural(own.length, tr('flujo'), tr('flujos'))}><Donut size={14} parts={[{ tone: 'ok', n: own.filter((d) => d === 'ok').length }, { tone: 'err', n: own.filter((d) => d === 'err').length }]} total={own.length} /><span className="num">{own.length}</span></span>; })()}
+          {p.type === 'flow' && st && st !== 'ok' && <Dot state={st} />}
         </div>
         {children.length > 0 && open && <ul role="group">{(() => {
           // grouped by type, each group named, when there is more than one kind below; one kind needs no name
@@ -267,7 +269,7 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
             const key = `${p.id}#${t}`, gopen = filtering || !closed.has(key);
             return (
               <li key={t} role="none">
-                <button type="button" className="tree-type" aria-expanded={gopen} disabled={filtering} onClick={() => toggle(key, !gopen)} style={{ paddingLeft: 8 + (depth + 1) * 14 }}>
+                <button type="button" className="tree-type" aria-expanded={gopen} disabled={filtering} onClick={() => toggle(key, !gopen)}>
                   <ChevronDown aria-hidden="true" /><span className="name">{name}</span>{!filtering && <span className="count num">{items.length}</span>}
                 </button>
                 {gopen && <ul role="group" aria-label={name}>{items.map(draw)}</ul>}
@@ -316,8 +318,15 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
 
   return (
     <aside className="tree" aria-label={tr('Árbol de documentación')} ref={box}>
-      <div className="tree-tools"><button className="icon-btn" onClick={onHide} aria-label={tr('Ocultar el árbol')} title={tr('Ocultar el árbol')}><PanelLeftClose /></button><input className="tree-filter" type="search" placeholder={tr('Buscar en el árbol')} aria-label={tr('Buscar en el árbol')} title={tr('Por su nombre, su id, lo que hace o su código; sin importar tildes ni el orden de las palabras')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onBoxKey} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} />
-        <select className="tree-state" aria-label={tr('Filtrar por el estado de los flujos')} value={only} onChange={(e) => setOnly(e.target.value as typeof only)}><option value="">{tr('Todos')}</option><option value="err">{tr('Fallan')}</option><option value="idle">{tr('Sin ejecutar')}</option><option value="ok">{tr('Pasan')}</option></select></div>
+      <div className="tree-tools"><button className="icon-btn" onClick={onHide} aria-label={tr('Ocultar el árbol')} title={tr('Ocultar el árbol')}><PanelLeftClose /></button><label className="tree-search"><Search aria-hidden="true" /><input className="tree-filter" type="search" placeholder={tr('Buscar en el árbol')} aria-label={tr('Buscar en el árbol')} title={tr('Por su nombre, su id, lo que hace o su código; sin importar tildes ni el orden de las palabras')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onBoxKey} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} /></label>
+      {/* the flows by how they did: a chip each, with how many, the one on filtering the tree */}
+      <div className="tree-chips" role="radiogroup" aria-label={tr('Filtrar por el estado de los flujos')}>
+        {([['', tr('Todos')], ['err', tr('Fallan')], ['idle', tr('Sin ejecutar')], ['ok', tr('Pasan')]] as const).map(([key, label]) => {
+          const n = (flows ?? []).filter((f) => !key || flowDot(f) === key).length;
+          return (key === '' || n > 0) && <button key={key} type="button" role="radio" aria-checked={only === key} className={`tree-chip${key ? ` t-${key}` : ''}`} onClick={() => setOnly(key)}>{key && <Dot state={key} />}{label}<span className="num">{n}</span></button>;
+        })}
+      </div>
+      </div>
       {app ? <ul role="tree" aria-label={tr('Documentación y flujos')} onKeyDown={onKey}>{tree}</ul> : <div className="empty">{tr('Sin documentar todavía.')}</div>}
       <p className={filtering && !found ? 'tree-none' : 'sr-only'} role="status">{!filtering ? '' : found ? plural(found, tr('pieza encontrada'), tr('piezas encontradas')) : ws.length ? tr('Nada coincide con «{q}».', { q: q.trim() }) : tr('Ningún flujo está en ese estado.')}</p>
       {filtering && !found && <button type="button" className="btn sm tree-clear" onClick={() => { setQ(''); setOnly(''); }}>{tr('Quitar el filtro')}</button>}
