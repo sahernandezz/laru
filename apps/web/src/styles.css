@@ -76,7 +76,7 @@
   /* layout */
   --top: 48px;
   --side: 236px;
-  --rail: 56px;                  /* the menu folded to its icons */
+  --rail: 64px;                  /* the menu folded to its icons */
 }
 
 /* the dark variants: only the surfaces change */
@@ -327,7 +327,9 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   .app.collapsed .scope-top > .side-hide { align-self: center; }
   .app.collapsed .scope-back { flex: none; height: 32px; }
   /* the icon stays where it was while the rail narrows: never centred by the shrinking width */
-  .app.collapsed :is(.side a, .scope-card) { position: relative; display: flex; align-items: center; justify-content: flex-start; padding: 0 0 0 12px; }
+  .app.collapsed :is(.side a, .scope-card) { position: relative; display: flex; align-items: center; justify-content: flex-start; padding: 0 0 0 13px; min-height: 40px; }
+  /* icons big enough to tell apart at a glance */
+  .app.collapsed .side a > svg:first-child { width: 22px; height: 22px; flex: none; }
   .app.collapsed .side .lbl { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* the tooltip: fixed, so the rail's scroll does not cut it; centred on its entry's real place (--tip-y, set on hover and focus) */
   .app.collapsed :is(.side a:is(:hover, :focus-visible) > .lbl, .scope-card:hover b > .lbl) {
@@ -341,11 +343,11 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   }
   .app.collapsed .side .lbl[data-n]::after { content: attr(data-n) / ""; margin-left: 8px; color: var(--ink-3); }
   /* two letters in an icon's place, set low so a badge above them leaves them whole */
-  .app.collapsed .monogram { display: block; width: 16px; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; transform: translateY(2px); }
+  .app.collapsed .monogram { display: block; width: 22px; font-size: 12.5px; font-weight: 600; line-height: 16px; text-align: center; transform: translateY(2px); }
   /* the badge: its corner on the icon's, a circle up to two digits, and 99+ still inside the rail */
   .app.collapsed .side .count {
-    position: absolute; top: 0; left: 23px; min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px;
-    font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; color: var(--ink-1); background: linear-gradient(var(--line-3), var(--line-3)), var(--bg-200); box-shadow: 0 0 0 2px var(--bg-200);
+    position: absolute; top: 1px; left: 27px; min-width: 17px; height: 17px; margin: 0; padding: 0 4px; border-radius: 9px;
+    font-size: 10.5px; font-weight: 600; line-height: 17px; text-align: center; color: var(--ink-1); background: linear-gradient(var(--line-3), var(--line-3)), var(--bg-200); box-shadow: 0 0 0 2px var(--bg-200);
   }
   /* the runs going: a solid circle of the run colour, its digits a dark shade of it, so it reads on the rail in either theme */
   .app.collapsed .side .count.live { background: var(--run); color: color-mix(in srgb, var(--run) 25%, #000); }
@@ -354,10 +356,10 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   /* 99+ narrower, so its ring ends inside the rail */
   .app.collapsed .side .count:has(.cap) { padding: 0 2px; letter-spacing: -.03em; }
   /* what you are in: a header over its sections, not a box that looks like the entry you are on; its icon on the rail's axis */
-  .app.collapsed .side .scope-card { height: 36px; padding-left: 11px; border-color: transparent transparent var(--line-1); border-radius: 0; background: none; }
+  .app.collapsed .side .scope-card { height: 40px; padding-left: 13px; border-color: transparent transparent var(--line-1); border-radius: 0; background: none; }
   .app.collapsed :is(.scope-kind, .scope-card b) { display: contents; }
-  .app.collapsed :is(.scope-kind, .scope-back) svg { width: 16px; height: 16px; }
-  .app.collapsed .scope-card .dot { position: absolute; top: 5px; left: 24px; box-shadow: 0 0 0 2px var(--bg-200); }
+  .app.collapsed :is(.scope-kind, .scope-back) svg { width: 22px; height: 22px; }
+  .app.collapsed .scope-card .dot { position: absolute; top: 5px; left: 30px; box-shadow: 0 0 0 2px var(--bg-200); }
 }
 
 main { overflow: auto; min-width: 0; background: var(--bg-100); }
