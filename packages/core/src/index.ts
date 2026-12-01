@@ -71,7 +71,7 @@ export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, 
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
 export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus, type TraceTest } from './knowledge/traceability.ts';
 export { authCell, authMismatches, authText, authzMatrix, classifyColumns, proofOf, securityDecisions, threatProof, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AuthMismatch, type AuthzOp, type ClassifiedColumn, type Crossing, type DataClass, type SecurityDecision, type Proof, type ProofData, type ProofState, type Stride, type ThreatHint, type Zone, type ZoneOf, type ZoneWhy } from './knowledge/security.ts';
-export { isSecurityFinding, securityContext, securityInputs, securityText, type SecurityContext } from './security.ts';
+export { authzLines, isSecurityFinding, securityContext, securityInputs, securityText, type SecurityContext } from './security.ts';
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
 export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
@@ -108,5 +108,6 @@ export { PLAYBOOKS, playbookText, playbooksFor, type Playbook } from './playbook
 export { budgetLine, overA11y, VITALS, WEB_BUDGET, webBudget, webIssueLine, webIssues, webQualityLines, worstWebIssues, type QualityStep, type Vital, type WebBudget, type WebIssue } from './webquality.ts';
 export { passiveDast, type DastTrace, type DastHit } from './dast.ts';
 export { canaries, type Canaries, type Leak } from './canary.ts';
+export { readAuthz, testAuthz, type AuthzCall, type AuthzIdentity, type AuthzProgress, type AuthzRun, type AuthzTrace } from './authztests.ts';
 export { readDdl, type DdlTable } from './knowledge/ddl.ts';
-export { runIndex } from './findings.ts';
+export { lastTraces as lastFlowTraces, runIndex } from './findings.ts';

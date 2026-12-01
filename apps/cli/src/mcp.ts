@@ -3,10 +3,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { VERSION } from './version.ts';
-import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testContractsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
+import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testAuthzOn, testContractsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { visualLines } from '@laru/core';
-import { lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { authzLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -624,6 +624,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     const k = loadKnowledge(w);
     return text(securityText(securityContext(k, graphOrNull(w), lastAudit(w), await findingsOf(w), service, await securityInputs(w, k))));
   });
+
+  server.registerTool('security_authz', {
+    description: 'Authorization tests against an env that runs: every contract operation sent with no session and as each identity of the scenario applied there (signed in the way the flows sign in), and what the app did set against the operation\'s «Auth». It sends mutations too, so it runs only on a flow\'s env (f-<flow>, from flow_env) unless disposable says the env can be thrown away. Each operation that lets in who its «Auth» leaves out becomes an authz-open finding.',
+    inputSchema: { env: z.string().describe('a flow\'s env, f-<flow>'), disposable: z.boolean().optional().describe('true only when the user said this env can be thrown away') }, annotations: { destructiveHint: true },
+  }, async ({ env, disposable }) => text(authzLines(await testAuthzOn(ws(), env, { disposable })).join('\n')));
 
   server.registerTool('findings', {
     description: 'Where code, documentation and runs disagree (open ones only).',

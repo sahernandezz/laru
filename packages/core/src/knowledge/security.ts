@@ -14,7 +14,7 @@ import type { DdlTable } from './ddl.ts';
 import type { ConventionResult } from './coverage.ts';
 
 export type Stride = (typeof STRIDE)[number];
-type Need = Omit<Auth, 'via'>;
+export type Need = Omit<Auth, 'via'>;
 
 /** A contract operation's «Auth» as written: `none`, `required` or `roles: admin, support`; undefined when it says something else. */
 export function authCell(cell = ''): Need | undefined {
@@ -83,6 +83,10 @@ export interface AuthzOp {
   contract: string;
   /** `GET /orders/{id}`, or a GraphQL operation by its kind and name: `mutation createOrder` */
   op: string;
+  method: string;
+  path: string;
+  /** its example request, as the contract writes it */
+  example?: string;
   service?: string;
   /** its «Auth»: undefined when nothing (or something unreadable) is written */
   declared?: Need;
@@ -105,7 +109,7 @@ export function authzMatrix(k: Pick<Knowledge, 'pieces'>, g: Graph | null): { ro
         .find((n) => (n?.attrs?.method === method || n?.attrs?.method === 'ANY') && normalizePath(String(n.attrs?.path)) === normalizePath(path)) : undefined;
       const code = ep?.attrs?.auth as Auth | undefined;
       ops.push({
-        contract: c.id, op: gql ? `${gql[1].toLowerCase()} ${gql[2]}` : `${method} ${path}`, ...(o.service ? { service: o.service } : {}),
+        contract: c.id, op: gql ? `${gql[1].toLowerCase()} ${gql[2]}` : `${method} ${path}`, method, path, ...(o.example ? { example: String(o.example) } : {}), ...(o.service ? { service: o.service } : {}),
         ...(declared ? { declared } : {}), ...(code ? { code } : {}),
         mismatch: Boolean(declared && code && (code.need !== declared.need || roleSet(code) !== roleSet(declared))),
       });

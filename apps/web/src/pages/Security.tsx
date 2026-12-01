@@ -9,7 +9,7 @@ import { Fragment, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { FINDING, findingText, plural, ZONE } from '../lib/es.ts';
+import { ago, FINDING, findingText, plural, ZONE } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
@@ -51,7 +51,7 @@ const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing').length + x.ctx.decisions.filter((d) => !d.checked).length : 0),
   data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
-  authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched : 0),
+  authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched + (x.ctx.authz.tested?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length : 0),
 };
 const PARTS = SEC_PARTS.map((p) => ({ ...p, n: COUNT[p.key] }));
 
@@ -248,17 +248,31 @@ const needWord = (d: Need) => (d.need === 'none' ? tr('nada') : d.need === 'requ
  * Autorización: who may call each operation, as its contract's «Auth» says (anyone, a session, a role), against what
  * its endpoint's code asks. An operation that says nothing is a hole that shows; one whose code asks otherwise, a red one.
  */
+type Call = NonNullable<SecurityContext['authz']['tested']>['calls'][number];
+/** What the app did with a column's caller in the newest authorization tests: nobody by itself, a role by its identity, «con sesión» by all of them. */
+const realOf = (calls: Call[], key: string): Call['got'] | undefined => {
+  const mine = calls.filter((c) => (key === 'anon' ? c.who === 'anon' : key === 'session' ? c.who !== 'anon' : c.role === key));
+  if (!mine.length) return undefined;
+  return mine.some((c) => c.got === 'allowed') ? 'allowed' : mine.every((c) => c.got === 'denied') ? 'denied' : 'unclear';
+};
+const REAL: Record<Call['got'], string> = { allowed: tr('En marcha lo dejó pasar'), denied: tr('En marcha lo rechazó'), unclear: tr('En marcha no quedó claro: la petición falló por otra cosa') };
+
 function Authz({ x }: { x: Sec }) {
   const a = x.ctx?.authz;
   if (!a) return <Skeleton lines={8} />;
+  const t = a.tested, open = (t?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length;
+  const callsOf = (o: { contract: string; op: string }) => (t?.calls ?? []).filter((c) => c.contract === o.contract && c.op === o.op);
+  const dot = (ok: boolean | undefined, r: Call['got'] | undefined) => (r ? <i className={`real t-${r === 'unclear' ? 'idle' : r === 'allowed' && ok === false ? 'err' : r === 'denied' && ok ? 'warn' : 'ok'}`} title={REAL[r]} /> : null);
   const cols = [{ key: 'anon', label: tr('Sin sesión') }, { key: 'session', label: tr('Con sesión') }, ...a.roles.map((r) => ({ key: r, label: r }))];
   const byContract = Map.groupBy(a.ops, (o) => o.contract);
   return (
     <>
-      <div className="head"><div><h1>{tr('Autorización')}</h1><Lead short={tr('Quién puede llamar cada operación, y qué pide su código')}>{tr('Lo que dice la columna «Auth» de cada operación de los contratos (none: cualquiera; required: con sesión; roles: a, b: solo esos roles), contra lo que pide el código de su endpoint. Una operación sin «Auth» es un hueco: nadie decidió quién puede llamarla. Las pruebas de autorización la comprobarán contra el aplicativo en marcha.')}</Lead></div></div>
+      <div className="head"><div><h1>{tr('Autorización')}</h1><Lead short={tr('Quién puede llamar cada operación, y qué pide su código')}>{tr('Lo que dice la columna «Auth» de cada operación de los contratos (none: cualquiera; required: con sesión; roles: a, b: solo esos roles), contra lo que pide el código de su endpoint. Una operación sin «Auth» es un hueco: nadie decidió quién puede llamarla. Las pruebas de autorización lo comprueban contra el aplicativo en marcha: el punto de cada casilla dice lo que hizo.')}</Lead></div></div>
       <div className="fh-band sec-band">
         <div className={`fh-card sec-card${a.undeclared ? ' warn' : ''}`}><span className="k">{tr('Sin «Auth» declarado')}</span><span className="v"><b className="num">{a.undeclared}</b><span className="faint">{tr('de {n} operaciones', { n: a.ops.length })}</span></span><span className="s">{a.undeclared ? tr('nadie decidió quién puede llamarlas') : tr('todas dicen quién puede llamarlas')}</span></div>
         <div className={`fh-card sec-card${a.mismatched ? ' bad' : ''}`}><span className="k">{tr('El código pide otra cosa')}</span><span className="v"><b className="num">{a.mismatched}</b><span className="faint">{a.mismatched === 1 ? tr('operación') : tr('operaciones')}</span></span><span className="s">{a.roles.length ? tr('roles: {r}', { r: a.roles.join(', ') }) : tr('ningún rol declarado todavía')}</span></div>
+        <div className={`fh-card sec-card${open ? ' bad' : ''}`}><span className="k">{tr('En marcha')}</span><span className="v"><b className="num">{t ? open : '—'}</b><span className="faint">{t ? tr('dejan pasar a quien no deben') : tr('sin probar')}</span></span>
+          <span className="s">{t ? tr('{n} llamadas en {env}, {ago}', { n: t.calls.length, env: t.env, ago: ago(t.at) }) : <>{tr('Pruébalo en el entorno de un flujo:')} <code>laru security authz f-…</code></>}</span></div>
       </div>
       <section className="panel sec-block">
         <div className="scroll-x"><table className="t authz">
@@ -269,7 +283,12 @@ function Authz({ x }: { x: Sec }) {
               {ops.map((o, i) => (
                 <tr key={i} className={!o.declared ? 'undeclared' : o.mismatch ? 'mismatch' : undefined}>
                   <td><code>{o.op}</code></td>
-                  {o.declared ? cols.map((c) => { const ok = allows(o.declared, c.key); return <td key={c.key} className={`c ${ok ? 'yes' : 'no'}`} aria-label={ok ? tr('puede') : tr('no puede')}>{ok ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}</td>; })
+                  {o.declared ? cols.map((c) => { const ok = allows(o.declared, c.key), r = realOf(callsOf(o), c.key); return <td key={c.key} className={`c ${ok ? 'yes' : 'no'}`} aria-label={ok ? tr('puede') : tr('no puede')}>{ok ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}{dot(ok, r)}</td>; })
+                    : t && callsOf(o).length ? cols.map((c) => {
+                      // nobody decided who may call it: what it let in reads as it is, and letting in nobody signed in as a warning
+                      const r = realOf(callsOf(o), c.key);
+                      return <td key={c.key} className="c real-only" aria-label={r ? REAL[r] : undefined} title={r ? REAL[r] : undefined}>{r === 'allowed' ? <Check aria-hidden="true" /> : r === 'denied' ? <Minus aria-hidden="true" /> : null}{r && <i className={`real t-${r === 'allowed' && c.key === 'anon' ? 'warn' : 'idle'}`} />}</td>;
+                    })
                     : <td colSpan={cols.length} className="c none">{tr('sin «Auth»: nadie decidió quién puede llamarla')}</td>}
                   <td>{o.code ? <span className={o.mismatch ? 'err-ink' : 'faint'}>{needWord(o.code)} <span className="faint">({o.code.via})</span></span> : <span className="faint">{tr('su código no dice nada')}</span>}</td>
                 </tr>
@@ -278,6 +297,9 @@ function Authz({ x }: { x: Sec }) {
           ))}
         </table></div>
       </section>
+      {t && (t.identities.some((i) => !i.signedIn) || t.untried.length > 0) && <p className="faint">
+        {t.identities.filter((i) => !i.signedIn).map((i) => tr('{name} no pudo iniciar sesión: {why}.', { name: i.name, why: i.why ?? '' })).join(' ')}
+        {t.untried.length ? ` ${tr('{n} operaciones sin probar: ni tienen ejemplo ni las envía un flujo.', { n: t.untried.length })}` : ''}</p>}
     </>
   );
 }

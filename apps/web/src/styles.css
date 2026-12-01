@@ -2575,6 +2575,11 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .t.authz tr.undeclared td:first-child { box-shadow: inset 3px 0 var(--run); }
 .t.authz tr.mismatch td:first-child { box-shadow: inset 3px 0 var(--err); }
 .t.authz tr.grp th { text-align: left; font-weight: 600; background: var(--bg-200); }
+.t.authz i.real { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; vertical-align: 1px; background: var(--ok); }
+.t.authz i.real.t-err { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+.t.authz i.real.t-warn { background: var(--run); }
+.t.authz i.real.t-idle { background: var(--line-3); }
+.t.authz td.real-only { color: var(--ink-3); }
 .zone-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .zone { display: grid; gap: 8px; align-content: start; padding: 12px; border-radius: var(--r-lg); border: 1px solid var(--line-1); background: var(--bg-200); border-top: 3px solid var(--line-3); }
 .zone.z-internet { border-top-color: var(--err); }

@@ -361,6 +361,7 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} is too wide to be a project; point at its folder': '{0} es demasiado amplio para ser un proyecto: apunta a su carpeta',
   '{0} is {1} where it declares {2}': '{0} es {1} y declara {2}',
   '{0} is {1}; bring it up first: laru up {2}': '{0} no está listo: levántalo antes con laru up {2}',
+  "{0} is not a flow's env: the authorization tests send every operation, mutations included, as nobody and as each identity. Run them on a flow's env (laru flow env <flow>), or say {1} can be thrown away (--disposable)": '{0} no es el entorno de un flujo: las pruebas de autorización envían cada operación, también las que cambian datos, sin sesión y como cada identidad. Hazlas en el entorno de un flujo (laru flow env <flujo>) o di que {1} se puede tirar (--disposable)',
   '{0} names no identity {1}: it has {2}': '{0} no tiene ninguna identidad {1}: tiene {2}',
   '{0} names no ticket: write it in its meta ticket': '{0} no nombra ningún ticket: escríbelo en su meta ticket',
   '{0} overlaps {1} at {2}; projects never contain one another': '{0} se solapa con {1} en {2}: un proyecto nunca contiene a otro',

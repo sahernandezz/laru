@@ -114,7 +114,7 @@ export function shapeProblems(v: unknown, s: Shape, at = '', problems: string[] 
 
 /** `{x}` and `:x` as one placeholder, as findings.ts compares paths. */
 const norm = (p: string) => ('/' + p).replace(/\/+/g, '/').replace(/\$\{[^}]*\}|\{[^}]*\}|:[A-Za-z_]\w*/g, '{}').replace(/(.)\/$/, '$1');
-const pathRe = (t: string) => new RegExp(`^${norm(t).split('{}').map((x) => x.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')).join('[^/]+')}/?$`);
+export const pathRe = (t: string) => new RegExp(`^${norm(t).split('{}').map((x) => x.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')).join('[^/]+')}/?$`);
 /** A status a contract lists: itself, or a class written as `2xx`. */
 const listed = (status: string, declared: string[]) => declared.some((d) => d === status || (/^\dxx$/i.test(d) && d[0] === status[0]));
 const namedOps = (text: string) => [...text.matchAll(/\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+`?(\/[^\s`,;)|]*)/g)].map((m) => `${m[1]} ${norm(m[2])}`);
@@ -124,20 +124,20 @@ const errorsOf = (c: Loaded, key: string) => ((c.fields.errors ?? []) as Row[]).
   return !said.length || said.includes(key);
 }).map((r) => String(r.status).trim());
 
-const RUNNING = new Set(['healthy', 'running', 'host']);
+export const RUNNING = new Set(['healthy', 'running', 'host']);
 const isJson = (s: string) => { try { JSON.parse(s); return true; } catch { return false; } };
 /** What a request says when it takes no body: `none`, `no body`, `Body: none`, `sin cuerpo`, `ninguno`. */
 const NO_BODY = /\b(no|sin) (body|cuerpo)\b|\b(body|cuerpo)\s*:?\s*(none|ninguno|vac[ií]o|empty)\b|^\W*(none|ninguno|nada|-)\W*$/i;
 
 /** One request to a service, as Laru's own HTTP: a `*.localhost` name (the env's entrance routes by it) is this machine. */
-function send(url: string, method: string, body?: string): Promise<{ status: number; type: string; text: string; ms: number }> {
+export function send(url: string, method: string, body?: string, headers: Record<string, string> = {}): Promise<{ status: number; type: string; text: string; ms: number; headers: Record<string, string | string[] | undefined> }> {
   const u = new URL(url), t0 = performance.now(), local = u.hostname === 'localhost' || u.hostname.endsWith('.localhost');
   return new Promise((resolve, reject) => {
     const req = request({ host: local ? '127.0.0.1' : u.hostname, port: u.port || 80, path: `${u.pathname}${u.search}`, method, timeout: 15_000,
-      headers: { host: u.host, accept: 'application/json, */*', ...(body !== undefined ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}) } }, (res) => {
+      headers: { host: u.host, accept: 'application/json, */*', ...(body !== undefined ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type'] ?? ''), text: Buffer.concat(chunks).toString('utf8'), ms: Math.round(performance.now() - t0) }));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type'] ?? ''), text: Buffer.concat(chunks).toString('utf8'), ms: Math.round(performance.now() - t0), headers: res.headers }));
       res.on('error', reject);
     });
     req.on('timeout', () => req.destroy(new Error('it did not answer in 15 s')));

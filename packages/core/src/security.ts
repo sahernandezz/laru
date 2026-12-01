@@ -15,10 +15,11 @@ import { readDdl, type DdlTable } from './knowledge/ddl.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
 import { lastTraces, runIndex } from './findings.ts';
 import { canaries, type Canaries } from './canary.ts';
+import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -32,7 +33,8 @@ export interface SecurityContext {
   /** the personal, financial and secret columns, declared or proposed by name, each table with who reads and writes it */
   data: { columns: ClassifiedColumn[]; tables: Record<string, { reads: string[]; writes: string[] }>; canaries: Canaries };
   /** who may call each contract operation, as the contracts say it, against what the code asks */
-  authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number };
+  /** `tested`: the newest authorization tests against an env, what each caller got */
+  authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number; tested?: AuthzRun };
   /** the threat model, and what the map suggests it consider */
   threats: { open: Array<{ element: string; stride: Stride; threat: string; mitigation?: string }>; mitigated: number; accepted: number; suggested: Array<{ element: string; stride: Stride; text: string }>;
     /** every row with how its evidence stands */
@@ -51,7 +53,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; authz?: AuthzRun } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -81,7 +83,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     libraries,
     data: { ...dataOf(o.ddl, k, g, service), canaries: { followed: o.canaries?.followed ?? [], leaks: (o.canaries?.leaks ?? []).filter((l) => !service || l.subject === service) } },
     zones: { elements: zones.filter((z) => mine(z.element)), crossings: zoneCrossings(g, zones).filter((c) => mine(c.from) || mine(c.to)) },
-    authz: { roles: matrix.roles, ops, undeclared: ops.filter((o) => !o.declared).length, mismatched: ops.filter((o) => o.mismatch).length },
+    authz: { roles: matrix.roles, ops, undeclared: ops.filter((o) => !o.declared).length, mismatched: ops.filter((o) => o.mismatch).length, ...(o.authz ? { tested: { ...o.authz, calls: o.authz.calls.filter((c) => !service || c.service === service) } } : {}) },
     findings: findings.filter((f) => isSecurityFinding(f) && !f.accepted && (!service || f.subject === service || f.subject.startsWith(service.replace(/^svc:/, '')))).map(({ type, subject, severity, message }) => ({ type, subject, severity, message })),
     threats: {
       open: rows.filter((r) => status(r) === 'open').map((r) => ({ element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}) })),
@@ -112,10 +114,23 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries }> {
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; authz?: AuthzRun }> {
   const flows = new Map<string, string>(), idx = runIndex(ws);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(lastTraces(ws, idx)) };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(lastTraces(ws, idx)), authz: readAuthz(ws) };
+}
+
+/** What the newest authorization tests got, a line each for who could not sign in and what let in who it should not. */
+export function authzLines(t: AuthzRun | undefined): string[] {
+  if (!t) return ['- not tested against a running app yet: laru security authz <env> (a flow\'s env, laru flow env <flow>)'];
+  const open = openCalls(t), unclear = t.calls.filter((c) => c.got === 'unclear').length;
+  const free = [...new Set(t.calls.filter((c) => c.who === 'anon' && c.got === 'allowed' && c.expected === undefined).map((c) => c.op))];
+  return [
+    `- tested on ${t.env} ${t.at.slice(0, 16)}: ${t.calls.length} calls as ${['nobody', ...t.identities.filter((i) => i.signedIn).map((i) => `${i.name}${i.role ? ` (${i.role})` : ''}`)].join(', ')}; ${open.length} let in who their «Auth» leaves out, ${unclear} unclear${t.untried.length ? `, ${t.untried.length} operations not sent (no example and no flow sends them)` : ''}`,
+    ...t.identities.filter((x) => !x.signedIn).map((i) => `  - ${i.name} could not sign in: ${i.why}`),
+    ...open.map((c) => `  - ${c.op} lets in ${c.who === 'anon' ? 'nobody signed in' : c.who}: ${c.request} → ${c.status}`),
+    ...(free.length ? [`  - with no «Auth» declared, a caller with no session gets in: ${free.slice(0, 15).join(', ')}${free.length > 15 ? ', …' : ''}. Declare who may call each in its contract`] : []),
+  ];
 }
 
 /** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
@@ -159,6 +174,7 @@ export function securityText(c: SecurityContext): string {
   out.push('', `## Authorization: ${a.ops.length} contract operations, ${a.undeclared} with no «Auth» declared, ${a.mismatched} whose code asks otherwise${a.roles.length ? `; roles: ${a.roles.join(', ')}` : ''}`);
   for (const o of a.ops.filter((x) => x.mismatch)) out.push(`- ${o.op} (${o.contract}): declared ${o.declared!.need === 'roles' ? `roles: ${o.declared!.roles?.join(', ')}` : o.declared!.need}, the code asks ${o.code!.need === 'roles' ? `roles: ${o.code!.roles?.join(', ')}` : o.code!.need} (${o.code!.via})`);
   if (a.undeclared) out.push(`- with no «Auth»: ${a.ops.filter((x) => !x.declared).slice(0, 12).map((x) => x.op).join(', ')}${a.undeclared > 12 ? ', …' : ''}. Write each operation's «Auth» (none, required, or roles: a, b) in its contract.`);
+  out.push(...authzLines(a.tested));
   out.push('', '## The application (your code and its running app: fixed by changing the code)');
   for (const f of c.findings) out.push(`- [${f.severity}] ${f.type} ${f.subject}: ${f.message}`);
   if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');

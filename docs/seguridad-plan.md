@@ -49,9 +49,15 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
 
 ## Fase 2 — Pruebas activas en entornos desechables
 
-- **6. Pruebas de autorización (IDOR, BOLA, BFLA).** Con la matriz del punto 3 y las sesiones que ya abren los flujos
-  (sus actores), `laru security authz <env>` llama cada operación con cada rol y sin sesión, y con el identificador de
-  otro usuario. Resultado: la matriz real contra la declarada; cada diferencia, un hallazgo con su petición.
+- **6. Pruebas de autorización (BFLA).** `laru security authz <env>` (y la herramienta MCP `security_authz`) envía
+  cada operación de los contratos sin sesión y como cada identidad del escenario aplicado en el entorno. La petición es
+  el ejemplo de la operación o, sin él, la que le mandó el navegador de un flujo; la sesión, el inicio de sesión de los
+  flujos repetido con el correo y la contraseña de cada identidad, llevada como la llevaba el navegador; el rol, el que
+  dice la fila de la identidad en el escenario («rol ADMIN») o su token. Resultado: la matriz real junto a la
+  declarada en la página Autorización, y un hallazgo `authz-open` por cada operación que deja pasar a quien su «Auth»
+  deja fuera. Como envía también lo que cambia datos, solo corre en el entorno de un flujo (`f-<flujo>`) o en uno que
+  se declara desechable (`--disposable`). El acceso a lo de otro usuario (IDOR/BOLA) lo prueban los casos de abuso
+  (punto 7), que saben qué es de quién.
 - **7. Casos de abuso.** Un flujo con `tipo: abuso` describe un ataque (precio cambiado en el carrito, cantidad
   negativa, pedido de otro). Pasa si la app lo rechaza. El agente los propone desde las amenazas abiertas; cada uno es
   la evidencia de su amenaza.
