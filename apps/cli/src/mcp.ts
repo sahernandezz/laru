@@ -6,7 +6,7 @@ import { VERSION } from './version.ts';
 import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testContractsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { visualLines } from '@laru/core';
-import { lastAudit, securityContext, securityText } from '@laru/core';
+import { lastAudit, readDdl, securityContext, securityText } from '@laru/core';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -621,7 +621,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     inputSchema: { service: z.string().optional().describe('svc:x; the whole application when omitted') }, annotations: { readOnlyHint: true },
   }, async ({ service }) => {
     const w = ws();
-    return text(securityText(securityContext(loadKnowledge(w), graphOrNull(w), lastAudit(w), await findingsOf(w), service)));
+    return text(securityText(securityContext(loadKnowledge(w), graphOrNull(w), lastAudit(w), await findingsOf(w), service, { ddl: readDdl(w) })));
   });
 
   server.registerTool('findings', {

@@ -13,6 +13,7 @@ import {
   authText,
   authzMatrix,
   checkWorkspace,
+  classifyColumns,
   context,
   Graph,
   initWorkspace,
@@ -524,4 +525,23 @@ test('trust zones: proposed from the map, as the Architecture says when it does;
   const c = securityContext({ pieces: [] }, g, null, []);
   assert.match(securityText(c), /## Trust zones[\s\S]*- data: db \(proposed\) \[publishes 5432 on the host\][\s\S]*skipping a zone: svc:api -> ds:db[\s\S]*out to a less trusted zone \(what leaves, over TLS\?\): svc:api -> ext:mail/);
   assert.deepEqual(trustZones({ pieces: [] }, null), []);
+});
+
+test("data classification: each column by its Data model's row, else by its name (a bare name only in a table of people), with who reads and writes its table", () => {
+  const t = (columns: string[]) => ({ columns, refs: [] });
+  const ddl = new Map([
+    ['auth.customer', t(['id BIGSERIAL PK', 'email VARCHAR(255)', 'name VARCHAR(255)', 'password VARCHAR(255)', 'recoveryCode VARCHAR(8)', 'card_number TEXT', 'status TEXT'])],
+    ['catalog.product', t(['id BIGSERIAL PK', 'name VARCHAR(50)', 'price INTEGER'])],
+  ]);
+  const k = { pieces: [{ type: 'data-model', fields: { classes: [{ column: 'customer.email', class: 'internal', why: 'only the shop sees it' }, { column: 'catalog.product.price', class: 'public' }, { column: 'auth.customer.status', class: 'nonsense' }] } }] } as never;
+  assert.deepEqual(classifyColumns(ddl, k).map((c) => `${c.table}.${c.column}:${c.class}${c.declared ? '!' : ''}`), [
+    'auth.customer.email:internal!', 'auth.customer.name:personal', 'auth.customer.password:secret', 'auth.customer.recoveryCode:secret', 'auth.customer.card_number:financial',
+    'catalog.product.price:public!',
+  ], 'a product name is no person\'s; a class that is none of the five is not taken');
+  const g = new Graph({ version: 1, app: 'a', builtAt: '', repos: [], nodes: [{ id: 'svc:api', type: 'service', name: 'api' }, { id: 'tbl:auth.customer', type: 'table', name: 'auth.customer' }],
+    facts: [{ s: 'svc:api', p: 'reads', o: 'tbl:auth.customer', origin: 'extracted' }, { s: 'svc:api', p: 'writes', o: 'tbl:auth.customer', origin: 'extracted' }] });
+  const c = securityContext({ pieces: [] }, g, null, [], undefined, { ddl });
+  assert.deepEqual(c.data.tables['auth.customer'], { reads: ['svc:api'], writes: ['svc:api'] });
+  assert.match(securityText(c), /- secret: auth\.customer\.password \(proposed\), auth\.customer\.recoveryCode \(proposed\)[\s\S]*auth\.customer: read by svc:api, written by svc:api/);
+  assert.equal(securityContext({ pieces: [] }, g, null, [], 'svc:other', { ddl }).data.columns.length, 0, 'another service: none of its tables');
 });

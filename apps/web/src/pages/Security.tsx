@@ -48,6 +48,7 @@ const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
   threats: (x) => x.open.length,
+  data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched : 0),
 };
@@ -63,6 +64,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'threats') return <Threats x={x} />;
     if (at === 'authz') return <Authz x={x} />;
     if (at === 'zones') return <Zones g={g} x={x} />;
+    if (at === 'data') return <Data g={g} x={x} />;
     return <Summary x={x} />;
   };
   if (x.error) return <div className="page"><div className="notice" role="alert">{x.error}</div></div>;
@@ -272,6 +274,39 @@ function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
           <div className="body"><ul className="sec-items">{z.crossings.map((c, i) => (
             <li key={i} className={c.way === 'skips' ? 't-warn' : undefined}><b>{name(c.from)}</b><span className="faint">{ZONE[c.fromZone]}</span><span aria-hidden="true">→</span><b>{name(c.to)}</b><span className="faint">{ZONE[c.toZone]}</span><span className="grow" /><span className="faint">{WAY[c.way]}</span></li>
           ))}</ul></div></section>
+      )}
+    </>
+  );
+}
+
+const CLASS: Record<string, string> = { secret: tr('Secreto'), financial: tr('Financiero'), personal: tr('Personal'), internal: tr('Interno'), public: tr('Público') };
+const CLASS_HELP: Record<string, string> = { secret: tr('contraseñas, tokens, llaves: se guardan con hash y no salen nunca'), financial: tr('tarjetas, cuentas: no se guardan en claro'), personal: tr('identifican a una persona: no viajan a donde no hace falta') };
+
+/** Datos sensibles: the personal, financial and secret columns, table by table, with who reads and writes each table. */
+function Data({ g, x }: { g: Indexed | null; x: Sec }) {
+  const d = x.ctx?.data;
+  if (!d) return <Skeleton lines={8} />;
+  const byTable = Map.groupBy(d.columns, (c) => c.table);
+  const proposed = d.columns.filter((c) => !c.declared).length;
+  return (
+    <>
+      <div className="head"><div><h1>{tr('Datos sensibles')}</h1><Lead short={tr('Qué columnas son personales, financieras o secretas, y quién las toca')}>{tr('Cada columna de las tablas que lee el DDL de los proyectos, con su clase: la que dice la tabla «Clasificación de datos» de un Modelo de datos o, si no la tiene, la que Laru propone por su nombre (un correo es personal, una contraseña secreta, una tarjeta financiera). Junto a cada tabla, los servicios que la leen y la escriben.')}</Lead></div></div>
+      {proposed > 0 && <p className="api-note">{tr('{n} de {all} propuestas por Laru por su nombre: confírmalas o corrígelas en la tabla «Clasificación de datos» de un Modelo de datos.', { n: proposed, all: d.columns.length })}</p>}
+      <div className="fh-band data-band">
+        {(['secret', 'financial', 'personal'] as const).map((c) => (
+          <div key={c} className={`fh-card cls-${c}`}><span className="k">{CLASS[c]}</span><span className="v"><b className="num">{d.columns.filter((y) => y.class === c).length}</b><span className="faint">{tr('columnas')}</span></span><span className="s">{CLASS_HELP[c]}</span></div>
+        ))}
+      </div>
+      {!d.columns.length ? <section className="panel"><div className="empty">{tr('Ninguna columna personal, financiera ni secreta: o no hay DDL que leer en los proyectos, o sus nombres no lo dicen. Clasifícalas en un Modelo de datos.')}</div></section> : (
+        <section className="panel sec-block"><ul className="sec-list">
+          {[...byTable].map(([table, cols]) => (
+            <li key={table}>
+              <div className="sec-row-h"><b className="mono">{table}</b><span className="grow" />
+                <span className="faint">{tr('la leen {r} · la escriben {w}', { r: d.tables[table]?.reads.map((s) => nameOf(g, s)).join(', ') || '—', w: d.tables[table]?.writes.map((s) => nameOf(g, s)).join(', ') || '—' })}</span></div>
+              <div className="cls-cols">{cols.map((c) => <span key={c.column} className={`cls-chip cls-${c.class}`} title={c.why ?? (c.declared ? tr('declarada') : tr('propuesta por su nombre'))}><code>{c.column}</code>{CLASS[c.class]}{!c.declared && <i>{tr('propuesta')}</i>}</span>)}</div>
+            </li>
+          ))}
+        </ul></section>
       )}
     </>
   );

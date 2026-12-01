@@ -12,7 +12,7 @@ import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvid
   rebuildText, setVar, status, testContractsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
-import { lastAudit, securityContext, securityText } from '@laru/core';
+import { lastAudit, readDdl, securityContext, securityText } from '@laru/core';
 import { auditImages } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
@@ -802,7 +802,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       // the application's security in one read: surface, libraries, what the code and the runs showed, threats
       const w = ws();
       let g = null; try { g = loadGraph(w); } catch { /* no map yet: the context says so */ }
-      const ctx = securityContext(loadKnowledge(w), g, lastAudit(w), await findingsOf(w), args[0]);
+      const ctx = securityContext(loadKnowledge(w), g, lastAudit(w), await findingsOf(w), args[0], { ddl: readDdl(w) });
       io.log(o.json ? JSON.stringify(ctx, null, 2) : securityText(ctx));
       return 0;
     }

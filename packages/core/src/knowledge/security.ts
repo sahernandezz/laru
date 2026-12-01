@@ -9,7 +9,8 @@ import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
 import type { Row } from './piece.ts';
 import type { Knowledge, Loaded } from './store.ts';
-import { ZONES, type STRIDE } from './standard.ts';
+import { DATA_CLASSES, ZONES, type STRIDE } from './standard.ts';
+import type { DdlTable } from './ddl.ts';
 
 export type Stride = (typeof STRIDE)[number];
 type Need = Omit<Auth, 'via'>;
@@ -306,5 +307,35 @@ export function zoneCrossings(g: Graph | null, zones: ZoneOf[]): Crossing[] {
     seen.add(`${s} ${o}`);
     out.push({ from: s!, to: o!, fromZone: a, toZone: b, way: RANK[b] < RANK[a] ? 'out' : RANK[b] - RANK[a] > 1 ? 'skips' : 'in' });
   }
+  return out;
+}
+
+export type DataClass = (typeof DATA_CLASSES)[number];
+/** A column with its class: as a Data model's «Clasificación de datos» says, else proposed from its name; `who` reads or writes its table. */
+export interface ClassifiedColumn { table: string; column: string; class: DataClass; declared: boolean; why?: string }
+// ponytail: by the column's name alone, in English and Spanish; a column named otherwise (`x1`, `datos`) is not proposed
+const NAMED: Array<[DataClass, RegExp]> = [
+  ['secret', /(?:^|_)(?:pass(?:word|wd)?|pwd|contrase(?:n|ñ)a|clave|secret|token|api_?key|private_?key|salt|otp|pin|code_?recovery|recovery_?code|codigo_?recuperacion|hash(?:ed)?_?password|password_?hash)(?:_|$)/],
+  ['financial', /(?:^|_)(?:card(?:_?number)?|tarjeta|pan|cvv|cvc|iban|swift|bic|account_?(?:number|no)|cuenta_?bancaria|bank(?:_?account)?|tax_?id|nit|rut)(?:_|$)/],
+  ['personal', /(?:^|_)(?:e?mail|correo|phone|tel(?:efono)?|mobile|celular|address|direccion|street|calle|city|ciudad|zip|postal|birth(?:_?date|day)?|fecha_?nacimiento|dni|cedula|ssn|passport|pasaporte|document(?:_?number)?|documento|first_?name|last_?name|full_?name|nombres?|apellidos?|ip_?address|lat(?:itude)?|lon(?:gitude)?|gender|genero)(?:_|$)/],
+];
+/** A table of people, where a bare `name` is a person's. */
+const PEOPLE = /^(?:customers?|users?|usuarios?|clientes?|persons?|people|personas?|employees?|empleados?|accounts?|cuentas?|profiles?|perfiles?|members?|miembros?|patients?|pacientes?)$/i;
+const snake = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+/** Every column of the DDL that is personal, financial or secret, by its Data model's row or its name; declared public or internal ones too. */
+export function classifyColumns(ddl: Map<string, DdlTable>, k: Pick<Knowledge, 'pieces'>): ClassifiedColumn[] {
+  const rows = k.pieces.filter((p) => p.type === 'data-model').flatMap((p) => (p.fields.classes ?? []) as Row[])
+    .filter((r) => (DATA_CLASSES as readonly string[]).includes(String(r.class)));
+  const said = (table: string, column: string) => rows.find((r) => { const c = String(r.column ?? '').toLowerCase().trim(); return c === `${table}.${column}` || c === `${table.split('.').pop()}.${column}`; });
+  const out: ClassifiedColumn[] = [];
+  for (const [table, t] of [...ddl].sort(([a], [b]) => a.localeCompare(b)))
+    for (const written of t.columns) {
+      // the DDL keeps a column with its type (`email VARCHAR(255)`): its name is the first word
+      const column = written.trim().split(/\s+/)[0].replace(/^["`[]|["`\]]$/g, '');
+      const r = said(table, column.toLowerCase());
+      if (r) { out.push({ table, column, class: r.class as DataClass, declared: true, ...(r.why ? { why: String(r.why) } : {}) }); continue; }
+      const hit = NAMED.find(([, re]) => re.test(snake(column)))?.[0] ?? (PEOPLE.test(table.split('.').pop()!) && /^(?:name|nombre)$/i.test(column) ? 'personal' : undefined);
+      if (hit) out.push({ table, column, class: hit, declared: false });
+    }
   return out;
 }

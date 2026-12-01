@@ -7,10 +7,11 @@
  */
 import type { Graph } from './graph.ts';
 import type { Finding } from './findings.ts';
-import { authzMatrix, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AuthzOp, type Crossing, type Stride, type ZoneOf } from './knowledge/security.ts';
+import { authzMatrix, classifyColumns, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AuthzOp, type ClassifiedColumn, type Crossing, type Stride, type ZoneOf } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { SEVERITIES, type Audit } from './vulns.ts';
+import type { DdlTable } from './knowledge/ddl.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
 export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-');
@@ -24,6 +25,8 @@ export interface SecurityContext {
   findings: Array<Pick<Finding, 'type' | 'subject' | 'severity' | 'message'>>;
   /** where each element sits, declared or proposed, and the calls between zones */
   zones: { elements: ZoneOf[]; crossings: Crossing[] };
+  /** the personal, financial and secret columns, declared or proposed by name, each table with who reads and writes it */
+  data: { columns: ClassifiedColumn[]; tables: Record<string, { reads: string[]; writes: string[] }> };
   /** who may call each contract operation, as the contracts say it, against what the code asks */
   authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number };
   /** the threat model, and what the map suggests it consider */
@@ -40,7 +43,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable> } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -68,6 +71,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   return {
     surface,
     libraries,
+    data: dataOf(o.ddl, k, g, service),
     zones: { elements: zones.filter((z) => mine(z.element)), crossings: zoneCrossings(g, zones).filter((c) => mine(c.from) || mine(c.to)) },
     authz: { roles: matrix.roles, ops, undeclared: ops.filter((o) => !o.declared).length, mismatched: ops.filter((o) => o.mismatch).length },
     findings: findings.filter((f) => isSecurityFinding(f) && !f.accepted && (!service || f.subject === service || f.subject.startsWith(service.replace(/^svc:/, '')))).map(({ type, subject, severity, message }) => ({ type, subject, severity, message })),
@@ -80,6 +84,18 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     audit: audit ? { at: audit.at } : null,
     missing,
   };
+}
+
+/** The classified columns (of one service's tables, when one is asked), and who reads and writes each table that holds one. */
+function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'pieces'>, g: Graph | null, service?: string): SecurityContext['data'] {
+  const all = ddl ? classifyColumns(ddl, k) : [];
+  const tables: SecurityContext['data']['tables'] = {};
+  for (const t of new Set(all.map((c) => c.table))) {
+    const facts = g?.inOf(`tbl:${t}`) ?? [], who = (p: string) => [...new Set(facts.filter((f) => f.p === p).map((f) => (g!.nodes.get(f.s)?.type === 'endpoint' ? g!.nodes.get(f.s)?.service : f.s)).filter((s): s is string => Boolean(s)))];
+    tables[t] = { reads: who('reads'), writes: who('writes') };
+  }
+  const mine = (t: string) => !service || tables[t].reads.includes(service) || tables[t].writes.includes(service);
+  return { columns: all.filter((c) => mine(c.table)), tables: Object.fromEntries(Object.entries(tables).filter(([t]) => mine(t))) };
 }
 
 /** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
@@ -103,6 +119,15 @@ export function securityText(c: SecurityContext): string {
     if (skips.length) out.push(`- skipping a zone: ${skips.map((x) => `${x.from} -> ${x.to}`).join(', ')}`);
     if (outs.length) out.push(`- out to a less trusted zone (what leaves, over TLS?): ${outs.map((x) => `${x.from} -> ${x.to}`).join(', ')}`);
     if (c.zones.elements.some((z) => !z.declared)) out.push('- write the Architecture\'s «zones» table to confirm or correct the proposed ones');
+  }
+  if (c.data.columns.length) {
+    out.push('', '## Sensitive data (columns by class; proposed ones by their name)');
+    for (const cls of ['secret', 'financial', 'personal'] as const) {
+      const here = c.data.columns.filter((x) => x.class === cls);
+      if (here.length) out.push(`- ${cls}: ${here.map((x) => `${x.table}.${x.column}${x.declared ? '' : ' (proposed)'}`).join(', ')}`);
+    }
+    for (const [t, w] of Object.entries(c.data.tables)) if (w.reads.length || w.writes.length) out.push(`  - ${t}: read by ${w.reads.join(', ') || 'nobody seen'}, written by ${w.writes.join(', ') || 'nobody seen'}`);
+    if (c.data.columns.some((x) => !x.declared)) out.push('- write the Data model\'s «classes» table to confirm or correct the proposed ones');
   }
   const a = c.authz;
   out.push('', `## Authorization: ${a.ops.length} contract operations, ${a.undeclared} with no «Auth» declared, ${a.mismatched} whose code asks otherwise${a.roles.length ? `; roles: ${a.roles.join(', ')}` : ''}`);
