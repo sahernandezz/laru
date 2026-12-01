@@ -50,6 +50,9 @@ export const pieceOn = <P extends { id: string }>(g: Indexed, pieces: P[] | unde
   pieces?.find((p) => p.id === id) ?? pieces?.find((p) => !g.nodes.has(p.id) && homeOf(g, p.id) === id);
 
 /** Facts folded into one edge per pair and kind: a gateway's forty forwards are one line. */
+/** The note of a call read from a datasource's configuration (`spring.datasource.read.url`, a JDBC URL). */
+const DATASOURCE = /datasource|jdbc/i;
+
 export function edgesOf(g: Indexed): MapEdge[] {
   const by = new Map<string, MapEdge>();
   const add = (from: string | undefined, to: string | undefined, kind: EdgeKind, f: Fact, label: string) => {
@@ -61,6 +64,11 @@ export function edgesOf(g: Indexed): MapEdge[] {
     if (kind === 'event' && !e.label.split(', ').includes(label)) e.label = e.label ? `${e.label}, ${label}` : label;
   };
   for (const f of g.map.facts) {
+    // A datasource's URL that names a service (a database replica run as a container) is SQL to a store, not HTTP.
+    if (f.p === 'calls' && g.nodes.get(f.o)?.type === 'service' && DATASOURCE.test(f.note ?? '')) {
+      add(serviceOf(g, f.s), f.o, 'store', f, '');
+      continue;
+    }
     // A call recorded `through` a gateway is the gateway's path told end to end: the drawing already shows both hops.
     if ((f.p === 'calls' || f.p === 'forwards-to') && !f.note?.startsWith('through ')) {
       const to = g.nodes.get(f.o);
@@ -118,7 +126,8 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
   const services = g.map.nodes.filter((n) => n.type === 'service');
   // the selected one stays even with no edge: a map that dims everything and shows nothing selected says nothing
   const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (kept(n) || n.id === o.sel || n.attrs?.source === 'terraform' || edges.some((e) => e.to === n.id || e.from === n.id)));
-  const calls = edges.filter((e) => e.kind === 'call');
+  // a service reached as a store (a replica read over SQL) ranks after whoever reads it, as one it calls
+  const calls = edges.filter((e) => e.kind === 'call' || (e.kind === 'store' && g.nodes.get(e.to)?.type === 'service'));
 
   // Rank: longest chain of calls reaching the service. A cycle is cut where a walk from the entrances closes it (the
   // people first, then the fronts they open, then the services nobody calls), so whoever they reach first stays ahead;
@@ -414,7 +423,8 @@ export function flowGraph(g: Indexed, trace: Pick<Trace, 'participants' | 'excha
   for (const e of sorted) {
     if (e.kind === 'kafka') continue;
     const a = node(e.from), b = node(e.to);
-    add(isStore(b) && e.kind !== 'sse' ? 'store' : 'call', a, b, e);
+    // SQL is to a store, even one the map reads as a service (a replica run as a container), as edgesOf draws it
+    add((isStore(b) || e.kind === 'sql') && e.kind !== 'sse' ? 'store' : 'call', a, b, e);
   }
   // Kafka: a publish (A → broker) and a consume (broker → B) of the same topic are one event, A → B.
   for (const es of Map.groupBy(kafka, (e) => e.topic ?? e.label).values()) {

@@ -41,6 +41,9 @@ export const STRIDE_WORD: Record<Stride, string> = {
 /** What a person or a caller can do with it unchecked: open with no written mitigation, it is the gravest. */
 const GRAVE = new Set<Stride>(['spoofing', 'tampering', 'information-disclosure', 'elevation-of-privilege']);
 const bare = (r: Row) => r.status === 'open' && !r.mitigation;
+/** The open rows of spoofing or escalation with nothing written: what turns a shield red and a card's corner. */
+export const bareAuth = (rows: Row[]) =>
+  rows.filter((r) => bare(r) && (r.stride === 'spoofing' || r.stride === 'elevation-of-privilege')).length;
 
 /* ------------------------------------------------------------------ edges */
 
@@ -67,7 +70,7 @@ function storeProtocol(to: MapNode, notes: string): string {
     if (to.attrs?.messaging) return String(to.attrs.messaging).toUpperCase();
     return /\bmail\b|smtp/i.test(`${notes} ${to.name}`) ? 'SMTP' : 'HTTPS';
   }
-  if (to.kind === 'relational') return /depends_on/.test(notes) ? tr('depende de') : 'SQL';
+  if (to.kind === 'relational' || /datasource|jdbc/i.test(notes)) return /depends_on/.test(notes) ? tr('depende de') : 'SQL';
   if (to.kind === 'queue' || to.kind === 'stream' || to.kind === 'broker') return tr('mensajes');
   return KIND[to.kind ?? ''] ?? to.kind ?? '';
 }
@@ -138,9 +141,9 @@ export function gateTone(
   return 'idle';
 }
 
-/** A gate's tone in words: «riesgo abierto sin mitigación escrita», «mitigado». */
+/** A gate's tone in words, as narrow as its rule: red only for the gravest kinds (gateTone). */
 export const GATE_WORD: Record<GateTone, string> = {
-  err: tr('riesgo abierto sin mitigación escrita'),
+  err: tr('suplantación, manipulación, fuga o escalada abierta sin mitigación escrita'),
   run: tr('riesgo abierto'),
   ok: tr('mitigado o aceptado'),
   idle: tr('sin modelar ni medir'),
@@ -163,7 +166,7 @@ export function rowsText(rows: Row[], suggested: unknown[]): string {
 
 /** A service's auth shield: red when an open row of spoofing or escalation has no mitigation; green when every endpoint asks it in its code. */
 export function shieldTone(auth: NodeHealth['auth'], rows: Row[]): GateTone {
-  if (rows.some((r) => bare(r) && (r.stride === 'spoofing' || r.stride === 'elevation-of-privilege'))) return 'err';
+  if (bareAuth(rows)) return 'err';
   if (!auth?.endpoints) return 'idle';
   if (auth.code === auth.endpoints) return 'ok';
   return auth.code > 0 || auth.contract > 0 ? 'run' : 'idle';
@@ -205,7 +208,7 @@ export function haloNodes(
     const score = (h: NodeHealth) =>
       (h.libs?.worst.CRITICAL ?? 0) +
       (h.libs?.worst.MALICIOUS ?? 0) +
-      h.threats.filter((r) => bare(r) && (r.stride === 'spoofing' || r.stride === 'elevation-of-privilege')).length;
+      bareAuth(h.threats);
     return Object.entries(sys?.nodes ?? {})
       .map(([id, h]) => [id, score(h)] as const)
       .filter(([, n]) => n > 0)
@@ -291,7 +294,7 @@ function codeWords(h?: NodeHealth): string[] {
   return [
     h?.coverage ? tr('cobertura {p} % de líneas', { p: pct(h.coverage.lines) ?? '0' }) : tr('cobertura sin medir'),
     libs,
-    t ? tr('{p} de {n} pruebas pasan', { p: t.passed, n: t.passed + t.failed + t.none }) : '',
+    t ? tr('{p} de {n} pruebas pasan', { p: t.passed, n: t.passed + t.failed + t.skipped + t.none }) : '',
   ];
 }
 

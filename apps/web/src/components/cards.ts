@@ -10,6 +10,7 @@ import type { DotState } from './ui.tsx';
 import { dec, gapText, KIND, kindOf, pct, plural } from '../lib/es.ts';
 import {
   authText,
+  bareAuth,
   cardWords,
   coverTone,
   flowCount,
@@ -47,7 +48,7 @@ export interface CardModel {
 
 const sevWord = (s: string) => SEVERITY_WORDS[s as Severity]?.[0] ?? s;
 /** The gap that says why a service's coverage is unknown: none of its project, or a build Laru cannot measure. */
-const coverGap = (gaps: Gap[], n: MapNode) => {
+export const coverGap = (gaps: Gap[], n: MapNode) => {
   const dir = String(n.attrs?.dir ?? '');
   return gaps.find(
     (x) =>
@@ -83,6 +84,7 @@ function ringOf(h: NodeHealth | undefined, n: MapNode, gaps: Gap[]): CardModel['
     c.branches &&
       tr('ramas {p} % ({c}/{t})', { p: pct(c.branches) ?? '0', c: dec(c.branches.covered), t: dec(c.branches.total) }),
     c.tool,
+    c.inherited !== undefined && tr('del informe de {project}', { project: c.inherited || (n.repo ?? '') }),
     worst && tr('peor: {worst}', { worst }),
   ]
     .filter(Boolean)
@@ -96,10 +98,10 @@ function libsOf(h: NodeHealth | undefined, id: string, gaps: Gap[]): CardModel['
   if (!l)
     return { line: tr('sin auditar'), tip: tr('Sus librerías no se han revisado contra OSV: laru deps audit'), stale };
   const crit = (l.worst.CRITICAL ?? 0) + (l.worst.MALICIOUS ?? 0);
-  const line = stale
-    ? tr('auditoría antigua')
-    : `${l.vulnerable}/${l.checked} ${tr('vuln.')}${crit ? ` · ${crit} ${tr('crít.')}` : ''}`;
-  const tip =
+  // what is counted, said: libraries with a known vulnerability out of those audited, never vulnerabilities
+  const line = stale ? tr('auditoría antigua') : tr('{v} de {c} librerías', { v: l.vulnerable, c: dec(l.checked) });
+  const head = `${tr('{v} de {c} librerías con vulnerabilidades conocidas', { v: l.vulnerable, c: dec(l.checked) })}${crit ? `, ${plural(crit, tr('crítica'), tr('críticas'))}` : ''}`;
+  const list =
     l.gravest
       .map((p) =>
         [
@@ -111,7 +113,8 @@ function libsOf(h: NodeHealth | undefined, id: string, gaps: Gap[]): CardModel['
           .filter(Boolean)
           .join(' · '),
       )
-      .join('\n') || tr('Ninguna vulnerabilidad conocida en {n} librerías', { n: l.checked });
+      .join('\n');
+  const tip = l.vulnerable ? [head, list].filter(Boolean).join('\n') : tr('Ninguna vulnerabilidad conocida en {n} librerías', { n: l.checked });
   return { worst: l.worst, line, tip, stale };
 }
 
@@ -120,10 +123,7 @@ function flagOf(h: NodeHealth | undefined, failing: number): string | undefined 
   const why: string[] = [];
   const crit = (h?.libs?.worst.CRITICAL ?? 0) + (h?.libs?.worst.MALICIOUS ?? 0);
   if (crit) why.push(plural(crit, tr('librería crítica'), tr('librerías críticas')));
-  const bare =
-    h?.threats.filter(
-      (r) => r.status === 'open' && !r.mitigation && (r.stride === 'spoofing' || r.stride === 'elevation-of-privilege'),
-    ).length ?? 0;
+  const bare = bareAuth(h?.threats ?? []);
   if (bare)
     why.push(
       plural(
@@ -149,7 +149,7 @@ function todoChips(h: NodeHealth | undefined, failed: number): Chip[] {
     ...(failed ? [{ label: plural(failed, tr('flujo falla'), tr('flujos fallan')), tone: 'err' as const }] : []),
     ...(crit(h) ? [{ label: `${crit(h)} ${tr('crít.')}`, tone: 'err' as const }] : []),
     ...(dast ? [{ label: `DAST ${dast}`, tone: h?.dast?.error ? ('err' as const) : ('warn' as const) }] : []),
-    ...(open ? [{ label: plural(open, tr('amenaza'), tr('amenazas')), tone: 'warn' as const }] : []),
+    ...(open ? [{ label: plural(open, tr('amenaza abierta'), tr('amenazas abiertas')), tone: 'warn' as const }] : []),
   ];
   return all.slice(0, 2);
 }
@@ -231,16 +231,25 @@ interface Ctx {
 /** A service's numbers: its coverage ring, its libraries, its tests. */
 function codeParts(h: NodeHealth | undefined, n: MapNode, gaps: Gap[]): Pick<CardModel, 'ring' | 'libs' | 'tests'> {
   const t = h?.tests;
-  const tests = t ? `${t.passed}/${t.passed + t.failed + t.none} ${tr('pruebas')}` : tr('sin pruebas');
+  const tests = t ? `${t.passed}/${t.passed + t.failed + t.skipped + t.none} ${tr('pruebas')}` : tr('sin pruebas');
   return { ring: ringOf(h, n, gaps), libs: libsOf(h, n.id, gaps), tests };
 }
 
-/** What security adds: the auth shield, the secrets it holds (red when a leak is open). */
+/** What security adds: the auth shield, with why it is red when it is; the secrets it holds (red when a leak is open). */
 function guardParts(h?: NodeHealth): Pick<CardModel, 'shield' | 'key'> {
   if (!h) return {};
   const red = openRows(h).some((r) => r.stride === 'information-disclosure');
+  const tone = shieldTone(h.auth, h.threats),
+    bare = bareAuth(h.threats);
+  const why =
+    tone === 'err' &&
+    plural(
+      bare,
+      tr('amenaza abierta de suplantación o escalada sin mitigación'),
+      tr('amenazas abiertas de suplantación o escalada sin mitigación'),
+    );
   return {
-    shield: h.auth?.endpoints ? { tone: shieldTone(h.auth, h.threats), words: authText(h.auth) } : undefined,
+    shield: h.auth?.endpoints ? { tone, words: [authText(h.auth), why].filter(Boolean).join(' · ') } : undefined,
     key: h.secrets ? { secrets: h.secrets, red } : undefined,
   };
 }

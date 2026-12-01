@@ -14,7 +14,8 @@ import type {
   SystemHealth,
   TraceRow,
 } from '../api.ts';
-import { Count, Donut, Meter, SeverityBar, type Part } from './Live.tsx';
+import { coverGap } from './cards.ts';
+import { Count, Donut, SeverityBar, type Part } from './Live.tsx';
 import { StrideStrip } from './NodeCard.tsx';
 import { Dot } from './ui.tsx';
 import { ago, dec, ENV_STATE, flowDot, gapText, pct, plural, STATE_DOT } from '../lib/es.ts';
@@ -30,6 +31,8 @@ export interface Tile {
   figure?: ReactNode;
   viz?: ReactNode;
   sub: ReactNode;
+  /** the whole of its words, on hover, when its line shows only the first ones */
+  tip?: string;
   to: string;
   spot?: Set<string>;
   bad?: boolean;
@@ -66,6 +69,23 @@ export const fig = (n: number, of?: number, unit?: string) => (
   </>
 );
 export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+/** A tile's words: the two that tell most on its line (what fits), all of them on hover and for a screen reader. */
+export function said(parts: Array<string | false | 0 | null | undefined>): Pick<Tile, 'sub' | 'tip'> {
+  const all = parts.filter((x): x is string => Boolean(x)),
+    rest = all.slice(2).join(' · ');
+  const line = all.slice(0, 2).join(' · ');
+  return {
+    sub: rest ? (
+      <>
+        {line}
+        <span className="sr-only"> · {rest}</span>
+      </>
+    ) : (
+      line
+    ),
+    tip: all.join(' · '),
+  };
+}
 export const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name ?? id.replace(/^\w+:/, '');
 
 export function flowsTile(d: BandData): Tile {
@@ -92,27 +112,32 @@ export function flowsTile(d: BandData): Tile {
         total={fl.length}
       />
     ),
-    sub: [
+    ...said([
+      err ? plural(err, tr('falla'), tr('fallan')) : '',
       last ? tr('último run #{id} {ago}', { id: last.id, ago: ago(last.startedAt) }) : tr('todavía no hay runs'),
       hit ? tr('{n} afectados por tus cambios', { n: hit }) : '',
-      err ? plural(err, tr('falla'), tr('fallan')) : '',
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    ]),
     spot: new Set(fl.flatMap((f) => f.last?.nodes ?? [])),
   };
 }
 
-export function coverageTile(d: BandData, quality: boolean): Tile {
+/** What the reports say of the services with code; a report several of them inherit (their repo's root one) counts once. */
+export function coverageTile(d: BandData): Tile {
   const with_ = svcs(d).filter((n) => d.sys?.nodes[n.id]?.coverage),
     without = svcs(d).filter((n) => !d.sys?.nodes[n.id]?.coverage);
+  const reports = [
+    ...new Map(
+      with_.map((n) => {
+        const c = d.sys!.nodes[n.id].coverage!;
+        return [`${n.repo}:${c.path}`, c];
+      }),
+    ).values(),
+  ];
   const lines = {
-    covered: sum(with_.map((n) => d.sys!.nodes[n.id].coverage!.lines.covered)),
-    total: sum(with_.map((n) => d.sys!.nodes[n.id].coverage!.lines.total)),
+    covered: sum(reports.map((c) => c.lines.covered)),
+    total: sum(reports.map((c) => c.lines.total)),
   };
-  const br = with_
-    .map((n) => d.sys!.nodes[n.id].coverage!.branches)
-    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const br = reports.map((c) => c.branches).filter((x): x is NonNullable<typeof x> => Boolean(x));
   const branches = { covered: sum(br.map((b) => b.covered)), total: sum(br.map((b) => b.total)) };
   const repos = [...new Set(svcs(d).map((n) => n.repo!))];
   const to = repos.length === 1 ? href('repos', repos[0], 't', 'coverage') : href('repos');
@@ -129,6 +154,19 @@ export function coverageTile(d: BandData, quality: boolean): Tile {
   }
   const p = Math.round((lines.covered / lines.total) * 1000) / 10,
     tone = coverTone(lines) ?? 'idle';
+  // what was not measured says why, and on hover the command that measures it
+  const gap = without.map((n) => coverGap(d.sys?.gaps ?? [], n)).find(Boolean);
+  const names = without.map((n) => n.name).join(', ');
+  const words = said([
+    tr('líneas'),
+    without.length
+      ? gap
+        ? tr('{names} sin medir: {why}', { names, why: gapText(gap).why })
+        : tr('{names} sin medir', { names })
+      : '',
+    branches.total ? tr('ramas {p} %', { p: pct(branches) ?? '0' }) : '',
+    gap?.command,
+  ]);
   return {
     key: 'coverage',
     label: tr('Cobertura'),
@@ -141,18 +179,8 @@ export function coverageTile(d: BandData, quality: boolean): Tile {
     bad: tone === 'err',
     to,
     spot: new Set(with_.map((n) => n.id)),
-    viz: quality ? (
-      <Meter value={p} target={80} max={100} label={tr('referencia')} format={(x) => `${dec(x)} %`} />
-    ) : (
-      <Donut size={34} parts={[{ tone, n: lines.covered }]} total={lines.total} />
-    ),
-    sub: [
-      tr('líneas'),
-      branches.total ? tr('ramas {p} %', { p: pct(branches) ?? '0' }) : '',
-      without.length ? tr('{names} sin medir', { names: without.map((n) => n.name).join(', ') }) : '',
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    viz: <Donut size={34} parts={[{ tone, n: lines.covered }]} total={lines.total} />,
+    ...words,
   };
 }
 
@@ -166,8 +194,9 @@ export function testsTile(d: BandData): Tile {
     skipped: sum(all.map(([, x]) => x!.skipped)),
     none: sum(all.map(([, x]) => x!.none)),
   };
+  // the link opens where something is wrong: a service whose tests fail, else one with cases with no result
   const failing = all.filter(([, x]) => x!.failed),
-    first = failing[0]?.[0] ?? all[0]?.[0];
+    first = (failing[0] ?? all.find(([, x]) => x!.none))?.[0] ?? all[0]?.[0];
   const parts: Part[] = [
     { tone: 'ok', n: t.passed },
     { tone: 'err', n: t.failed },
@@ -177,26 +206,28 @@ export function testsTile(d: BandData): Tile {
     key: 'tests',
     label: tr('Pruebas de código'),
     n: t.passed,
-    figure: fig(t.passed, t.passed + t.failed + t.none),
+    figure: fig(t.passed, t.passed + t.failed + t.skipped + t.none),
     bad: t.failed > 0,
     blank: !all.length,
     viz: <Donut size={34} parts={parts} total={t.passed + t.failed + t.skipped + t.none} />,
-    sub: !all.length
-      ? d.sys
-        ? tr('Ningún servicio tiene pruebas leídas')
-        : '…'
-      : failing.length
-        ? tr('{n} fallan en {names}', { n: t.failed, names: failing.map(([n]) => n.name).join(', ') })
-        : t.none
-          ? tr('{n} sin resultado', { n: t.none })
-          : tr('todas con resultado'),
+    ...(!all.length
+      ? { sub: d.sys ? tr('Ningún servicio tiene pruebas leídas') : '…' }
+      : said([
+          failing.length
+            ? tr('{n} fallan en {names}', { n: t.failed, names: failing.map(([n]) => n.name).join(', ') })
+            : '',
+          t.none ? tr('{n} sin resultado', { n: t.none }) : '',
+          t.skipped ? plural(t.skipped, tr('omitida'), tr('omitidas')) : '',
+          failing.length || t.none || t.skipped ? '' : tr('todas con resultado'),
+        ])),
     to: first ? href('map', first.id, 't', 'tests') : href('repos'),
     spot: new Set(all.map(([n]) => n.id)),
   };
 }
 
 export function envsTile(d: BandData): Tile {
-  const envs = (d.envs ?? []).filter((e) => !e.url),
+  // the workspace's own envs, as the strip under the drawing lists them: not an address, not a flow's own (f-…)
+  const envs = (d.envs ?? []).filter((e) => !e.url && !/^f-/.test(e.env)),
     ready = envs.filter((e) => e.state === 'ready');
   if (!envs.length)
     return {
@@ -223,7 +254,7 @@ export function envsTile(d: BandData): Tile {
         ))}
       </span>
     ),
-    sub: envs.map((e) => `${e.env} ${(ENV_STATE[e.state] ?? e.state).toLowerCase()}`).join(' · '),
+    ...said(envs.map((e) => `${e.env} ${(ENV_STATE[e.state] ?? e.state).toLowerCase()}`)),
     spot: new Set((d.g?.map.nodes ?? []).filter((n) => running.has(n.name)).map((n) => n.id)),
   };
 }
@@ -263,7 +294,7 @@ export function vulnsTile(d: BandData): Tile {
     figure: fig(n, undefined, n === 1 ? tr('librería') : tr('librerías')),
     bad: crit > 0,
     viz: <SeverityBar counts={worst} legend={false} />,
-    sub: sub.filter(Boolean).join(' · '),
+    ...said(sub),
     to: most ? href('map', most.id, 't', 'libs') : href('repos'),
     spot: new Set(all.filter((x) => x.l.vulnerable).map((x) => x.n.id)),
   };
@@ -306,6 +337,6 @@ export function threatsTile(d: BandData): Tile {
     viz: <StrideStrip cells={strideCells(rows)} />,
     to: modelHome(d),
     spot: lit,
-    sub: sub.filter(Boolean).join(' · '),
+    ...said(sub),
   };
 }

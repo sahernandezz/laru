@@ -28,6 +28,10 @@ export interface NodeHealth {
     tool: CoverageTool;
     at: number;
     worst: Array<{ file: string } & Counted>;
+    /** the report, from the root of its checkout: services that share one count it once */
+    path: string;
+    /** the folder of the report built above its own that it inherits ('' for the repo's root); none when built in it */
+    inherited?: string;
   };
   tests?: { passed: number; failed: number; skipped: number; none: number };
   libs?: {
@@ -172,13 +176,19 @@ function threatsIn(k: Pick<Knowledge, 'pieces'>, g: Graph) {
 /** Its coverage, from the report that covers its folder. */
 function coverageOf(cov: ReturnType<typeof appCoverage>['repos'], n: MapNode): NodeHealth['coverage'] {
   if (n.type !== 'service' || !n.repo) return undefined;
-  const report = reportFor(
-    cov.find((r) => r.repo === n.repo)?.reports ?? [],
-    String(n.attrs?.dir ?? '').replace(/^\.$/, ''),
-  );
+  const dir = String(n.attrs?.dir ?? '').replace(/^\.$/, '');
+  const report = reportFor(cov.find((r) => r.repo === n.repo)?.reports ?? [], dir);
   if (!report) return undefined;
-  const { lines, branches, tool, at } = report;
-  return { lines, ...(branches ? { branches } : {}), tool, at, worst: report.worst.slice(0, 3) };
+  const { lines, branches, tool, at, path, project } = report;
+  return {
+    lines,
+    ...(branches ? { branches } : {}),
+    tool,
+    at,
+    worst: report.worst.slice(0, 3),
+    path,
+    ...(project !== dir ? { inherited: project } : {}),
+  };
 }
 
 /** What the passive DAST found on it, by severity, without what was accepted. */
@@ -224,7 +234,8 @@ function nodeHealth(r: Read, n: MapNode): NodeHealth {
 /** How every piece of the system stands, from what Laru already keeps (see the top of this file). */
 export function systemHealth(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: Graph, findings: Finding[]): SystemHealth {
   const audit = lastAudit(ws);
-  const { node: modelled, stray, architecture } = threatsIn(k, g);
+  const model = threatsIn(k, g),
+    { node: modelled, architecture } = model;
   const read: Read = { ws, k, g, findings, audit, cov: appCoverage(ws).repos, modelled };
   const nodes: SystemHealth['nodes'] = {};
   for (const n of g.map.nodes.filter((x) => PIECE.has(x.type) && x.kind !== 'actor')) {
@@ -234,5 +245,8 @@ export function systemHealth(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: Gra
   }
   const pairs: SystemHealth['pairs'] = {};
   for (const [id, x] of modelled) if (id.includes(' -> ')) pairs[id] = { threats: x.threats, suggested: x.suggested };
+  // a row on a node of the map that is no piece here (an endpoint, a table, the application, an actor): counted, never dropped
+  let stray = model.stray;
+  for (const [id, x] of modelled) if (!id.includes(' -> ') && !nodes[id]) stray += x.threats.length;
   return { nodes, pairs, audit: audit && { at: audit.at }, architecture, stray, gaps: gaps(ws, g) };
 }

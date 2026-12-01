@@ -33,7 +33,8 @@ function exitGate(g: Indexed, sys: SystemHealth | null | undefined, e: Lay['edge
 
 /** What the passive DAST saw of an entrance: its findings, nothing, or that no run went through it. */
 function dastWords(d: NonNullable<SystemHealth['nodes'][string]>['dast'], ran: boolean) {
-  if (d) return tr('DAST: {w} avisos, {i} informativos', { w: d.warning + d.error, i: d.info });
+  if (d?.error) return tr('DAST: {e} graves, {w} avisos, {i} informativos', { e: d.error, w: d.warning, i: d.info });
+  if (d) return tr('DAST: {w} avisos, {i} informativos', { w: d.warning, i: d.info });
   return ran ? tr('DAST: nada que decir en lo que vieron los runs') : tr('DAST: sin medir, ningún run pasó por aquí');
 }
 
@@ -48,7 +49,9 @@ function entryGate(lay: Lay, p: Lay['nodes'][number], sys: SystemHealth | null |
     sug = h?.suggested ?? [];
   const tone = gateTone(rows, sug, { err: Boolean(d?.error), warn, clean: ran && !d });
   const dast = dastWords(d, ran);
-  const title = [tr('Entrada desde Internet a {name}', { name: n.name }), GATE_WORD[tone], dast, rowsText(rows, sug)];
+  // red by the DAST's errors alone says so, not a threat nobody wrote
+  const word = tone === 'err' && gateTone(rows, sug) !== 'err' ? tr('el DAST encontró errores') : GATE_WORD[tone];
+  const title = [tr('Entrada desde Internet a {name}', { name: n.name }), word, dast, rowsText(rows, sug)];
   return {
     x: p.x - 22,
     y: p.y + lay.nh / 2,
@@ -115,26 +118,29 @@ function InternetStub({ entries }: { entries: Gate[] }) {
     bottom = Math.max(...entries.map((x) => x.y));
   return (
     <g className="mc-stub">
-      <circle cx={14} cy={top - 30} r={7} />
-      <path d={`M7 ${top - 30}h14M14 ${top - 37}c-4 4-4 10 0 14c4-4 4-10 0-14`} />
-      <text x={4} y={top - 12}>
+      <circle cx={20} cy={top - 30} r={7} />
+      <path d={`M13 ${top - 30}h14M20 ${top - 37}c-4 4-4 10 0 14c4-4 4-10 0-14`} />
+      <text x={10} y={top - 12}>
         {tr('Internet')}
       </text>
-      <path className="spine" d={`M14 ${top - 6}V${bottom}`} />
+      <path className="spine" d={`M20 ${top - 6}V${bottom}`} />
       {entries.map((x) => (
-        <path key={x.to} className="in" d={`M14 ${x.y}H${x.x + 22}`} markerEnd="url(#arrow)" />
+        <path key={x.to} className="in" d={`M20 ${x.y}H${x.x + 22}`} markerEnd="url(#arrow)" />
       ))}
     </g>
   );
 }
 
-/** The security system of the architecture: its perimeter, what is outside it, the Internet's way in and every gate. */
+/** Room the drawing keeps under its cards for the perimeter's name, clear of the box's edge and its scrollbar. */
+export const SEC_ROOM = 16;
+
+/** The security system of the architecture under its edges: its perimeter, what is outside it, the Internet's way in (Gates draws the padlocks). */
 export function SecurityLayer({ lay, gates }: { lay: Lay; gates: Gate[] }) {
   const inside = lay.nodes.filter((p) => p.node.type !== 'external'),
     outside = lay.nodes.filter((p) => p.node.type === 'external');
   if (!inside.length) return null;
   const top = 32,
-    bottom = lay.height - 8,
+    bottom = lay.height - 8 - SEC_ROOM,
     x0 = Math.min(...inside.map((p) => p.x)) - 22;
   const ex = outside.length ? Math.min(...outside.map((p) => p.x)) : undefined;
   const x1 = ex !== undefined ? ex - 22 : Math.max(...inside.map((p) => p.x)) + lay.nw + 16;
@@ -161,6 +167,14 @@ export function SecurityLayer({ lay, gates }: { lay: Lay; gates: Gate[] }) {
         </g>
       )}
       <InternetStub entries={gates.filter((x) => x.from === 'internet')} />
+    </g>
+  );
+}
+
+/** Every gate's padlock, drawn over the edges so that its own tooltip, not the line's, answers a hover. */
+export function Gates({ gates }: { gates: Gate[] }) {
+  return (
+    <g className="mc-sec" aria-hidden="true">
       {gates.map((x, i) => (
         <GateGlyph key={`${x.from}>${x.to}`} gate={x} i={i} />
       ))}

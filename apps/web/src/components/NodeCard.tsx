@@ -27,17 +27,31 @@ const ShieldGlyph = ({ tone }: { tone: GateTone }) => (
     {MARK[tone] && <path className="mk" d={MARK[tone]} />}
   </svg>
 );
-const NAME_FONT = '600 13px Geist, ui-sans-serif, system-ui, sans-serif';
+const NAME_FONT = '600 14px Geist, ui-sans-serif, system-ui, sans-serif';
 
-const STRIDE_TIP = (c: CardModel['stride'][number]) =>
-  `${c.letter} · ${STRIDE_WORD[c.stride]}${c.rows.length ? `: ${c.rows.map((r) => `${STATUS_WORD[r.status]} · ${r.threat.replace(/[`*[\]]/g, '').slice(0, 140)}${r.mitigation ? '' : ` · ${tr('sin mitigación escrita')}`}`).join('\n')}` : `: ${tr('ninguna fila')}`}`;
+/** A STRIDE cell's tip: its status and counts first, then its rows, the open ones first. */
+const ORDER: Array<CardModel['stride'][number]['rows'][number]['status']> = ['open', 'accepted', 'mitigated'];
+function strideTip(c: CardModel['stride'][number]): string {
+  if (!c.rows.length) return `${c.letter} · ${STRIDE_WORD[c.stride]}: ${tr('ninguna fila')}`;
+  const open = c.rows.filter((r) => r.status === 'open').length;
+  const rows = [...c.rows]
+    .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status))
+    .map(
+      (r) =>
+        `${STATUS_WORD[r.status]} · ${r.threat.replace(/[`*[\]]/g, '').slice(0, 140)}${r.mitigation ? '' : ` · ${tr('sin mitigación escrita')}`}`,
+    );
+  return [
+    `${c.letter} · ${STRIDE_WORD[c.stride]}: ${tr('{open} abiertas de {n}', { open, n: c.rows.length })}`,
+    ...rows,
+  ].join('\n');
+}
 
 /** STRIDE as six bars, each lettered under it, by its worst status. */
 export function StrideStrip({ cells, to }: { cells: CardModel['stride']; to?: string }) {
   const strip = (
     <span className="mc-stride" aria-hidden="true">
       {cells.map((c) => (
-        <span key={c.stride} className={`mc-st-${c.status}`} title={STRIDE_TIP(c)}>
+        <span key={c.stride} className={`mc-st-${c.status}`} title={strideTip(c)}>
           <i />
           <b>{c.letter}</b>
         </span>
@@ -86,7 +100,7 @@ function CardHead({ m, g, to, sel, descId, list }: Pick<CardProps, 'm' | 'g' | '
     <div className="mc-r1">
       <TechIcon g={g} node={n} size={18} fallback={Icon} />
       <a className="mc-name" href={to} title={n.name} aria-describedby={descId} aria-current={sel ? 'page' : undefined}>
-        {list ? n.name : fitText(n.name, NAME_FONT, m.compact ? 140 : 120)}
+        {list ? n.name : fitText(n.name, NAME_FONT, m.compact ? 128 : 108)}
       </a>
       <span className="mc-glyphs">
         {m.shield && (
@@ -117,7 +131,7 @@ function CardMetrics({ m, to }: { m: CardModel; to: string }) {
         {ring && 'total' in ring ? (
           <Donut size={40} parts={[{ tone: ring.tone, n: ring.covered }]} total={ring.total} figure={pct(ring)} />
         ) : (
-          <span className="mc-ring-none">—</span>
+          <span className="mc-ring-none">{tr('sin medir')}</span>
         )}
       </a>
       <div className="mc-metrics">
@@ -129,8 +143,16 @@ function CardMetrics({ m, to }: { m: CardModel; to: string }) {
           )}
           <span className={`mc-line${libs?.stale ? ' warn' : ''}`}>{libs?.line}</span>
         </a>
-        <a className="mc-short mc-line mc-q" href={tabOf(to, 'flows')} tabIndex={-1} aria-hidden="true">
-          {m.tests} · <span className={m.flows.failed ? 'err' : undefined}>{flows}</span>
+        <a className="mc-short mc-line mc-q" href={tabOf(to, 'tests')} tabIndex={-1} aria-hidden="true">
+          {m.tests}
+        </a>
+        <a
+          className={`mc-short mc-line mc-q${m.flows.failed ? ' err' : ''}`}
+          href={tabOf(to, 'flows')}
+          tabIndex={-1}
+          aria-hidden="true"
+        >
+          {flows}
         </a>
       </div>
     </div>
@@ -194,7 +216,10 @@ export const NodeCard = memo(function NodeCard(p: CardProps) {
       style={style}
       onPointerEnter={() => onSpot(n.id)}
       onPointerLeave={() => onSpot(null)}
-      onFocus={() => onSpot(n.id)}
+      // a focus from the keyboard lights it; the one a closed sheet gives back to its card (a mouse's) does not
+      onFocus={(e) => {
+        if (e.target.matches(':focus-visible')) onSpot(n.id);
+      }}
       onBlur={() => onSpot(null)}
     >
       {m.flag && (
@@ -203,7 +228,7 @@ export const NodeCard = memo(function NodeCard(p: CardProps) {
         </span>
       )}
       <CardHead m={m} g={p.g} to={to} sel={p.sel} descId={p.descId} list={list} />
-      <div className="mc-r2 mono" title={m.sub}>
+      <div className="mc-r2" title={m.sub}>
         {m.sub}
       </div>
       {m.compact ? (

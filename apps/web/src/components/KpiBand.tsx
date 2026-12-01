@@ -26,26 +26,31 @@ export type { BandData } from './kpiTiles.tsx';
 /** The six numbers of each layer. */
 export function tilesOf(capa: Capa, d: BandData): Tile[] {
   if (capa === 'calidad')
-    return [flowsTile(d), testsTile(d), coverageTile(d, true), traceTile(d), rulesTile(d), endpointsTile(d)];
+    return [flowsTile(d), testsTile(d), coverageTile(d), traceTile(d), rulesTile(d), endpointsTile(d)];
   if (capa === 'seguridad')
     return [vulnsTile(d), threatsTile(d), dastTile(d), authTile(d), secretsTile(d), imagesTile(d)];
-  return [flowsTile(d), coverageTile(d, false), testsTile(d), vulnsTile(d), threatsTile(d), envsTile(d)];
+  return [flowsTile(d), coverageTile(d), testsTile(d), vulnsTile(d), threatsTile(d), envsTile(d)];
 }
 
-/** What a tile could not measure: its command to copy, and its button when the service can measure it here. */
+/**
+ * What a blank tile could not measure, in the row the others give their picture: its button when the service can
+ * measure it here (the command on its hover), else its command to copy.
+ */
 function TileAct({ t, onEnd }: { t: Tile; onEnd: () => void }) {
   const cmd = t.gap?.command,
     auto = t.gap?.auto;
-  if (!cmd && !auto && !t.act) return null;
   return (
     <div className="mc-tile-act">
-      {cmd && (
-        <span className="mc-cmd">
-          <code>{cmd}</code>
-          <CopyButton value={cmd} label={tr('Copiar el comando')} />
-        </span>
+      {t.gap && auto ? (
+        <GapButton g={{ ...t.gap, auto }} onEnd={onEnd} />
+      ) : (
+        cmd && (
+          <span className="mc-cmd">
+            <code>{cmd}</code>
+            <CopyButton value={cmd} label={tr('Copiar el comando')} />
+          </span>
+        )
       )}
-      {t.gap && auto && <GapButton g={{ ...t.gap, auto }} onEnd={onEnd} />}
       {t.act}
     </div>
   );
@@ -64,7 +69,12 @@ function TileView({ t, onSpot, onEnd }: { t: Tile; onSpot: (s: Spot | null) => v
       onFocus={light}
       onBlur={() => onSpot(null)}
     >
-      <a className="mc-tile-link" href={t.to} aria-describedby={`mc-t-${t.key}-f mc-t-${t.key}-s`}>
+      <a
+        className="mc-tile-link"
+        href={t.to}
+        aria-describedby={`mc-t-${t.key}-f mc-t-${t.key}-s`}
+        title={t.tip ?? (typeof t.sub === 'string' ? t.sub : undefined)}
+      >
         <span className="mc-tile-k">
           {t.bad && <Dot state="err" />}
           {t.label}
@@ -74,12 +84,11 @@ function TileView({ t, onSpot, onEnd }: { t: Tile; onSpot: (s: Spot | null) => v
       <b className="mc-tile-fig num" id={`mc-t-${t.key}-f`}>
         {shown ? t.figure : <span className="faint">—</span>}
       </b>
-      {t.viz && !t.blank && <div className="mc-tile-viz">{t.viz}</div>}
-      <p className="mc-tile-sub" id={`mc-t-${t.key}-s`} title={typeof t.sub === 'string' ? t.sub : undefined}>
+      {t.blank ? <TileAct t={t} onEnd={onEnd} /> : <div className="mc-tile-viz">{t.viz}</div>}
+      <p className="mc-tile-sub" id={`mc-t-${t.key}-s`}>
         {t.blank && <CircleDashed className="mc-tile-i" aria-hidden="true" />}
         {t.sub}
       </p>
-      <TileAct t={t} onEnd={onEnd} />
     </div>
   );
 }

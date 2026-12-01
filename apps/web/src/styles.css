@@ -844,7 +844,9 @@ html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top:
 /* margin: auto centres a drawing smaller than its box and, unlike centring the flex line, never cuts off one that is larger */
 .mapcanvas > .mapstage { position: relative; flex: none; margin: auto; }
 .mapstage > svg { display: block; }
-.mapnodes { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* the cards take the pointer, the space between them lets it through to the edges and gates drawn under it */
+.mapnodes { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.mapnodes .mc-card { pointer-events: auto; }
 .mapwrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .flow-map > .mapwrap { flex: 1; }
 .expected .flow-map > .mapwrap { flex: none; }
@@ -3259,20 +3261,22 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-tile { position: relative; display: grid; grid-template-rows: auto auto 34px auto; align-content: start; gap: 4px; min-width: 0; min-height: 104px; padding: 10px 12px; border: 1px solid var(--line-1); border-radius: var(--r-lg); background: var(--bg-200); transition: border-color .16s ease; }
 .mc-tile:hover { border-color: var(--line-3); }
 .mc-tile:has(.mc-tile-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mc-tile.blank { grid-template-rows: auto auto auto; border-style: dashed; border-color: var(--line-2); background: transparent; }
+.mc-tile.blank { border-style: dashed; border-color: var(--line-2); background: transparent; }
 .mc-tile-link { display: block; min-width: 0; color: inherit; }
 .mc-tile-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .mc-tile-link:focus-visible { outline: none; }
 .mc-tile-k { display: flex; align-items: center; gap: 6px; font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; }
 .mc-tile-k .origin { margin-left: auto; }
 .mc-tile-fig { font-family: var(--mono); font-size: var(--t-24); line-height: 28px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mc-tile-fig small { font-family: var(--sans); font-size: var(--t-12); font-weight: 400; color: var(--ink-3); }
+.mc-tile-fig small { font-family: var(--sans); font-size: var(--t-12); line-height: 1; font-weight: 400; color: var(--ink-3); }
 .mc-tile-viz { display: flex; align-items: center; height: 34px; min-width: 0; }
 .mc-tile-viz .lv-sev, .mc-tile-viz .lv-meter { width: 100%; min-width: 0; }
 .mc-tile-sub { margin: 0; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-tile-sub .origin { flex: none; }
 .mc-tile-i { width: 13px; height: 13px; flex: none; color: var(--run-ink); }
-.mc-tile-act { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
+/* what a blank tile could not measure: its command or its button, in the row a picture takes on the others */
+.mc-tile-act { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; height: 34px; min-width: 0; overflow: hidden; }
+.mc-tile-act > * { min-width: 0; }
 .mc-cmd { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
 .mc-cmd code { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-pips { display: flex; align-items: center; gap: 8px; }
@@ -3285,7 +3289,10 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-filters .btn[aria-pressed="false"] { opacity: .5; }
 .mc .mapcanvas { min-height: 320px; max-height: min(680px, calc(100dvh - 300px)); }
 .mc .mapcanvas.with-sheet { min-height: 0; max-height: 320px; }
-.mc .map-foot { padding: 6px 32px; }
+.mc .map-foot { align-items: flex-start; flex-wrap: nowrap; padding: 6px 32px; }
+/* the keys wrap between themselves, beside the zoom: never a row of their own for it */
+.mc-keys { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; padding-top: 7px; }
+.mc-keys > span { line-height: 18px; }
 .mc .map-foot .ly { display: none; }
 .mc[data-capa="todo"] .map-foot .ly-a, .mc[data-capa="calidad"] .map-foot .ly-q, .mc[data-capa="seguridad"] .map-foot .ly-s { display: inline; }
 .mc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 32px 8px; border-top: 1px solid var(--line-1); font-size: var(--t-12); }
@@ -3293,45 +3300,47 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 32px; text-align: center; }
 .mc-empty > svg { width: 28px; height: 28px; color: var(--ink-3); }
 .mc-empty p { margin: 0; }
+/* the drawing's skeleton, while the map and how each piece stands load: as wide as the drawing will be */
+.mc-empty > .panel { justify-self: stretch; }
 
-/* a card: 200 × 116 map units, positioned over the drawing; the name is the one link, stretched over it */
+/* a card: 184 × 126 map units, positioned over the drawing; the name is the one link, stretched over it */
 .mc-cards { list-style: none; margin: 0; padding: 0; }
-.mc-card { position: absolute; display: grid; grid-template-rows: 20px 14px 42px 16px; gap: 2px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-200); color: var(--ink-1); box-shadow: inset 0 1px 0 var(--lit); transition: opacity .16s ease, border-color .16s ease; }
+.mc-card { position: absolute; display: grid; grid-template-rows: 20px 14px 52px 16px; gap: 2px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-200); color: var(--ink-1); box-shadow: inset 0 1px 0 var(--lit); transition: opacity .16s ease, border-color .16s ease; }
 .mc-card:hover { border-color: var(--line-3); }
-.mc-card:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mc-card:has(.mc-name:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mc-card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .mc-card.dim { opacity: .3; }
 .mc-card.blank { border-style: dashed; }
 .mc-r1 { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .mc-r1 > svg { flex: none; }
-.mc-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-name { min-width: 0; font-size: 14px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .mc-name:focus-visible { outline: none; }
 .mc-glyphs { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.mc-r2 { font-size: 11px; line-height: 14px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-r2 { font-size: 12px; line-height: 14px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-r3 { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mc-r3.big { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; font-size: 13px; }
 .mc-r3.big .err { color: var(--err-ink); }
-.mc-extra { font-size: 11px; color: var(--ink-3); }
-.mc-short { position: relative; z-index: 1; color: inherit; transition: opacity .22s ease, transform .22s ease; }
+.mc-extra { font-size: 12px; color: var(--ink-3); }
+.mc-short { position: relative; z-index: 1; color: inherit; transition: opacity .22s ease; }
 .mc-ring { flex: none; display: grid; place-items: center; width: 40px; height: 40px; }
 .mc-ring .donut-fig { font-size: 10.5px; font-weight: 600; }
-.mc-ring-none { display: grid; place-items: center; width: 40px; height: 40px; border: 2px dashed var(--line-3); border-radius: 50%; font-size: 12px; color: var(--ink-3); }
-.mc-metrics { flex: 1; display: grid; gap: 3px; min-width: 0; }
-.mc-libs { display: grid; gap: 3px; min-width: 0; }
+.mc-ring-none { display: grid; place-items: center; width: 40px; height: 40px; border: 2px dashed var(--line-3); border-radius: 50%; font-size: 10px; line-height: 11px; text-align: center; color: var(--ink-3); }
+.mc-metrics { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.mc-libs { display: grid; gap: 2px; min-width: 0; }
 .mc-libs .lv-sev { width: 100%; min-width: 0; }
 .mc-sev-none { display: block; height: 6px; border: 1px dashed var(--line-3); border-radius: 3px; }
-.mc-line { display: block; min-width: 0; font-size: 11px; line-height: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-line { display: block; min-width: 0; font-size: 12px; line-height: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-line.warn { color: var(--run-ink); }
-.mc-line .err { color: var(--err-ink); }
+.mc-line.err { color: var(--err-ink); }
 .mc-r4 { display: grid; align-items: center; min-width: 0; }
 .mc-r4 > .ly { grid-area: 1 / 1; display: flex; align-items: center; gap: 4px; min-width: 0; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility .22s; }
 .mc[data-capa="todo"] .mc-r4 > .ly-a, .mc[data-capa="calidad"] .mc-r4 > .ly-q, .mc[data-capa="seguridad"] .mc-r4 > .ly-s { opacity: 1; visibility: visible; }
-.mc-chip { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: 10.5px; white-space: nowrap; }
+.mc-chip { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: 11px; white-space: nowrap; }
 .mc-chip.err { background: var(--err-soft); color: var(--err-ink); }
 .mc-chip.warn { background: var(--run-soft); color: var(--run-ink); }
 .mc-chip.dashed { background: none; border: 1px dashed var(--err); color: var(--err-ink); }
-.mc-flag { position: absolute; top: -1px; right: -1px; width: 16px; height: 16px; border-top-right-radius: 12px; background: linear-gradient(225deg, var(--err) 50%, transparent 50%); }
+.mc-flag { position: absolute; z-index: 1; top: -1px; right: -1px; width: 16px; height: 16px; border-top-right-radius: 12px; background: linear-gradient(225deg, var(--err) 50%, transparent 50%); }
 .mc[data-capa="calidad"] .mc-flag { display: none; }
 .mc-shield { display: none; align-items: center; }
 .mc[data-capa="seguridad"] .mc-shield { display: inline-flex; }
@@ -3344,8 +3353,8 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-env .dot { width: 8px; height: 8px; }
 /* STRIDE as six bars, each lettered: open red, accepted blue, mitigated green, nothing written empty */
 .mc-stride { display: inline-flex; gap: 2px; }
-.mc-stride > span { display: grid; justify-items: center; gap: 1px; width: 14px; }
-.mc-stride i { display: block; width: 14px; height: 4px; border-radius: 1px; background: var(--line-2); }
+.mc-stride > span { display: grid; justify-items: center; gap: 1px; width: 11px; }
+.mc-stride i { display: block; width: 11px; height: 4px; border-radius: 1px; background: var(--line-2); }
 .mc-stride b { font-size: 9px; line-height: 9px; font-weight: 600; color: var(--ink-3); }
 .mc-stride .mc-st-open i { background: var(--err); }
 .mc-stride .mc-st-open b { color: var(--err-ink); }
@@ -3378,6 +3387,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-draw { display: none; }
 .mc-lg-dots { display: inline-block; width: 22px; height: 3px; margin-right: 6px; vertical-align: middle; background: radial-gradient(circle, var(--accent) 1.5px, transparent 2px) 0 50% / 7px 3px repeat-x; }
 .mc-lg-q { display: inline-block; width: 22px; height: 2px; margin-right: 6px; vertical-align: middle; background: linear-gradient(90deg, var(--ok) 50%, var(--err) 50%); }
+.mc-lg-flag { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-top-right-radius: 4px; background: linear-gradient(225deg, var(--err) 50%, transparent 50%); }
 
 /* the security system: the perimeter, what lies outside it, the Internet's way in and a padlock at every gate */
 .mc-sec text { font-family: var(--sans); font-size: 12px; fill: var(--ink-3); }
@@ -3411,7 +3421,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-col-h { margin: 4px 0 6px; font-size: var(--t-12); font-weight: 500; color: var(--ink-3); }
 .mc-cards.list { display: grid; gap: 8px; }
 .mc-cards.list .mc-card { position: relative; grid-template-rows: auto; gap: 4px; min-height: 0; }
-.mc-cards.list .mc-r3:not(.big) { min-height: 42px; }
+.mc-cards.list .mc-r3:not(.big) { min-height: 52px; }
 .mc[data-capa="todo"] .mc-cards.list .mc-r4:not(:has(.ly-a > *)), .mc[data-capa="calidad"] .mc-cards.list .mc-r4:not(:has(.ly-q > *)) { display: none; }
 .mc-lines { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 2px; font-size: 11px; color: var(--ink-3); }
 .mc-reveal { justify-self: start; }
@@ -3420,6 +3430,13 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   .mc-band { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mc-day { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .mc-day-c { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  /* the tiles say their figure and words only, so the drawing starts on the first screen */
+  .mc-tile { min-height: 0; grid-template-rows: auto auto auto; }
+  .mc-tile-viz, .mc-tile-act:empty { display: none; }
+  .mc-toolbar { column-gap: 12px; }
+  .mc-capa svg { display: none; }
+  .mc-filters { gap: 4px; }
+  .mc-filters .btn { gap: 4px; padding-inline: 8px; }
 }
 @media (max-width: 860px) {
   .mc-diagram { margin-inline: -16px; }
@@ -3431,11 +3448,10 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   .mc-pulse { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .mc-head .actions { flex-direction: column; width: 100%; }
   .mc-head .actions .btn { width: 100%; justify-content: center; }
-  .mc-head .actions .btn.primary { order: -1; }
+  .mc-head .actions .btn.primary:not([aria-disabled="true"]) { order: -1; }
   .mc-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mc-tile { min-height: 88px; grid-template-rows: auto auto auto; }
+  .mc-tile { min-height: 88px; }
   .mc-tile-fig { font-size: var(--t-20); line-height: 24px; }
-  .mc-tile-viz { display: none; }
   .mc-toolbar { padding: 8px 16px; }
   .mc-capa { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .mc-capa button { justify-content: center; }
@@ -3447,6 +3463,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   .mc .mapcanvas { transition: max-height .22s ease; }
   .node-sheet { animation: mc-fade .16s ease both; }
   .mc-tile { animation: mc-fade .22s ease both; }
+  .mc-short { transition: opacity .22s ease, transform .22s ease; }
   .mc-flow { animation: mc-t22 2.2s linear infinite; opacity: .55; }
   .mc-flow.t14 { animation-name: mc-t14; }
   .mc-flow.t40, .mc-flow.ev { animation-name: mc-t40; }
@@ -3458,7 +3475,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   .mc-intro .mc-card { animation: mc-rise .36s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--col, 0) * 70ms); }
   .mc-intro .sysmap .e { animation: mc-fade .5s ease-out .2s both; }
   .mc-intro .mc-flow { opacity: 0; }
-  .mc-draw { display: block; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 1; stroke-dashoffset: 1; pointer-events: none; animation: mc-draw .6s ease-out both; }
+  .mc-draw { display: block; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 1; stroke-dashoffset: 1; pointer-events: none; animation: mc-draw .9s ease-out both; }
   /* entering «Seguridad»: the perimeter sweeps in, the Internet fades in, the gates pop one after another */
   .mc-perim { animation: mc-sweep .48s ease-out both; }
   .mc-stub, .mc-outside { animation: mc-fade .3s ease .12s both; }
@@ -3469,7 +3486,8 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   @keyframes mc-breathe { 0%, 100% { opacity: 0; } 50% { opacity: .7; } }
   @keyframes mc-rise { from { opacity: 0; transform: translateY(8px); } }
   @keyframes mc-fade { from { opacity: 0; } }
-  @keyframes mc-draw { to { stroke-dashoffset: 0; } }
+  /* the accent stroke fades out as it ends, before the draw-in unmounts (200 + 4 × 70 + 900 < 1400 ms) */
+  @keyframes mc-draw { 65% { stroke-dashoffset: 0; opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
   @keyframes mc-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
   @keyframes mc-pop { from { opacity: 0; transform: scale(.6); } }
 }

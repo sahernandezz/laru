@@ -9,7 +9,7 @@ import { plural } from '../lib/es.ts';
 import { findingHome, href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 
-import { fig, nameOf, sum, svcs, type BandData, type Tile } from './kpiTiles.tsx';
+import { fig, nameOf, said, sum, svcs, type BandData, type Tile } from './kpiTiles.tsx';
 
 export function traceTile(d: BandData): Tile {
   const rows = d.trace ?? [],
@@ -35,20 +35,18 @@ export function traceTile(d: BandData): Tile {
         total={rows.length}
       />
     ) : undefined,
-    sub: !d.trace
-      ? '…'
+    ...(!d.trace
+      ? { sub: '…' }
       : !rows.length
-        ? tr('Ningún criterio de aceptación escrito')
-        : [
+        ? { sub: tr('Ningún criterio de aceptación escrito') }
+        : said([
             tr('criterios probados'),
             failing && plural(failing, tr('falla'), tr('fallan')),
             notRun && tr('{n} sin ejecutar', { n: notRun }),
             rows.length - proven - failing - notRun
               ? tr('{n} sin flujo', { n: rows.length - proven - failing - notRun })
               : '',
-          ]
-            .filter(Boolean)
-            .join(' · '),
+          ])),
     to: app ? href('docs', app.id, 't', 'trace') : href('docs'),
   };
 }
@@ -142,7 +140,13 @@ export function dastTile(d: BandData): Tile {
       sub: d.ov?.runs.length ? tr('nada que decir en lo que vieron los runs') : tr('sin medir: ningún run todavía'),
     };
   const w = sum(all.map(([, h]) => h.dast!.warning)),
-    e = sum(all.map(([, h]) => h.dast!.error));
+    e = sum(all.map(([, h]) => h.dast!.error)),
+    i = sum(all.map(([, h]) => h.dast!.info));
+  const words = [
+    e ? plural(e, tr('grave'), tr('graves')) : '',
+    w ? plural(w, tr('aviso'), tr('avisos')) : '',
+    i ? plural(i, tr('informativo'), tr('informativos')) : '',
+  ].filter(Boolean);
   return {
     key: 'dast',
     label: tr('DAST pasivo'),
@@ -151,14 +155,20 @@ export function dastTile(d: BandData): Tile {
     bad: e > 0,
     to: findingHome('dast-csp', subjects, has),
     spot: new Set(subjects),
-    viz: <SeverityBar counts={{ HIGH: e, MEDIUM: w, LOW: sum(all.map(([, h]) => h.dast!.info)) }} legend={false} />,
-    sub: [
-      e ? plural(e, tr('grave'), tr('graves')) : '',
-      plural(w, tr('aviso'), tr('avisos')),
-      tr('en {names}', { names: subjects.map((id) => nameOf(d.g, id)).join(', ') }),
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    // the DAST's own grades (error, warning, info), never read as a library's severities
+    viz: (
+      <Donut
+        size={34}
+        parts={[
+          { tone: 'err', n: e },
+          { tone: 'warn', n: w },
+          { tone: 'idle', n: i },
+        ]}
+        total={n}
+        label={words.join(' · ')}
+      />
+    ),
+    ...said([...words, tr('en {names}', { names: subjects.map((id) => nameOf(d.g, id)).join(', ') })]),
   };
 }
 
@@ -187,6 +197,11 @@ export function authTile(d: BandData): Tile {
         total={eps}
       />
     ) : undefined,
+    tip: all.length
+      ? contract
+        ? tr('el contrato la documenta en {n}', { n: contract })
+        : tr('ningún contrato la documenta')
+      : undefined,
     sub: !all.length ? (
       d.sys ? (
         tr('Ningún endpoint en el mapa')
@@ -219,6 +234,12 @@ export function secretsTile(d: BandData): Tile {
     figure: d.ov ? fig(inCode, undefined, tr('en el código')) : undefined,
     bad: inCode > 0,
     blank: !d.ov,
+    tip: [
+      pieces.length ? tr('{n} documentados en Secretos', { n: documented }) : tr('ninguna pieza de Secretos'),
+      holders.length ? tr('{n} piezas los guardan', { n: holders.length }) : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
     sub: (
       <>
         {pieces.length ? tr('{n} documentados en Secretos', { n: documented }) : tr('ninguna pieza de Secretos')}

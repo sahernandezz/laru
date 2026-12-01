@@ -144,6 +144,7 @@ const pieces = (stripe: string) =>
             },
             { element: 'ds:shop-api', stride: 'denial-of-service', threat: 'Escrito con el tipo de antes' },
             { element: 'svc:nadie', stride: 'repudiation', threat: 'Sin elemento' },
+            { element: 'ep:shop-api:POST /refunds', stride: 'tampering', threat: 'En un endpoint, no en una pieza' },
           ],
         },
       },
@@ -183,6 +184,11 @@ test("a service: its folder's coverage, its tests by their report, its libraries
     [{ covered: 30, total: 60 }, { covered: 2, total: 8 }, 'jacoco'],
   );
   assert.equal(api.coverage?.worst[0].file, 'acme/RefundController.java', 'the least covered file first');
+  assert.deepEqual(
+    [api.coverage?.path, api.coverage?.inherited],
+    ['api/target/site/jacoco/jacoco.xml', undefined],
+    'its own report, built in its folder: never inherited',
+  );
   assert.deepEqual(api.tests, { passed: 1, failed: 1, skipped: 1, none: 1 }, 'a case no report names has no result');
   assert.deepEqual(
     api.libs?.worst,
@@ -218,7 +224,7 @@ test('the threat model: rows by element, a flow between two on its pair, a piece
     ['information-disclosure open'],
     'no status is open',
   );
-  assert.equal(h.stray, 1);
+  assert.equal(h.stray, 2, 'a row on an element of no map piece, and one on an endpoint: both counted, neither shown');
   assert.equal(h.architecture, 'arch:a');
   assert.deepEqual(
     h.nodes['svc:shop-api'].suggested.map((s) => `${s.stride} ${s.key}`),

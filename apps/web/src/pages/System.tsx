@@ -91,8 +91,9 @@ const affectedOf = (d?: Overview) => {
 
 /** The state in one sentence: what is up, how the last run went, what the changes touch. */
 function pulseOf(d: Overview, affected: string[]): string {
+  // the last run of flows, as the «Flujos» tile says it: a studio session that went well says nothing of them
   const ready = d.envs.filter((e) => e.state === 'ready'),
-    last = d.runs.find((r) => r.phase === 'done');
+    last = d.runs.find((r) => r.phase === 'done' && r.kind !== 'session');
   const envs = ready.length
     ? tr('{join} {p1} en marcha', {
         join: ready.map((e) => e.env).join(', '),
@@ -350,13 +351,16 @@ interface MapBlockProps {
   reloadMap: () => void;
 }
 
-/** The drawing, its skeleton while the map loads, or the place to read the code when there is none. */
+/**
+ * The drawing, its skeleton while the map or how each piece stands loads (so it is laid out once, with its final
+ * pieces, and its intro plays once), or the place to read the code when there is none.
+ */
 function MapBlock(p: MapBlockProps) {
   const { g, home } = p,
     { sys } = home;
   const intro = useIntro(Boolean(sys.data && g));
-  if (!g)
-    return p.mapLoading ? (
+  if (!g || (sys.data === undefined && !sys.error))
+    return p.mapLoading || g ? (
       <section className="mc-diagram">
         <div className="mc-empty">
           <Skeleton lines={5} />

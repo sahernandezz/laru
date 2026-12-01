@@ -5,13 +5,13 @@
  * list, and the drawing behind a button.
  */
 import { FlaskConical, LayoutDashboard, Network, ShieldCheck } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import type { EnvSummary, FlowInfo, Indexed, MapNode, Seen, SystemHealth } from '../api.ts';
 import { MapCanvas } from './MapCanvas.tsx';
 import { Edges } from './MapEdges.tsx';
 import { cardModels, type CardModel } from './cards.ts';
 import { gateLine, NodeCard } from './NodeCard.tsx';
-import { gatesOf, rowsOut, SecurityLayer, type Gate } from './SecurityLayer.tsx';
+import { Gates, gatesOf, rowsOut, SEC_ROOM, SecurityLayer, type Gate } from './SecurityLayer.tsx';
 import { Origin, Segmented } from './ui.tsx';
 import { plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
@@ -31,7 +31,7 @@ const KIND_LABEL: Record<EdgeKind, string> = {
   event: tr('Eventos'),
   store: tr('Almacenes y externos'),
 };
-const SIZE = { w: 200, h: 116 };
+const SIZE = { w: 184, h: 126 };
 export const CAPA_OPTIONS: Array<{ key: Capa; label: ReactNode }> = [
   {
     key: 'todo',
@@ -76,30 +76,69 @@ const useNarrow = () =>
     () => false,
   );
 
-const LEGEND = (
-  <>
-    <span className="ly ly-a">
-      <i className="mc-lg-dots" />
-      {tr('Los puntos que corren son el tráfico que vieron los runs')} · {tr('las líneas atenuadas son deducidas')} ·{' '}
-      {tr('anillo: líneas que ejecutan sus pruebas (referencia de Laru: verde desde 80 %, ámbar desde 50 %)')}
-    </span>
-    <span className="ly ly-q">
-      <i className="mc-lg-q" />
-      {tr('Línea verde: los flujos que pasan por ella pasaron en su último run; roja: uno falló')} ·{' '}
-      {tr('anillo: líneas que ejecutan sus pruebas (referencia de Laru: verde desde 80 %, ámbar desde 50 %)')}
-    </span>
-    <span className="ly ly-s">
-      {tr('Candado: dónde una conexión sale del sistema o entra desde Internet')} ·{' '}
-      {tr('rojo: amenaza abierta sin mitigación escrita')} ·{' '}
-      {tr('ámbar: abierta menor, sugerida sin modelar o solo documentada')} · {tr('verde: todo mitigado o aceptado')} ·{' '}
-      {tr('gris: sin modelar ni medir')}
-    </span>
-  </>
+/** A line's key in the legend: its stroke as the drawing draws it. */
+const Swatch = ({ style }: { style: CSSProperties }) => (
+  <svg className="lg" width="22" height="8" aria-hidden="true">
+    <path d="M1 4H21" style={{ stroke: 'currentColor', strokeWidth: 1.5, ...style }} />
+  </svg>
 );
 
 /**
+ * The legend, key by key so it wraps between keys: what every layer shares, then each layer's own (a key of two layers
+ * carries both classes), and the keys of a workspace with several projects or applications.
+ */
+function Legend({ several, bands }: { several: boolean; bands: boolean }) {
+  return (
+    <div className="mc-keys">
+      <span>{tr('Elige una pieza para ver su ficha')}</span>
+      <span className="ly ly-a">
+        <i className="mc-lg-dots" />
+        {tr('Los puntos que corren son el tráfico que vieron los runs')}
+      </span>
+      <span className="ly ly-a">{tr('las líneas atenuadas son deducidas')}</span>
+      <span className="ly ly-q">
+        <i className="mc-lg-q" />
+        {tr('Línea verde: los flujos que pasan por ella pasaron en su último run; roja: uno falló')}
+      </span>
+      <span className="ly ly-a ly-q">
+        {tr('anillo: líneas que ejecutan sus pruebas (referencia de Laru: verde desde 80 %, ámbar desde 50 %)')}
+      </span>
+      <span className="ly ly-s">{tr('Candado: dónde una conexión sale del sistema o entra desde Internet')}</span>
+      <span className="ly ly-s">
+        {tr('rojo: suplantación, manipulación, fuga o escalada abierta sin mitigación escrita, o errores del DAST en una entrada')}
+      </span>
+      <span className="ly ly-s">
+        {tr(
+          'ámbar: cualquier otra abierta (denegación, repudio), sugerida sin modelar, o en una entrada avisos del DAST o endpoints sin auth en su código',
+        )}
+      </span>
+      <span className="ly ly-s">
+        {tr('verde: todo mitigado o aceptado')} · {tr('gris: sin modelar ni medir')}
+      </span>
+      <span className="ly ly-a ly-s">
+        <i className="mc-lg-flag" />
+        {tr(
+          'esquina roja: algo crítico (una librería crítica, suplantación o escalada abierta sin mitigación, o un flujo que falla)',
+        )}
+      </span>
+      {several && (
+        <span>
+          <Swatch style={{ strokeDasharray: '8 3' }} /> {tr('entre proyectos')}
+        </span>
+      )}
+      {bands && (
+        <span>
+          <Swatch style={{ stroke: 'var(--run)', strokeWidth: 2.5 }} /> {tr('de una aplicación a otra')}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
  * The layout, once per map and set of pieces: every edge labelled with what it carries first, so the layout keeps room
- * for it; a store or an external with no edge placed only when it has something to say.
+ * for it; a store or an external with no edge placed only when it has something to say; and room under the cards for
+ * the perimeter's name in «Seguridad», kept in every layer so that a switch lays nothing out again.
  */
 function useArchitecture(g: Indexed, sys: SystemHealth | null | undefined, sel?: MapNode) {
   const all = useMemo(() => edgesOf(g).map((e) => ({ ...e, label: edgeProtocol(g, e) })), [g]);
@@ -114,7 +153,8 @@ function useArchitecture(g: Indexed, sys: SystemHealth | null | undefined, sel?:
   const lone = sel && !all.some((e) => e.from === sel.id || e.to === sel.id) ? sel.id : undefined;
   const lay = useMemo(() => {
     const k = new Set(kept.split('\n'));
-    return layout(g, all, { bands: true, sel: lone, keep: (n) => k.has(n.id), size: SIZE, gap: 88, left: 72 });
+    const l = layout(g, all, { bands: true, sel: lone, keep: (n) => k.has(n.id), size: SIZE, gap: 64, left: 72 });
+    return { ...l, height: l.height + SEC_ROOM };
   }, [g, all, kept, lone]);
   const apps = useMemo(() => groupsOf(g, all).of, [g, all]);
   return { all, lay, apps };
@@ -258,6 +298,9 @@ function useLight(shown: MapEdge[], spot: Spot | null, sel: MapNode | undefined,
   return { lit, hot, setFocus };
 }
 
+/** The workspace reads more than one project. */
+const severalOf = (p: Pick<SystemMapProps, 'g' | 'projects'>) => p.g.map.repos.length > 1 || p.projects.length > 1;
+
 /** The cards' models, the gates and the halos: computed once per change of the data, never per hover. */
 function useCards(p: SystemMapProps, lay: Lay) {
   const { g, sys, flows, capa } = p;
@@ -268,7 +311,7 @@ function useCards(p: SystemMapProps, lay: Lay) {
       m.set(x.from, [...(m.get(x.from) ?? []), { to: g.nodes.get(x.to)?.name ?? x.to, tone: x.tone }]);
     return m;
   }, [gates, g]);
-  const several = g.map.repos.length > 1 || p.projects.length > 1;
+  const several = severalOf(p);
   const models = useMemo(
     () => cardModels({ g, sys, flows, envs: p.envs, seen: p.seen, several, exits }),
     [g, sys, flows, p.envs, p.seen, several, exits],
@@ -350,7 +393,7 @@ function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
       keep={p.sel?.id}
       onBackground={p.onClose}
       className={p.sel ? 'with-sheet' : undefined}
-      legend={LEGEND}
+      legend={<Legend several={severalOf(p)} bands={lay.bands.length > 0} />}
       overlay={overlay}
     >
       {p.capa === 'seguridad' && <SecurityLayer lay={lay} gates={guarded} />}
@@ -367,6 +410,7 @@ function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
         drawing={v.drawing}
         apps={v.apps}
       />
+      {p.capa === 'seguridad' && <Gates gates={guarded} />}
     </MapCanvas>
   );
 }

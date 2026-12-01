@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Fact, MapNode, SystemMap } from '@laru/core';
 import type { FlowInfo, NodeHealth, Seen, SystemHealth } from '../src/api.ts';
-import { edgesOf } from '../src/lib/sysmap.ts';
+import { edgesOf, flowGraph, layout } from '../src/lib/sysmap.ts';
 import {
   authText,
   capaOf,
@@ -117,13 +117,32 @@ test('each edge says what it carries, short: GraphQL, SQL that writes or reads, 
   ]);
 });
 
+test('a datasource to a service (the read replica run as a container) is SQL to a store: filtered with the stores, laid out after whoever reads it, the same edge as a flow draws it', () => {
+  assert.equal(edges.filter((e) => e.to === 'svc:postgres-replica').map((e) => e.id).join(), 'store|svc:backend|svc:postgres-replica');
+  const lay = layout(g, edges);
+  const col = (id: string) => lay.nodes.find((n) => n.node.id === id)!.col;
+  assert.ok(col('svc:postgres-replica') > col('svc:backend'), 'the replica stays to the right of the backend');
+  const fg = flowGraph(g, {
+    participants: [
+      { id: 'backend', name: 'backend', type: 'service', node: 'svc:backend' },
+      { id: 'postgres-replica', name: 'postgres-replica', type: 'service', node: 'svc:postgres-replica' },
+    ],
+    exchanges: [{ id: 'q', kind: 'sql', from: 'backend', to: 'postgres-replica', t0: 0, t1: 1, label: 'q', ok: true, origin: 'observed', table: 'public.products' }],
+  });
+  assert.deepEqual(
+    fg.edges.map((e) => [e.id, e.inMap]),
+    [['store|svc:backend|svc:postgres-replica', true]],
+    'a read on the replica is the code edge, never «not in the code»',
+  );
+});
+
 test("traffic: the calls to its endpoints, its topics' messages, an external by its name, a store only when a flow went through both ends", () => {
   assert.deepEqual(edgeTraffic(edge('call|svc:frontend|svc:backend'), g, seen, flows), { n: 187, seen: true });
   assert.deepEqual(edgeTraffic(edge('event|svc:backend|svc:frontend'), g, seen, flows), { n: 4, seen: true });
   assert.deepEqual(edgeTraffic(edge('store|svc:backend|ext:smtp.gmail.com'), g, seen, flows), { n: 1, seen: true });
   assert.deepEqual(edgeTraffic(edge('store|svc:backend|ds:postgres-master'), g, seen, flows), { seen: true });
   assert.deepEqual(
-    edgeTraffic(edge('call|svc:backend|svc:postgres-replica'), g, seen, flows),
+    edgeTraffic(edge('store|svc:backend|svc:postgres-replica'), g, seen, flows),
     { seen: false },
     'the read replica: never seen',
   );
@@ -144,7 +163,7 @@ test("traffic: the calls to its endpoints, its topics' messages, an external by 
     ]),
     { tone: 'err', passed: 2, failed: 1 },
   );
-  assert.equal(edgeQuality(edge('call|svc:backend|svc:postgres-replica'), flows).tone, 'idle');
+  assert.equal(edgeQuality(edge('store|svc:backend|svc:postgres-replica'), flows).tone, 'idle');
 });
 
 test('a gate: red for an open grave row with nothing written, amber for any other open one or a suggestion, green when all is mitigated, grey with nothing', () => {
@@ -247,8 +266,8 @@ test('halos: in «Seguridad» the critical pieces, at most three; elsewhere only
 test('a card in words: every layer at once, what is unmeasured said so, and where it leaves the system', () => {
   const backend = nodes[1];
   const h: NodeHealth = {
-    coverage: { lines: { covered: 158, total: 1145 }, tool: 'jacoco', at: 0, worst: [] },
-    tests: { passed: 55, failed: 0, skipped: 0, none: 0 },
+    coverage: { lines: { covered: 158, total: 1145 }, tool: 'jacoco', at: 0, worst: [], path: 'jacoco.xml' },
+    tests: { passed: 55, failed: 0, skipped: 2, none: 0 },
     libs: { checked: 140, vulnerable: 27, unresolved: 0, worst: { CRITICAL: 6, HIGH: 10 }, fixable: 20, gravest: [] },
     auth: { endpoints: 12, code: 0, contract: 12 },
     threats: [row('spoofing', 'open'), row('tampering', 'mitigated', 'x')],
@@ -262,7 +281,7 @@ test('a card in words: every layer at once, what is unmeasured said so, and wher
       flows: { total: 13, ok: 13, failed: 0 },
       exits: [{ to: 'smtp.gmail.com', tone: 'run' }],
     }),
-    'backend, servicio contenedor, 12 endpoints; cobertura 13,8 % de líneas; 27 de 140 librerías con vulnerabilidades conocidas, 6 críticas; 55 de 55 pruebas pasan; 13 flujos pasan por él, 13 salieron bien; 1 amenaza abierta; sin auth en su código (0 de 12 endpoints); el contrato la documenta en 12; salida a smtp.gmail.com: riesgo abierto',
+    'backend, servicio contenedor, 12 endpoints; cobertura 13,8 % de líneas; 27 de 140 librerías con vulnerabilidades conocidas, 6 críticas; 55 de 57 pruebas pasan; 13 flujos pasan por él, 13 salieron bien; 1 amenaza abierta; sin auth en su código (0 de 12 endpoints); el contrato la documenta en 12; salida a smtp.gmail.com: riesgo abierto',
   );
   assert.equal(
     cardWords(nodes[0], { code: true, flows: { total: 1, ok: 1, failed: 0 } }),

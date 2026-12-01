@@ -37,6 +37,7 @@ function edgeTitle(
   flows: FlowInfo[] | undefined,
   apps: Map<string, string>,
   across: boolean,
+  mock: string | undefined,
 ) {
   const q = edgeQuality(e, flows);
   const eps =
@@ -52,11 +53,11 @@ function edgeTitle(
     store: [tr('intercambio'), tr('intercambios')],
   };
   const seen =
-    t.n !== undefined
+    (t.n !== undefined
       ? tr('{n} en los últimos runs', { n: plural(t.n, ...unit[e.kind]) })
       : t.seen
         ? tr('visto en los últimos runs')
-        : tr('ningún run lo vio');
+        : tr('ningún run lo vio')) + (t.seen && mock ? ` ${tr('a su mock ({mock})', { mock })}` : '');
   const over =
     q.passed + q.failed
       ? `${plural(q.passed + q.failed, tr('flujo pasó por aquí en su último run'), tr('flujos pasaron por aquí en su último run'))}${q.failed ? `, ${plural(q.failed, tr('falló'), tr('fallaron'))}` : ''}`
@@ -88,8 +89,15 @@ export function Edges({ g, lay, shown, flows, seen, live, gateTo, lit, hot, draw
     return Boolean(a && b && a !== b);
   };
   const traffic = new Map(shown.map((e) => [e.id, edgeTraffic(e, g, seen, flows)]));
+  // what the runs sent to an external went to Laru's mock of it, not to the real one
+  const mockOf = (e: Edge) => {
+    const to = g.nodes.get(e.to);
+    return to?.type === 'external' ? seen?.targets[to.name]?.mock : undefined;
+  };
   const flowing = shown.filter((e) => particleGap(traffic.get(e.id)!)).slice(0, MAX_FLOWING);
   const colOf = new Map(lay.nodes.map((n) => [n.node.id, n.col]));
+  // the long form, on the line and on its label alike: the label is where a pointer lands
+  const title = (e: Edge) => edgeTitle(g, e, traffic.get(e.id)!, flows, apps, across(e), mockOf(e));
   const cls = (e: Edge) =>
     [
       `e ${e.kind}`,
@@ -117,7 +125,7 @@ export function Edges({ g, lay, shown, flows, seen, live, gateTo, lit, hot, draw
     <g aria-hidden="true">
       {shown.map((e) => (
         <path key={e.id} d={e.d} className={cls(e)} markerEnd={hot(e) ? 'url(#arrow-acc)' : 'url(#arrow)'}>
-          <title>{edgeTitle(g, e, traffic.get(e.id)!, flows, apps, across(e))}</title>
+          <title>{title(e)}</title>
         </path>
       ))}
       {flowing.map((e) => (
@@ -135,6 +143,7 @@ export function Edges({ g, lay, shown, flows, seen, live, gateTo, lit, hot, draw
         ))}
       {shown.map((e) => (
         <g key={`l${e.id}`} className={gateTo.has(`${e.from}>${e.to}`) ? 'gated' : undefined}>
+          {e.lw > 0 && <title>{title(e)}</title>}
           <EdgeLabel e={e} className={hot(e) ? 'hot' : ''} />
         </g>
       ))}

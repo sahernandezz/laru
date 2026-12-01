@@ -368,7 +368,7 @@ export function GapButton({ g, onEnd }: { g: Gap & { auto: NonNullable<Gap['auto
   const job = useJob(jobSpec(g.auto.job, g.auto.body), onEnd);
   // Trivy reads the images of an env that runs: with none up, its button could only fail
   const envs = useApi<EnvSummary[]>(g.auto.job === 'images' ? '/api/envs' : null).data, noEnv = g.auto.job === 'images' && !envs?.some((e) => e.state === 'ready');
-  return <LiveAction job={job} icon={CircleDashed} label={GAP_ACTION[g.auto.job]?.[0] ?? tr('Medirlo ahora')} again={GAP_ACTION[g.auto.job]?.[1] ?? tr('Medirlo de nuevo')} disabled={noEnv && job.state !== 'running'} title={noEnv ? tr('Levanta un entorno para revisar sus imágenes') : g.command} />;
+  return <LiveAction job={job} icon={CircleDashed} label={GAP_ACTION[g.auto.job]?.[0] ?? tr('Medirlo ahora')} again={GAP_ACTION[g.auto.job]?.[1] ?? tr('Medirlo de nuevo')} disabled={noEnv && job.state !== 'running'} title={[noEnv && tr('Levanta un entorno para revisar sus imágenes'), g.command].filter(Boolean).join(' · ') || undefined} />;
 }
 
 function GapLine({ g, onEnd }: { g: Gap; onEnd: () => void }) {
