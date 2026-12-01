@@ -275,7 +275,7 @@ export function CoverageAction({ job, lines }: { job: LiveJob; lines?: { covered
 
 /* ------------------------------------------------------------- a panel's head */
 
-const CHIP: Record<Tone, string> = { ok: 'chip ok', warn: 'chip warn', err: 'chip err', run: 'chip queue', idle: 'chip' };
+export const CHIP: Record<Tone, string> = { ok: 'chip ok', warn: 'chip warn', err: 'chip err', run: 'chip queue', idle: 'chip' };
 
 /**
  * The head of a feature's panel, one row as the tests' summary: a donut of its parts, one sentence of how it stands, its

@@ -31,7 +31,7 @@ import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
 import { ownerOf } from '../lib/findingOwner.ts';
 import { PieceForm } from './PieceForm.tsx';
-import { CoverageAction, Gaps, jobSpec, LiveAction, Meter, SheetSummary, SummaryHead, toolName, useJob, type LiveJob, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
+import { CHIP, CoverageAction, Donut, Gaps, jobSpec, LiveAction, Meter, SheetSummary, SummaryHead, toolName, useJob, type LiveJob, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
 import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras, Traceability } from './Sheets.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
@@ -611,18 +611,59 @@ function PieceList({ k, p, type, under }: { k: KnowledgeData; p: DocPiece; type:
       <header><h3 style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><I size={16} />{piecesLabel(type)}</h3>
         <div className="meta"><a className="btn sm" href={href('docs', 'new', type, p.id)}><Plus />{tr('Crear')}{' '}{pieceLabel(type).toLowerCase()}</a></div></header>
       <p className="api-note">{k.shapes[type as keyof typeof k.shapes]?.question}</p>
-      {list.length ? <ul className="feed">{list.map((x) => <PieceRow key={x.id} k={k} x={x} />)}</ul>
+      {list.length ? <PieceFeed k={k} list={list} />
         : <div className="empty">{tr('Todavía no hay')}{' '}{piecesLabel(type).toLowerCase()}{' '}{tr('aquí.')}</div>}
     </section>
   );
 }
 
-/** A piece in a list: its title and state, what it is for (its summary) and what it holds, so nobody has to open it to know. */
-export function PieceRow({ k, x }: { k: KnowledgeData; x: DocPiece }) {
+/**
+ * What a piece in a list is doing now, as a tone and a word: a convention, whether its code keeps it; any piece, its
+ * code moved under it, a status that is not the usual one or a document still incomplete. Nothing when all is as it
+ * should be and there is nothing to measure: «Activo» on every row says nothing.
+ */
+export function liveOf(k: KnowledgeData, x: DocPiece): { tone: Tone; word: string; title?: string } | undefined {
+  if (x.type === 'convention') {
+    const c = k.conventions[x.id];
+    if (!c) return { tone: 'idle', word: tr('Sin regla'), title: tr('Ninguna regla la comprueba en el código') };
+    if (c.violations.length) return { tone: 'err', word: plural(c.violations.length, tr('incumplimiento'), tr('incumplimientos')), title: c.violations.slice(0, 5).map((v) => `${v.file}${v.line ? `:${v.line}` : ''}`).join('\n') };
+    if (c.unchecked?.length) return { tone: 'run', word: tr('Sin comprobar'), title: c.unchecked.map((u) => `${u.rule}: ${u.reason}`).join('\n') };
+    return { tone: 'ok', word: tr('Se cumple') };
+  }
+  if (x.freshness === 'stale') return { tone: 'warn', word: tr('Desactualizada'), title: tr('El código anclado cambió') };
+  if (x.status !== 'active') { const d = statusDot(x.status); return { tone: d === 'ok' ? 'ok' : d === 'idle' ? 'idle' : 'run', word: STATUS[x.status] ?? x.status }; }
+  const d = docState(x);
+  return d.tone === 'ok' ? undefined : { tone: d.tone, word: d.word, title: d.title };
+}
+const TONE_ORDER: Tone[] = ['err', 'warn', 'run', 'idle', 'ok'];
+
+/** A list of pieces with how it stands on top: a ring of their states and a chip per state, each a filter of the list. */
+function PieceFeed({ k, list }: { k: KnowledgeData; list: DocPiece[] }) {
+  const lives = new Map(list.map((x) => [x.id, liveOf(k, x)]));
+  const words = [...new Map([...lives.values()].filter((l) => l !== undefined).map((l) => [l.word, l.tone])).entries()].sort((a, b) => TONE_ORDER.indexOf(a[1]) - TONE_ORDER.indexOf(b[1]));
+  const [only, setOnly] = useState<string>();
+  const count = (w: string) => [...lives.values()].filter((l) => l?.word === w).length;
+  const shown = only ? list.filter((x) => lives.get(x.id)?.word === only) : list;
+  return (
+    <>
+      {words.length > 0 && (
+        <div className="feed-sum">
+          <Donut size={28} parts={TONE_ORDER.map((t) => ({ tone: t, n: [...lives.values()].filter((l) => l?.tone === t).length }))} total={list.length} />
+          {words.map(([w, t]) => <button key={w} type="button" className={`${CHIP[t]} feed-filter`} aria-pressed={only === w} onClick={() => setOnly(only === w ? undefined : w)}>{w}<span className="num">{count(w)}</span></button>)}
+          {only && <button type="button" className="linkish" onClick={() => setOnly(undefined)}>{tr('Ver las {n}', { n: list.length })}</button>}
+        </div>
+      )}
+      <ul className="feed piece-feed">{shown.map((x) => <PieceRow key={x.id} k={k} x={x} live={lives.get(x.id)} />)}</ul>
+    </>
+  );
+}
+
+/** A piece in a list: its title and how it stands now, what it is for (its summary) and what it holds, so nobody has to open it to know. */
+export function PieceRow({ k, x, live = liveOf(k, x) }: { k: KnowledgeData; x: DocPiece; live?: ReturnType<typeof liveOf> }) {
   const holds = holdsOf(k, x);
   return (
-    <li className="feed-2 piece-row">
-      <span className="piece-row-h"><a className="main rowlink" href={pageOf(x.id)}>{x.title}</a><span className="faint">{STATUS[x.status] ?? x.status}</span></span>
+    <li className={`feed-2 piece-row${live ? ` t-${live.tone}` : ''}`}>
+      <span className="piece-row-h"><a className="main rowlink" href={pageOf(x.id)}>{x.title}</a>{live && <span className={CHIP[live.tone]} title={live.title}>{live.word}</span>}</span>
       {x.summary && <span className="piece-row-d"><Inline text={x.summary} /></span>}
       {holds && <span className="piece-row-d faint">{holds}</span>}
     </li>

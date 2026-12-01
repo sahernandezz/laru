@@ -585,8 +585,10 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // a test without video keeps the side-by-side stage, whatever was chosen for videos
   const large = big && Boolean(src);
 
+  // Secuencia draws the act at the cursor, not the whole run: a row is found in what it draws by its message
+  const drawn = useRef<SeqLayout>(layout);
   const scrollTo = useCallback((i: number, always = false) => {
-    const w = wrap.current, r = layout.rows[i];
+    const w = wrap.current, r0 = layout.rows[i], r = drawn.current.rows.find((x) => x.ex.id === r0?.ex.id && x.reply === r0?.reply);
     if (!w || !r) return;
     const top = w.scrollTop, h = w.clientHeight - HEAD_H, y = r.y;
     if (always || y < top + 24 || y > top + h - 48) w.scrollTop = Math.max(0, y - h / 2);
@@ -810,6 +812,18 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     for (let x = ch.cause.get(layout.rows[cur.i].ex.id)?.parent, i = 0; x && i < 200; x = ch.cause.get(x)?.parent, i++) out.add(x);
     return out;
   }, [mode, cur, ch, layout, trace]);
+  // Secuencia: the act at the cursor (or at the clock), its messages without the folded ones unless they are on show
+  const actId = cur?.kind === 'act' ? cur.act.id : cur?.kind === 'row' ? ch.actOf.get(layout.rows[cur.i]?.ex.id ?? '') : ch.acts.findLast((a) => a.t0 <= c.now)?.id;
+  const seqAct = useMemo(() => {
+    if (!actId) return null;
+    const exchanges = trace.exchanges.filter((e) => ch.actOf.get(e.id) === actId && (showAll || unfolded.has(actId) || !ch.noise.has(e.id)));
+    return exchanges.length ? layoutSeq({ ...trace, exchanges, steps: [] }) : null;
+  }, [trace, ch, actId, showAll, unfolded]);
+  const seqLay = seqAct ?? layout;
+  drawn.current = seqLay;
+  const same = (a?: Row, b?: Row) => a !== undefined && b !== undefined && a.ex.id === b.ex.id && a.reply === b.reply;
+  const seqSel = sel >= 0 ? seqLay.rows.findIndex((r) => same(r, layout.rows[sel])) : -1;
+  const pickDrawn = (i: number) => pickSeq(layout.rows.findIndex((r) => same(r, seqLay.rows[i])));
   const folded = useMemo(() => (mode === 'step' ? new Set([...ch.noise.keys()].filter((id) => !shownId(id))) : undefined), [mode, ch, showAll, unfolded]);
   const total = stops.length;
   // An edge stands for its exchanges: the one that failed, else the next from now, else its first.
@@ -829,11 +843,11 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
         <Tabs id={vid} className="tabs view-tabs" label={tr('Vista del flujo')} value={shown} onChange={(v) => { setStage(v === 'journey' ? 'journey' : 'view'); if (v !== 'journey') pickView(v); }}
           tabs={[...(studio ? [{ key: 'journey' as const, label: tr('Recorrido') }] : []), { key: 'seq', label: tr('Secuencia') }, { key: 'map', label: tr('Mapa') }]} />
         {shown === 'seq' && <span className="ex-kinds" aria-label={tr('Tipos de intercambio en el diagrama')}>{[...new Set(trace.exchanges.map((e) => e.kind))].map((k) => <span key={k} className={`k-${k}`}><i aria-hidden="true" />{k}</span>)}</span>}
-        <span className="faint num">{mode === 'step' ? tr('Paso a paso · {p0} de {total}', { p0: pos + 1 || '–', total }) : shown !== 'map' ? plural(trace.exchanges.length, tr('mensaje'), tr('mensajes')) : lit ? `${plural(lit.edges.size, tr('conexión'), tr('conexiones'))}${badEdges ? ` · ${badEdges} ${badEdges === 1 ? tr('falló') : tr('fallaron')}` : ''}` : ''}</span>
+        <span className="faint num">{mode === 'step' ? tr('Paso a paso · {p0} de {total}', { p0: pos + 1 || '–', total }) : shown === 'seq' && seqAct && actId ? tr('Acción {n} · {m} de {all} mensajes', { n: actNo.get(actId) ?? '–', m: seqAct.rows.filter((r) => !r.reply).length, all: trace.exchanges.length }) : shown !== 'map' ? plural(trace.exchanges.length, tr('mensaje'), tr('mensajes')) : lit ? `${plural(lit.edges.size, tr('conexión'), tr('conexiones'))}${badEdges ? ` · ${badEdges} ${badEdges === 1 ? tr('falló') : tr('fallaron')}` : ''}` : ''}</span>
       </div>
       <div role="tabpanel" id={`${vid}-panel`} aria-labelledby={`${vid}-tab-${shown}`} className="diagram-panel">
         {journey ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} />
-          : view === 'seq' ?<SeqView layout={layout} now={c.now} sel={sel} onPick={pickSeq} wrap={wrap} onStep={mode === 'step' ? stepSeq : undefined} folded={folded} />
+          : view === 'seq' ?<SeqView layout={seqLay} now={c.now} sel={seqSel} onPick={pickDrawn} wrap={wrap} onStep={mode === 'step' ? stepSeq : undefined} folded={folded} />
           : arch && lit ? <FlowMap lay={arch.lay} pieces={arch.pieces} lit={lit} sel={row?.ex.id} hot={hot} path={path} onPick={pickEdge} g={g} />
           : <p className="empty flow-map">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>}
       </div>

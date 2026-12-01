@@ -1989,8 +1989,10 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .ct-deep { flex: none; font-size: 11px; }
 /* a narrow tree: who to whom, status and certainty on a line, the sentence under them */
 @container (max-width: 720px) {
-  .ct-hop, .ct-same { flex-wrap: wrap; }
-  .ct-hop > .ct-say, .ct-same > .ct-say { flex-basis: 100%; order: 3; padding-left: 22px; }
+  /* a narrow tree keeps a hop on one line: who it reached, what it did (cut, whole in its tooltip), status and time */
+  .ct-route .rt > :not(.rt-to) { display: none; }
+  .ct-route .rt-to::before { content: '→ '; color: var(--ink-3); }
+  .ct-hop > .ct-say, .ct-same > .ct-say { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ct-acthead { flex-wrap: wrap; }
 }
 
@@ -3151,8 +3153,20 @@ table.diff tr.diff-hunk td { background: var(--sky-soft); color: var(--ink-3); p
 .review { container: review / inline-size; }
 @container review (width < 760px) { .review-body { grid-template-columns: minmax(0, 1fr); } .review-files { display: none; } }
 /* a piece in a list: its title and state, then what it is for and what it holds */
-.piece-row-h { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.piece-row-d { color: var(--ink-2); line-height: 1.45; overflow-wrap: anywhere; }
+.piece-row-h { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.piece-row-h > .main { flex: 1; min-width: 0; font-weight: 500; color: var(--ink-1); }
+.piece-row-h > .chip { flex: none; }
+.piece-row-d { color: var(--ink-2); font-size: var(--t-13); line-height: 1.55; overflow-wrap: anywhere; max-width: 90ch; }
+/* a row of a list of pieces: its state's colour on its left edge, so the list reads by colour before it is read */
+.piece-feed > li.piece-row { gap: 4px; padding-block: 12px; border-left: 3px solid transparent; }
+.piece-feed > li.piece-row.t-ok { border-left-color: var(--ok); }
+.piece-feed > li.piece-row.t-err { border-left-color: var(--err); }
+.piece-feed > li.piece-row.t-warn, .piece-feed > li.piece-row.t-run { border-left-color: var(--run); }
+.piece-feed > li.piece-row.t-idle { border-left-color: var(--line-3); }
+.feed-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line-1); }
+.feed-filter { cursor: pointer; gap: 6px; }
+.feed-filter .num { opacity: .8; }
+.feed-filter[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
 .piece-row-d.faint { color: var(--ink-3); }
 /* what a test plan asks of a module: its levels on one line, the room for its minimum */
 .plan-t td { white-space: normal; height: auto; padding-top: 8px; padding-bottom: 8px; line-height: 1.4; }

@@ -405,6 +405,24 @@ function ActLine({ act, ctx, layout, sel, go, reqOf }: { act: Act; ctx: SayCtx; 
   );
 }
 
+const MAX_ROOTS = 6;
+/** What an act sent first: the same request once with how many times, the folded ones (assets, preflights) only counted, at most 6. */
+function Roots({ ids, ctx, ex, open, link }: { ids: string[]; ctx: SayCtx; ex: Map<string, Exchange>; open: (id: string) => void; link: (id: string) => ReactNode }) {
+  const groups = new Map<string, string[]>();
+  for (const id of ids) {
+    if (ctx.chain.noise.has(id)) continue;
+    const e = ex.get(id)!, key = `${route(e, ctx.name)} ${e.label}`;
+    groups.set(key, [...(groups.get(key) ?? []), id]);
+  }
+  const all = [...groups.values()], quiet = ids.filter((id) => ctx.chain.noise.has(id)).length;
+  return (
+    <ul className="sc-list">
+      {all.slice(0, MAX_ROOTS).map((g) => <li key={g[0]}><button type="button" className="ex-go" onClick={() => open(g[0])}>{g.length > 1 && <><span className="ct-n num">×{g.length}</span> </>}{link(g[0])}</button></li>)}
+      {(all.length > MAX_ROOTS || quiet > 0) && <li className="faint">{[all.length > MAX_ROOTS && tr('{n} más', { n: all.length - MAX_ROOTS }), quiet > 0 && tr('{n} plegados (recursos, preflight)', { n: quiet })].filter(Boolean).join(' · ')}</li>}
+    </ul>
+  );
+}
+
 /** What the cursor is at, said: the stop's sentence, where it sits, what caused it and what it caused. */
 export function StepCard({ ctx, layout, cur, go, where, logs, onLogs, onWalk }: CardProps) {
   const ch = ctx.chain;
@@ -442,7 +460,7 @@ export function StepCard({ ctx, layout, cur, go, where, logs, onLogs, onWalk }: 
         {a.marks.length > 0 && (
           <dl className="sc-dl"><dt>{tr('Marcas')}</dt><dd><ol className="sc-marks">{a.marks.map((m, i) => <li key={i}><span className="sc-t num">{clock(m.t0)}</span><span><Said text={markSaid(m, a, ctx)} />{m.target ? <code className="sc-code"><Code text={m.target} lang="ts" /></code> : null}</span></li>)}</ol></dd></dl>
         )}
-        <dl className="sc-dl"><dt>{tr('Empieza por')}</dt><dd>{a.roots.length ? <ul className="sc-list">{a.roots.map((id) => <li key={id}><button type="button" className="ex-go" onClick={() => go(reqOf(id))}>{link(id)}</button>{ch.noise.has(id) ? <span className="faint">{' '}{tr('(plegado)')}</span> : null}</li>)}</ul> : <span className="faint">{tr('No sale ninguna petición.')}</span>}</dd></dl>
+        <dl className="sc-dl"><dt>{tr('Empieza por')}</dt><dd>{a.roots.length ? <Roots ids={a.roots} ctx={ctx} ex={ex} open={(id) => go(reqOf(id))} link={link} /> : <span className="faint">{tr('No sale ninguna petición.')}</span>}</dd></dl>
         {onWalk && <button type="button" className="btn sm" onClick={() => onWalk(cur)}><Footprints />{tr('Recorrer paso a paso')}</button>}
       </div>
     );
