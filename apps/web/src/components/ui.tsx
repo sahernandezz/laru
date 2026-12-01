@@ -1,5 +1,5 @@
 /** Small pieces shared by every screen. The vocabulary — origin marks, status dots — is the one the reference fixed. */
-import { Activity, ChevronRight, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
+import { Activity, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { api, WS, type ApiError, type Fact } from '../api.ts';
 import { Cancelled, setAskHost } from '../lib/ask.ts';
@@ -91,49 +91,9 @@ export function Lead({ short, children, className }: { short: ReactNode; childre
 
 /** How a jump to a section moves: smooth, unless the person asks for less motion. */
 export const glide = (): ScrollBehavior => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-/** The section an address points at, as its last part (`…/f-rules`) or a bare `#f-rules`. */
-const aimed = () => location.hash.match(/(?:^#|\/)(f-[\w-]+)$/)?.[1];
-/** Opens the folded section with this id, or the one that holds it, and brings it into sight. */
+/** Brings the section with this id into sight. */
 export function reveal(id: string) {
-  dispatchEvent(new CustomEvent('laru:fold', { detail: id }));
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: glide(), block: 'start' }));
-}
-
-/**
- * A section that folds when it is long: its title and one line of what it holds (a count, its first sentence), and the
- * rest a click away. A short one stays open, with no button. Open or closed is kept per kind of section (`keep`), in
- * this browser; the section the address points at opens. `bare`: a toggle under a panel's own head, not a heading.
- */
-export function Fold({ id, keep, short, title, digest, bare, children }: { id?: string; keep: string; short: boolean; title: ReactNode; digest?: ReactNode; bare?: boolean; children: ReactNode }) {
-  const key = `laru.fold.${keep}`;
-  const [open, setOpen] = useState(() => {
-    if (short || (id && aimed() === id)) return true;
-    try { const v = localStorage.getItem(key); if (v) return v === '1'; } catch { /* not kept */ }
-    return false;
-  });
-  const body = useRef<HTMLDivElement>(null), bodyId = useId();
-  useEffect(() => {
-    if (short) return;
-    const toAimed = () => { if (id && aimed() === id) { setOpen(true); requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' })); } };
-    toAimed();
-    const on = (e: Event) => { const at = (e as CustomEvent<string>).detail; if (at === id || body.current?.querySelector(`[id="${CSS.escape(at)}"]`)) setOpen(true); };
-    addEventListener('laru:fold', on);
-    addEventListener('hashchange', toAimed);
-    return () => { removeEventListener('laru:fold', on); removeEventListener('hashchange', toAimed); };
-  }, [id, short]);
-  const toggle = () => { const next = !open; setOpen(next); try { localStorage.setItem(key, next ? '1' : '0'); } catch { /* not kept */ } };
-  const button = (
-    <button type="button" className="fold-btn" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
-      <ChevronRight aria-hidden="true" /><span className="fold-t">{title}</span>{!open && digest && <span className="fold-digest">{digest}</span>}
-    </button>
-  );
-  if (bare) return short ? <>{children}</> : <div id={id} className="fold-bare">{button}<div id={bodyId} ref={body} hidden={!open}>{children}</div></div>;
-  return (
-    <section id={id} className={`field-view${short ? '' : ' folds'}`}>
-      <h3>{short ? title : button}</h3>
-      {short ? children : <div id={bodyId} ref={body} hidden={!open}>{children}</div>}
-    </section>
-  );
 }
 
 export function Skeleton({ lines = 4 }: { lines?: number }) {
@@ -298,10 +258,8 @@ export function Reveal({ name, load, masked }: { name: string; load: () => Promi
 
 /** Tabs with arrow-key movement; the page renders one panel with `id={`${id}-panel`}` labelled by the selected tab. */
 export function Tabs<K extends string>({ id, label, tabs: every, value, onChange, className = 'tabs' }: { id: string; label: string; tabs: Array<{ key: K; label: ReactNode; n?: number; icon?: LucideIcon; italic?: boolean; group?: string }>; value: K; onChange: (k: K) => void; className?: string }) {
-  // tabs in groups: the groups as a row of big buttons, and only the open group's tabs under them, as pills
-  const groups = [...new Set(every.map((t) => t.group).filter((x): x is string => Boolean(x)))];
-  const open = every.find((t) => t.key === value)?.group ?? groups[0];
-  const tabs = groups.length > 1 ? every.filter((t) => t.group === open) : every;
+  // tabs in groups: all of them in one row, as pills, each group's name before its first one
+  const tabs = every, grouped = new Set(every.map((t) => t.group).filter(Boolean)).size > 1;
   const list = useRef<HTMLDivElement>(null);
   // A section opened from a menu while the page is scrolled past its tabs starts at them, not halfway down the new one.
   // Scrolled on the old section, still in the page, before the new one commits: one still loading is short, the scroll
@@ -322,30 +280,17 @@ export function Tabs<K extends string>({ id, label, tabs: every, value, onChange
     onChange(next.key);
     list.current?.querySelector<HTMLElement>(`[data-tab="${next.key}"]`)?.focus();
   };
-  const bar = (
-    <div className={groups.length > 1 ? `${className} pills` : className} role="tablist" aria-label={label} ref={list}>
-      {tabs.map((t, i) => (
-        <button key={t.key} type="button" id={`${id}-tab-${t.key}`} data-tab={t.key} role="tab" aria-selected={t.key === value} aria-controls={`${id}-panel`}
-          tabIndex={t.key === value ? 0 : -1} className={t.italic ? 'preview' : undefined} onClick={() => onChange(t.key)} onKeyDown={(e) => key(e, i)}>
-          {t.icon && <t.icon />}{t.label}{t.n !== undefined && <span className="n num">{t.n}</span>}
-        </button>
-      ))}
-    </div>
-  );
-  if (groups.length < 2) return bar;
   return (
-    <div className="tab-groups">
-      <div className="tab-group-row" role="group" aria-label={label}>
-        {groups.map((gname) => {
-          const mine = every.filter((t) => t.group === gname), n = mine.reduce((s, t) => s + (t.n ?? 0), 0);
-          return (
-            <button key={gname} type="button" className="tab-group" aria-pressed={gname === open} onClick={() => { if (gname !== open) onChange(mine[0].key); }}>
-              <span className="tg-name">{gname}</span><span className="tg-sub num">{mine.length === 1 ? tr('1 sección') : tr('{n} secciones', { n: mine.length })}{n ? ` · ${n}` : ''}</span>
-            </button>
-          );
-        })}
-      </div>
-      {bar}
+    <div className={grouped ? `${className} pills` : className} role="tablist" aria-label={label} ref={list}>
+      {tabs.map((t, i) => (
+        <Fragment key={t.key}>
+          {grouped && t.group && t.group !== tabs[i - 1]?.group && <span className="tab-sep" aria-hidden="true">{t.group}</span>}
+          <button type="button" id={`${id}-tab-${t.key}`} data-tab={t.key} role="tab" aria-selected={t.key === value} aria-controls={`${id}-panel`}
+            tabIndex={t.key === value ? 0 : -1} className={t.italic ? 'preview' : undefined} onClick={() => onChange(t.key)} onKeyDown={(e) => key(e, i)}>
+            {t.icon && <t.icon />}{t.label}{t.n !== undefined && <span className="n num">{t.n}</span>}
+          </button>
+        </Fragment>
+      ))}
     </div>
   );
 }

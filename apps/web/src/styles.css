@@ -507,16 +507,11 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
 .tabs [aria-selected="true"] { color: var(--ink-1); border-bottom-color: var(--ink-1); font-weight: 500; }
 .tabs .n { font-size: var(--t-12); color: var(--ink-3); }
 /* tabs in groups: big group buttons, then the open group's sections as pills with their icon and count */
-.tab-groups { display: grid; gap: 10px; margin-bottom: 20px; }
-.tab-group-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.tab-group { display: grid; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--r-md); border: 1px solid var(--line-2); background: var(--bg-200); color: var(--ink-2); cursor: pointer; transition: border-color .15s, background .15s; }
-.tab-group:hover { border-color: var(--line-3); color: var(--ink-1); }
-.tab-group[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink-1); }
-.tab-group .tg-name { font-size: var(--t-15, 15px); font-weight: 600; }
-.tab-group .tg-sub { font-size: var(--t-12); color: var(--ink-3); }
-.tab-group:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tabs.pills { border-bottom: 0; gap: 8px; margin: 0; }
-.tabs.pills button { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg-100); color: var(--ink-2); }
+.tabs.pills { border-bottom: 0; gap: 8px; row-gap: 10px; align-items: center; margin-bottom: 20px; }
+/* the name of a group of tabs, before its first one: small, so the pills are what stands out */
+.tabs.pills .tab-sep { margin-left: 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.tabs.pills .tab-sep:first-child { margin-left: 0; }
+.tabs.pills button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg-100); color: var(--ink-2); }
 .tabs.pills button svg { width: 15px; height: 15px; }
 .tabs.pills button:hover { color: var(--ink-1); border-color: var(--line-3); }
 .tabs.pills [aria-selected="true"] { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
@@ -988,9 +983,9 @@ pre.ctx { margin: 0; padding: 12px 16px; font: 400 12px/18px var(--mono); color:
 /* ---------- documentation ---------- */
 .docs { height: 100%; }
 .docs .sheet { overflow-y: auto; height: 100%; }
-.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; }
 .field-view { scroll-margin-top: 16px; }
-.field-view h3 { margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line-1); font-size: var(--t-16); font-weight: 600; color: var(--ink-1); }
+.field-view h3 { margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line-1); font-size: var(--t-16); font-weight: 600; color: var(--ink-1); }
 /* a piece of three sections or more: its index beside it, sticky, gone on a narrow window */
 .panel.with-index { display: grid; grid-template-columns: minmax(0, 1fr) 210px; }
 .piece-index { position: sticky; top: 12px; align-self: start; padding: 16px 14px; border-left: 1px solid var(--line-1); font-size: var(--t-13); }
@@ -1006,17 +1001,17 @@ pre.ctx { margin: 0; padding: 12px 16px; font: 400 12px/18px var(--mono); color:
 .piece-index li.in > a { color: var(--ink-1); }
 @media (max-width: 1100px) { .panel.with-index { display: block; } .piece-index { display: none; } }
 /* prose in the second ink, so what stands out (headings, bold, a piece's name, a value) is what is in the first */
-.md { font-size: var(--t-14); line-height: 22px; color: var(--ink-2); max-width: 78ch; }
+.md { font-size: var(--t-14); line-height: 1.75; color: var(--ink-2); max-width: 74ch; }
 .md :is(strong, b, th) { color: var(--ink-1); }
-.md p { margin: 0 0 10px; }
+.md p { margin: 0 0 14px; }
 .md > :last-child { margin-bottom: 0; }
 .md ol { margin: 0 0 10px; padding-left: 22px; }
-.md ol li, .md ul li { margin: 5px 0; padding-left: 2px; }
+.md ol li, .md ul li { margin: 8px 0; padding-left: 4px; }
 .md ol li::marker { color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .md li > p { margin: 0 0 4px; }
 .md li > ul, .md li > ol { margin: 4px 0 0; }
 .md ul { margin-bottom: 10px; }
-.md .md-h { margin: 16px 0 6px; color: var(--ink-1); font-weight: 600; scroll-margin-top: 16px; }
+.md .md-h { margin: 22px 0 8px; color: var(--ink-1); font-weight: 600; scroll-margin-top: 16px; }
 .md h3.md-h { font-size: var(--t-14); }
 .md h4.md-h, .md h5.md-h { font-size: var(--t-13); color: var(--ink-2); }
 .md > .md-h:first-child { margin-top: 0; }
@@ -1030,8 +1025,14 @@ pre.ctx { margin: 0; padding: 12px 16px; font: 400 12px/18px var(--mono); color:
 a.pref { color: var(--accent-ink); text-decoration: underline dotted var(--line-3); text-underline-offset: 3px; }
 a.pref:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
 .md input[type=checkbox] { margin-right: 6px; }
-.md ul, .field-view ul { margin: 0 0 10px; padding-left: 18px; }
+.md ul, .field-view ul { margin: 0 0 14px; padding-left: 20px; }
 .md li, .field-view li { margin: 2px 0; }
+/* a section that is a list (steps, rules): each item apart, its number in the accent, its lead term in the first ink */
+.field-view > :is(ol, ul) { max-width: 74ch; margin: 0; padding-left: 28px; }
+.field-view > :is(ol, ul) > li { margin: 0 0 16px; padding-left: 6px; }
+.field-view > :is(ol, ul) > li:last-child { margin-bottom: 0; }
+.field-view > ol > li::marker { color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.field-view > :is(ol, ul) > li > .md p { margin-bottom: 6px; }
 .md code, .field-view code { font-family: var(--mono); font-size: 12.5px; background: var(--fill-1); padding: 1px 5px; border-radius: 4px; }
 .md-code { margin: 8px 0; padding: 10px 12px; background: var(--bg-200); border: 1px solid var(--line-1); border-radius: var(--r-sm); overflow-x: auto; font: 400 12.5px/19px var(--mono); }
 .md-code code { background: none; padding: 0; }
@@ -3626,18 +3627,6 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .sheet-todo li > .btn, .sheet-todo li > a.rowlink { flex: none; }
 .sheet-todo > .linkish { margin-top: 4px; font-size: var(--t-12); }
 
-/* a long section folds to its title and one line of what it holds; the whole title line is the button */
-.fold-btn { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.fold-btn > svg { width: 14px; height: 14px; flex: none; align-self: center; color: var(--ink-3); transition: transform .15s; }
-.fold-btn[aria-expanded="true"] > svg { transform: rotate(90deg); }
-.fold-btn:hover > svg, .fold-btn:hover .fold-t { color: var(--ink-1); }
-.fold-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
-.fold-t { flex: none; max-width: 100%; }
-.fold-digest { flex: 1; min-width: 0; font-size: var(--t-13); font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.field-view.folds:has(> h3 > .fold-btn[aria-expanded="false"]) h3 { margin-bottom: 0; }
-.fold-bare > .fold-btn { padding: 8px 16px; font-size: var(--t-13); color: var(--ink-2); border-top: 1px solid var(--line-1); }
-.fold-bare > .fold-btn .fold-t { font-weight: 500; }
-@media (prefers-reduced-motion: reduce) { .fold-btn > svg { transition: none; } }
 .sheet-tiles button.stat { font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .sheet-tiles button.stat:hover { background: var(--fill-2); }
 .sheet-tiles .stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

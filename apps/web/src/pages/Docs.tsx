@@ -14,7 +14,7 @@ import { ContractCheck, ContractReference, DataModelReference, DesignList, type 
 import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
-import { ActionButton, copy, copyLater, CopyButton, Dot, Fold, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, copy, copyLater, CopyButton, Dot, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
@@ -960,14 +960,14 @@ function UseCases({ p, flows }: { p: DocPiece; flows?: FlowInfo[] }) {
           </div>
         </div>
       )}
-      <Fold bare keep="module.usecases" short={rows.length <= 4} title={tr('Ver los {n} casos', { n: rows.length })}><div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Caso')}</th><th>{tr('Actor')}</th><th>{tr('Flujo')}</th><th>{tr('Último run')}</th></tr></thead><tbody>
+      <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Caso')}</th><th>{tr('Actor')}</th><th>{tr('Flujo')}</th><th>{tr('Último run')}</th></tr></thead><tbody>
         {rows.map((r, i) => {
           const f = flowOf(r);
           return <tr key={i}><td className="wrap"><Inline text={r.case} /></td><td>{r.actor}</td>
             <td className="wrap">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{f?.title ?? r.flow}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
             <td>{!r.flow ? '—' : !f ? tr('cargando…') : f.last ? <span className="uc-last" title={tr('Run {run}, {when}', { run: f.last.run, when: ago(f.last.at) })}><Status state={flowDot(f)}>{lastText(f.last)}</Status><Spark history={f.history} /></span> : <span className="faint">{tr('sin ejecutar')}</span>}</td></tr>;
         })}
-      </tbody></table></div></Fold></section>
+      </tbody></table></div></section>
   );
 }
 
@@ -1135,23 +1135,6 @@ function useReading(ids: string[], nav: React.RefObject<HTMLElement | null>): [s
   return [at, (id) => { picked.current = id; setAt(id); }];
 }
 
-/** Short enough to read at a glance, so it stays open: up to 4 rows or items, or up to 3 lines of text and no diagram. */
-export function isShort(v: unknown): boolean {
-  if (Array.isArray(v)) return v.length <= 4;
-  const t = String(v ?? '');
-  return !/```/.test(t) && t.split('\n').filter((l) => l.trim()).reduce((n, l) => n + Math.ceil(l.length / 100), 0) <= 3;
-}
-/** What a folded section holds, in one line: how many rows or items, or its first sentence cut at 90 characters. */
-export function digestOf(v: unknown, rows: boolean): string {
-  if (Array.isArray(v)) return rows ? plural(v.length, tr('fila'), tr('filas')) : plural(v.length, tr('elemento'), tr('elementos'));
-  const t = String(v ?? ''), drawn = (t.match(/```mermaid/g) ?? []).length, code = Math.floor((t.match(/```/g) ?? []).length / 2) - drawn;
-  const said = t.replace(/```[\s\S]*?```/g, ' ').replace(/^#{1,6}\s+/gm, '').replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a: string, b?: string) => b ?? titles.get(a) ?? a)
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`>|]/g, '').replace(/\s+/g, ' ').trim();
-  if (!said) return [drawn && plural(drawn, tr('diagrama'), tr('diagramas')), code > 0 && plural(code, tr('bloque de código'), tr('bloques de código'))].filter(Boolean).join(' · ');
-  const first = said.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? said;
-  return first.length > 90 ? `${first.slice(0, 89).trimEnd()}…` : first;
-}
-
 /** A piece's own fields and its links, as written. */
 export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: DocPiece; skip?: string[]; only?: string[]; empty?: string }) {
   // A link reads as what it points at: a piece by its title, a map node by its name (its id is the title attribute).
@@ -1167,8 +1150,8 @@ export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: 
     <section className={`panel${index.length ? ' with-index' : ''}`}><div className="body fields">
       {empty && !k.shapes[p.type].fields.some((f) => hasValue(p.fields[f.name]) && (!only || only.includes(f.name))) && <p className="faint">{empty}</p>}
       {shown.map((f) => (
-        <Fold key={f.name} id={`f-${f.name}`} keep={`${p.type}.${f.name}`} title={f.heading} short={isShort(p.fields[f.name])} digest={digestOf(p.fields[f.name], Boolean(f.columns))}>{p.type === 'architecture' && f.name === 'threats' && f.columns
-          ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</Fold>
+        <section key={f.name} id={`f-${f.name}`} className="field-view"><h3>{f.heading}</h3>{p.type === 'architecture' && f.name === 'threats' && f.columns
+          ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</section>
       ))}
       {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket' && m !== 'pr').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
     </div>
@@ -1243,7 +1226,8 @@ export function FieldView({ value, columns, ordered }: { value: unknown; columns
     );
   }
   // steps are a sequence: numbered, so «el paso 3» can be pointed at
-  const items = (value as string[]).map((x, i) => <li key={i}><Markdown text={x} /></li>);
+  // an item that opens with its term («Preparación: …») shows that term in bold, so the list reads by its terms
+  const items = (value as string[]).map((x, i) => <li key={i}><Markdown text={x.replace(/^([A-ZÁÉÍÓÚÑ][^:`*\n]{1,32}):\s/u, '**$1:** ')} /></li>);
   return ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
 }
 
@@ -1390,7 +1374,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
           <SummaryHead parts={[{ tone: 'err', n: unmet, label: tr('sin cumplir') }, { tone: 'ok', n: rows.length - unmet, label: tr('se cumplen') }]}
             headline={unmet ? tr('{n} de {all} sin cumplir', { n: unmet, all: rows.length }) : tr('Todo lo que piden se cumple')} sub={tr('según sus pruebas y el último run de sus flujos')}
             action={repo ? <CoverageAction job={cov} lines={lines.data?.lines} /> : undefined} />
-          <Fold bare keep="test-plan.contrast" short={rows.length <= 4} title={tr('Ver los {n} objetivos', { n: rows.length })}><div className="scroll-x"><table className="t">
+          <div className="scroll-x"><table className="t">
             <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Pide')}</th><th>{tr('Tiene')}</th><th>{tr('Cobertura')}</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.target}>
@@ -1404,7 +1388,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
                   {r.below && <span className="chip err">{tr('Por debajo del mínimo')}</span>}</td>
               </tr>
             ))}</tbody>
-          </table></div></Fold>
+          </table></div>
           {/* a target with no coverage: why, and how to measure it (its button, when Laru can) */}
           {rows.some((r) => !r.coverage?.total) && <Gaps of={(g) => g.key === 'no-coverage' || g.key === 'coverage-tool'} onEnd={plan.reload} />}
         </>
@@ -1744,10 +1728,10 @@ function ThreatsLive({ id, written }: { id: string; written: boolean }) {
           <SummaryHead parts={[{ tone: 'err', n: open, label: tr('por modelar') }, { tone: 'ok', n: list.length - open, label: tr('en el modelo') }]}
             headline={open ? tr('{n} de {all} sin modelar', { n: open, all: list.length }) : tr('Todas tienen su fila en el modelo de amenazas')} />
           {/* what is not in the model yet, first */}
-          <Fold bare keep="architecture.threat-hints" short={list.length <= 4} title={tr('Ver las {n} amenazas', { n: list.length })}><ul className="owed-list">{[...list].sort((a, b) => Number(a.modeled) - Number(b.modeled)).map((t) => (
+          <ul className="owed-list">{[...list].sort((a, b) => Number(a.modeled) - Number(b.modeled)).map((t) => (
             <li key={`${t.element} ${t.key}`}><span className="owed-kind" title={t.element}>{t.element.split(' -> ').map((e) => titles.get(e) ?? e.replace(/^\w+:/, '')).join(' → ')}</span><span className="owed-text"><span className="chip" title={STRIDE_EN[t.stride]}>{STRIDE_NAME[t.stride] ?? t.stride}</span> <Inline text={threatText(t)} /></span>
               <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <><span className="chip err">{tr('Por modelar')}</span><a className="btn sm" href={href('docs', id, 'edit')} onClick={written ? toModel : undefined}>{tr('Escribirla')}</a></>}</span></li>
-          ))}</ul></Fold>
+          ))}</ul>
         </>
       )}
       {/* a map read by an older Laru misses what this one reads: its threats too */}
