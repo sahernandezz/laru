@@ -1,8 +1,9 @@
 /** The side menu is a function of the address: the same route always gives the same menu, with the section open lit up. */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import type { KnowledgeData } from '../src/api.ts';
+import type { Fact, Indexed, KnowledgeData, MapNode } from '../src/api.ts';
 import { docsTab, menuOf } from '../src/lib/menu.ts';
+import { appMenuOf, BUILD, RUN, SEE, TRY } from '../src/lib/pieceMenu.ts';
 
 const piece = (id: string, type: string, parent?: string, title = id) => ({ id, type, parent, title, status: 'active', summary: '', meta: {} });
 const k = {
@@ -56,4 +57,32 @@ test('a live session keeps its environment\'s menu when it is past the runs list
   const m = menuOf(['live', '7'], { runs: [], session: { id: '7', env: 'local' } });
   assert.equal(m.kind === 'scope' && m.card.title, 'local');
   assert.equal(m.kind === 'scope' && m.active, 'live');
+});
+
+test('the application\'s sections go into the group of what the person comes to do: see, try, build, operate', () => {
+  const app = {
+    ...k,
+    shapes: { ...k.shapes, decision: { type: 'decision', stage: 'design', livesIn: ['application', 'module'] }, glossary: { type: 'glossary', stage: 'plan', livesIn: ['application', 'module'] } },
+    pieces: [...k.pieces, piece('decision:a', 'decision', 'app:shop'), piece('glossary:a', 'glossary', 'app:shop')],
+  } as unknown as KnowledgeData;
+  const groups = appMenuOf(app)!.sections.map((x) => `${x.group} ${x.key}`);
+  assert.deepEqual(groups, ['Ver summary', 'Ver arch', 'Construir modules', 'Probar flows', 'Ver trace', 'Construir p-glossary', 'Construir p-decision', 'Operar p-guide'], 'kinds written while building first, by stage; the ones that keep it running after; «Entornos» is the main menu\'s');
+  assert.deepEqual([SEE, TRY, BUILD, RUN], ['Ver', 'Probar', 'Construir', 'Operar']);
+  // a module's own tabs have no group; its kinds keep the same two
+  const mod = menuOf(['docs', 'mod:pay'], { k: app });
+  assert.deepEqual(mod.kind === 'scope' && mod.sections.map((x) => x.group ?? '-'), ['-', '-', '-', 'Operar']);
+});
+
+test('a service\'s menu: its documentation, then what it does, how it is tested and what it depends on', () => {
+  const nodes = [{ id: 'svc:a', type: 'service', name: 'a' }, { id: 'svc:b', type: 'service', name: 'b' }] as MapNode[];
+  const facts = [{ s: 'svc:a', p: 'calls', o: 'svc:b' }, { s: 'svc:a', p: 'reads-flag', o: 'flag:x' }] as Fact[];
+  const g: Indexed = { map: { nodes, facts } as unknown as Indexed['map'], nodes: new Map(nodes.map((n) => [n.id, n])), out: (id) => facts.filter((f) => f.s === id), in: (id) => facts.filter((f) => f.o === id) };
+  const m = menuOf(['map', 'svc:a'], { g });
+  assert.deepEqual(m.kind === 'scope' && m.sections.map((x) => `${x.group ?? '-'} ${x.key}`), [
+    '- docs', 'Qué hace contracts', 'Qué hace links', 'Qué hace data', 'Cómo se prueba tests', 'Cómo se prueba flows', 'De qué depende vars', 'De qué depende flags', 'De qué depende libs',
+  ]);
+  assert.equal(m.kind === 'scope' && m.active, 'docs', 'the documentation is what opens');
+  // a store's few tabs are not grouped
+  const s = menuOf(['map', 'svc:b'], { g: { ...g, nodes: new Map([...g.nodes, ['svc:b', { ...nodes[1], type: 'datastore' }]]) } });
+  assert.deepEqual(s.kind === 'scope' && s.sections.map((x) => x.group ?? '-'), ['-', '-', '-', '-']);
 });

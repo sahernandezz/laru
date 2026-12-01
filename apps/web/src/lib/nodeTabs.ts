@@ -36,18 +36,27 @@ export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: 
   const held = out.filter((f) => f.p === 'contains').map((f) => g.nodes.get(f.o)!).filter(Boolean);
   const tests = (node.attrs?.tests ?? {}) as Record<string, number>;
   const mine = flows ? through(flows, node.id) : [];
-  const tabs: Array<{ key: NodeTab; label: string; n?: number }> = [
+  // a service's, by what one comes to know: what it does, how it is tested, what it depends on (the menu's groups)
+  const does = svc ? tr('Qué hace') : undefined, tested = svc ? tr('Cómo se prueba') : undefined, needs = tr('De qué depende');
+  const tabs: Array<{ key: NodeTab; label: string; n?: number; group?: string }> = [
     // what it is for, first: the documentation leads, the code follows
     { key: 'docs', label: tr('Documentación') },
     // what it exposes and what it publishes or consumes, contract by contract
-    ...(svc ? [{ key: 'contracts' as const, label: tr('Contratos'), n: endpoints.length + events.size }] : []),
+    ...(svc ? [{ key: 'contracts' as const, label: tr('Contratos'), n: endpoints.length + events.size, group: does }] : []),
     ...(node.type === 'external' ? [{ key: 'contract' as const, label: tr('Contrato') }] : []),
     ...(node.type === 'datastore' ? [{ key: 'content' as const, label: tr('Contenido'), n: held.length }] : []),
     // what each panel lists: the pieces it talks to, the variables by name (not every place that reads one)
-    { key: 'links', label: tr('Conexiones'), n: new Set(links.map((f) => linkEnd(g, node, f))).size },
-    ...(svc ? [{ key: 'data' as const, label: tr('Datos'), n: tables.size }, { key: 'vars' as const, label: tr('Variables'), n: new Set(vars.map((f) => f.o)).size }, ...(flags.length ? [{ key: 'flags' as const, label: tr('Feature flags'), n: new Set(flags.map((f) => f.o)).size }] : []), { key: 'libs' as const, label: tr('Librerías'), n: libs.length }] : []),
-    ...(svc ? [{ key: 'tests' as const, label: tr('Pruebas'), n: Object.values(tests).reduce((a, b) => a + b, 0) }] : []),
-    { key: 'flows', label: tr('Flujos'), n: flows ? mine.length : undefined },
+    { key: 'links', label: tr('Conexiones'), n: new Set(links.map((f) => linkEnd(g, node, f))).size, group: does },
+    ...(svc ? [
+      { key: 'data' as const, label: tr('Datos'), n: tables.size, group: does },
+      { key: 'tests' as const, label: tr('Pruebas'), n: Object.values(tests).reduce((a, b) => a + b, 0), group: tested },
+    ] : []),
+    { key: 'flows', label: tr('Flujos'), n: flows ? mine.length : undefined, group: tested },
+    ...(svc ? [
+      { key: 'vars' as const, label: tr('Variables'), n: new Set(vars.map((f) => f.o)).size, group: needs },
+      ...(flags.length ? [{ key: 'flags' as const, label: tr('Feature flags'), n: new Set(flags.map((f) => f.o)).size, group: needs }] : []),
+      { key: 'libs' as const, label: tr('Librerías'), n: libs.length, group: needs },
+    ] : []),
   ];
   const first: NodeTab = 'docs';
   return { svc, out, inn, endpoints, links, tables, events, vars, flags, libs, held, tests, mine, tabs, first };

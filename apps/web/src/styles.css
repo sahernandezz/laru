@@ -283,7 +283,6 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
 .fold > summary:hover { background: var(--fill-1); }
 .fold > summary:hover h2, .fold > summary:hover svg { color: var(--ink-1); }
 .fold[open] > summary { margin-bottom: 2px; }
-.fold.sub { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .fold > summary svg { transition: none; } }
 .nav-group a {
   display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--r-sm);
@@ -325,7 +324,6 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   .app.collapsed .fold::details-content { content-visibility: visible; }
   .app.collapsed .fold { border-top: 1px solid var(--line-1); padding-top: 8px; margin-inline: 10px; }
   .app.collapsed .fold > :not(summary) { margin-inline: -10px; }
-  .app.collapsed .fold.sub { margin-top: 6px; }
   /* a group's name in a sheet's menu: a line, its words still there for a screen reader */
   .app.collapsed .nav-group h2 { height: 1px; margin: 6px 0; overflow: hidden; color: transparent; background: var(--line-1); }
   .app.collapsed .side-top { justify-content: center; margin: 0; }

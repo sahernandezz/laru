@@ -117,7 +117,7 @@ function nodeMenu(g: Indexed, node: MapNode, asked: string | undefined, d: MenuD
     kind: 'scope',
     back: { label: tr('Mapa y estado'), to: href('overview') },
     card: { icon: NODE_ICON[node.type] ?? Server, kind: pieceLabel(node.type), title: node.name, sub: (KIND[node.kind ?? ''] ?? node.kind) || node.repo },
-    sections: parts.tabs.map((t) => ({ key: t.key, label: t.label, icon: TAB_ICON[t.key], n: t.n, to: href('map', node.id, 't', t.key) })),
+    sections: parts.tabs.map((t) => ({ key: t.key, label: t.label, icon: TAB_ICON[t.key], n: t.n, to: href('map', node.id, 't', t.key), group: t.group })),
     active: nodeTab(parts, asked),
   };
 }

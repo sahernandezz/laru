@@ -2,7 +2,7 @@
 import { Database, GitBranch, Globe, Server, Waypoints } from 'lucide-react';
 import { Component, createElement, lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
 import { indexMap, recordedFlow, useApi, useRecorded, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type RunInfo, type StandardData, type SystemMap, type WorkspaceInfo } from './api.ts';
-import { NAV, Shell, type Jump } from './components/Shell.tsx';
+import { NAV_ITEMS, Shell, type Jump } from './components/Shell.tsx';
 import { Skeleton } from './components/ui.tsx';
 import { FINDING, pieceLabel, piecesLabel } from './lib/es.ts';
 import { knowPieces, titles } from './lib/titles.ts';
@@ -68,7 +68,7 @@ export function App() {
   const fronts = g ? frontNodes(g).length : 0;
   const nav = useMenu(route, g, pieces.data, fronts);
   // The browser tab, from the specific to the general: «invoices · public · postgres · local · Bases · Comercio — Laru».
-  const screenName = NAV.flatMap(([, items]) => items).find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run'), map: tr('Mapa y estado') } as Record<string, string>)[screen] ?? screen;
+  const screenName = NAV_ITEMS.find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run'), map: tr('Mapa y estado') } as Record<string, string>)[screen] ?? screen;
   // Parts that are words rather than names read in Spanish: «Variable sin uso», «Plan de pruebas · Nueva pieza», «Editar».
   // «Paso a paso»'s stop moves, and goes, without a hashchange: the tab names the screen, not the stop it opened on
   const parts = splitStop(route.slice(1))[0];

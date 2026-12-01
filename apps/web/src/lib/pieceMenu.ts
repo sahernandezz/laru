@@ -72,24 +72,34 @@ export function kindsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner: Do
 
 
 const STAGES = Object.keys(STAGE);
-/** A container's sections: its own tabs, then a section per kind of piece it holds, all under «Piezas», in the order of the stage each answers to. */
+/** The menu's groups, by what the person comes to do rather than by how Laru is built: see it, try it, build it, run it. */
+export const SEE = tr('Ver@@menú'), TRY = tr('Probar'), BUILD = tr('Construir'), RUN = tr('Operar');
+/** The group of each of the application's own sections. */
+const TAB_GROUP: Record<string, string> = { summary: SEE, arch: SEE, trace: SEE, flows: TRY, modules: BUILD, processes: BUILD, fronts: BUILD, envs: RUN };
+/** The kinds of piece that keep the application running, shipped and recovered; every other one is written while building it. */
+const OPERATED = ['guide', 'versioning', 'artifact', 'stack', 'infrastructure', 'secrets', 'postmortem'];
+export const groupOf = (type: string) => (OPERATED.includes(type) ? RUN : BUILD);
+
+/**
+ * A container's sections: its own tabs (the application's each in its group), then a section per kind of piece it holds,
+ * under «Construir» or «Operar», in the order of the stage each answers to.
+ */
 export function sectionsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner: DocPiece, keep?: string, fronts = 0): Section[] {
   const counts: Record<string, number | undefined> = { modules: k.pieces.filter((x) => x.parent === owner.id && x.type === 'module').length, processes: k.pieces.filter((x) => x.parent === owner.id && x.type === 'process').length, flows: ownFlows(k, owner.id).length, code: owner.anchors?.length };
   return [
     // a tab with nothing in it that the application may lack is not shown: clients nobody recognised, processes nobody wrote
-    ...TABS_OF[owner.type].filter(([key]) => (key !== 'fronts' || fronts) && (key !== 'processes' || counts.processes)).map(([key, label]) => ({ key, label, n: key === 'fronts' ? fronts : counts[key], icon: SECTION_ICON[key], to: key === 'summary' ? href('docs', owner.id) : href('docs', owner.id, 't', key) })),
-    ...kindsOf(k, byId, owner, keep).sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage))
-      .map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined, icon: iconOf({ type: x.type }), to: href('docs', owner.id, 't', `p-${x.type}`), group: tr('Piezas') })),
+    ...TABS_OF[owner.type].filter(([key]) => (key !== 'fronts' || fronts) && (key !== 'processes' || counts.processes)).map(([key, label]) => ({ key, label, n: key === 'fronts' ? fronts : counts[key], icon: SECTION_ICON[key], to: key === 'summary' ? href('docs', owner.id) : href('docs', owner.id, 't', key), group: owner.type === 'application' ? TAB_GROUP[key] : undefined })),
+    ...kindsOf(k, byId, owner, keep).sort((a, b) => Number(groupOf(a.type) === RUN) - Number(groupOf(b.type) === RUN) || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage))
+      .map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined, icon: iconOf({ type: x.type }), to: href('docs', owner.id, 't', `p-${x.type}`), group: groupOf(x.type) })),
   ];
 }
 
 /**
- * The application's own menu: what is written about it (summary, diagrams, modules, flows, the document and
- * every kind of living piece) is one menu with the rest of the system's, not a second one inside it. «Entornos» is
- * its own section of the main menu.
+ * The application's own menu: what is written about it (summary, diagrams, modules, flows and every kind of living piece),
+ * each section in the main menu's group of what it is for, among the system's. «Entornos» is the main menu's own.
  */
-export function appMenuOf(k: KnowledgeData, fronts = 0): { title: string; sections: Section[] } | undefined {
+export function appMenuOf(k: KnowledgeData, fronts = 0): { sections: Section[] } | undefined {
   const app = k.pieces.find((x) => x.type === 'application');
   if (!app) return undefined;
-  return { title: app.title, sections: sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs') };
+  return { sections: sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs') };
 }

@@ -13,22 +13,26 @@ import { Dot, Logo, tilde } from './ui.tsx';
 import { LiveNotices, noticeCleanups, Notices, notify, type Cleanups, type DockerSeen } from './Notices.tsx';
 import { RunningDock } from './RunningDock.tsx';
 import { tr } from '../lib/i18n.ts';
+import { BUILD, RUN, SEE, TRY } from '../lib/pieceMenu.ts';
 import { ranked, search } from '../lib/search.ts';
 
 /** The «add a workspace» dialog lives with the machine's home page: fetched when it is opened. */
 const AddWorkspace = lazy(() => import('../pages/Home.tsx').then((m) => ({ default: m.AddWorkspace })));
 
 interface NavItem { route: string; icon: LucideIcon; label: string }
-export const NAV: Array<[string, NavItem[]]> = [
-  ['', [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }]],
-  [tr('La aplicación'), [
-    { route: 'docs', icon: Library, label: tr('Documentación y flujos') },
-    { route: 'envs', icon: Container, label: tr('Entornos') },
-    { route: 'runs', icon: PlayCircle, label: 'Runs' },
-    { route: 'live', icon: Radio, label: tr('En vivo') },
-    { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') },
-    { route: 'repos', icon: GitBranch, label: tr('Proyectos') },
-  ]],
+/** Where a group puts the application's own sections of it (lib/pieceMenu.ts): its summary, diagrams, flows, modules, pieces. */
+const APP = 'app';
+/** The application's sections while it has none (no application written yet): its documentation, whole. */
+const DOCS: NavItem = { route: 'docs', icon: Library, label: tr('Documentación y flujos') };
+/**
+ * The menu, grouped by what the person comes to do, not by how Laru is built: see the system, try it, build it, run it;
+ * the application's sections go each into its group, among the system's screens. The manual and the settings at its foot.
+ */
+export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
+  [SEE, [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }, APP]],
+  [TRY, [APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'live', icon: Radio, label: tr('En vivo') }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
+  [BUILD, [APP]],
+  [RUN, [{ route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
   [tr('Manual'), [
     { route: 'standard', icon: ScrollText, label: tr('Cómo se documenta') },
     { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja') },
@@ -40,6 +44,8 @@ export const NAV: Array<[string, NavItem[]]> = [
     { route: 'language', icon: Languages, label: tr('Idioma') },
   ]],
 ];
+/** Every screen the menu lists, with its group. */
+export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP ? [] : [{ ...x, group }]))), { ...DOCS, group: BUILD }];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
 const PARENT: Record<string, string> = { map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
@@ -47,7 +53,7 @@ export interface Jump { label: string; hint?: string; icon: LucideIcon; to: stri
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */
 type Item = Jump & { run?: () => void };
 const SCREENS: Jump[] = [
-  ...NAV.flatMap(([group, items]) => items.map((i) => ({ label: i.label, hint: group || undefined, icon: i.icon, to: href(i.route) }))),
+  ...NAV_ITEMS.map((i) => ({ label: i.label, hint: i.group, icon: i.icon, to: href(i.route) })),
   // the two screens it replaced, by the names people still look for
   { label: tr('Estado'), hint: tr('Mapa y estado'), icon: LayoutDashboard, to: href('overview') },
   { label: tr('Mapa y servicios'), hint: tr('Mapa y estado'), icon: Network, to: href('overview') },
@@ -172,7 +178,7 @@ function HistoryButtons() {
   );
 }
 
-export function Shell({ app, nav, counts, jumps, menu, children }: { app: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { title: string; sections: Section[] }; children: ReactNode }) {
+export function Shell({ app, nav, counts, jumps, menu, children }: { app: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { sections: Section[] }; children: ReactNode }) {
   // folded to its rail by default; unfolded or folded, it stays so after a reload, in this browser
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(HIDDEN) !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem(HIDDEN, collapsed ? '1' : '0'); } catch { /* not kept */ } }, [collapsed]);
@@ -181,7 +187,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const [adding, setAdding] = useState(false);
   const workspaces = useApi<WorkspaceRow[]>('/api/workspaces');
   const { offline, running, docker, stale } = useService();
-  const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : '';
+  const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : '', appOn = nav.kind === 'main' ? nav.app : undefined;
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
   const toggle = () => (phone() ? setDrawer((d) => !d) : setCollapsed((c) => !c));
@@ -229,26 +235,24 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       </header>
       <nav className="side" aria-label={tr('Secciones')} onPointerOver={tipAt} onFocus={tipAt}>
         {scope ? <ScopeMenu scope={scope} hide={hide} /> : <div className="side-top">{hide}</div>}
-        {scope ? null : NAV.map(([group, items]) => {
-          const link = (i: NavItem) => {
-            const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
-            return (
-              <a key={i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={(PARENT[active] ?? active) === i.route ? 'page' : undefined}>
+        {scope ? null : NAV.map(([group, slots]) => {
+          // each entry with whether it is the page open
+          const link = (i: NavItem): [boolean, ReactNode] => {
+            const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined, on = (PARENT[active] ?? active) === i.route;
+            return [on, (
+              <a key={i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={on ? 'page' : undefined}>
                 <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />
               </a>
-            );
+            )];
           };
-          const here = (list: NavItem[]) => list.some((i) => (PARENT[active] ?? active) === i.route);
-          // «La aplicación» is one menu: what runs it first, then what is written about it (and every living piece).
-          if (group === tr('La aplicación') && menu) return (
-            <span key={group} style={{ display: 'contents' }}>
-              <div className="nav-group"><Fold name={tr('Sistema')} count={items.filter((i) => i.route !== 'docs').length} here={here(items.filter((i) => i.route !== 'docs'))} at={location.hash}>{items.filter((i) => i.route !== 'docs').map(link)}</Fold></div>
-              <AppMenu title={menu.title} sections={menu.sections} active={nav.kind === 'main' ? nav.app : undefined} />
-            </span>
-          );
-          return (
-            <div className="nav-group" key={group || 'top'}>
-              {group ? <Fold name={group} count={items.length} here={here(items)} at={location.hash}>{items.map(link)}</Fold> : items.map(link)}
+          const entries = slots.flatMap((x) => (x !== APP ? [link(x)] : !menu ? (group === BUILD ? [link(DOCS)] : [])
+            // a kind of piece with none yet stays out (⌘K and «Nuevo documento» reach it), unless it is the one open
+            : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode] => [s.key === appOn, (
+              <a key={s.key} href={s.to} aria-current={s.key === appOn ? 'page' : undefined}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
+            )])));
+          return entries.length > 0 && (
+            <div className="nav-group" key={group}>
+              <Fold name={group} count={entries.length} here={entries.some(([on]) => on)} at={location.hash}>{entries.map(([, a]) => a)}</Fold>
             </div>
           );
         })}
@@ -265,7 +269,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       </main>
       <LiveNotices />
       <RunningDock running={running} />
-      {cmdk && <CommandMenu jumps={[...SCREENS, ...jumps]} actions={[
+      {/* the application's sections too, each with its group, kinds with no piece yet included */}
+      {cmdk && <CommandMenu jumps={[...SCREENS, ...(menu?.sections ?? []).map((s) => ({ label: s.label, hint: s.group, icon: s.icon ?? Library, to: s.to })), ...jumps]} actions={[
         { label: tr('Plegar o desplegar el menú y el árbol'), hint: '⌘B', icon: PanelLeft, to: 'action:menu', run: both },
         ...others.map((w): Item => ({ label: tr('Cambiar a {nameOf}', { nameOf: nameOf(w, workspaces.data ?? []) }), hint: tr('Workspace'), icon: Box, to: `ws:${w.id}`, run: () => { location.href = wsPage(w.id!, screenOnly(location.hash)); } })),
         { label: tr('Todos los workspaces y esta máquina'), hint: tr('Inicio'), icon: HomeIcon, to: 'ws:', run: () => { location.href = HOME; } },
@@ -285,19 +290,20 @@ const HIDDEN = 'laru.menu.hidden';
 const folded = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDED) ?? '[]') as string[]; } catch { return []; } };
 /**
  * A group of the menu that folds (a native <details>): the groups the person closed stay closed in this browser, by
- * name; one holding the page that is open opens.
+ * name; one holding the page that is open opens. The names of groups the menu no longer has (Sistema, Piezas, the
+ * application's) are dropped the next time one folds.
  */
-function Fold({ name, here, at, sub, count, children }: { name: string; here?: boolean; /** the page open: arriving at another one of the group opens it again */ at?: string; sub?: boolean; count?: number; children: ReactNode }) {
+function Fold({ name, here, at, count, children }: { name: string; here?: boolean; /** the page open: arriving at another one of the group opens it again */ at?: string; count?: number; children: ReactNode }) {
   const [open, setOpen] = useState(() => here || !folded().includes(name));
   // arriving at a page of the group opens it in the same render (an effect would draw it closed for a frame first)
   const now = `${here}|${at}`, [was, setWas] = useState(now);
   if (now !== was) { setWas(now); if (here && !open) setOpen(true); }
   const keep = (now: boolean) => {
     setOpen(now);
-    try { localStorage.setItem(FOLDED, JSON.stringify([...folded().filter((x) => x !== name), ...(now ? [] : [name])])); } catch { /* not kept */ }
+    try { localStorage.setItem(FOLDED, JSON.stringify([...folded().filter((x) => x !== name && NAV.some(([g]) => g === x)), ...(now ? [] : [name])])); } catch { /* not kept */ }
   };
   return (
-    <details className={sub ? 'fold sub' : 'fold'} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) keep(e.currentTarget.open); }}>
+    <details className="fold" open={open} onToggle={(e) => { if (e.currentTarget.open !== open) keep(e.currentTarget.open); }}>
       <summary><ChevronDown aria-hidden="true" /><h2>{name}</h2>{count !== undefined && <span className="count num" aria-label={tr('{count} entradas', { count })}>{count}</span>}</summary>
       {children}
     </details>
@@ -316,23 +322,6 @@ function Entry({ icon: I, label, n, live }: { icon?: LucideIcon; label: string; 
       <span className="lbl" data-n={live ?? n}>{label}</span>
       {n !== undefined && <span className={`count num${live ? ' live' : ''}${n ? '' : ' zero'}`}>{n > 99 ? <><span className="all">{n}</span><span className="cap">99+</span></> : n}</span>}
     </>
-  );
-}
-
-/** The application's menu: its sections, then a group per stage of the living pieces, each lit up when it is the one open; every group folds. */
-function AppMenu({ title, sections, active }: { title: string; sections: Section[]; active?: string }) {
-  const groups: Array<[string | undefined, Section[]]> = [];
-  for (const x of sections) { const last = groups.at(-1); if (last && last[0] === x.group) last[1].push(x); else groups.push([x.group, [x]]); }
-  return (
-    <div className="nav-group">
-      {groups.map(([group, xs]) => (
-        <Fold key={group ?? ''} name={group ?? title} sub={Boolean(group)} count={xs.length} here={xs.some((x) => x.key === active)} at={active}>
-          {xs.map((x) => (
-            <a key={x.key} href={x.to} aria-current={active === x.key ? 'page' : undefined}><Entry icon={x.icon} label={x.label} n={x.n} /></a>
-          ))}
-        </Fold>
-      ))}
-    </div>
   );
 }
 
