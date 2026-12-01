@@ -838,7 +838,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     showAll, setShowAll, leave,
   } : undefined;
   const transport = <Transport key="transport" layout={layout} trace={trace} c={c} onFail={failAt === null ? undefined : toFail} walking={walking} following={following} onFollow={() => { if (following) setFollowing(false); else { c.pause(); setFollowing(true); } }} follow={devices}
-    onSeek={mode === 'step' ? (t) => goAt(t, Math.sign(t - c.now)) : c.seek} onWalk={() => (mode === 'step' ? leave() : enter())} onPlay={mode === 'step' ? () => leave(true) : c.toggle} />;
+    onSeek={mode === 'step' ? (t) => goAt(t, Math.sign(t - c.now)) : c.seek} onWalk={() => (mode === 'step' ? leave() : enter())} onPlay={mode === 'step' ? () => leave(true) : c.toggle} inline={studio && !lay.hide.tracks} />;
   const cause = selected ? ch.cause.get(selected.id) : undefined;
   // the request the selected hop is part of, forwards included: from the first sender to the piece that served it
   const way = useMemo(() => {
@@ -1109,7 +1109,7 @@ interface Walking {
   showAll: boolean; setShowAll: (b: boolean) => void; leave: () => void;
 }
 
-function Transport({ layout, trace, c, onFail, walking, following, onFollow, follow, onSeek, onWalk, onPlay }: { layout: SeqLayout; trace: Trace; c: ReturnType<typeof useClock>; onFail?: () => void; walking?: Walking; following: boolean; onFollow: () => void; /** what Seguimiento follows: one device, or all */ follow?: ReactNode; onSeek: (t: number) => void; onWalk: () => void; onPlay: () => void }) {
+function Transport({ layout, trace, c, onFail, walking, following, onFollow, follow, onSeek, onWalk, onPlay, inline }: { /** the studio with its tracks on show: they are its time line, so it draws none */ inline?: boolean; layout: SeqLayout; trace: Trace; c: ReturnType<typeof useClock>; onFail?: () => void; walking?: Walking; following: boolean; onFollow: () => void; /** what Seguimiento follows: one device, or all */ follow?: ReactNode; onSeek: (t: number) => void; onWalk: () => void; onPlay: () => void }) {
   const T = Math.max(1, c.duration);
   const scrub = useRef<HTMLDivElement>(null);
   const fromX = (e: PointerEvent) => { const r = scrub.current!.getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * T); };
@@ -1174,12 +1174,11 @@ function Transport({ layout, trace, c, onFail, walking, following, onFollow, fol
   );
   return (
     // two rows: the time (play, the line) and how to go through it (follow, step by step, to the failure when something failed; speed, device)
-    <div className="transport tp">
+    <div className={`transport tp${inline ? ' inline' : ''}`}>
       <div className="tp-time">
         <button className="icon-btn tp-play" onClick={onPlay} aria-label={c.playing ? tr('Pausar') : tr('Reproducir')} title={c.playing ? tr('Pausar (espacio)') : tr('Reproducir (espacio)')}>{c.playing ? <Pause /> : <Play />}</button>
         <span className="time">{clock(c.now)}</span>
-        {scrubber}
-        <span className="time faint">{clock(T)}</span>
+        {inline ? <span className="time faint">/ {clock(T)}</span> : <>{scrubber}<span className="time faint">{clock(T)}</span></>}
       </div>
       <div className="tp-ways">
         <div className="tp-group" role="group" aria-label={tr('Recorrer la secuencia')}>

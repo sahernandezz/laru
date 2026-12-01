@@ -2799,10 +2799,14 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
   /* the panels give way before the middle view does: it keeps 320 × 160 whatever widths were saved (STAGE_MIN in Runs.tsx) */
   /* the edges stay when their panel is put away: their tab brings it back */
   grid-template-columns: minmax(0, var(--st-video)) 6px minmax(320px, 1fr) 6px minmax(0, var(--st-side));
-  grid-template-rows: auto minmax(160px, 1fr) auto 6px minmax(0, var(--st-tracks));
-  grid-template-areas: "bar bar bar bar bar" "video vs stage ss side" "transport transport transport transport transport" "ts ts ts ts ts" "tracks tracks tracks tracks tracks";
+  grid-template-rows: auto minmax(160px, 1fr) 6px auto minmax(0, var(--st-tracks));
+  grid-template-areas: "bar bar bar bar bar" "video vs stage ss side" "ts ts ts ts ts" "transport transport transport transport transport" "tracks tracks tracks tracks tracks";
 }
-.st-resizable .st-bar, .st-resizable .st-transport { border-bottom: 1px solid var(--line-1); }
+.st-resizable .st-bar { border-bottom: 1px solid var(--line-1); }
+/* the player and the steps' tracks are one panel: its controls on one line, the tracks under them its time line */
+.transport.tp.inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px 4px; }
+.transport.tp.inline .tp-time { flex: none; }
+.transport.tp.inline .tp-ways { flex: 1; }
 .st-resizable .tracks { max-height: none; }
 .tracks[hidden] { display: none; }
 .st-edge { position: relative; background: var(--line-1); }
@@ -2857,8 +2861,13 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .journey { overflow: auto; height: 560px; min-height: 0; padding-bottom: 24px; position: relative; }
 .st-stage .journey { height: 100%; }
 .jr-lanes { position: sticky; top: 0; z-index: 2; background: var(--bg-100); border-bottom: 1px solid var(--line-1); padding: 6px 12px 4px; }
-.jr-names { display: flex; height: 128px; }
-.jr-names span { writing-mode: vertical-rl; transform: rotate(180deg); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10.5px/1 var(--mono); color: var(--ink-3); display: flex; align-items: center; }
+.jr-names { display: flex; align-items: center; gap: 14px; min-height: 26px; }
+.jr-nums { flex: none; overflow: visible; }
+.jr-nums circle { fill: var(--fill-2); }
+.jr-nums text { font: 600 10px/1 var(--mono); fill: var(--ink-2); text-anchor: middle; }
+.jr-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; font: 11px/1.4 var(--mono); color: var(--ink-2); }
+.jr-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.jr-legend b { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: var(--fill-2); font-size: 10px; font-weight: 600; color: var(--ink-1); }
 .jr-act { border-bottom: 1px solid var(--line-1); }
 .jr-band { display: flex; align-items: center; gap: 8px; margin: 10px 12px 2px; padding: 5px 10px; border-radius: var(--r-sm); background: var(--fill-1); font-size: var(--t-12); }
 .jr-band .faint { margin-left: auto; }

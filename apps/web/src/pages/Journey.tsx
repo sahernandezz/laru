@@ -214,7 +214,11 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
     <div className="journey" ref={box} onKeyDown={keys} onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}
       role="group" aria-label={tr('Recorrido: {plural} en orden, cada una con lo que llevó y lo que recibió. Las flechas arriba y abajo pasan de una a otra.', { plural: plural(flat.length, tr('petición'), tr('peticiones')) })}>
       <div className="jr-lanes" aria-hidden="true">
-        <div className="jr-names" style={{ width: W, height: Math.min(128, 16 + 6.5 * Math.max(0, ...lanes.map((l) => midCut(l.name, 20).length))) }}>{lanes.map((l) => <span key={l.id} style={{ width: LW }} title={l.name}>{midCut(l.name, 20)}</span>)}</div>
+        {/* each lane numbered on its own column, and what each number is, in one line beside: no names standing on end */}
+        <div className="jr-names">
+          <svg width={W} height={20} className="jr-nums">{lanes.map((l, i) => <g key={l.id}><circle cx={i * LW + LW / 2} cy={10} r={Math.min(8, LW / 2 - 1)} /><text x={i * LW + LW / 2} y={13.5}>{i + 1}</text></g>)}</svg>
+          <span className="jr-legend">{lanes.map((l, i) => <span key={l.id} title={l.name}><b>{i + 1}</b>{midCut(l.name, 24)}</span>)}</span>
+        </div>
       </div>
       {groups.map((g) => (
         <section key={g.key} className="jr-act">
