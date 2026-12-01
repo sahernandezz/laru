@@ -4,7 +4,7 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  Coins, Container, Gauge, Plug, Workflow, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  Coins, Container, Gauge, Plug, Workflow, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
@@ -20,11 +20,11 @@ import { Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
-import { docsTab } from '../lib/menu.ts';
+import { docsTab, menuOf, type ScopeMenu } from '../lib/menu.ts';
 import { setTreeSection, useTreeSection } from '../lib/treeSection.ts';
 import { AgreementView } from './Agreement.tsx';
 import { Vars } from './Vars.tsx';
-import { BUILD, CONTAINERS, iconOf, inDocs, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
+import { BUILD, CONTAINERS, DOCS_SECTION, iconOf, inDocs, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
 /** The menu's groups in the order a person goes through them. */
 const GROUPS = [SEE, TRY, BUILD, RUN];
 import { FlowList } from './FlowList.tsx';
@@ -109,14 +109,35 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
     main = piece ? <Sheet key={piece.id} tabArg={second === 't' ? third : undefined} sub={second === 't' ? fourth : undefined} k={k} g={g} p={piece} byId={byId} reload={reload} flows={flows} envs={envs.data} seen={seen} view={second === 'map' || second === 'seq' ? second : undefined} test={second === 'map' || second === 'seq' ? third : undefined} op={second === 'op' ? third : undefined} />
       : <div className="page"><div className="notice">{tr('No hay ninguna pieza «')}{id}».</div></div>;
   }
+  // «Documentación» (the application's modules, clients and pieces, and a module open) has its menu inside the page
+  const scoped = menuOf(['docs', ...parts], { k, g, fronts: g ? frontNodes(g).length : 0 });
+  const inner = scoped.kind === 'scope' && scoped.app === DOCS_SECTION.key ? scoped : undefined;
   return (
     <div className={`docs${showTree ? '' : ' no-tree'}`}>
       {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => setTreeSection(false)} />}
-      <div className="sheet" key={first ?? ''}>{section && away && <button className="btn sm tree-show" onClick={() => setAway(false)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}{main}</div>
+      <div className="sheet" key={first ?? ''}>{section && away && <button className="btn sm tree-show" onClick={() => setAway(false)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}
+        {inner ? <div className="with-docs-menu"><DocsMenu scope={inner} />{main}</div> : main}</div>
     </div>
   );
 }
 
+
+/** «Documentación»'s own menu, beside its page: where you are, then a line per kind with its count, grouped by what it is for. */
+function DocsMenu({ scope }: { scope: ScopeMenu }) {
+  const I = scope.card.icon;
+  return (
+    <nav className="docs-menu" aria-label={scope.card.title}>
+      <a className="docs-menu-back" href={scope.back.to}><ChevronLeft aria-hidden="true" />{scope.back.label}</a>
+      <p className="docs-menu-t">{I && <I aria-hidden="true" />}<span><small>{scope.card.kind}</small>{scope.card.title}</span></p>
+      {scope.sections.map((x, i) => (
+        <Fragment key={x.key}>
+          {x.group && x.group !== scope.sections[i - 1]?.group && <h4>{x.group}</h4>}
+          <a href={x.to} aria-current={scope.active === x.key ? 'page' : undefined}>{x.icon && <x.icon aria-hidden="true" />}<span className="ellipsis">{x.label}</span>{x.n !== undefined && <span className="n num">{x.n}</span>}</a>
+        </Fragment>
+      ))}
+    </nav>
+  );
+}
 
 const NoApp = () => (
   <div className="page"><div className="head"><div><h1>{tr('Documentación')}</h1><p>{tr('El árbol empieza por el aplicativo: su propósito, sus usuarios y su alcance. Lo demás cuelga de él.')}</p></div>

@@ -13,7 +13,7 @@ import { Dot, Logo, tilde } from './ui.tsx';
 import { LiveNotices, noticeCleanups, Notices, notify, type Cleanups, type DockerSeen } from './Notices.tsx';
 import { RunningDock } from './RunningDock.tsx';
 import { tr } from '../lib/i18n.ts';
-import { BUILD, RUN, SEE, TRY } from '../lib/pieceMenu.ts';
+import { BUILD, DOCS_SECTION, RUN, SEE, TRY } from '../lib/pieceMenu.ts';
 import { setTreeSection, useTreeSection } from '../lib/treeSection.ts';
 import { ranked, search } from '../lib/search.ts';
 
@@ -191,6 +191,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const tree = useTreeSection(), screen = partsOf(location.hash)[0] ?? 'overview';
   // what is open has its menu beside the rail, in «Aplicación» too: a flow's data of its last run (databases, mail, secrets) live only there
   const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : screen, appOn = nav.app;
+  // «Documentación» holds a dozen kinds: its menu is the page's own (pages/Docs.tsx), the rail only lights its entry
+  const inPage = scope?.app === DOCS_SECTION.key;
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
   const toggle = () => (phone() ? setDrawer((d) => !d) : setCollapsed((c) => !c));
@@ -265,7 +267,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           return entries.length > 0 && (
             <div className="nav-group" key={group}>
               <Fold name={group} count={entries.length} here={entries.some(([on]) => on) || at.startsWith(`${group}:`)} at={location.hash}>{entries.map(([, a], i) => (
-                <Fragment key={i}>{a}{scope && at === `${group}:${i}` && <ScopeMenu scope={scope} />}</Fragment>
+                <Fragment key={i}>{a}{scope && !inPage && at === `${group}:${i}` && <ScopeMenu scope={scope} />}</Fragment>
               ))}</Fold>
             </div>
           );
