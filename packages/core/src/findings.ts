@@ -21,10 +21,11 @@ import { canaries } from './canary.ts';
 import { openCalls, readAuthz } from './authztests.ts';
 import { injectionHits, readInjection } from './injecttests.ts';
 import { readSessions } from './sessiontests.ts';
+import { readFuzz } from './fuzztests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz';
 
 export interface Finding {
   key: string;
@@ -252,6 +253,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   const ses = readSessions(ws);
   for (const r of (ses?.results ?? []).filter((x) => x.result === 'weak'))
     add({ type: 'session-weak', subject: ses!.service ?? 'app', detail: r.check, severity: r.check === 'brute-login' || r.check === 'logout' ? 'warning' : 'error', message: `${r.check}: ${r.detail} (on ${ses!.env})`, evidence: `session tests, ${ses!.at.slice(0, 16)}` });
+
+  // What the fuzzing sent and the app did not hold: a server error, its insides shown, a wrong input taken.
+  const fz = readFuzz(ws), SAID = { 'server-error': 'fails with a server error', internals: 'shows its insides', slips: 'takes it as good' };
+  for (const h of fz?.hits ?? [])
+    add({ type: 'fuzz', subject: h.service || h.contract, detail: `${h.op}:${h.field}:${h.kind}`, severity: h.kind === 'slips' ? 'warning' : 'error', message: `${h.op}: with ${h.what} in ${h.field}, it ${SAID[h.kind]} (${h.status} on ${fz!.env}): ${h.evidence}`, evidence: `fuzzing, ${fz!.at.slice(0, 16)}` });
 
   // An abuse case no threat's «Evidence» names: what it proves is not on the threat model.
   const ran = new Map(idx.map((r) => [`flow:${r.flow}`, r.status]));

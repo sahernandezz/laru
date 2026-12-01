@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initWorkspace } from '@laru/core';
-import { EnvError, testAuthzOn, testInjectionOn, testSessionsOn } from '../src/index.ts';
+import { EnvError, testAuthzOn, testFuzzOn, testInjectionOn, testSessionsOn } from '../src/index.ts';
 
-test('laru security authz, inject and session: an env that is not a flow\'s is refused unless said disposable, before anything is sent', async () => {
+test('laru security authz, inject, session and fuzz: an env that is not a flow\'s is refused unless said disposable, before anything is sent', async () => {
   const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-authz-rt-')), { app: 'tienda', title: 'Tienda' });
   await assert.rejects(testAuthzOn(ws, 'local'), (e: Error) => e instanceof EnvError && /local is not a flow's env.*--disposable/.test(e.message));
+  await assert.rejects(testFuzzOn(ws, 'local'), (e: Error) => e instanceof EnvError && /local is not a flow's env: fuzzing.*--disposable/.test(e.message));
   await assert.rejects(testSessionsOn(ws, 'local'), (e: Error) => e instanceof EnvError && /local is not a flow's env: the session tests.*--disposable/.test(e.message));
   await assert.rejects(testInjectionOn(ws, 'local'), (e: Error) => e instanceof EnvError && /local is not a flow's env: the injection tests.*--disposable/.test(e.message));
 });

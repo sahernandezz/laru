@@ -78,8 +78,13 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   seguidas contra el inicio de sesión y doce códigos contra uno de recuperación o de un solo uso, y mira si la app las
   cuenta (429, bloqueo, otra respuesta). Cada debilidad es el hallazgo `session-weak`. Solo en el entorno de un flujo
   o uno desechable: puede bloquear cuentas.
-- **10. Fuzzing desde los contratos.** Entradas inválidas o extremas según el esquema de cada operación (tipos,
-  tamaños, campos de más). Un 5xx, una traza de error o un dato que se cuela es un hallazgo.
+- **10. Fuzzing desde los contratos.** `laru security fuzz <env>` (y `security_fuzz`) envía cada operación de los
+  contratos (su ejemplo, o lo que le mandó un flujo) cambiando una entrada cada vez: el tipo equivocado, null, un texto
+  de 10 000 caracteres, comillas y un byte NUL, un número de más de 64 bits o negativo, y un campo que no declara. Un
+  error del servidor (también el `INTERNAL_ERROR` de GraphQL con un 200), una respuesta que enseña sus tripas (una traza
+  de pila, el nombre de una excepción del framework) o una entrada errónea que da por buena (texto donde va un número,
+  el campo de más que vuelve en la respuesta) es el hallazgo `fuzz`, con la entrada y lo que respondió. Solo en el
+  entorno de un flujo o uno desechable.
 - **11. DAST activo con OWASP ZAP** en un contenedor fijado, contra el entorno, guiado por los contratos y con la
   sesión de un flujo. Solo hosts del entorno.
 - **12. Caos que verifica amenazas.** Una amenaza de disponibilidad («si cae la réplica…») se comprueba tumbando esa

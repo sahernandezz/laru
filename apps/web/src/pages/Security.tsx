@@ -32,7 +32,7 @@ function useSecurity() {
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
   // what the runs showed: passive DAST and the canaries
-  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak');
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -162,6 +162,7 @@ function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
       </div>
       {x.ctx && <Injection i={x.ctx.injection} />}
       {x.ctx && <Sessions r={x.ctx.sessions} />}
+      {x.ctx && <Fuzz r={x.ctx.fuzz} />}
     </>
   );
 }
@@ -177,6 +178,14 @@ const TRIED: Record<string, string> = {
   expired: tr('Un token que caducó hace una hora, firmado con su clave.'), logout: tr('El mismo token después de cerrar sesión en el servidor.'),
   'brute-login': tr('Doce contraseñas erróneas seguidas contra el inicio de sesión.'), 'brute-code': tr('Doce códigos erróneos seguidos contra un código de recuperación o de un solo uso.'),
 };
+/** Why a check could not be tried, as core says it. */
+const SKIP: Record<string, string> = {
+  'no identity could sign in': tr('ninguna identidad pudo iniciar sesión'), 'no request of the flows answers otherwise without its session': tr('ninguna petición de los flujos responde distinto sin su sesión'),
+  'the session is not a JWT': tr('la sesión no es un JWT'), 'needs the signing key to make an expired token': tr('hace falta la clave de firma para hacer un token caducado'),
+  'no flow signs out against the server: a token lives until it expires': tr('ningún flujo cierra sesión en el servidor: un token vale hasta que caduca'),
+  'no flow signs in with an email and a password': tr('ningún flujo inicia sesión con correo y contraseña'), 'no identity to try': tr('no hay identidad con la que probar'),
+  'no flow sends a recovery or one-time code': tr('ningún flujo envía un código de recuperación o de un solo uso'),
+};
 /** Sesiones y tokens: what an attacker tries with a session, check by check, as the newest tests saw it. */
 function Sessions({ r }: { r?: SecurityContext['sessions'] }) {
   return (
@@ -187,7 +196,33 @@ function Sessions({ r }: { r?: SecurityContext['sessions'] }) {
           : <ul className="sec-items">{r.results.map((x) => (
             <li key={x.check} className={x.result === 'weak' ? 't-err' : x.result === 'ok' ? 't-ok' : 't-idle'}>
               <span>{CHECK[x.check] ?? x.check}</span><span className="grow" /><span className="faint">{RESULT[x.result]}</span>
-              <span className="sec-text faint">{TRIED[x.check]}{x.check === 'key-in-code' && x.result === 'weak' ? ` ${tr('Está en {where}.', { where: /written in (\S+?):?(?: |$)/.exec(x.detail)?.[1] ?? '' })}` : ''}{x.result === 'skipped' ? ` ${tr('No se pudo probar: {why}.', { why: x.detail })}` : ''}</span>
+              <span className="sec-text faint">{TRIED[x.check]}{x.check === 'key-in-code' && x.result === 'weak' ? ` ${tr('Está en {where}.', { where: /written in (\S+?):?(?: |$)/.exec(x.detail)?.[1] ?? '' })}` : ''}{x.result === 'skipped' ? ` ${tr('No se pudo probar: {why}.', { why: SKIP[x.detail] ?? x.detail })}` : ''}</span>
+            </li>
+          ))}</ul>}
+      </div>
+    </section>
+  );
+}
+
+/** What fuzzing sent, as core words it. */
+const FUZZ_WHAT: Record<string, string> = {
+  'a number where it takes text': tr('un número donde va texto'), null: tr('null'), 'a text of 10 000 characters': tr('un texto de 10 000 caracteres'), 'quotes, brackets and a NUL byte': tr('comillas, corchetes y un byte NUL'),
+  'a text where it takes a number': tr('texto donde va un número'), 'a number past 64 bits': tr('un número de más de 64 bits'), 'a negative number': tr('un número negativo'),
+  'a text where it takes true or false': tr('texto donde va verdadero o falso'), 'a field it does not declare': tr('un campo que no declara'),
+};
+const FUZZ_KIND: Record<string, string> = { 'server-error': tr('error del servidor'), internals: tr('enseña sus tripas'), slips: tr('lo da por bueno') };
+/** Entradas inválidas: each input the app did not hold when fuzzing, with what came back. */
+function Fuzz({ r }: { r?: SecurityContext['fuzz'] }) {
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('Entradas inválidas')}</h3><div className="meta faint">{r ? tr('{ops} operaciones y {n} peticiones en {env}, {ago}', { ops: r.ops, n: r.sent, env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security fuzz f-…')}</div></header>
+      <div className="body">
+        {!r ? <p className="faint">{tr('Envía cada operación de los contratos cambiando una entrada cada vez: el tipo equivocado, null, un texto enorme, un número extremo o un campo de más.')}</p>
+          : !r.hits.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna entrada inválida dio un error del servidor, enseñó sus tripas o se dio por buena.')}</p>
+          : <ul className="sec-items">{r.hits.map((h) => (
+            <li key={`${h.op}|${h.field}|${h.kind}`} className={h.kind === 'slips' ? 't-warn' : 't-err'}>
+              <span className="sec-sev">{FUZZ_KIND[h.kind]}</span><code>{h.field}</code><span className="faint">{h.op}</span><span className="grow" /><span className="faint num">{h.status}</span>
+              <span className="sec-text faint">{tr('Con {what}.', { what: FUZZ_WHAT[h.what] ?? h.what })} <code>{h.evidence.slice(0, 160)}</code></span>
             </li>
           ))}</ul>}
       </div>

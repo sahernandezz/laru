@@ -9,10 +9,10 @@ import { visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
   runLoad, sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
-  rebuildText, setVar, status, testAuthzOn, testContractsOn, testInjectionOn, testSessionsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
+  rebuildText, setVar, status, testAuthzOn, testContractsOn, testFuzzOn, testInjectionOn, testSessionsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
-import { authzLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { authzLines, fuzzLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { auditImages } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
@@ -801,6 +801,12 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'security': {
       // the application's security in one read: surface, libraries, what the code and the runs showed, threats
       const w = ws();
+      if (args[0] === 'fuzz') {
+        // each operation with one input changed at a time: 1 when the app does not hold one
+        const r = await testFuzzOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)), { disposable: Boolean(o.disposable) });
+        io.log(o.json ? JSON.stringify(r, null, 2) : fuzzLines(r).join('\n'));
+        return r.hits.length ? 1 : 0;
+      }
       if (args[0] === 'session') {
         // forged, stale and signed-out tokens, guessed passwords and codes: 1 when one is weak
         const r = await testSessionsOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)), { disposable: Boolean(o.disposable) });

@@ -18,10 +18,11 @@ import { canaries, type Canaries } from './canary.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
 import { readSessions, type SessionRun } from './sessiontests.ts';
+import { readFuzz, type FuzzRun } from './fuzztests.ts';
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -47,6 +48,8 @@ export interface SecurityContext {
   injection: { reach: Array<Pick<Tainted, 'op' | 'service' | 'field' | 'sinks'>>; tested?: InjectRun };
   /** the newest session and token tests, when there are */
   sessions?: SessionRun;
+  /** the newest fuzzing of the operations, when there is */
+  fuzz?: FuzzRun;
   /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
   abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
   audit: { at: string } | null;
@@ -61,7 +64,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -107,6 +110,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     decisions: securityDecisions(k),
     injection: { reach: (o.reach ?? []).filter((t) => !service || t.service === service).map(({ op, service: svc, field, sinks }) => ({ op, service: svc, field, sinks })), ...(o.injection ? { tested: { ...o.injection, tries: o.injection.tries.filter((t) => !service || t.service === service) } } : {}) },
     ...(o.sessions ? { sessions: o.sessions } : {}),
+    ...(o.fuzz ? { fuzz: { ...o.fuzz, hits: o.fuzz.hits.filter((h) => !service || h.service === service) } } : {}),
     abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
     missing,
@@ -126,10 +130,10 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun }> {
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun }> {
   const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(traces), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws) };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(traces), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws) };
 }
 
 /** What the newest authorization tests got, a line each for who could not sign in and what let in who it should not. */
@@ -164,6 +168,14 @@ export function sessionLines(r: SessionRun | undefined): string[] {
   if (!r) return ['## Sessions and tokens: not tested yet: laru security session <env> (a flow\'s env) tries forged, expired and signed-out tokens, and guessing passwords and codes'];
   const weak = r.results.filter((x) => x.result === 'weak');
   return [`## Sessions and tokens, tested on ${r.env} ${r.at.slice(0, 16)}${r.probe ? ` (probe: ${r.probe})` : ''}: ${weak.length} weak`, ...r.results.map((x) => `- ${x.result === 'weak' ? 'WEAK' : x.result} ${x.check}: ${x.detail}`)];
+}
+
+/** What the newest fuzzing found, a line per input that failed. */
+export function fuzzLines(r: FuzzRun | undefined): string[] {
+  if (!r) return ['## Invalid inputs (fuzzing): not tested yet: laru security fuzz <env> (a flow\'s env) sends each operation with one input changed at a time'];
+  const WORD = { 'server-error': 'server error', internals: 'shows its insides', slips: 'takes it as good' };
+  return [`## Invalid inputs (fuzzing), on ${r.env} ${r.at.slice(0, 16)}: ${r.ops} operations, ${r.sent} requests, ${r.hits.length} inputs the app does not hold${r.skipped.length ? `; ${r.skipped.length} operations not sent` : ''}`,
+    ...r.hits.slice(0, 20).map((h) => `- ${h.op} · ${h.field}: ${h.what} → ${WORD[h.kind]} (${h.status}): ${h.evidence.slice(0, 120)}`), ...(r.hits.length > 20 ? [`- and ${r.hits.length - 20} more`] : [])];
 }
 
 /** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
@@ -210,6 +222,7 @@ export function securityText(c: SecurityContext): string {
   out.push(...authzLines(a.tested));
   out.push('', ...injectionLines(c.injection));
   out.push('', ...sessionLines(c.sessions));
+  out.push('', ...fuzzLines(c.fuzz));
   out.push('', '## The application (your code and its running app: fixed by changing the code)');
   for (const f of c.findings) out.push(`- [${f.severity}] ${f.type} ${f.subject}: ${f.message}`);
   if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');

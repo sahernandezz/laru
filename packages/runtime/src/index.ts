@@ -44,3 +44,4 @@ export * from './images.ts';
 export * from './authz.ts';
 export * from './inject.ts';
 export * from './sessiontests.ts';
+export * from './fuzz.ts';

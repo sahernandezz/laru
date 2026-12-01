@@ -82,6 +82,13 @@ function withValue(t: Tainted, v: string): { target: string; body?: string } {
   return { target: keys.length ? `${path}?${ps}` : t.target, ...(t.body !== undefined ? { body: swap(t.body, t.value, v) } : {}) };
 }
 
+type Answer = { status: number; text: string };
+/** The first caller (no session first, then each session) the app answers without refusing or failing, and that answer. */
+export async function firstLetIn(callers: Array<Record<string, string>>, call: (h: Record<string, string>) => Promise<Answer>, graphql: boolean): Promise<{ who: Record<string, string>; baseline: Answer } | undefined> {
+  for (const h of callers) { const a = await call(h); if (verdict(a, graphql) !== 'denied' && a.status > 0 && a.status < 500) return { who: h, baseline: a }; }
+  return undefined;
+}
+
 export type InjectProgress = (t: InjectTry, done: number) => void;
 
 /** Every tainted parameter tried with the payloads of where it goes, as the first caller the app lets in; the run kept as the newest. */
@@ -95,9 +102,9 @@ export async function testInjection(ws: Workspace, env: string, view: EnvView, o
     const gql = /graphql/i.test(t.target);
     const call = async (v: string, h: Record<string, string>) => { const r = withValue(t, v); try { return await send(`${base}${r.target}`, t.method, r.body, { ...typeHeader(t), ...h }); } catch { return { status: 0, text: '' }; } };
     // the first caller the app lets in with the request as the flow sent it: what changes after is the payload's doing
-    let who: Record<string, string> | undefined, baseline = { status: 0, text: '' };
-    for (const h of callers) { const a = await call(t.value, h); if (verdict(a, gql) !== 'denied' && a.status > 0 && a.status < 500) { who = h; baseline = a; break; } }
-    if (!who) { run.skipped.push({ op: t.op, field: t.field, why: 'no caller gets an answer to the request as the flow sent it' }); continue; }
+    const first = await firstLetIn(callers, (h) => call(t.value, h), gql);
+    if (!first) { run.skipped.push({ op: t.op, field: t.field, why: 'no caller gets an answer to the request as the flow sent it' }); continue; }
+    const { who, baseline } = first;
     const tried = (kind: SinkKind, payload: string, hit: boolean, a: { status: number; text: string }, evidence?: string) => {
       const x: InjectTry = { op: t.op, service: t.service, field: t.field, kind, payload, hit, status: a.status, ...(hit && evidence ? { evidence } : {}) };
       run.tries.push(x);
