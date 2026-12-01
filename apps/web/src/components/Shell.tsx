@@ -20,7 +20,7 @@ import { ranked, search } from '../lib/search.ts';
 /** The «add a workspace» dialog lives with the machine's home page: fetched when it is opened. */
 const AddWorkspace = lazy(() => import('../pages/Home.tsx').then((m) => ({ default: m.AddWorkspace })));
 
-interface NavItem { route: string; icon: LucideIcon; label: string; /** «Aplicación»: the documentation with its tree, a section of its own */ tree?: true }
+interface NavItem { route: string; icon: LucideIcon; label: string; /** «Aplicación»: the documentation with its tree, a section of its own */ tree?: true; /** «Ajustes»: one entry for several screens */ hub?: true }
 /** Where a group puts the application's own sections of it (lib/pieceMenu.ts): its summary, diagrams, flows, modules, pieces. */
 const APP = 'app';
 /** The application's sections while it has none (no application written yet): its documentation, whole. */
@@ -38,17 +38,49 @@ export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
     { route: 'standard', icon: ScrollText, label: tr('Cómo se documenta') },
     { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja') },
   ]],
-  [tr('Ajustes'), [
-    { route: 'files', icon: FolderOpen, label: tr('Archivos locales') },
-    { route: 'settings', icon: Settings2, label: tr('Información del sistema') },
-    { route: 'theme', icon: Palette, label: tr('Tema') },
-    { route: 'language', icon: Languages, label: tr('Idioma') },
-  ]],
+  // one entry: its screens are the panes of «Ajustes», each in the list of its own page (SettingsLayout)
+  [tr('Ajustes'), [{ route: 'settings', icon: Settings2, label: tr('Ajustes'), hub: true }]],
 ];
+/** The panes of «Ajustes», in the order and groups of its list, each with the colour of its tile. */
+export const SETTINGS: Array<{ group: string; items: Array<NavItem & { tint: string }> }> = [
+  { group: tr('Esta máquina'), items: [
+    { route: 'settings', icon: Settings2, label: tr('Información del sistema'), tint: '#8e8e93' },
+    { route: 'files', icon: FolderOpen, label: tr('Archivos locales'), tint: '#0a84ff' },
+  ] },
+  { group: tr('Apariencia'), items: [
+    { route: 'theme', icon: Palette, label: tr('Tema'), tint: '#bf5af2' },
+    { route: 'language', icon: Languages, label: tr('Idioma'), tint: '#ff9f0a' },
+  ] },
+];
+
+/**
+ * «Ajustes» as the Mac's: a list of its panes on the left, each with its icon on a tile of its colour, grouped; the
+ * pane chosen on the right. The rail keeps one entry for all of them.
+ */
+export function SettingsLayout({ active, children }: { active: string; children: ReactNode }) {
+  return (
+    <div className="settings-shell">
+      <nav className="settings-nav" aria-label={tr('Ajustes')}>
+        <h1>{tr('Ajustes')}</h1>
+        {SETTINGS.map(({ group, items }) => (
+          <section key={group} aria-label={group}>
+            <h2>{group}</h2>
+            <ul>{items.map((i) => (
+              <li key={i.route}><a href={href(i.route)} aria-current={i.route === active ? 'page' : undefined}>
+                <span className="tile" style={{ background: i.tint }} aria-hidden="true"><i.icon /></span>{i.label}
+              </a></li>
+            ))}</ul>
+          </section>
+        ))}
+      </nav>
+      <div className="settings-pane">{children}</div>
+    </div>
+  );
+}
 /** Every screen the menu lists, with its group. */
-export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree ? [] : [{ ...x, group }]))), { ...DOCS, group: BUILD }];
+export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree || x.hub ? [] : [{ ...x, group }]))), ...SETTINGS.flatMap(({ items }) => items.map(({ tint: _tint, ...x }) => ({ ...x, group: tr('Ajustes') }))), { ...DOCS, group: BUILD }];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
-const PARENT: Record<string, string> = { map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
+const PARENT: Record<string, string> = { files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
 export interface Jump { label: string; hint?: string; icon: LucideIcon; to: string }
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */

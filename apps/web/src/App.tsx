@@ -2,7 +2,7 @@
 import { Database, GitBranch, Globe, Server, Waypoints } from 'lucide-react';
 import { Component, createElement, lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
 import { indexMap, recordedFlow, useApi, useRecorded, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type RunInfo, type StandardData, type SystemMap, type WorkspaceInfo } from './api.ts';
-import { NAV_ITEMS, Shell, type Jump } from './components/Shell.tsx';
+import { NAV_ITEMS, SettingsLayout, Shell, type Jump } from './components/Shell.tsx';
 import { Skeleton } from './components/ui.tsx';
 import { FINDING, pieceLabel, piecesLabel } from './lib/es.ts';
 import { knowPieces, titles } from './lib/titles.ts';
@@ -129,10 +129,10 @@ export function App() {
   else if (screen === 'live') body = <Live parts={route.slice(1)} g={g} />;
   else if (screen === 'scenarios') body = <Scenarios />;
   else if (screen === 'vars') body = <Vars env={arg} app={ws.data?.app ?? '<app>'} repos={ws.data?.repos.map((r) => r.name) ?? []} />;
-  else if (screen === 'settings') body = <Settings />;
-  else if (screen === 'files') body = <Files />;
-  else if (screen === 'theme') body = <Theme />;
-  else if (screen === 'language') body = <Language />;
+  else if (screen === 'settings') body = <SettingsLayout active={screen}><Settings /></SettingsLayout>;
+  else if (screen === 'files') body = <SettingsLayout active={screen}><Files /></SettingsLayout>;
+  else if (screen === 'theme') body = <SettingsLayout active={screen}><Theme /></SettingsLayout>;
+  else if (screen === 'language') body = <SettingsLayout active={screen}><Language /></SettingsLayout>;
   else if (!(SCREENS as readonly string[]).includes(screen)) body = <div className="page"><div className="notice">{tr('No existe la pantalla «')}{screen}». <a className="rowlink" href="#/overview">{tr('Ir al resumen')}</a></div></div>;
 
   // The studio is a screen of its own, on the whole window: no shell, no menu, nothing of the page it came from.
