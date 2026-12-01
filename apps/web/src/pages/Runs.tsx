@@ -813,13 +813,14 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   };
   const pickEx = (id: string) => { const s = rowOf(id); if (s) go(s); };
   // «Recorrido», the studio's own view: the chain, the order and what each request carried and got back, in one list
-  const journey = studio && onStage === 'journey';
+  // «Recorrido» first, in the studio and out of it: the chain, the order and what each request carried, with «Pasos» beside it
+  const journey = onStage === 'journey';
   const shown = journey ? 'journey' : view;
   const seqView = (
     <div key="seq" className="diagram">
       <div className="view-bar">
         <Tabs id={vid} className="tabs view-tabs" label={tr('Vista del flujo')} value={shown} onChange={(v) => { setStage(v === 'journey' ? 'journey' : 'view'); if (v !== 'journey') pickView(v); }}
-          tabs={[...(studio ? [{ key: 'journey' as const, label: tr('Recorrido') }] : []), { key: 'map', label: tr('Mapa') }]} />
+          tabs={[{ key: 'journey' as const, label: tr('Recorrido') }, { key: 'map', label: tr('Mapa') }]} />
         {shown === 'seq' && <span className="ex-kinds" aria-label={tr('Tipos de intercambio en el diagrama')}>{[...new Set(trace.exchanges.map((e) => e.kind))].map((k) => <span key={k} className={`k-${k}`}><i aria-hidden="true" />{k}</span>)}</span>}
         <span className="faint num">{mode === 'step' ? tr('Paso a paso · {p0} de {total}', { p0: pos + 1 || '–', total }) : shown !== 'map' ? plural(trace.exchanges.length, tr('mensaje'), tr('mensajes')) : lit ? `${plural(lit.edges.size, tr('conexión'), tr('conexiones'))}${badEdges ? ` · ${badEdges} ${badEdges === 1 ? tr('falló') : tr('fallaron')}` : ''}` : ''}</span>
       </div>
