@@ -129,7 +129,7 @@ test('a Spec\'s ticket is read and closed with gh, glab or jira only once it is 
   // its flow passes in a run after it: the Spec is done
   writeFileSync(join(ws.root, specPath(k().byId.get('flow:devolver-parte')!)), "test('Devolver parte', async () => {});\n");
   mkdirSync(join(stateDir(ws), 'runs'), { recursive: true });
-  writeFileSync(join(stateDir(ws), 'runs', 'index.jsonl'), `${JSON.stringify({ run: '7', flow: 'devolver-parte', status: 'passed', at: new Date(Date.now() + 1000).toISOString() })}\n`);
+  writeFileSync(join(stateDir(ws), 'runs', 'index.jsonl'), `${JSON.stringify({ run: '7', flow: 'devolver-parte', status: 'passed', at: new Date(Date.now() + 3_600_000).toISOString() })}\n`); // an hour ahead: newer than every piece this test writes, however slow the machine
   const asked = await closeIssue(ws, k(), sp(), { run: fake });
   assert.equal(asked.closed, false);
   assert.equal(calls.length, 0, 'without a yes it only says what it would do');
