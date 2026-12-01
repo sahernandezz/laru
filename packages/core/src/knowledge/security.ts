@@ -204,7 +204,8 @@ export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null)
             new RegExp(`(^|[^\\w-])${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`, 'i').test(lives)),
       )) {
         const h = holders.get(n.id) ?? holders.set(n.id, { n, secrets: [], piece: sp.title }).get(n.id)!;
-        if (r.secret) h.secrets.push(r.secret);
+        // the piece's markdown («usuario `postgres`») stays in the piece: titles and spoken text say it plain
+        if (r.secret) h.secrets.push(String(r.secret).replace(/`/g, ''));
       }
     }
   for (const { n, secrets, piece } of holders.values())

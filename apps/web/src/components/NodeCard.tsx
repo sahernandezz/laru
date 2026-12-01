@@ -36,10 +36,12 @@ function strideTip(c: CardModel['stride'][number]): string {
   const open = c.rows.filter((r) => r.status === 'open').length;
   const rows = [...c.rows]
     .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status))
-    .map(
-      (r) =>
-        `${STATUS_WORD[r.status]} · ${r.threat.replace(/[`*[\]]/g, '').slice(0, 140)}${r.mitigation ? '' : ` · ${tr('sin mitigación escrita')}`}`,
-    );
+    .map((r) => {
+      // a long one cut at its last word that fits, and marked as cut
+      const t = r.threat.replace(/[`*[\]]/g, ''), at = t.lastIndexOf(' ', 140);
+      const s = t.length > 140 ? `${t.slice(0, at > 0 ? at : 140).replace(/[\s,;:.]+$/, '')}…` : t;
+      return `${STATUS_WORD[r.status]} · ${s}${r.mitigation ? '' : ` · ${tr('sin mitigación escrita')}`}`;
+    });
   return [
     `${c.letter} · ${STRIDE_WORD[c.stride]}: ${open} ${open === 1 ? tr('abierta de {n}', { n: c.rows.length }) : tr('abiertas de {n}', { n: c.rows.length })}`,
     ...rows,

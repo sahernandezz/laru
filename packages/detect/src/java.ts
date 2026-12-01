@@ -79,6 +79,65 @@ function javaAuth(anns: Ann[]): Auth | undefined {
   return roles.length ? { need: 'roles', roles, via } : { need: 'required', via };
 }
 
+const MATCHER = /\.\s*(requestMatchers|antMatchers|mvcMatchers|pathMatchers|anyRequest|anyExchange)\s*\(/g;
+const RULE = /^\s*\.\s*(permitAll|anonymous|authenticated|fullyAuthenticated|rememberMe|denyAll|hasRole|hasAnyRole|hasAuthority|hasAnyAuthority|access)\s*\(/;
+
+/**
+ * Spring Security's central rules, which no annotation says: what `ignoring()` leaves out, then the `authorizeHttpRequests`
+ * (`authorizeRequests`, WebFlux's `authorizeExchange`) chain, a guard per path pattern in their order, as the first that
+ * matches a route rules it. Nothing when a matcher names paths this file cannot read: a guess there would call a route public
+ * or guarded when it is not.
+ */
+function springGuards(src: string, lineOf: (i: number) => number): Finding[] {
+  // `static final String[] PUBLIC = {"/a/**", …}` and `static final String ADMIN = "ADMIN"`, which a matcher or a role may name
+  const consts = new Map<string, string[]>();
+  for (const m of src.matchAll(/\bstatic\s+final\s+String\s*(?:\[\s*\])?\s+(\w+)\s*=\s*(?:new\s+String\s*\[\s*\]\s*)?([^;]+);/g)) consts.set(m[1], strings(m[2]));
+  const paths = (args: string): { method?: string; paths: string[] } | null => {
+    const said: { method?: string; paths: string[] } = { paths: [] };
+    for (const a of topLevel(args)) {
+      const verb = a.match(/^HttpMethod\s*\.\s*(\w+)$/)?.[1], own = consts.get(a.replace(/^\w+\./, ''));
+      if (verb) said.method = verb;
+      else if (/^["']|^new\s+\w*RequestMatcher\s*\(/.test(a) && strings(a)[0]) said.paths.push(strings(a)[0]);
+      else if (own) said.paths.push(...own);
+      // static resources and the actuator's own: no endpoint of the map is there
+      else if (!/^(?:PathRequest|EndpointRequest)\s*\./.test(a)) return null;
+    }
+    return said;
+  };
+  const auth = (rule: string, args: string, via: string): Auth => {
+    if (rule === 'permitAll' || rule === 'anonymous' || (rule === 'access' && /\bpermitAll\b/.test(args))) return { need: 'none', via };
+    if (rule === 'denyAll') return { need: 'roles', roles: [], via };
+    // a role by its literal, its constant, or the last constant its expression names (`RoleName.ADMIN.getCode()` → ADMIN)
+    const roles = rule === 'access' ? [...args.matchAll(/has(?:Any)?(?:Role|Authority)\s*\(([^)]*)\)/g)].flatMap((m) => strings(m[1]))
+      : rule.startsWith('has') ? topLevel(args).map((a) => strings(a)[0] ?? consts.get(a)?.[0] ?? [...a.matchAll(/\b[A-Z][A-Z0-9_]+\b/g)].at(-1)?.[0] ?? '').filter(Boolean) : [];
+    return roles.length ? { need: 'roles', roles, via } : { need: 'required', via };
+  };
+  const out: Finding[] = [];
+  for (const m of src.matchAll(/\bignoring\s*\(\s*\)\s*\.\s*(requestMatchers|antMatchers|mvcMatchers)\s*\(/g)) {
+    const said = paths(enclosed(src, m.index + m[0].length - 1).inner);
+    if (!said) return [];
+    for (const p of said.paths) out.push({ kind: 'guard', symbol: p, path: p, ...(said.method ? { method: said.method } : {}), auth: { need: 'none', via: `ignoring().${m[1]}("${p}")` }, line: lineOf(m.index) });
+  }
+  for (const c of src.matchAll(/\b(?:authorizeHttpRequests|authorizeRequests|authorizeExchange)\s*\(/g)) {
+    // its lambda's body, or what is chained after `authorizeRequests()` up to the statement's end
+    const call = enclosed(src, c.index + c[0].length - 1), lambda = call.inner.trim() !== '';
+    const base = lambda ? c.index + c[0].length : call.end + 1;
+    const region = lambda ? call.inner : src.slice(base, src.indexOf(';', base) < 0 ? undefined : src.indexOf(';', base));
+    for (const m of region.matchAll(MATCHER)) {
+      const args = enclosed(region, m.index + m[0].length - 1), r = region.slice(args.end + 1).match(RULE);
+      if (!r) continue;
+      const any = m[1] === 'anyRequest' || m[1] === 'anyExchange', said = any ? { method: undefined, paths: ['/**'] } : paths(args.inner);
+      if (!said) return [];
+      const ruleArgs = enclosed(region, args.end + r[0].length).inner;
+      for (const p of said.paths) {
+        const via = `${m[1]}(${any ? '' : `"${p}"`}).${r[1]}(${ruleArgs.trim() ? '…' : ''})`;
+        out.push({ kind: 'guard', symbol: p, path: p, ...(said.method ? { method: said.method } : {}), auth: auth(r[1], ruleArgs, via), line: lineOf(base + m.index) });
+      }
+    }
+  }
+  return out;
+}
+
 const joinPath = (...parts: (string | undefined)[]): string =>
   '/' + parts.filter(Boolean).map((p) => p!.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
 
@@ -115,6 +174,7 @@ export function detectJava(path: string, raw: string): Finding[] {
 
   for (const m of src.matchAll(/\bstatic\s+final\s+String\s+(\w+)\s*=\s*"([^"]*)"/g)) out.push({ kind: 'constant', name: m[1], value: m[2], line: lineOf(m.index) });
   for (const m of src.matchAll(/System\.getenv\(\s*"([^"]+)"\s*\)/g)) out.push({ kind: 'env-var', name: m[1], via: 'getenv', line: lineOf(m.index) });
+  out.push(...springGuards(src, lineOf));
 
   let type: TypeCtx | null = null;
   let pending: Ann[] = [];

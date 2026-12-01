@@ -190,14 +190,23 @@ test('a gate: red for an open grave row with nothing written, amber for any othe
 });
 
 test('the auth shield and its words never say «no auth»: the code may say nothing because a global filter asks it', () => {
-  const auth = { endpoints: 12, code: 0, contract: 12 };
+  const auth = { endpoints: 12, code: 0, open: 0, contract: 12 };
   assert.equal(shieldTone(auth, [row('spoofing', 'open')]), 'err');
   assert.equal(shieldTone(auth, [row('spoofing', 'mitigated', 'x')]), 'run', 'the contract documents it');
-  assert.equal(shieldTone({ endpoints: 3, code: 3, contract: 0 }, []), 'ok');
-  assert.equal(shieldTone({ endpoints: 3, code: 0, contract: 0 }, []), 'idle');
+  assert.equal(shieldTone({ endpoints: 3, code: 3, open: 0, contract: 0 }, []), 'ok');
+  assert.equal(shieldTone({ endpoints: 12, code: 6, open: 6, contract: 0 }, []), 'ok', 'a route its code declares public is said too');
+  assert.equal(shieldTone({ endpoints: 3, code: 0, open: 3, contract: 0 }, []), 'run', 'all public is no green');
+  assert.equal(shieldTone({ endpoints: 3, code: 0, open: 0, contract: 0 }, []), 'idle');
+  assert.equal(shieldTone({ endpoints: 12, open: 0, contract: 0 }, []), 'idle', 'unmeasured');
   assert.equal(shieldTone(undefined, []), 'idle');
-  assert.equal(authText(auth), 'sin auth en su código (0 de 12 endpoints); el contrato la documenta en 12');
-  assert.doesNotMatch(authText({ endpoints: 2, code: 0, contract: 0 }), /sin autenticación/);
+  assert.equal(authText(auth), 'auth en el código de 0 de 12 endpoints; el contrato la documenta en 12');
+  assert.equal(authText({ endpoints: 12, code: 6, open: 6, contract: 0 }), 'auth en el código de sus 12 endpoints, 6 declarados públicos; ningún contrato la documenta');
+  assert.equal(
+    authText({ endpoints: 12, open: 0, contract: 0 }),
+    'sin medir: la seguridad central (SecurityFilterChain) no se lee todavía; ningún contrato la documenta',
+    'a Spring Security app whose rules Laru cannot read',
+  );
+  for (const a of [auth, { endpoints: 2, code: 0, open: 0, contract: 0 }, { endpoints: 12, open: 0, contract: 0 }]) assert.doesNotMatch(authText(a), /sin auth|sin autenticación/);
 });
 
 test('STRIDE: every letter, each with its worst status: open, then accepted, then mitigated', () => {
@@ -269,7 +278,7 @@ test('a card in words: every layer at once, what is unmeasured said so, and wher
     coverage: { lines: { covered: 158, total: 1145 }, tool: 'jacoco', at: 0, worst: [], path: 'jacoco.xml' },
     tests: { passed: 55, failed: 0, skipped: 2, none: 0 },
     libs: { checked: 140, vulnerable: 27, unresolved: 0, worst: { CRITICAL: 6, HIGH: 10 }, fixable: 20, gravest: [] },
-    auth: { endpoints: 12, code: 0, contract: 12 },
+    auth: { endpoints: 12, code: 6, open: 6, contract: 12 },
     threats: [row('spoofing', 'open'), row('tampering', 'mitigated', 'x')],
     suggested: [],
   };
@@ -281,7 +290,7 @@ test('a card in words: every layer at once, what is unmeasured said so, and wher
       flows: { total: 13, ok: 13, failed: 0 },
       exits: [{ to: 'smtp.gmail.com', tone: 'run' }],
     }),
-    'backend, servicio contenedor, 12 endpoints; cobertura 13,8 % de líneas; 27 de 140 librerías con vulnerabilidades conocidas, 6 críticas; 55 de 57 pruebas pasan; 13 flujos pasan por él, 13 salieron bien; 1 amenaza abierta; sin auth en su código (0 de 12 endpoints); el contrato la documenta en 12; salida a smtp.gmail.com: riesgo abierto',
+    'backend, servicio contenedor, 12 endpoints; cobertura 13,8 % de líneas; 27 de 140 librerías con vulnerabilidades conocidas, 6 críticas; 55 de 57 pruebas pasan; 13 flujos pasan por él, 13 salieron bien; 1 amenaza abierta; auth en el código de sus 12 endpoints, 6 declarados públicos; el contrato la documenta en 12; salida a smtp.gmail.com: riesgo abierto',
   );
   assert.equal(
     cardWords(nodes[0], { code: true, flows: { total: 1, ok: 1, failed: 0 } }),

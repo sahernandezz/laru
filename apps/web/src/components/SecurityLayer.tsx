@@ -48,7 +48,7 @@ function entryGate(lay: Lay, p: Lay['nodes'][number], sys: SystemHealth | null |
     h = sys?.nodes[n.id],
     d = h?.dast;
   const ran = (flows ?? []).some((f) => f.last?.nodes.includes(n.id));
-  const warn = Boolean(d?.warning) || Boolean(h?.auth && h.auth.code < h.auth.endpoints);
+  const warn = Boolean(d?.warning) || Boolean(h?.auth && h.auth.code !== undefined && h.auth.code + h.auth.open < h.auth.endpoints);
   const rows = h?.threats ?? [],
     sug = h?.suggested ?? [];
   const tone = gateTone(rows, sug, { err: Boolean(d?.error), warn, clean: ran && !d });

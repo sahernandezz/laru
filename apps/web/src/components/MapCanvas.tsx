@@ -32,7 +32,11 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
     anchor.current = { mx: (b.scrollLeft + px - o.x) / z, my: (b.scrollTop + py - o.y) / z, px, py };
     setZ(zz);
   };
-  const fit = () => { const b = box.current; if (b) { anchor.current = null; setZ(Math.min(1, Math.max(ZOOM_MIN, Math.min(b.clientWidth / lay.width, b.clientHeight / lay.height)))); } };
+  // The zoom the frame was fitted at: the frame keeps the drawing's height at that zoom, so zooming scrolls inside it
+  // and the controls under it stay under the pointer.
+  const [fz, setFz] = useState<number>();
+  const fitTo = (f: number) => { setZ(f); setFz(f); };
+  const fit = () => { const b = box.current; if (b) { anchor.current = null; fitTo(Math.min(1, Math.max(ZOOM_MIN, Math.min(b.clientWidth / lay.width, b.clientHeight / lay.height)))); } };
   useLayoutEffect(() => {
     const b = box.current, a = anchor.current;
     if (!b || !a) return;
@@ -63,7 +67,7 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
     const b = box.current;
     if (fitted.current || !b || !lay.width) return;
     fitted.current = true;
-    if (lay.width > b.clientWidth) setZ(Math.max(0.75, b.clientWidth / lay.width));
+    fitTo(lay.width > b.clientWidth ? Math.max(0.75, b.clientWidth / lay.width) : 1);
   }, [lay.width]);
   // Only when it is out of sight, and at once: the box scrolls, never the page.
   useLayoutEffect(() => {
@@ -76,7 +80,7 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
   }, [keep, lay]);
   return (
     <div className="mapwrap">
-      <div className={`mapcanvas${className ? ` ${className}` : ''}`} ref={box} onClick={(e) => { if (!(e.target as Element).closest('a, button, [role="button"]')) onBackground?.(); }}
+      <div className={`mapcanvas${className ? ` ${className}` : ''}`} ref={box} style={fz ? { height: lay.height * fz } : undefined} onClick={(e) => { if (!(e.target as Element).closest('a, button, [role="button"]')) onBackground?.(); }}
         onScroll={(e) => { const b = e.currentTarget; b.style.setProperty('--gx', `${-b.scrollLeft / 2}px`); b.style.setProperty('--gy', `${-b.scrollTop / 2}px`); }}>
         <div className="mapstage" style={{ width: lay.width * z, height: lay.height * z }}>
         <svg className="sysmap" width={lay.width * z} height={lay.height * z} viewBox={`0 0 ${lay.width} ${lay.height}`} role="group" aria-label={label}>

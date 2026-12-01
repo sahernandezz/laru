@@ -21,8 +21,8 @@ export type Finding =
   | { kind: 'parent-module' }
   /** `returns`: the body type its handler returns; `statuses`: the ones its handler answers by itself (exceptions thrown deeper are the runs' to see); `auth`: what its code asks of a caller, absent when it says nothing; `router`: what a `mount` names to serve it under a prefix (its router's variable, `default` for a JavaScript file's default export, the Go or Rust function that routes it, `*` for a whole routes file); `base`: the part of `path` its own router gives (a Blueprint's url_prefix), which a mount that `replaces` it takes off */
   | { kind: 'endpoint'; method: string; path: string; line: number; symbol?: string; source?: 'code' | 'openapi'; params?: Param[]; returns?: string; statuses?: number[]; summary?: string; auth?: Auth; router?: string; base?: string }
-  /** The auth a handler declares in a file other than its route's (a Django view, a Rails controller): `symbol` as the route names it (`RefundView`, `refunds#create`), `refunds#*` for every action of a controller, `*` for every route of the service */
-  | { kind: 'guard'; symbol: string; auth: Auth; line: number }
+  /** The auth a handler declares in a file other than its route's (a Django view, a Rails controller): `symbol` as the route names it (`RefundView`, `refunds#create`), `refunds#*` for every action of a controller, `*` for every route of the service. With `path`, a central rule by path (Spring Security's chain): an Ant pattern (`/api/**`), for `method` alone when it says one; the service's first that matches a route rules it */
+  | { kind: 'guard'; symbol: string; auth: Auth; line: number; path?: string; method?: string }
   /**
    * A router mounted under a prefix (FastAPI's include_router, Flask's register_blueprint, Express's use, Django's include, Axum's
    * nest, Chi's Mount, a Gin group passed to a function, Actix's configure, Rocket's mount, a Laravel or Rails routes file): `router`

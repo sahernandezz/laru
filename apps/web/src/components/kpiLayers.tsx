@@ -176,31 +176,41 @@ export function authTile(d: BandData): Tile {
   const all = svcs(d)
     .map((n) => [n, d.sys?.nodes[n.id]?.auth] as const)
     .filter(([, a]) => a?.endpoints);
-  const eps = sum(all.map(([, a]) => a!.endpoints)),
-    code = sum(all.map(([, a]) => a!.code)),
+  // a service whose central rules Laru cannot read counts in no figure: «sin medir», never «no auth»
+  const read = all.filter(([, a]) => a!.code !== undefined);
+  const eps = sum(read.map(([, a]) => a!.endpoints)),
+    code = sum(read.map(([, a]) => a!.code ?? 0)),
+    open = sum(read.map(([, a]) => a!.open)),
     contract = sum(all.map(([, a]) => a!.contract));
+  const unmeasured = tr('sin medir: la seguridad central (SecurityFilterChain) no se lee todavía');
   const most = [...all].sort((a, b) => b[1]!.endpoints - a[1]!.endpoints)[0]?.[0];
+  const opened = open ? plural(open, tr('declarado público'), tr('declarados públicos')) : '';
   return {
     key: 'auth',
     label: tr('Auth en el código'),
-    origin: 'extracted',
-    n: code,
-    figure: fig(code, eps, tr('endpoints')),
-    blank: !all.length,
+    ...(read.length ? { origin: 'extracted' as const } : {}),
+    n: code + open,
+    figure: read.length ? fig(code + open, eps, tr('endpoints')) : undefined,
+    blank: !read.length,
     viz: eps ? (
       <Donut
         size={34}
         parts={[
           { tone: 'ok', n: code },
-          { tone: contract ? 'warn' : 'idle', n: eps - code },
+          { tone: 'run', n: open },
+          { tone: contract ? 'warn' : 'idle', n: eps - code - open },
         ]}
         total={eps}
       />
     ) : undefined,
     tip: all.length
-      ? contract
-        ? tr('el contrato la documenta en {n}', { n: contract })
-        : tr('ningún contrato la documenta')
+      ? [
+          opened,
+          contract ? tr('el contrato la documenta en {n}', { n: contract }) : tr('ningún contrato la documenta'),
+          read.length < all.length ? `${all.filter(([, a]) => a!.code === undefined).map(([n]) => n.name).join(', ')}: ${unmeasured}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : undefined,
     sub: !all.length ? (
       d.sys ? (
@@ -208,8 +218,11 @@ export function authTile(d: BandData): Tile {
       ) : (
         '…'
       )
+    ) : !read.length ? (
+      unmeasured
     ) : (
       <>
+        {opened && `${opened} · `}
         {contract ? tr('{n} en el contrato', { n: contract }) : tr('ningún contrato la documenta')}
         {contract ? <Origin of="declared" label={false} /> : null}
       </>

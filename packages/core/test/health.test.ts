@@ -41,6 +41,11 @@ const extraction: RepoExtraction = {
         ep('GET', '/refunds', 9, 'none'),
         { kind: 'outbound', method: 'POST', path: '/v1/refunds', url: 'https://api.stripe.com', line: 4 },
       ],
+      'login/pom.xml': [
+        { kind: 'service-root', tech: 'spring', name: 'shop-login' },
+        { kind: 'dependency', ecosystem: 'maven', name: 'org.springframework.boot:spring-boot-starter-security', line: 9 },
+      ],
+      'login/src/main/java/acme/LoginController.java': [ep('POST', '/login', 3)],
       'api/src/main/resources/application.properties': [
         { kind: 'config', key: 'spring.datasource.url', value: 'jdbc:postgresql://orders-db:5432/shop', line: 1 },
       ],
@@ -203,8 +208,13 @@ test("a service: its folder's coverage, its tests by their report, its libraries
   );
   assert.deepEqual(
     api.auth,
-    { endpoints: 3, code: 1, contract: 2 },
-    "«none» in the code asks nothing; a contract's roles do",
+    { endpoints: 3, code: 1, open: 1, contract: 2 },
+    "«none» in the code asks nothing, and says the route is public; a contract's roles do",
+  );
+  assert.deepEqual(
+    h.nodes['svc:shop-login']?.auth,
+    { endpoints: 1, open: 0, contract: 0 },
+    'with Spring Security and no rule read, its code is unmeasured: never «0 ask auth»',
   );
   assert.deepEqual(h.audit, { at: AUDIT.at });
 });

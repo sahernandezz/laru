@@ -43,8 +43,11 @@ export interface NodeHealth {
     fixable: number;
     gravest: Array<{ name: string; version: string; severity: string; direct: boolean; fixed?: string }>;
   };
-  /** its endpoints, those whose code asks for auth, and those its contract says need it */
-  auth?: { endpoints: number; code: number; contract: number };
+  /**
+   * its endpoints, those whose code asks for auth (`code`), those it declares public (`open`), and those its contract says
+   * need it; `code` absent when it was not measured: a Spring Security app whose central rules Laru could not read
+   */
+  auth?: { endpoints: number; code?: number; open: number; contract: number };
   threats: Array<{ stride: Stride; status: ThreatStatus; threat: string; mitigation?: string }>;
   suggested: Array<{ stride: Stride; key: string; params: Record<string, string | number> }>;
   /** the secrets a Secrets piece says it holds */
@@ -129,11 +132,11 @@ function authOf(k: Pick<Knowledge, 'pieces'>, g: Graph, id: string): NodeHealth[
     .flatMap((p) => (p.fields.operations ?? []) as Row[])
     .filter((o) => o.service === id && ['required', 'roles'].includes(authCell(o.auth)?.need ?? '')).length;
   if (!eps.length && !contract) return undefined;
-  const code = eps.filter((n) => {
-    const a = n.attrs?.auth as { need?: string } | undefined;
-    return a && a.need !== 'none';
-  }).length;
-  return { endpoints: eps.length, code, contract };
+  const need = eps.map((n) => (n.attrs?.auth as { need?: string } | undefined)?.need).filter(Boolean);
+  // with Spring Security every route needs a caller unless its rules say otherwise: none read is not «no auth»
+  const spring = g.outOf(id).some((f) => f.p === 'depends-on' && /:spring-(?:boot-starter-security|security-(?:web|config))$/.test(f.o));
+  const open = need.filter((x) => x === 'none').length;
+  return { endpoints: eps.length, ...(need.length || !spring ? { code: need.length - open } : {}), open, contract };
 }
 
 /** The newest scan of the image built for a service, across the envs, skipping the ones that failed. */

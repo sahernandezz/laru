@@ -164,21 +164,30 @@ export function rowsText(rows: Row[], suggested: unknown[]): string {
   return [...new Set(said)].join(' · ');
 }
 
-/** A service's auth shield: red when an open row of spoofing or escalation has no mitigation; green when every endpoint asks it in its code. */
+/**
+ * A service's auth shield: red when an open row of spoofing or escalation has no mitigation; green when the code of every
+ * endpoint says what it asks, and some ask; grey when it was not measured.
+ */
 export function shieldTone(auth: NodeHealth['auth'], rows: Row[]): GateTone {
   if (bareAuth(rows)) return 'err';
-  if (!auth?.endpoints) return 'idle';
-  if (auth.code === auth.endpoints) return 'ok';
-  return auth.code > 0 || auth.contract > 0 ? 'run' : 'idle';
+  if (!auth?.endpoints || auth.code === undefined) return 'idle';
+  if (auth.code > 0 && auth.code + auth.open === auth.endpoints) return 'ok';
+  return auth.code + auth.open > 0 || auth.contract > 0 ? 'run' : 'idle';
 }
 
-/** Never «sin autenticación»: the code may say nothing because a global filter asks it. */
+/** Never «sin autenticación»: the code may say nothing because a global filter asks it, and one Laru cannot read is «sin medir». */
 export function authText(auth: NodeHealth['auth']): string {
   if (!auth?.endpoints) return '';
+  const said = auth.code === undefined ? 0 : auth.code + auth.open;
   const code =
-    auth.code === auth.endpoints
-      ? tr('auth en el código de sus {n} endpoints', { n: auth.endpoints })
-      : tr('sin auth en su código ({code} de {n} endpoints)', { code: auth.code, n: auth.endpoints });
+    auth.code === undefined
+      ? tr('sin medir: la seguridad central (SecurityFilterChain) no se lee todavía')
+      : [
+          said === auth.endpoints
+            ? tr('auth en el código de sus {n} endpoints', { n: auth.endpoints })
+            : tr('auth en el código de {said} de {n} endpoints', { said, n: auth.endpoints }),
+          auth.open ? plural(auth.open, tr('declarado público'), tr('declarados públicos')) : '',
+        ].filter(Boolean).join(', ');
   return auth.contract
     ? tr('{code}; el contrato la documenta en {contract}', { code, contract: auth.contract })
     : tr('{code}; ningún contrato la documenta', { code });

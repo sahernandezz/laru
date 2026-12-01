@@ -70,6 +70,44 @@ test("Java: JAX-RS and Spring annotations on the class rule its methods, a metho
   );
 });
 
+test("Java: Spring Security's chain and what ignoring() leaves out are guards by path, in order; a matcher this file cannot read leaves no guard", () => {
+  const guards = (body: string) => detectFile('api/src/main/java/acme/SecurityConfig.java', `@Configuration\npublic class SecurityConfig {\n${body}\n}\n`).flatMap((f: Finding) => (f.kind === 'guard' ? [`${f.method ?? '*'} ${f.path}: ${need(f)}`] : []));
+  assert.deepEqual(
+    guards([
+      '  private static final String[] OPEN = { "/api/v1/auth/**", "/docs/*" };',
+      '  @Bean WebSecurityCustomizer web() { return (web) -> web.ignoring().requestMatchers("/assets/**"); }',
+      '  @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {',
+      '    http.authorizeHttpRequests(auth -> auth',
+      '      .requestMatchers(OPEN).permitAll()',
+      '      .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()',
+      '      .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/**").hasRole(RoleName.ADMIN.getCode())',
+      '      .requestMatchers("/api/v1/reports/**").hasAnyAuthority("AUDIT", "OPS")',
+      '      .anyRequest().authenticated());',
+      '    return http.build();',
+      '  }',
+    ].join('\n')),
+    [
+      '* /assets/**: none ignoring().requestMatchers("/assets/**")',
+      '* /api/v1/auth/**: none requestMatchers("/api/v1/auth/**").permitAll()',
+      '* /docs/*: none requestMatchers("/docs/*").permitAll()',
+      'DELETE /api/v1/admin/**: roles[ADMIN] requestMatchers("/api/v1/admin/**").hasRole(…)',
+      '* /api/v1/reports/**: roles[AUDIT,OPS] requestMatchers("/api/v1/reports/**").hasAnyAuthority(…)',
+      '* /**: required anyRequest().authenticated()',
+    ],
+    'a constant array of this file, a role by the constant its expression names; static resources are no endpoint',
+  );
+  assert.deepEqual(
+    guards('  protected void configure(HttpSecurity http) throws Exception {\n    http.authorizeRequests().antMatchers("/public/**").permitAll().anyRequest().denyAll().and().formLogin();\n  }'),
+    ['* /public/**: none antMatchers("/public/**").permitAll()', '* /**: roles[] anyRequest().denyAll()'],
+    'the chained style before lambdas',
+  );
+  assert.deepEqual(
+    guards('  SecurityFilterChain c(HttpSecurity http) throws Exception { return http.authorizeHttpRequests(a -> a.requestMatchers(Paths.PUBLIC).permitAll().anyRequest().authenticated()).build(); }'),
+    [],
+    'paths named in another file: no guess at what is public',
+  );
+});
+
 test("JavaScript: Express middlewares named in the route, on its router or before its mount, Fastify's hooks, Nest's guards and roles", () => {
   assert.deepEqual(
     auth(

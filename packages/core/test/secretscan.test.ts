@@ -14,6 +14,8 @@ const AWS = k('AK', 'IA', 'Q7', 'LMNOPQRSTUVWXY');
 const GH = k('gh', 'p_', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8');
 const PEM = k('-----BEGIN ', 'RSA PRIVATE', ' KEY-----');
 const PASS = k('Zq9', '!vL2', '#pX7w');
+// a synthetic 40-hex key, built here: never a real one
+const HEX = Array.from({ length: 40 }, (_, i) => '0123456789ABCDEF'[(i * 7 + 3) % 16]).join('');
 
 test('each kind of secret is found by its shape, in any language, and its value is never said', () => {
   const found = (path: string, text: string) => secretsIn(path, text).map((h) => `${h.rule}@${h.line}`);
@@ -25,6 +27,10 @@ test('each kind of secret is found by its shape, in any language, and its value 
   assert.deepEqual(found('config/application.yml', `spring:\n  datasource:\n    password: ${PASS}\n`), ['config-secret@3']);
   assert.deepEqual(found('config/application.yml', 'password: ${DB_PASSWORD}\nsecret: changeme\napi_key: <your-key>\ntoken: true\n'), [], 'a reference to where it lives or a placeholder is not a secret');
   assert.deepEqual(found('src/Pay.java', `String password = "${PASS}";`), [], 'outside a configuration file only a provider\'s shape counts: names alone are too noisy');
+  assert.deepEqual(found('api/src/main/java/acme/JwtUtils.java', `  private static final String SECRET_KEY = "${HEX}";`), ['code-secret@1'], 'a long key a name says is a secret is one, in code too');
+  assert.deepEqual(found('web/src/api.ts', `const apiToken: string = '${HEX.toLowerCase()}';`), ['code-secret@1']);
+  assert.deepEqual(found('api/src/test/java/acme/JwtUtilsTest.java', `String SECRET_KEY = "${HEX}";`), [], 'a test\'s own key is a fixture');
+  assert.deepEqual(found('web/src/routes.ts', `const PASSWORD_RESET = "/api/v1/auth/recover-password/step2";\nconst TOKEN_KEY = "laru_session_token_storage_key_v2";`), [], 'a path or a name is not a key');
   const hit = secretsIn('svc/.env', `API_KEY=${PASS}\n`)[0];
   assert.ok(!JSON.stringify(hit).includes(PASS) && /^[0-9a-f]{10}$/.test(hit.fingerprint), 'the value is not kept: its fingerprint is');
 });

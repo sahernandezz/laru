@@ -31,17 +31,24 @@ const RULES: Array<[string, RegExp]> = [
 /** In a configuration file: a key that names a secret with a literal value, not a reference to where it lives. */
 const CONFIG_FILE = /(^|\/)(\.env(\.[\w-]+)?|[\w.-]+\.(properties|ya?ml|json|ini|toml|conf|cfg|xml|tfvars))$/i;
 const CONFIG_SECRET = /(?:^|[\s,{;"'])(?:[\w.-]*?(?:password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret|private[_-]?key)[\w.-]*)["']?\s*[:=]\s*["']?([^\s"']{8,})/i;
+/**
+ * In code, where names alone are too noisy: a name that says secret given a long key written as a literal (hex or base64,
+ * 32 characters or more), as `private static final String SECRET_KEY = "404E63…"`; a short password is left to the config rule.
+ */
+const CODE_SECRET = /(?:^|[^\w])[\w.-]*?(?:secret|passw(?:or)?d|token|api[_-]?key|private[_-]?key|signing[_-]?key)[\w-]*["']?\s*(?::\s*\w[\w<>[\]|.]*\s*)?(?::=|=|:)\s*[rbf]?["'`]([A-Za-z0-9+/=_-]{32,})["'`]/i;
+/** What a key looks like, never a path or a name: hex, or upper and lower case with digits, with a letter and a digit. */
+const keyLike = (v: string) => /[A-Za-z]/.test(v) && /\d/.test(v) && (/^[0-9a-f]+$/i.test(v) || (/[A-Z]/.test(v) && /[a-z]/.test(v) && !v.startsWith('/')));
 /** A value that says it is not a real one: a reference, a placeholder, an example. */
 const PLACEHOLDER = /^(\$|%|<|\{\{|\*+$|x+$|change.?me|example|sample|dummy|fake|test|your[_-]|replace|placeholder|password$|secret$|null$|none$|true$|false$)|\$\{|\{\{|^[a-z]+(\.[a-z]+)+$/i;
 const NOT_TEXT = /\.(png|jpe?g|gif|ico|webp|svg|pdf|zip|gz|tgz|jar|war|class|so|dylib|dll|exe|woff2?|ttf|otf|eot|mp[34]|mov|lock)$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|Pipfile\.lock|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock|packages\.lock\.json)$|\.min\.(js|css)$|(^|\/)(vendor|node_modules|dist)\//i;
 const TEST_PATH = /(^|\/)(tests?|spec|__tests__|__mocks__|fixtures?|testdata|test-data|examples?|samples?|mocks?)\/|(^|\/)[^/]*[._-](test|spec)\.\w+$|(^|\/)test_[^/]+$|(^|\/)[^/]*Tests?\.\w+$/i;
-const RULES_VERSION = 'secrets-1';
+const RULES_VERSION = 'secrets-2'; // 2: a long key written as a literal in code (code-secret)
 
 /** The secrets one file's text holds: rule, line and fingerprint, never the value. */
 export function secretsIn(path: string, text: string): Array<{ rule: string; line: number; fingerprint: string }> {
   if (text.includes('\0')) return [];
   const out: Array<{ rule: string; line: number; fingerprint: string }> = [];
-  const config = CONFIG_FILE.test(path);
+  const config = CONFIG_FILE.test(path), test = TEST_PATH.test(path);
   text.split('\n').forEach((l, i) => {
     if (l.length > 2000) return;
     for (const [rule, re] of RULES) {
@@ -49,7 +56,9 @@ export function secretsIn(path: string, text: string): Array<{ rule: string; lin
       if (m && !PLACEHOLDER.test(m[1] ?? '')) { out.push({ rule, line: i + 1, fingerprint: sha1(m[1] ?? m[0]).slice(0, 10) }); return; }
     }
     const c = config ? CONFIG_SECRET.exec(l) : null;
-    if (c && !PLACEHOLDER.test(c[1]) && /[A-Za-z]/.test(c[1]) && /[\d\W_]/.test(c[1])) out.push({ rule: 'config-secret', line: i + 1, fingerprint: sha1(c[1]).slice(0, 10) });
+    if (c && !PLACEHOLDER.test(c[1]) && /[A-Za-z]/.test(c[1]) && /[\d\W_]/.test(c[1])) { out.push({ rule: 'config-secret', line: i + 1, fingerprint: sha1(c[1]).slice(0, 10) }); return; }
+    const k = config || test ? null : CODE_SECRET.exec(l);
+    if (k && !PLACEHOLDER.test(k[1]) && keyLike(k[1])) out.push({ rule: 'code-secret', line: i + 1, fingerprint: sha1(k[1]).slice(0, 10) });
   });
   return out;
 }

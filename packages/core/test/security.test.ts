@@ -130,6 +130,37 @@ test("the map carries each endpoint's auth: its own, or what its handler declare
   assert.match(context(g, shop().ws, 'ep:shop-api:POST /refunds'), /Auth: roles: ROLE_SUPPORT \(@Secured\)\./);
 });
 
+test("Spring Security's chain rules each route its annotations leave unsaid: the first pattern that matches it, under the context path", () => {
+  const guard = (path: string, auth: Record<string, unknown>, method?: string): Finding => ({ kind: 'guard', symbol: path, path, ...(method ? { method } : {}), auth: { via: 'chain', ...auth } as never, line: 1 });
+  const { g } = shop({
+    ...extraction,
+    files: Object.fromEntries(
+      Object.entries({
+        'billing/pom.xml': [{ kind: 'service-root', tech: 'spring', name: 'billing' }],
+        'billing/src/main/resources/application.properties': [{ kind: 'config', key: 'server.servlet.context-path', value: '/billing', line: 1 }],
+        'billing/src/main/java/acme/SecurityConfig.java': [
+          guard('/api/auth/**', { need: 'none' }),
+          guard('/api/admin/**', { need: 'roles', roles: ['ADMIN'] }, 'DELETE'),
+          guard('/**', { need: 'required' }),
+        ],
+        'billing/src/main/java/acme/Api.java': [
+          ep('POST', '/api/auth/login', 2),
+          ep('GET', '/api/auth', 3),
+          ep('DELETE', '/api/admin/users/{id}', 4),
+          ep('GET', '/api/admin/users', 5),
+          ep('GET', '/api/orders/{id}', 6, { auth: { need: 'roles', roles: ['OPS'], via: '@PreAuthorize' } }),
+        ],
+      } as Record<string, Finding[]>).map(([p, findings]) => [p, { blob: p, findings }]),
+    ),
+  });
+  const need = (id: string) => { const a = g.nodes.get(`ep:billing:${id}`)?.attrs?.auth as { need: string; roles?: string[]; via: string } | undefined; return a && `${a.need}${a.roles ? `[${a.roles}]` : ''} ${a.via}`; };
+  assert.deepEqual(
+    ['POST /billing/api/auth/login', 'GET /billing/api/auth', 'DELETE /billing/api/admin/users/{id}', 'GET /billing/api/admin/users', 'GET /billing/api/orders/{id}'].map(need),
+    ['none chain', 'none chain', 'roles[ADMIN] chain', 'required chain', 'roles[OPS] @PreAuthorize'],
+    '`/**` holds its base too; a rule for one method leaves the others to the next; an annotation is the route\'s own',
+  );
+});
+
 test("a contract operation's Auth is none, required or its roles, and check says where its code asks otherwise", async () => {
   assert.deepEqual(
     [

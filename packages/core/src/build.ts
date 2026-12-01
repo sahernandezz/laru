@@ -77,6 +77,12 @@ function migrationsIn(fs: Located[], tech?: Tech): DbMigration[] {
   }));
 }
 
+/** An Ant pattern as Spring Security reads it: `*` within a segment, `**` across them (`/a/**` is `/a` too), `{x}` one segment. */
+function antMatch(pattern: string, path: string): boolean {
+  const re = pattern.split(/(\/\*\*$|\*\*|\*|\{[^}]*\})/).map((t) => (t === '/**' ? '(?:/.*)?' : t === '**' ? '.*' : t === '*' ? '[^/]*' : t.startsWith('{') ? '[^/]+' : t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('');
+  return new RegExp(`^${re}$`).test(path);
+}
+
 /**
  * Where a service serves each endpoint: under the prefix of every mount of its router from any file of the service (FastAPI's
  * include_router, Express's use, Axum's nest…), after the ones where that mount's own router is mounted; a mount that replaces
@@ -302,7 +308,11 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     const eps: Array<{ id: string; method: string; path: string }> = [];
     // the auth a handler declares away from its route (a Django view, a Rails controller), by the name the route gives it
     // (`views.RefundView.as_view` → RefundView), its controller's (`refunds#*`), or every route's (`*`); the last written wins
-    const guards = s.findings.filter((f): f is Located<FindingOf<'guard'>> => f.kind === 'guard');
+    const guards = s.findings.filter((f): f is Located<FindingOf<'guard'>> => f.kind === 'guard' && !f.path);
+    // ponytail: every chain of the service in one list, first match wins; a chain scoped by securityMatcher is read as global.
+    // A service laru.yaml declares with no repo shares its id with the one read from the code: its routes follow that one's rules.
+    const chain = services.filter((x) => x.id === s.id).flatMap((x) => x.findings).filter((f): f is Located<FindingOf<'guard'>> => f.kind === 'guard' && Boolean(f.path));
+    const chainOf = (method: string, path: string) => chain.find((x) => (!x.method || x.method === method) && antMatch(x.path!, path))?.auth;
     const guardOf = (f: Located<FindingOf<'endpoint'>>) => {
       const sym = (f.symbol ?? '').replace(/\.as_view\b.*$/, ''), name = sym.replace(/^.*[./\\:]/, '');
       // a Django view by its module, as apps share view names: `views.index` in blog/urls.py is blog/views.py's, never
@@ -319,8 +329,9 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
     const served = servedAt(s.findings.filter((f): f is Located<FindingOf<'mount'>> => f.kind === 'mount'), s.dir);
     for (const f of s.findings) {
       if (f.kind !== 'endpoint') continue;
-      const auth = f.auth ?? (guards.length ? guardOf(f) : undefined);
       for (const at of served(f)) {
+        // Spring Security's patterns are the app's, under its context path
+        const auth = f.auth ?? (guards.length ? guardOf(f) : undefined) ?? chainOf(f.method, at);
         const path = ('/' + root + '/' + at).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
         const id = `ep:${s.name}:${f.method} ${path}`;
         // what its code says it takes, returns and answers, and what it asks of a caller: the start of its contract when nobody has written one
@@ -335,7 +346,8 @@ export function buildSystemMap(ws: Workspace, extractions: RepoExtraction[]): Sy
       const method = (m?.[1] ?? 'ANY').toUpperCase(), path = ('/' + (m?.[2] ?? e)).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
       const id = `ep:${s.name}:${method} ${path}`;
       if (eps.some((x) => x.id === id)) continue;
-      b.node({ id, type: 'endpoint', name: `${method} ${path}`, service: s.id, ...(s.repo ? { repo: s.repo } : {}), attrs: { method, path, declared: true } });
+      const auth = chainOf(method, path);
+      b.node({ id, type: 'endpoint', name: `${method} ${path}`, service: s.id, ...(s.repo ? { repo: s.repo } : {}), attrs: { method, path, declared: true, ...(auth ? { auth } : {}) } });
       b.fact(s.id, 'exposes', id, 'declared', undefined, 'declared in laru.yaml');
       eps.push({ id, method, path });
     }
