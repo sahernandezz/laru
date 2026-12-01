@@ -4,7 +4,7 @@
  */
 import {
   Archive, BookOpen, Handshake, BookText, Bookmark, Box, Braces, CalendarRange, ClipboardCheck, Cloud, Container, Database, DatabaseBackup, FileText, GitBranch, GitFork, Globe, KeyRound,
-  Layers, ListChecks, Monitor, Network, Package, Puzzle, Radio, Route, Ruler, Scale, Server, Siren, Table, Tag, Waypoints, Workflow, type LucideIcon,
+  Layers, Library, ListChecks, Monitor, Network, Package, Puzzle, Radio, Route, Ruler, Scale, Server, Siren, Table, Tag, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { createElement, forwardRef } from 'react';
 import type { DocPiece, KnowledgeData } from '../api.ts';
@@ -96,6 +96,9 @@ export function sectionsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner:
   ];
 }
 
+/** The application's written pieces as one section of the menu, with a menu of its own: one per kind. */
+export const DOCS_SECTION = { key: 'pieces', label: tr('Documentación'), icon: Library };
+
 /**
  * The application's own menu: what is written about it (summary, diagrams, modules, flows and every kind of living piece),
  * each section in the main menu's group of what it is for, among the system's. «Entornos» is the main menu's own.
@@ -103,5 +106,8 @@ export function sectionsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner:
 export function appMenuOf(k: KnowledgeData, fronts = 0): { sections: Section[] } | undefined {
   const app = k.pieces.find((x) => x.type === 'application');
   if (!app) return undefined;
-  return { sections: sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs') };
+  const all = sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs');
+  // its pieces (ADRs, conventions, guides…) are one entry, «Documentación», a section with its own menu of them
+  const pieces = all.filter((x) => x.key.startsWith('p-')), n = pieces.reduce((s, x) => s + (x.n ?? 0), 0);
+  return { sections: [...all.filter((x) => !x.key.startsWith('p-')), ...(pieces.length ? [{ ...DOCS_SECTION, to: (pieces.find((x) => x.n) ?? pieces[0]).to, n: n || undefined, group: BUILD }] : [])] };
 }

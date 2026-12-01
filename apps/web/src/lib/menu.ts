@@ -12,7 +12,7 @@ import type { DocPiece, EnvSummary, FlowInfo, Indexed, KnowledgeData, MapNode, R
 import type { DotState } from '../components/ui.tsx';
 import { envState, KIND, lastWord, flowDot, pieceLabel } from './es.ts';
 import { nodeParts, nodeTab, type NodeTab } from './nodeTabs.ts';
-import { CONTAINERS, FLOW_TABS, iconOf, sectionsOf, TABS_OF } from './pieceMenu.ts';
+import { CONTAINERS, DOCS_SECTION, FLOW_TABS, iconOf, sectionsOf, TABS_OF } from './pieceMenu.ts';
 import { href, pageOf, splitStop } from './route.ts';
 import { inProgress } from './service.ts';
 import { homeOf } from './sysmap.ts';
@@ -25,6 +25,8 @@ export interface ScopeMenu {
   card: { icon?: LucideIcon; kind: string; title: string; sub?: string; state?: DotState };
   sections: Section[];
   active: string;
+  /** the rail's entry of the application this is in (`pieces`: «Documentación») */
+  app?: string;
 }
 /** `active`: the main menu's section; `app`: the section of the application's menu, when a piece of it is open. */
 export interface MainMenu { kind: 'main'; active: string; app?: string }
@@ -71,6 +73,7 @@ function flowMenu(id: string, active: string, d: MenuData): ScopeMenu {
   const at = (kind: string) => href('flowdata', slug, kind);
   return {
     kind: 'scope',
+    app: 'flows',
     back: { label: tr('Todos los flujos'), to: app ? href('docs', app.id, 't', 'flows') : href('docs') },
     card: { icon: Workflow, kind: tr('Flujo'), title: p?.title ?? slug, sub: info ? lastWord(info)[1] : undefined, state: info ? flowDot(info) : undefined },
     sections: [
@@ -133,10 +136,15 @@ function docsMenu(id: string, rest: string[], d: MenuData): Menu {
   if (!owner) return { kind: 'main', active: 'docs' };
   const tab = docsTab(p, second === 't' ? third : undefined) ?? 'summary';
   const active = owner === p ? tab : `p-${p.type}`;
+  if (owner.type === 'application' && active.startsWith('p-')) return {
+    kind: 'scope', back: { label: owner.title, to: pageOf(owner.id) }, card: { icon: DOCS_SECTION.icon, kind: tr('Sección'), title: DOCS_SECTION.label },
+    sections: sectionsOf(k, byId, owner, active.slice(2), d.fronts ?? 0).filter((s) => s.key.startsWith('p-')), active, app: DOCS_SECTION.key,
+  };
   if (owner.type === 'application') return { kind: 'main', active: 'docs', app: active };
   const parent = byId.get(owner.parent ?? '');
   return {
     kind: 'scope',
+    app: owner.type === 'module' ? 'modules' : undefined,
     back: parent ? { label: parent.title, to: pageOf(parent.id) } : { label: tr('Resumen'), to: href('overview') },
     card: { icon: iconOf(owner), kind: pieceLabel(owner.type), title: owner.title },
     sections: sectionsOf(k, byId, owner, active.startsWith('p-') ? active.slice(2) : undefined, d.fronts ?? 0),

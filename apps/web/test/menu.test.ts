@@ -12,9 +12,10 @@ const k = {
   pieces: [piece('app:shop', 'application', undefined, 'Shop'), piece('mod:pay', 'module', 'app:shop', 'Pagos'), piece('guide:a', 'guide', 'mod:pay'), piece('guide:b', 'guide', 'app:shop'), piece('flow:buy', 'flow', 'app:shop', 'Comprar')],
 } as unknown as KnowledgeData;
 
-test('a piece of the application lights its kind up in the main menu; a module\'s piece keeps the module\'s menu', () => {
+test('a piece of the application opens the «Documentación» section, its kinds in its own menu; a module\'s piece keeps the module\'s menu', () => {
   assert.deepEqual(menuOf(['docs', 'app:shop', 't', 'modules'], { k }), { kind: 'main', active: 'docs', app: 'modules' });
-  assert.deepEqual(menuOf(['docs', 'guide:b'], { k }), { kind: 'main', active: 'docs', app: 'p-guide' });
+  const d = menuOf(['docs', 'guide:b'], { k });
+  assert.equal(d.kind === 'scope' && `${d.card.title} ${d.active} ${d.app} ${d.sections.map((s) => s.key).join(',')}`, 'Documentación p-guide pieces p-guide');
   const m = menuOf(['docs', 'guide:a'], { k });
   assert.equal(m.kind, 'scope');
   assert.equal(m.kind === 'scope' && m.card.title, 'Pagos');
@@ -66,7 +67,9 @@ test('the application\'s sections go into the group of what the person comes to 
     pieces: [...k.pieces, piece('decision:a', 'decision', 'app:shop'), piece('glossary:a', 'glossary', 'app:shop')],
   } as unknown as KnowledgeData;
   const groups = appMenuOf(app)!.sections.map((x) => `${x.group} ${x.key}`);
-  assert.deepEqual(groups, ['Ver summary', 'Ver arch', 'Construir modules', 'Probar flows', 'Ver trace', 'Construir p-glossary', 'Construir p-decision', 'Operar p-guide'], 'kinds written while building first, by stage; the ones that keep it running after; «Entornos» is the main menu\'s');
+  assert.deepEqual(groups, ['Ver summary', 'Ver arch', 'Construir modules', 'Probar flows', 'Ver trace', 'Construir pieces'], 'its pieces are one entry, «Documentación»; «Entornos» is the main menu\'s');
+  const docs = menuOf(['docs', 'app:shop', 't', 'p-decision'], { k: app });
+  assert.deepEqual(docs.kind === 'scope' && docs.sections.map((x) => `${x.group} ${x.key}`), ['Construir p-glossary', 'Construir p-decision', 'Operar p-guide'], 'kinds written while building first, by stage; the ones that keep it running after');
   assert.deepEqual([SEE, TRY, BUILD, RUN], ['Ver', 'Probar', 'Construir', 'Operar']);
   // a module's own tabs go in the same groups (its summary under «Ver», its flows under «Probar», its code under «Construir»); its kinds keep theirs
   const mod = menuOf(['docs', 'mod:pay'], { k: app });

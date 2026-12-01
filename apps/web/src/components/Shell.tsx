@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { api, useApi, WS, type RunInfo, type WorkspaceRow } from '../api.ts';
-import { HOME, href, liveHref, pageHistory, screenOnly, wsPage } from '../lib/route.ts';
+import { HOME, href, liveHref, pageHistory, partsOf, screenOnly, wsPage } from '../lib/route.ts';
 import { ago, plural, RUN_PHASE } from '../lib/es.ts';
 import { inProgress, isOffline, nextMisses } from '../lib/service.ts';
 import type { Menu, ScopeMenu as Scoped, Section } from '../lib/menu.ts';
@@ -188,8 +188,9 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const [adding, setAdding] = useState(false);
   const workspaces = useApi<WorkspaceRow[]>('/api/workspaces');
   const { offline, running, docker, stale } = useService();
-  const tree = useTreeSection();
-  const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : '', appOn = nav.kind === 'main' ? nav.app : undefined;
+  const tree = useTreeSection(), screen = partsOf(location.hash)[0] ?? 'overview';
+  // in «Aplicación» the tree is the way around the documentation: no second panel of a piece's sections beside it (its tabs show)
+  const scope = nav.kind === 'scope' && !(tree && screen === 'docs') ? nav : undefined, active = nav.kind === 'main' ? nav.active : screen, appOn = nav.app;
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
   const toggle = () => (phone() ? setDrawer((d) => !d) : setCollapsed((c) => !c));
@@ -236,8 +237,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
         <Notices docker={docker} />
       </header>
       <nav className="side" aria-label={tr('Secciones')} onPointerOver={tipAt} onFocus={tipAt}>
-        {scope ? <ScopeMenu scope={scope} hide={hide} /> : <div className="side-top">{hide}</div>}
-        {scope ? null : NAV.map(([group, slots]) => {
+        <div className="side-top">{hide}</div>
+        {NAV.map(([group, slots]) => {
           // each entry with whether it is the page open
           const link = (i: NavItem): [boolean, ReactNode] => {
             const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
@@ -265,6 +266,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           <a href="https://github.com/sahernandezz/laru" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </nav>
+      {scope && <nav className="subnav" aria-label={scope.card.title}><ScopeMenu scope={scope} /></nav>}
       <main id="main" tabIndex={-1}>
         {stale && <div className="docker-bar stale-bar" role="status"><b>{tr('Esta página es de antes de la última versión de Laru')}</b><span>{tr('Lo que ves es lo que cargó entonces: recargarla trae lo nuevo.')}</span><button type="button" className="btn sm primary" onClick={() => location.reload()}>{tr('Recargar')}</button></div>}
         {docker?.ok === false && <div className="docker-bar" role="alert"><b>{tr('Docker no responde')}</b><span>{tr('desde')}{' '}{ago(new Date(docker.since).toISOString())}{tr(': los entornos se muestran sin estado y no se pueden levantar.')}</span>{docker.error && <code title={docker.error}>{docker.error}</code>}</div>}
@@ -329,11 +331,11 @@ function Entry({ icon: I, label, n, live }: { icon?: LucideIcon; label: string; 
 }
 
 /** The menu once you are inside something: a way back, what you are in, and its sections. */
-function ScopeMenu({ scope, hide }: { scope: Scoped; hide: ReactNode }) {
+function ScopeMenu({ scope }: { scope: Scoped }) {
   const I = scope.card.icon;
   return (
     <div className="scope">
-      <div className="scope-top"><a className="scope-back" href={scope.back.to}><ArrowLeft /><span className="lbl ellipsis">{scope.back.label}</span></a>{hide}</div>
+      <div className="scope-top"><a className="scope-back" href={scope.back.to}><ArrowLeft /><span className="lbl ellipsis">{scope.back.label}</span></a></div>
       {/* on the rail, its kind's icon with the state's dot, and the title as a tooltip */}
       <div className="scope-card">
         <span className="scope-kind">{I && <I />}<span className="lbl">{scope.card.kind}</span></span>

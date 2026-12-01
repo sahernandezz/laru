@@ -134,6 +134,10 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-columns: var(--side) 1fr; grid-template-rows: var(--top) 1fr; height: 100vh; }
+/* a sheet, an environment or a section with sections of its own: their menu in a panel between the rail and the page */
+.app.scoped { grid-template-columns: var(--side) 232px 1fr; }
+.subnav { border-right: 1px solid var(--line-1); background: var(--bg-100); overflow-y: auto; padding: 10px 8px 16px; min-width: 0; }
+@media (width <= 860px) { .app.scoped { grid-template-columns: var(--side) 1fr; } .subnav { display: none; } }
 
 .top {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 4px;
@@ -313,7 +317,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   /* no scrollbar in the rail (wheel, trackpad and focus still scroll it): a classic one would eat its width */
   .app.collapsed .side { scrollbar-width: none; }
   .app.collapsed { grid-template-columns: var(--rail) 1fr; }
-  .app.collapsed :is(.side, .scope) { gap: 6px; }
+  .app.collapsed.scoped { grid-template-columns: var(--rail) 232px 1fr; }
+  .app.collapsed .side { gap: 6px; }
   .app.collapsed :is(.side-foot, .fold > summary) { display: none; }
   /* each entry a rounded tile; icons quiet at rest, lit on hover, the page you are on in the accent with a bar at the rail's edge */
   .app.collapsed .side a { border-radius: 10px; color: var(--ink-3); transition: background .15s, color .15s; }
@@ -328,22 +333,19 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   .app.collapsed .nav-group h2 { height: 1px; margin: 6px 0; overflow: hidden; color: transparent; background: var(--line-1); }
   .app.collapsed .side-top { justify-content: center; margin: 0; }
   /* «back» stays first, as it is in the page's order and so for Tab; the button that unfolds the menu under it */
-  .app.collapsed .scope-top { flex-direction: column; align-items: stretch; }
-  .app.collapsed .scope-top > .side-hide { align-self: center; }
-  .app.collapsed .scope-back { flex: none; height: 32px; }
   /* the icon stays where it was while the rail narrows: never centred by the shrinking width */
-  .app.collapsed :is(.side a, .scope-card) { position: relative; display: flex; align-items: center; justify-content: flex-start; padding: 0 0 0 12px; min-height: 36px; }
+  .app.collapsed .side a { position: relative; display: flex; align-items: center; justify-content: flex-start; padding: 0 0 0 12px; min-height: 36px; }
   /* icons big enough to tell apart at a glance */
   .app.collapsed .side a > svg:first-child { width: 19px; height: 19px; flex: none; }
   .app.collapsed .side .lbl { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* the tooltip: fixed, so the rail's scroll does not cut it; centred on its entry's real place (--tip-y, set on hover and focus) */
-  .app.collapsed :is(.side a:is(:hover, :focus-visible) > .lbl, .scope-card:hover b > .lbl) {
+  .app.collapsed .side a:is(:hover, :focus-visible) > .lbl {
     position: fixed; top: var(--tip-y); transform: translateY(-50%); left: calc(var(--rail) + 6px); z-index: 45; width: auto; height: auto; overflow: visible; clip-path: none;
     padding: 4px 8px; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-float);
     color: var(--ink-1); font-size: var(--t-13); font-weight: 400; pointer-events: none;
   }
   /* one tooltip at a time: while the keyboard is in the rail, the entry left under the resting pointer says nothing */
-  .app.collapsed .side:has(:focus-visible) :is(a:hover:not(:focus-visible) > .lbl, .scope-card:hover b > .lbl) {
+  .app.collapsed .side:has(:focus-visible) a:hover:not(:focus-visible) > .lbl {
     position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; box-shadow: none;
   }
   .app.collapsed .side .lbl[data-n]::after { content: attr(data-n) / ""; margin-left: 8px; color: var(--ink-3); }
@@ -360,11 +362,6 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   .app.collapsed .count .cap { display: inline; }
   /* 99+ narrower, so its ring ends inside the rail */
   .app.collapsed .side .count:has(.cap) { padding: 0 2px; letter-spacing: -.03em; }
-  /* what you are in: a header over its sections, not a box that looks like the entry you are on; its icon on the rail's axis */
-  .app.collapsed .side .scope-card { height: 36px; padding-left: 12px; border-color: transparent transparent var(--line-1); border-radius: 0; background: none; }
-  .app.collapsed :is(.scope-kind, .scope-card b) { display: contents; }
-  .app.collapsed :is(.scope-kind, .scope-back) svg { width: 19px; height: 19px; }
-  .app.collapsed .scope-card .dot { position: absolute; top: 5px; left: 26px; box-shadow: 0 0 0 2px var(--bg-200); }
 }
 
 main { overflow: auto; min-width: 0; background: var(--bg-100); }
