@@ -173,7 +173,7 @@ function HistoryButtons() {
 }
 
 export function Shell({ app, nav, counts, jumps, menu, children }: { app: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { title: string; sections: Section[] }; children: ReactNode }) {
-  // the menu put away stays away after a reload, in this browser
+  // the menu folded to its rail stays folded after a reload, in this browser (the «1» kept when folding hid it opens the rail)
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(HIDDEN) === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem(HIDDEN, collapsed ? '1' : '0'); } catch { /* not kept */ } }, [collapsed]);
   const [drawer, setDrawer] = useState(false);
@@ -206,10 +206,10 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   }, []);
   useEffect(() => setDrawer(false), [active, scope?.active]);
   // on a phone the menu is a drawer that starts closed: the button says what it does to that, not to the desktop's menu
-  const menuShown = phone() ? drawer : !collapsed;
+  const menuShown = phone() ? drawer : !collapsed, rail = collapsed && !phone();
 
-  // the menu alone hides from its top right, on the row of «back»; the header's button does both panels
-  const hide = <button type="button" className="icon-btn side-hide" onClick={toggle} aria-label={tr('Ocultar el menú')} title={tr('Ocultar solo el menú')}><PanelLeftClose /></button>;
+  // the menu alone folds to its rail and unfolds from its top, on the row of «back»; the header's button does both panels
+  const hide = <button type="button" className="icon-btn side-hide" onClick={toggle} aria-label={rail ? tr('Desplegar el menú') : tr('Plegar el menú')} title={rail ? tr('Desplegar el menú') : tr('Plegar solo el menú')}>{rail ? <PanelLeftOpen /> : <PanelLeftClose />}</button>;
 
   return (
     <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope ? ' scoped' : ''}`}>
@@ -217,8 +217,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{tr('Saltar al contenido')}</a>
       {offline && <div className="offline-bar" role="status"><span className="spin" aria-hidden="true" />{tr('Sin conexión con el servicio, reintentando…')}</div>}
       <header className="top">
-        {/* only to bring the menu back (or open it on a phone): hiding it is at the menu's foot, away from «back» at its top */}
-        <button className="icon-btn menu-btn" onClick={both} aria-pressed={!menuShown} aria-label={menuShown ? tr('Ocultar el menú y el árbol (⌘B)') : tr('Mostrar el menú y el árbol (⌘B)')} title={menuShown ? tr('Ocultar el menú y el árbol ⌘B') : tr('Mostrar el menú y el árbol ⌘B')}>{menuShown ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
+        {/* the menu and the documentation's tree together: the menu folds to its rail of icons (on a phone, a drawer opens) */}
+        <button className="icon-btn menu-btn" onClick={both} aria-pressed={!menuShown} aria-label={menuShown ? tr('Plegar el menú y ocultar el árbol (⌘B)') : tr('Desplegar el menú y mostrar el árbol (⌘B)')} title={menuShown ? tr('Plegar el menú y ocultar el árbol ⌘B') : tr('Desplegar el menú y mostrar el árbol ⌘B')}>{menuShown ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
         <HistoryButtons />
         <a className="brand" href={href('overview')} aria-label={tr('Laru, inicio')}><Logo /><span className="hide-sm">Laru</span></a>
         <span className="slash" aria-hidden="true">/</span>
@@ -230,13 +230,14 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       <nav className="side" aria-label={tr('Secciones')}>
         {scope ? <ScopeMenu scope={scope} hide={hide} /> : <div className="side-top">{hide}</div>}
         {scope ? null : NAV.map(([group, items]) => {
-          const link = (i: NavItem) => (
-            <a key={i.route} href={href(i.route)} aria-current={(PARENT[active] ?? active) === i.route ? 'page' : undefined}>
-              <i.icon /><span>{i.label}</span>
-              {i.route === 'runs' && running.length > 0 ? <span className="count live num" title={`${plural(running.length, tr('run en curso'), tr('runs en curso'))}`}>{running.length}</span>
-                : counts[i.route] !== undefined && <span className="count num">{counts[i.route]}</span>}
-            </a>
-          );
+          const link = (i: NavItem) => {
+            const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
+            return (
+              <a key={i.route} href={href(i.route)} aria-current={(PARENT[active] ?? active) === i.route ? 'page' : undefined}>
+                <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />
+              </a>
+            );
+          };
           const here = (list: NavItem[]) => list.some((i) => (PARENT[active] ?? active) === i.route);
           // «La aplicación» is one menu: what runs it first, then what is written about it (and every living piece).
           if (group === tr('La aplicación') && menu) return (
@@ -265,7 +266,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       <LiveNotices />
       <RunningDock running={running} />
       {cmdk && <CommandMenu jumps={[...SCREENS, ...jumps]} actions={[
-        { label: tr('Mostrar u ocultar el menú y el árbol'), hint: '⌘B', icon: PanelLeft, to: 'action:menu', run: both },
+        { label: tr('Plegar o desplegar el menú y el árbol'), hint: '⌘B', icon: PanelLeft, to: 'action:menu', run: both },
         ...others.map((w): Item => ({ label: tr('Cambiar a {nameOf}', { nameOf: nameOf(w, workspaces.data ?? []) }), hint: tr('Workspace'), icon: Box, to: `ws:${w.id}`, run: () => { location.href = wsPage(w.id!, screenOnly(location.hash)); } })),
         { label: tr('Todos los workspaces y esta máquina'), hint: tr('Inicio'), icon: HomeIcon, to: 'ws:', run: () => { location.href = HOME; } },
       ]} close={() => setCmdk(false)} />}
@@ -298,6 +299,21 @@ function Fold({ name, here, at, sub, count, children }: { name: string; here?: b
   );
 }
 
+/**
+ * An entry of the menu: its icon, its name, how many it holds. On the rail (styles.css) only the icon shows, or two
+ * letters for an entry without one; the count is a badge on its corner, 99+ past 99 and none for a 0, which the open
+ * menu shows faintly; the name, with the count, is a tooltip on hover and focus, and stays the link's name.
+ */
+function Entry({ icon: I, label, n, live }: { icon?: LucideIcon; label: string; n?: number; /** the runs going, said: the count in the run colour */ live?: string }) {
+  return (
+    <>
+      {I ? <I /> : <span className="monogram" aria-hidden="true">{label.slice(0, 2)}</span>}
+      <span className="lbl" data-n={live ?? n}>{label}</span>
+      {n !== undefined && <span className={`count num${live ? ' live' : ''}${n ? '' : ' zero'}`} title={live}>{n > 99 ? <><span className="all">{n}</span><span className="cap">99+</span></> : n}</span>}
+    </>
+  );
+}
+
 /** The application's menu: its sections, then a group per stage of the living pieces, each lit up when it is the one open; every group folds. */
 function AppMenu({ title, sections, active }: { title: string; sections: Section[]; active?: string }) {
   const groups: Array<[string | undefined, Section[]]> = [];
@@ -307,9 +323,7 @@ function AppMenu({ title, sections, active }: { title: string; sections: Section
       {groups.map(([group, xs]) => (
         <Fold key={group ?? ''} name={group ?? title} sub={Boolean(group)} count={xs.length} here={xs.some((x) => x.key === active)} at={active}>
           {xs.map((x) => (
-            <a key={x.key} href={x.to} aria-current={active === x.key ? 'page' : undefined}>
-              {x.icon && <x.icon />}<span>{x.label}</span>{x.n !== undefined && <span className="count num">{x.n}</span>}
-            </a>
+            <a key={x.key} href={x.to} aria-current={active === x.key ? 'page' : undefined}><Entry icon={x.icon} label={x.label} n={x.n} /></a>
           ))}
         </Fold>
       ))}
@@ -322,19 +336,18 @@ function ScopeMenu({ scope, hide }: { scope: Scoped; hide: ReactNode }) {
   const I = scope.card.icon;
   return (
     <div className="scope">
-      <div className="scope-top"><a className="scope-back" href={scope.back.to}><ArrowLeft /><span className="ellipsis">{scope.back.label}</span></a>{hide}</div>
+      <div className="scope-top"><a className="scope-back" href={scope.back.to}><ArrowLeft /><span className="lbl ellipsis">{scope.back.label}</span></a>{hide}</div>
+      {/* on the rail, its kind's icon with the state's dot, and the title as a tooltip */}
       <div className="scope-card">
-        <span className="scope-kind">{I && <I />}{scope.card.kind}</span>
-        <b>{scope.card.state && <Dot state={scope.card.state} />}{scope.card.title}</b>
-        {scope.card.sub && <span className="faint">{scope.card.sub}</span>}
+        <span className="scope-kind">{I && <I />}<span className="lbl">{scope.card.kind}</span></span>
+        <b>{scope.card.state && <Dot state={scope.card.state} />}<span className="lbl">{scope.card.title}</span></b>
+        {scope.card.sub && <span className="faint lbl">{scope.card.sub}</span>}
       </div>
       <div className="nav-group">
         {scope.sections.map((x, i) => (
           <span key={x.key} style={{ display: 'contents' }}>
             {x.group && x.group !== scope.sections[i - 1]?.group && <h2>{x.group}</h2>}
-            <a href={x.to} aria-current={scope.active === x.key ? 'page' : undefined}>
-              {x.icon && <x.icon />}<span>{x.label}</span>{x.n !== undefined && <span className="count num">{x.n}</span>}
-            </a>
+            <a href={x.to} aria-current={scope.active === x.key ? 'page' : undefined}><Entry icon={x.icon} label={x.label} n={x.n} /></a>
           </span>
         ))}
       </div>

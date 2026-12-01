@@ -76,6 +76,7 @@
   /* layout */
   --top: 48px;
   --side: 236px;
+  --rail: 56px;                  /* the menu folded to its icons */
 }
 
 /* the dark variants: only the surfaces change */
@@ -133,8 +134,6 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-columns: var(--side) 1fr; grid-template-rows: var(--top) 1fr; height: 100vh; }
-.app.collapsed { grid-template-columns: 0 1fr; }
-.app.collapsed .side { visibility: hidden; }
 
 .top {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 4px;
@@ -302,6 +301,50 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
 .side-foot a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 2px; }
 .side-foot a:hover, .side-foot a:focus-visible { color: var(--ink-1); text-decoration-color: currentColor; }
 .side-foot a.mono { text-decoration: none; }
+.side a > .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monogram, .count .cap { display: none; }
+/*
+ * Folded (⌘B or its own button), the menu is a rail of icons: each count a badge on its icon's corner, each group's head
+ * a line, every entry shown whether its group is folded or not, each name a tooltip. A phone keeps its drawer.
+ */
+@media (width > 860px) {
+  .app { transition: grid-template-columns .2s cubic-bezier(.25, 1, .5, 1); }
+  .side { overflow-x: hidden; }
+  .app.collapsed { grid-template-columns: var(--rail) 1fr; }
+  .app.collapsed :is(.side, .scope) { gap: 6px; }
+  .app.collapsed :is(.side-foot, .fold > summary) { display: none; }
+  .app.collapsed .fold::details-content { content-visibility: visible; }
+  .app.collapsed .fold { border-top: 1px solid var(--line-1); padding-top: 6px; }
+  .app.collapsed .fold.sub { margin-top: 6px; }
+  /* a group's name in a sheet's menu: a line, its words still there for a screen reader */
+  .app.collapsed .nav-group h2 { height: 1px; margin: 6px 0; overflow: hidden; color: transparent; background: var(--line-1); }
+  .app.collapsed .side-top { justify-content: center; margin: 0; }
+  .app.collapsed .scope-top { flex-direction: column-reverse; align-items: stretch; }
+  /* the icon stays where it was while the rail narrows: never centred by the shrinking width */
+  .app.collapsed :is(.side a, .scope-card) { position: relative; display: flex; align-items: center; justify-content: flex-start; padding: 0 0 0 12px; }
+  .app.collapsed .side .lbl { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* the tooltip: fixed, so the rail's scroll does not cut it; with no top it stays at its static place, centred on its entry */
+  .app.collapsed :is(.side a:is(:hover, :focus-visible) > .lbl, .scope-card:hover b > .lbl) {
+    position: fixed; top: auto; left: calc(var(--rail) + 6px); z-index: 45; width: auto; height: auto; overflow: visible; clip-path: none;
+    padding: 4px 8px; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-float);
+    color: var(--ink-1); font-size: var(--t-13); font-weight: 400; pointer-events: none;
+  }
+  .app.collapsed .side .lbl[data-n]::after { content: attr(data-n) / ""; margin-left: 8px; color: var(--ink-3); }
+  /* two letters in an icon's place, set low so a badge above them leaves them whole */
+  .app.collapsed .monogram { display: block; width: 16px; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; transform: translateY(2px); }
+  /* the badge: its corner on the icon's, a circle up to two digits, and 99+ still inside the rail */
+  .app.collapsed .side .count {
+    position: absolute; top: 0; left: 23px; min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px;
+    font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; color: var(--ink-1); background: linear-gradient(var(--line-3), var(--line-3)), var(--bg-200); box-shadow: 0 0 0 2px var(--bg-200);
+  }
+  .app.collapsed .side .count.live { background: linear-gradient(var(--run-soft), var(--run-soft)), var(--bg-200); color: var(--run-ink); }
+  .app.collapsed :is(.side .count.zero, .count .all) { display: none; }
+  .app.collapsed .count .cap { display: inline; }
+  .app.collapsed .scope-card { height: 36px; padding-left: 11px; }
+  .app.collapsed :is(.scope-kind, .scope-card b) { display: contents; }
+  .app.collapsed .scope-kind svg { width: 16px; height: 16px; }
+  .app.collapsed .scope-card .dot { position: absolute; top: 5px; left: 24px; box-shadow: 0 0 0 2px var(--bg-100); }
+}
 
 main { overflow: auto; min-width: 0; background: var(--bg-100); }
 .page { padding: 28px 32px 64px; max-width: 1280px; }
