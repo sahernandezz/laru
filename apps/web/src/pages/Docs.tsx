@@ -415,8 +415,9 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
           {/* a process's state and its flows, which the tree no longer shows */}
           {p.type === 'process' && <Estado key={p.id} k={k} g={g} p={p} flows={flows} envs={envs} toCode={toCode} />}
           {CONTAINERS.includes(p.type) && p.type !== 'application' && p.type !== 'module' && <DesignList k={k} g={g} p={p} seen={seen.data} />}
-          <Tabs id="piece" label={tr('Secciones de {title}', { title: p.title })} value={tab} onChange={pick} tabs={tabs} className="tabs piece-tabs" />
-          <div role="tabpanel" id="piece-panel" aria-labelledby={`piece-tab-${tab}`}>
+          {/* the application's sections are the menu's own entries, one under the other: no row of tags repeating them here */}
+          {p.type !== 'application' && <Tabs id="piece" label={tr('Secciones de {title}', { title: p.title })} value={tab} onChange={pick} tabs={tabs} className="tabs piece-tabs" />}
+          <div role={p.type === 'application' ? undefined : 'tabpanel'} id="piece-panel" aria-labelledby={p.type === 'application' ? undefined : `piece-tab-${tab}`}>
             {p.type === 'application' && tab === 'summary' && <AppSummary k={k} p={p} g={g} flows={flows.data} envs={envs} />}
             {p.type === 'application' && tab === 'arch' && <Architecture />}
             {p.type === 'application' && tab === 'modules' && <ModuleCards k={k} p={p} />}
