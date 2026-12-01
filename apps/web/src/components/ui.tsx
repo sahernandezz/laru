@@ -91,8 +91,9 @@ export function Lead({ short, children, className }: { short: ReactNode; childre
 
 /** How a jump to a section moves: smooth, unless the person asks for less motion. */
 export const glide = (): ScrollBehavior => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-/** Brings the section with this id into sight. */
+/** Brings the section with this id into sight, opening its tab first when a piece shows its sections as tabs. */
 export function reveal(id: string) {
+  dispatchEvent(new CustomEvent('laru:section', { detail: id }));
   requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: glide(), block: 'start' }));
 }
 
@@ -280,6 +281,8 @@ export function Tabs<K extends string>({ id, label, tabs: every, value, onChange
     onChange(next.key);
     list.current?.querySelector<HTMLElement>(`[data-tab="${next.key}"]`)?.focus();
   };
+  // a lone tab chooses nothing: its page shows without it
+  if (tabs.length < 2) return null;
   return (
     <div className={grouped ? `${className} pills` : className} role="tablist" aria-label={label} ref={list}>
       {tabs.map((t, i) => (

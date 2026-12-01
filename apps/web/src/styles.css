@@ -986,20 +986,6 @@ pre.ctx { margin: 0; padding: 12px 16px; font: 400 12px/18px var(--mono); color:
 .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; }
 .field-view { scroll-margin-top: 16px; }
 .field-view h3 { margin: 0 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line-1); font-size: var(--t-16); font-weight: 600; color: var(--ink-1); }
-/* a piece of three sections or more: its index beside it, sticky, gone on a narrow window */
-.panel.with-index { display: grid; grid-template-columns: minmax(0, 1fr) 210px; }
-.piece-index { position: sticky; top: 12px; align-self: start; padding: 16px 14px; border-left: 1px solid var(--line-1); font-size: var(--t-13); }
-.piece-index h4 { margin: 0 0 8px; font-size: var(--t-12); font-weight: 500; color: var(--ink-3); }
-.piece-index ol { list-style: none; margin: 0; padding: 0; }
-.piece-index ol ol { padding-left: 12px; margin: 2px 0 4px; }
-.piece-index li { margin: 3px 0; line-height: 18px; }
-.piece-index a { color: var(--ink-2); text-decoration: none; }
-.piece-index a:hover, .piece-index a:focus-visible { color: var(--accent-ink); text-decoration: underline; }
-/* where the reader is: the section, or the heading inside it, marked on the index's own rule */
-.piece-index a[aria-current] { color: var(--accent-ink); font-weight: 500; }
-.piece-index a[aria-current]::before { content: ''; position: absolute; left: -1px; width: 2px; height: 18px; border-radius: 1px; background: var(--accent); }
-.piece-index li.in > a { color: var(--ink-1); }
-@media (max-width: 1100px) { .panel.with-index { display: block; } .piece-index { display: none; } }
 /* prose in the second ink, so what stands out (headings, bold, a piece's name, a value) is what is in the first */
 .md { font-size: var(--t-14); line-height: 1.75; color: var(--ink-2); max-width: 74ch; }
 .md :is(strong, b, th) { color: var(--ink-1); }

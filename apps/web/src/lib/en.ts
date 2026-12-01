@@ -1762,7 +1762,6 @@ export const EN: Record<string, string> = {
   'los flujos que pasan por su código': 'the flows that go through its code',
   'pasa por {n} de sus endpoints': 'goes through {n} of its endpoints',
   'Pendiente': 'Pending',
-  'Contenido de la pieza': 'Content of the piece',
   'Sin facetas. Usa «Añadir» o pídeselo a Claude con': 'No facets. Use “Add” or ask Claude for it with',
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',

@@ -16,7 +16,7 @@ import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
-import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
+import { Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
@@ -1102,70 +1102,33 @@ function EstadoBody({ k, g, p, all, envs, toCode }: { k: KnowledgeData; g: Index
   );
 }
 
-/**
- * The heading of these the reader is in: the last whose top has passed the top of the index, the last on screen once the
- * page can scroll no further, or the one picked in the index until the reader scrolls by hand.
- */
-function useReading(ids: string[], nav: React.RefObject<HTMLElement | null>): [string | undefined, (id: string) => void] {
-  const [at, setAt] = useState<string>();
-  const picked = useRef<string | undefined>(undefined);
-  const key = ids.join(' ');
-  useEffect(() => {
-    if (!ids.length) return;
-    const spy = (e?: Event) => {
-      const line = (nav.current?.getBoundingClientRect().top ?? 0) + 40;
-      // a heading inside a folded section has no box: it is not where the reader is
-      const tops = ids.map((id) => { const el = document.getElementById(id); return [id, el?.getClientRects().length ? el.getBoundingClientRect().top : undefined] as const; }).filter((x): x is readonly [string, number] => x[1] !== undefined);
-      let now = [...tops].reverse().find(([, top]) => top <= line)?.[0] ?? ids[0];
-      // a last section too short to reach the line is still where the reader is once the page ends
-      const pane = e?.target === document ? document.scrollingElement : e?.target instanceof Element ? e.target : null;
-      if (pane && nav.current && pane.contains(nav.current) && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2) {
-        const bottom = Math.min(innerHeight, pane.getBoundingClientRect().bottom);
-        now = [...tops].reverse().find(([, top]) => top < bottom)?.[0] ?? now;
-      }
-      setAt(picked.current ?? now);
-    };
-    const free = () => { picked.current = undefined; };
-    const by = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
-    spy();
-    document.addEventListener('scroll', spy, { capture: true, passive: true });
-    for (const t of by) addEventListener(t, free, { passive: true });
-    return () => { document.removeEventListener('scroll', spy, { capture: true }); for (const t of by) removeEventListener(t, free); };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [at, (id) => { picked.current = id; setAt(id); }];
-}
-
 /** A piece's own fields and its links, as written. */
 export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: DocPiece; skip?: string[]; only?: string[]; empty?: string }) {
   // A link reads as what it points at: a piece by its title, a map node by its name (its id is the title attribute).
   const named = (id: string) => k.pieces.find((x) => x.id === id)?.title ?? id.replace(/^\w+:/, '');
   const shown = k.shapes[p.type].fields.filter((f) => hasValue(p.fields[f.name]) && !skip?.includes(f.name) && (!only || only.includes(f.name)));
-  // a piece of three sections or more reads with its index beside it: each section, and the headings written inside it
-  const index = shown.length >= 3 ? shown.map((f) => ({ id: `f-${f.name}`, title: f.heading, subs: typeof p.fields[f.name] === 'string' ? [...String(p.fields[f.name]).replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,3}\s+(.+?)\s*#*$/gm)].map((m) => m[1]) : [] })) : [];
-  const nav = useRef<HTMLElement>(null);
-  const [reading, pick] = useReading(index.flatMap((x) => [x.id, ...x.subs.map(anchorOf)]), nav);
-  const go = (id: string) => (e: React.MouseEvent) => { e.preventDefault(); pick(id); reveal(id); };
-  const here = (id: string) => (reading === id ? 'location' as const : undefined);
+  // a piece of three sections or more reads by tabs, one row of them: one section at a time, none folded under another
+  const tabbed = shown.length >= 3, names = shown.map((f) => f.name).join(' ');
+  const [open, setOpen] = useState(() => { const at = location.hash.match(/(?:^#|\/)f-([\w-]+)$/)?.[1]; return shown.some((f) => f.name === at) ? at : shown[0]?.name; });
+  useEffect(() => {
+    const on = (e: Event) => { const n = (e as CustomEvent<string>).detail.replace(/^f-/, ''); if (names.split(' ').includes(n)) setOpen(n); };
+    addEventListener('laru:section', on);
+    return () => removeEventListener('laru:section', on);
+  }, [names]);
+  const cur = shown.find((f) => f.name === open) ?? shown[0];
+  const section = (f: (typeof shown)[number]) => (
+    <section key={f.name} id={`f-${f.name}`} className="field-view">{!tabbed && <h3>{f.heading}</h3>}{p.type === 'architecture' && f.name === 'threats' && f.columns
+      ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</section>
+  );
   return (
-    <section className={`panel${index.length ? ' with-index' : ''}`}><div className="body fields">
+    <>
+    {tabbed && <Tabs id="sections" label={tr('Secciones')} className="tabs pills" tabs={shown.map((f) => ({ key: f.name, label: f.heading, n: Array.isArray(p.fields[f.name]) ? (p.fields[f.name] as unknown[]).length : undefined }))} value={cur.name} onChange={setOpen} />}
+    <section className="panel" id={tabbed ? 'sections-panel' : undefined} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `sections-tab-${cur.name}` : undefined}><div className="body fields">
       {empty && !k.shapes[p.type].fields.some((f) => hasValue(p.fields[f.name]) && (!only || only.includes(f.name))) && <p className="faint">{empty}</p>}
-      {shown.map((f) => (
-        <section key={f.name} id={`f-${f.name}`} className="field-view"><h3>{f.heading}</h3>{p.type === 'architecture' && f.name === 'threats' && f.columns
-          ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</section>
-      ))}
+      {tabbed ? section(cur) : shown.map(section)}
       {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket' && m !== 'pr').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
-    </div>
-    {index.length > 0 && (
-      <nav ref={nav} className="piece-index" aria-label={tr('Contenido de la pieza')}>
-        <h4>{tr('Contenido')}</h4>
-        <ol>{index.map((x) => (
-          <li key={x.id} className={x.subs.some((t) => anchorOf(t) === reading) ? 'in' : undefined}><a href={`#${x.id}`} onClick={go(x.id)} aria-current={here(x.id)}>{x.title}</a>
-            {x.subs.length > 0 && <ol>{x.subs.map((t) => <li key={t}><a href={`#${anchorOf(t)}`} onClick={go(anchorOf(t))} aria-current={here(anchorOf(t))}>{t}</a></li>)}</ol>}
-          </li>
-        ))}</ol>
-      </nav>
-    )}
-    </section>
+    </div></section>
+    </>
   );
 }
 
