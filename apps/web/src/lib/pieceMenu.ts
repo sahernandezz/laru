@@ -49,7 +49,7 @@ export const FLOW_TABS: Array<[string, string]> = [['summary', tr('Resumen')], [
 
 /** The tabs of the classes that have their own sheet (as the approved mock has them): key and label. ⌘K reaches each one. */
 export const TABS_OF: Record<string, Array<[string, string]>> = {
-  application: [['summary', tr('Resumen')], ['arch', tr('Diagramas')], ['modules', tr('Módulos')], ['processes', tr('Procesos')], ['fronts', tr('Clientes')], ['flows', tr('Escenarios y flujos')], ['trace', tr('Trazabilidad')], ['envs', tr('Entornos')]],
+  application: [['summary', tr('Resumen')], ['arch', tr('Diagramas')], ['modules', tr('Módulos')], ['processes', tr('Procesos')], ['fronts', tr('Clientes')], ['flows', tr('Flujos')], ['trace', tr('Trazabilidad')], ['envs', tr('Entornos')]],
   flow: FLOW_TABS,
   module: [['summary', tr('Resumen')], ['flows', tr('Escenarios y flujos')], ['code', tr('Código')]],
 };
@@ -108,7 +108,8 @@ export const inDocs = (key: string) => key === 'arch' || key === 'modules' || ke
 export function appMenuOf(k: KnowledgeData, fronts = 0): { sections: Section[] } | undefined {
   const app = k.pieces.find((x) => x.type === 'application');
   if (!app) return undefined;
-  const all = sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs');
+  // «Trazabilidad» lives inside «Flujos» now, with the flows that prove it
+  const all = sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs' && x.key !== 'trace');
   // its modules, clients and pieces (ADRs, conventions, guides…) are one entry, «Documentación», first of «Ver» (right
   // under «Aplicación»), a section with its own menu of them
   const docs = all.filter((x) => inDocs(x.key)), n = docs.reduce((s, x) => s + (x.n ?? 0), 0);

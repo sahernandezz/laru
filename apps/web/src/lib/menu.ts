@@ -140,7 +140,7 @@ function docsMenu(id: string, rest: string[], d: MenuData): Menu {
     kind: 'scope', back: { label: owner.title, to: pageOf(owner.id) }, card: { icon: DOCS_SECTION.icon, kind: tr('Sección'), title: DOCS_SECTION.label },
     sections: sectionsOf(k, byId, owner, active.startsWith('p-') ? active.slice(2) : undefined, d.fronts ?? 0).filter((s) => inDocs(s.key)), active, app: DOCS_SECTION.key,
   };
-  if (owner.type === 'application') return { kind: 'main', active: 'docs', app: active };
+  if (owner.type === 'application') return { kind: 'main', active: 'docs', app: active === 'trace' ? 'flows' : active };
   const parent = byId.get(owner.parent ?? '');
   return {
     kind: 'scope',
@@ -182,7 +182,8 @@ export function menuOf(route: string[], d: MenuData): Menu {
   }
   if (screen === 'standard' && a && d.std) return standardMenu(a, d.std);
   // the flows' and the scenarios' pages are the application's «Escenarios y flujos», each whole: that entry lights up
-  if (screen === 'flows' || screen === 'scenarios') return { kind: 'main', active: screen, app: 'flows' };
+  // the flows, their scenarios and trying them live are «Flujos»
+  if (screen === 'flows' || screen === 'scenarios' || (screen === 'live' && !a)) return { kind: 'main', active: screen, app: 'flows' };
   return { kind: 'main', active: screen };
 }
 

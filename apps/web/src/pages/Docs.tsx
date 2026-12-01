@@ -28,6 +28,7 @@ import { BUILD, CONTAINERS, DOCS_SECTION, iconOf, inDocs, kindsOf, ownFlows, RUN
 /** The menu's groups in the order a person goes through them. */
 const GROUPS = [SEE, TRY, BUILD, RUN];
 import { FlowList } from './FlowList.tsx';
+import { FlowsHub } from './FlowsHub.tsx';
 import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
 import { ownerOf } from '../lib/findingOwner.ts';
@@ -385,6 +386,8 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   ];
   const toCode = () => { pick('code'); requestAnimationFrame(() => document.getElementById('piece-tab-code')?.focus()); };
   // «Documentación»: one kind of the application's pieces, its list alone; the section's menu, beside it, is its way around
+  // «Flujos»: the flows, what they prove and trying them live, a section of its own (pages/FlowsHub.tsx)
+  if (p.type === 'application' && tab === 'flows') return <div className="page wide"><FlowsHub k={k} /></div>;
   if (p.type === 'application' && inDocs(tab)) return (
     <div className="page">
       {tab === 'arch' ? <Architecture /> : tab === 'modules' ? <ModuleCards k={k} p={p} /> : tab === 'processes' ? <ModuleCards k={k} p={p} type="process" /> : tab === 'fronts' ? <FrontCards g={g} envs={envs} /> : <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}

@@ -1,7 +1,7 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
   AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
-  Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, Radio, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
+  Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { api, useApi, WS, type RunInfo, type WorkspaceRow } from '../api.ts';
@@ -31,7 +31,7 @@ const DOCS: NavItem = { route: 'docs', icon: Library, label: tr('Documentación 
  */
 export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
   [SEE, [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }, { route: 'docs', icon: AppWindow, label: tr('Aplicación'), tree: true }, APP]],
-  [TRY, [APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'live', icon: Radio, label: tr('En vivo') }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
+  [TRY, [APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
   [BUILD, [APP]],
   [RUN, [{ route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
   [tr('Manual'), [

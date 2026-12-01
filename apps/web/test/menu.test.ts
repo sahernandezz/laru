@@ -23,10 +23,11 @@ test('a piece of the application opens the «Documentación» section, its kinds
   assert.equal(m.kind === 'scope' && m.active, 'p-guide');
 });
 
-test('the flows\' and the scenarios\' pages light up the application\'s «Escenarios y flujos», which holds both', () => {
+test('the flows\', the scenarios\' and the live pages light up «Flujos», which holds them, with the traceability', () => {
   assert.deepEqual(menuOf(['flows'], {}), { kind: 'main', active: 'flows', app: 'flows' });
   assert.deepEqual(menuOf(['scenarios'], { k }), { kind: 'main', active: 'scenarios', app: 'flows' });
-  assert.deepEqual(menuOf(['live'], {}), { kind: 'main', active: 'live' }, '«En vivo» is an entry of its own');
+  assert.deepEqual(menuOf(['live'], {}), { kind: 'main', active: 'live', app: 'flows' }, 'trying it live is part of «Flujos»');
+  assert.deepEqual(menuOf(['docs', 'app:shop', 't', 'trace'], { k }), { kind: 'main', active: 'docs', app: 'flows' }, 'so is the traceability matrix');
 });
 
 test('a flow\'s data are its last run\'s recording, in the flow\'s menu; its environment\'s live data keep the environment\'s menu', () => {
@@ -68,7 +69,7 @@ test('the application\'s sections go into the group of what the person comes to 
     pieces: [...k.pieces, piece('decision:a', 'decision', 'app:shop'), piece('glossary:a', 'glossary', 'app:shop')],
   } as unknown as KnowledgeData;
   const groups = appMenuOf(app)!.sections.map((x) => `${x.group} ${x.key}`);
-  assert.deepEqual(groups, ['Ver pieces', 'Ver summary', 'Probar flows', 'Ver trace'], 'its diagrams, modules and pieces are one entry, «Documentación», first of «Ver»; «Entornos» is the main menu\'s');
+  assert.deepEqual(groups, ['Ver pieces', 'Ver summary', 'Probar flows'], 'its diagrams, modules and pieces are one entry, «Documentación», first of «Ver»; «Trazabilidad» is inside «Flujos»; «Entornos» is the main menu\'s');
   const docs = menuOf(['docs', 'app:shop', 't', 'p-decision'], { k: app });
   assert.deepEqual(docs.kind === 'scope' && docs.sections.map((x) => `${x.group} ${x.key}`), ['Ver arch', 'Construir modules', 'Construir p-glossary', 'Construir p-decision', 'Operar p-guide'], 'kinds written while building first, by stage; the ones that keep it running after');
   assert.deepEqual([SEE, TRY, BUILD, RUN], ['Ver', 'Probar', 'Construir', 'Operar']);
