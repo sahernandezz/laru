@@ -35,7 +35,7 @@ export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
   const { base, rel } = rulePaths(a);
   // a side that is a module's anchor is that module: its path as code, its name in words
   const moduleOf = (side: string) => k.pieces.find((m) => m.type === 'module' && m.anchors?.includes(side));
-  const side = (x: string) => { const m = moduleOf(x), p = rel(x); return <td className="two" title={x}><span className="mono" style={p.length < 30 ? { whiteSpace: 'nowrap' } : undefined}>{slashed(p)}</span>{m && <a className="sub rowlink" href={pageOf(m.id)}>{m.title}</a>}</td>; };
+  const side = (x: string) => { const m = moduleOf(x), p = rel(x); return <td className="two" title={x}>{/* a short one whole (a <wbr> breaks it even under nowrap), a long one at its slashes */}<span className="mono" style={p.length < 30 ? { whiteSpace: 'nowrap' } : undefined}>{p.length < 30 ? p : slashed(p)}</span>{m && <a className="sub rowlink" href={pageOf(m.id)}>{m.title}</a>}</td>; };
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="arch-rules-h">
       <header><h3 id="arch-rules-h">{tr('Reglas de dependencias, contra el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
@@ -286,7 +286,7 @@ export function GatesPanel({ k }: { k?: KnowledgeData }) {
   const gates = d?.gates ?? [], all = gates.length;
   const failing = gates.filter((g) => !g.ok && !g.skipped), nothing = gates.filter((g) => g.skipped && NOTHING.has(g.unmeasured ?? '')), unmeasured = gates.filter((g) => g.skipped && !NOTHING.has(g.unmeasured ?? ''));
   const passing = gates.filter((g) => g.ok && !g.skipped);
-  const failed = failing.length, skipped = unmeasured.length + nothing.length, passed = passing.length;
+  const failed = failing.length, passed = passing.length;
   // what is not measured, by the command that measures it: «laru test» measures five of them at once
   const byCommand = [...Map.groupBy(unmeasured, (g) => gapsOf(g, gaps.data ?? [])[0]?.command ?? g.unmeasured ?? g.name)];
   const chip = (g: Gate, tone: string) => <span key={g.name} className={`chip ${tone}`} title={d ? gateLabel(g.name, d.policies) : undefined}>{GATE_WORD[g.name] ?? g.name}</span>;
@@ -296,7 +296,7 @@ export function GatesPanel({ k }: { k?: KnowledgeData }) {
       {r.error ? <div className="empty">{r.error}</div> : !d ? <div className="body"><Skeleton lines={3} /></div> : (
         <>
           <SummaryHead total={all} running={audit.state === 'running' || images.state === 'running'}
-            parts={[{ tone: 'err', n: failed, label: failed === 1 ? tr('falla') : tr('fallan') }, { tone: 'ok', n: passed, label: passed === 1 ? tr('pasa') : tr('pasan') }, { tone: 'idle', n: skipped, label: tr('sin medir') }]}
+            parts={[{ tone: 'err', n: failed, label: failed === 1 ? tr('falla') : tr('fallan') }, { tone: 'ok', n: passed, label: passed === 1 ? tr('pasa') : tr('pasan') }, { tone: 'idle', n: unmeasured.length, label: tr('sin medir') }, { tone: 'idle', n: nothing.length, label: tr('sin nada que medir') }]}
             headline={failed ? (failed === 1 ? tr('1 de {all} falla', { all }) : tr('{n} de {all} fallan', { n: failed, all })) : passed ? tr('{n} de {all} pasan', { n: passed, all }) : tr('Sin medir')}
             sub={!failed && passed > 0 && tr('ninguna falla')} />
           <p className="api-note">{tr('Las que dice laru gate y a las que el pipeline somete cada cambio: los errores de la documentación y cada política de laru.yaml (policies), con lo último que se midió en esta máquina.')}</p>

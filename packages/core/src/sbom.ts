@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { declaredOf, type Graph } from './graph.ts';
-import { exact, lastAudit, lockedOf, normName, OSV_ECOSYSTEM } from './vulns.ts';
+import { exact, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, treeFile } from './vulns.ts';
 import { WorkspaceError, type Workspace } from './workspace.ts';
 
 /** purl's type of each ecosystem Laru reads. */
@@ -53,7 +53,9 @@ export function sbom(ws: Workspace, g: Graph, target: string, opts: { tool?: str
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
     for (const kind of new Set(deps.map((d) => d.kind))) {
       const eco = OSV_ECOSYSTEM[kind], mine = deps.filter((d) => d.kind === kind);
-      const lock = (checkout ? lockedOf(eco, join(checkout, String(s.attrs?.dir ?? '')), checkout) : null) ?? [];
+      // a JVM build's: the tree its last audit resolved, as the audit reads it
+      const dir = String(s.attrs?.dir ?? ''), tree = eco === 'Maven' && s.repo ? treeFile(ws, s.repo, dir) : undefined;
+      const lock = (checkout ? lockedOf(eco, join(checkout, dir), checkout, tree) : null) ?? [];
       const locked = new Set(lock.map((p) => normName(eco, p.name)));
       // what its build declares, and how: what only its tests and build use (provided too) is not in what it runs; declared both ways, it is
       const scope = new Map<string, 'required' | 'excluded'>(), declared = new Map<string, { name: string; version?: string }>();

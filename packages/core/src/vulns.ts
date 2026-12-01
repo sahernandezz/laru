@@ -148,18 +148,39 @@ export function lockPackages(dir: string, stop: string): Locked | null {
     const at = (f: string) => join(d, f);
     try {
       if (existsSync(at('package-lock.json'))) {
-        const l = JSON.parse(readFileSync(at('package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string; name?: string; dev?: boolean }>; dependencies?: Record<string, { version?: string; dev?: boolean }> };
-        if (l.packages) return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version!, ...devOnly(v.dev), ...(k.indexOf('node_modules/') !== k.lastIndexOf('node_modules/') ? { nested: true as const } : {}) }));
+        type Pkg = { version?: string; name?: string; dev?: boolean; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+        const l = JSON.parse(readFileSync(at('package-lock.json'), 'utf8')) as { packages?: Record<string, Pkg>; dependencies?: Record<string, { version?: string; dev?: boolean }> };
+        if (l.packages) {
+          const pk = l.packages, root = pk[''] ?? {};
+          // a dependency where Node finds it: its own node_modules, then its parents'
+          const at = (from: string, dep: string): string | undefined => {
+            for (let p = from; ; p = p.includes('/node_modules/') ? p.slice(0, p.lastIndexOf('/node_modules/')) : '') {
+              const k = `${p ? `${p}/` : ''}node_modules/${dep}`;
+              if (pk[k]) return k;
+              if (!p) return undefined;
+            }
+          };
+          const via = viaOf(Object.keys({ ...root.dependencies, ...root.devDependencies, ...root.optionalDependencies }).map((t) => [t, at('', t)]),
+            (k) => Object.keys({ ...pk[k].dependencies, ...pk[k].optionalDependencies }).flatMap((d) => at(k, d) ?? []), (k) => k);
+          return Object.entries(l.packages).filter(([k, v]) => k.includes('node_modules/') && v.version).map(([k, v]) => ({ name: v.name ?? k.slice(k.lastIndexOf('node_modules/') + 13), version: v.version!, ...devOnly(v.dev), ...(k.indexOf('node_modules/') !== k.lastIndexOf('node_modules/') ? { nested: true as const } : {}), ...(via.get(k)?.size ? { via: [...via.get(k)!] } : {}) }));
+        }
         return Object.entries(l.dependencies ?? {}).filter(([, v]) => v.version).map(([name, v]) => ({ name, version: v.version!, ...devOnly(v.dev) }));
       }
       if (existsSync(at('pnpm-lock.yaml'))) {
         // up to lockfile 6 a package says `dev`; 9 says it only per importer
         type Deps = Record<string, string | { version?: string }>;
-        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, { dev?: boolean } | null>; importers?: Record<string, Record<string, Deps>> } & Record<string, Deps>;
+        type Node = { dev?: boolean; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> } | null;
+        const l = parseYaml(readFileSync(at('pnpm-lock.yaml'), 'utf8')) as { packages?: Record<string, Node>; snapshots?: Record<string, Node>; importers?: Record<string, Record<string, Deps>> } & Record<string, Deps>;
         // the versions the project itself resolves, by its importer (at the top up to lockfile 5): another version of one of them is a nested copy
-        const own = new Map<string, string>(), importer = l.importers?.[relative(d, dir) || '.'] ?? l.importers?.['.'] ?? l;
-        for (const deps of ['dependencies', 'devDependencies', 'optionalDependencies'].map((x) => importer[x])) for (const [n, v] of Object.entries(deps ?? {})) { const ver = typeof v === 'string' ? v : v?.version; if (ver) own.set(n, ver.replace(/\(.*$/, '')); }
-        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/.exec(k); return m ? [{ name: m[1], version: m[2], ...devOnly(v?.dev), ...(own.has(m[1]) && own.get(m[1]) !== m[2] ? { nested: true as const } : {}) }] : []; });
+        const own = new Map<string, string>(), raw: Array<[string, string]> = [], importer = l.importers?.[relative(d, dir) || '.'] ?? l.importers?.['.'] ?? l;
+        for (const deps of ['dependencies', 'devDependencies', 'optionalDependencies'].map((x) => importer[x])) for (const [n, v] of Object.entries(deps ?? {})) { const ver = typeof v === 'string' ? v : v?.version; if (ver) { own.set(n, ver.replace(/\(.*$/, '')); raw.push([n, ver]); } }
+        const NAME = /^\/?((?:@[^/@]+\/)?[^/@]+)[@/]([^(@/]+)/, id = (k: string) => { const m = NAME.exec(k); return m ? `${m[1]}@${m[2]}` : k; };
+        // what each depends on: lockfile 9 says it in its snapshots (keyed with their peers), up to 6 in its packages; a
+        // peer the project declares is its own (tailwindcss-animate does not bring tailwindcss), one it does not was installed for it
+        const graph = l.snapshots ?? l.packages ?? {}, node = (n: string, v: string) => [`${n}@${v}`, `/${n}@${v}`, `/${n}/${v}`].find((k) => graph[k] !== undefined);
+        const peer = (k: string, n: string) => own.has(n) && Boolean(l.packages?.[id(k)]?.peerDependencies?.[n] ?? graph[k]?.peerDependencies?.[n]);
+        const via = viaOf(raw.map(([n, v]) => [n, node(n, v)]), (k) => Object.entries({ ...graph[k]?.dependencies, ...graph[k]?.optionalDependencies }).flatMap(([n, v]) => (peer(k, n) ? [] : node(n, String(v)) ?? [])), id);
+        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = NAME.exec(k), by = via.get(id(k)); return m ? [{ name: m[1], version: m[2], ...devOnly(v?.dev), ...(own.has(m[1]) && own.get(m[1]) !== m[2] ? { nested: true as const } : {}), ...(by?.size ? { via: [...by] } : {}) }] : []; });
       }
       if (existsSync(at('yarn.lock'))) {
         const out: Locked = [];
@@ -169,6 +190,25 @@ export function lockPackages(dir: string, stop: string): Locked | null {
     } catch { return null; }
     if (d === stop || dirname(d) === d || !d.startsWith(stop)) return null;
   }
+}
+
+/**
+ * For each package a lockfile resolved (by `id` of its key), the libraries the project declares that bring it in: from
+ * each one (its name and its key), down what each package it reaches depends on (`deps`, as keys).
+ */
+function viaOf(tops: Array<[string, string | undefined]>, deps: (k: string) => string[], id: (k: string) => string): Map<string, Set<string>> {
+  const via = new Map<string, Set<string>>();
+  for (const [top, start] of tops) {
+    if (!start) continue;
+    const seen = new Set([start]), todo = [start];
+    while (todo.length) for (const d of deps(todo.pop()!)) {
+      if (seen.has(d)) continue;
+      seen.add(d);
+      todo.push(d);
+      via.set(id(d), (via.get(id(d)) ?? new Set()).add(top));
+    }
+  }
+  return via;
 }
 
 /** The first of a lockfile's names from a folder up to its checkout, read as `read` says; null when there is none. */
@@ -373,7 +413,11 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       const a = services[w.service];
       a.checked++;
       const vulns = entries.flatMap((e) => { const hit = affects(e, eco, w.name, w.version); return hit ? [{ id: e.id, summary: e.summary ?? e.details?.slice(0, 160) ?? '', severity: severityOf(e), ...(e.aliases?.length ? { aliases: e.aliases } : {}), ...(hit.fixed ? { fixed: hit.fixed } : {}) }] : []; });
-      if (vulns.length && !a.packages.some((p) => p.ecosystem === eco && p.name === w.name && p.version === w.version)) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns, ...(w.via ? { via: w.via } : {}) });
+      if (!vulns.length) continue;
+      // the same version installed in two places: one row, brought by what brings either
+      const had = a.packages.find((p) => p.ecosystem === eco && p.name === w.name && p.version === w.version);
+      if (!had) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns, ...(w.via ? { via: w.via } : {}) });
+      else if (w.via && !had.direct) had.via = [...new Set([...(had.via ?? []), ...w.via])];
     }
   }
   const audit: Audit = { at: new Date(opts.now ?? Date.now()).toISOString(), db, services };

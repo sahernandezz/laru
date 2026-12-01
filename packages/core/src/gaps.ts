@@ -7,7 +7,8 @@
  *
  * Here too the shape of the service's background jobs, which a page follows while they work.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { DETECTORS_VERSION } from '@laru/detect';
 import { laruCoverage, repoCoverage } from './codecoverage.ts';
 import { coveragePlan, mutationLacks } from './codetests.ts';
@@ -99,9 +100,11 @@ export function gaps(ws: Workspace, g: Graph | null, o: { gates?: Array<{ name: 
   if (p.mutacion !== undefined) for (const r of cloned) for (const k of mutationLacks(ws, r.name)) out.push({ key: 'mutation-tool', subject: `repo:${r.name}`, what: `the mutation score of ${k.name}`, why: k.why, params: { repo: r.name, build: k.name, lacks: k.key } });
   // with one project, a gate's command names it, and the page can run it
   const one = cloned.length === 1 ? cloned[0].name : undefined;
+  // and with one env, the env
+  const envs = existsSync(join(ws.root, 'envs')) ? readdirSync(join(ws.root, 'envs')).filter((f) => f.endsWith('.yaml')) : [], env = envs.length === 1 ? envs[0].slice(0, -5) : undefined;
   for (const x of o.gates ?? []) {
     if (!x.unmeasured || NOTHING.has(x.unmeasured) || (SAID_BY[x.unmeasured] && out.some((y) => y.key === SAID_BY[x.unmeasured!]))) continue;
-    const command = GATE_COMMAND[x.unmeasured] && one ? GATE_COMMAND[x.unmeasured].replace('<repo>', one) : GATE_COMMAND[x.unmeasured], job = GATE_JOB[x.unmeasured];
+    const command = GATE_COMMAND[x.unmeasured]?.replace('<repo>', one ?? '<repo>').replace('<env>', env ?? '<env>'), job = GATE_JOB[x.unmeasured];
     const auto = x.unmeasured === 'no-image' ? { job: 'images' as const } : job && one ? { job, body: { repo: one } } : undefined;
     out.push({ key: 'gate', subject: app, what: `the quality gate ${x.name}`, why: x.summary.replace(/^not measured: /, ''), ...(command ? { command } : {}), ...(auto ? { auto } : {}), params: { gate: x.name, unmeasured: x.unmeasured } });
   }

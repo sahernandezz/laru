@@ -94,10 +94,24 @@ test('a lockfile of any of the three tools gives the versions it resolved, from 
     ['pnpm', 'pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters:\n  app:\n    dependencies:\n      lodash:\n        specifier: ^4.17.0\n        version: 4.17.21\npackages:\n  lodash@4.17.21:\n    resolution: {}\n  lodash@4.17.10:\n    resolution: {}\n  '@babel/core@7.24.0':\n    resolution: {}\n  react-dom@18.2.0(react@18.2.0):\n    resolution: {}\n"],
     ['yarn', 'yarn.lock', '# yarn lockfile v1\n\n"@babel/core@^7.0.0", "@babel/core@^7.1.0":\n  version "7.24.0"\n  resolved "x"\n\nlodash@^4.17.15:\n  version "4.17.21"\n'],
     ['old', 'package-lock.json', JSON.stringify({ lockfileVersion: 1, dependencies: { lodash: { version: '4.17.15' } } })],
+    ['pnpm9', 'pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      next:\n        specifier: ^15\n        version: 15.0.0(react@19.0.0)\n      react:\n        specifier: ^19\n        version: 19.0.0\npackages:\n  next@15.0.0:\n    peerDependencies:\n      react: ^19\n  react@19.0.0: {}\n  undici@7.0.0: {}\nsnapshots:\n  next@15.0.0(react@19.0.0):\n    dependencies:\n      react: 19.0.0\n      undici: 7.0.0\n  react@19.0.0: {}\n  undici@7.0.0: {}\n"],
+    ['v3', 'package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: {
+      '': { dependencies: { next: '15' }, devDependencies: { vitest: '3' } },
+      'node_modules/next': { version: '15.0.0', dependencies: { postcss: '8.4.31', nanoid: '3' } },
+      'node_modules/next/node_modules/postcss': { version: '8.4.31', dependencies: { nanoid: '3' } },
+      'node_modules/nanoid': { version: '3.3.7' },
+      'node_modules/vitest': { version: '3.0.0', dev: true, dependencies: { vite: '6' } },
+      'node_modules/vite': { version: '6.0.0', dev: true, dependencies: { nanoid: '3' } },
+    } })],
   ]) { mkdirSync(join(root, d, 'app'), { recursive: true }); writeFileSync(join(root, d, f), text); }
   assert.deepEqual(lockPackages(join(root, 'pnpm', 'app'), root), [{ name: 'lodash', version: '4.17.21' }, { name: 'lodash', version: '4.17.10', nested: true }, { name: '@babel/core', version: '7.24.0' }, { name: 'react-dom', version: '18.2.0' }], 'another copy than the one its importer resolves is nested');
   assert.deepEqual(lockPackages(join(root, 'yarn', 'app'), root), [{ name: '@babel/core', version: '7.24.0' }, { name: 'lodash', version: '4.17.21' }]);
   assert.deepEqual(lockPackages(join(root, 'old', 'app'), root), [{ name: 'lodash', version: '4.17.15' }]);
+  assert.deepEqual(lockPackages(join(root, 'v3', 'app'), root), [
+    { name: 'next', version: '15.0.0' }, { name: 'postcss', version: '8.4.31', nested: true, via: ['next'] }, { name: 'nanoid', version: '3.3.7', via: ['next', 'vitest'] },
+    { name: 'vitest', version: '3.0.0', dev: true }, { name: 'vite', version: '6.0.0', dev: true, via: ['vitest'] },
+  ], 'what each declared library brings, found where Node finds it');
+  assert.deepEqual(lockPackages(join(root, 'pnpm9', 'app'), root), [{ name: 'next', version: '15.0.0' }, { name: 'react', version: '19.0.0' }, { name: 'undici', version: '7.0.0', via: ['next'] }], 'pnpm\'s by its snapshots; a peer is the project\'s own, not brought');
   assert.equal(lockPackages(join(root, 'pnpm', 'app'), join(root, 'pnpm', 'app')), null, 'never above the checkout');
 });
 

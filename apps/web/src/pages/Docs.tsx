@@ -122,7 +122,7 @@ const NoApp = () => (
 
 /* ---------------------------------- tree ---------------------------------- */
 
-const SAY: Record<DotState, string> = { err: tr('falla'), ok: tr('sus flujos pasan'), idle: tr('sus flujos no han corrido'), run: '', queue: '' };
+const SAY: Record<DotState, string> = { err: tr('falla'), ok: tr('sus flujos pasan'), idle: tr('sus flujos no han corrido'), run: '', warn: '', queue: '' };
 
 /** A text with the words of a search marked where they are. */
 function Marked({ text, ws, slip }: { text: string; ws: string[]; slip: boolean }) {
@@ -1193,6 +1193,8 @@ function SpecWork({ id }: { id: string }) {
 }
 
 const LEVEL_WORD: Record<string, string> = { unit: tr('unitarias'), integration: tr('integración'), contract: tr('contrato'), e2e: tr('e2e') };
+/** The same levels as counts: «3 de integración», «0 de contrato». */
+const LEVEL_COUNT: Record<string, string> = { unit: tr('unitarias'), integration: tr('de integración'), contract: tr('de contrato'), e2e: tr('e2e') };
 /** A test plan against what proves it: each target with the levels it asks for (met or not), what its code and flows have, and its coverage against its minimum. */
 function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
   const plan = useApi<PlanRowContrast[]>(`/api/testplan?id=${encodeURIComponent(id)}`), rows = plan.data;
@@ -1218,7 +1220,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
                 <td className="two">{r.unknown ? <span className="mono">{r.target}</span> : <a className="rowlink" href={pageOf(r.target)}>{title(r.target)}</a>}</td>
                 <td className="two"><span className="chips-inline">{r.levels.map((l) => <span key={l} className={`chip ${r.missing.includes(l) ? 'err' : 'ok'}`}>{LEVEL_WORD[l]}</span>)}</span></td>
                 {/* what it has, as the levels it asks for read: a level with none it does not ask for says nothing */}
-                <td className="two"><span className="chips-inline">{(['unit', 'integration', 'contract', 'e2e'] as const).filter((l) => r.found[l] > 0 || r.levels.includes(l)).map((l) => <span key={l} className={`chip ${r.found[l] ? 'ok' : 'err'}`}>{r.found[l]} {LEVEL_WORD[l]}</span>)}</span></td>
+                <td className="two"><span className="chips-inline">{(['unit', 'integration', 'contract', 'e2e'] as const).filter((l) => r.found[l] > 0 || r.levels.includes(l)).map((l) => <span key={l} className={`chip ${r.found[l] ? 'ok' : 'err'}`}>{r.found[l]} {LEVEL_COUNT[l]}</span>)}</span></td>
                 <td className="two">{!r.coverage?.total ? <><span className="faint">{tr('Sin medir')}</span>{r.minimum ? <span className="sub">{tr('mínimo {m} %', { m: r.minimum })}</span> : null}</>
                   : r.minimum ? <Meter label={BARE} value={Math.round((r.coverage.covered / r.coverage.total) * 1000) / 10} target={r.minimum} max={100} format={(n) => `${dec(n)} %`} />
                   : `${pct(r.coverage)} %`}
@@ -1265,7 +1267,7 @@ function TestPlanLoad({ id }: { id: string }) {
               <td className="two">{named(r.target)}{r.service && <span className="sub">{named(r.service)}</span>}</td>
               <td className="two" style={{ whiteSpace: 'nowrap' }}>{r.vus ? tr('{n} usuarios', { n: r.vus }) : tr('{n} por segundo', { n: r.rps ?? 0 })}<span className="sub">{secs(r.durationMs)}</span></td>
               {r.invalid ? <td className="two faint" colSpan={4}>{LOAD_INVALID[r.invalid]}</td>
-                : !x ? <td className="two faint" colSpan={4}>{tr('Sin correr todavía')}{r.p95 !== undefined || r.errors !== undefined ? ` · ${[r.p95 !== undefined ? tr('presupuesto p95 {n} ms', { n: num(r.p95) }) : '', r.errors !== undefined ? tr('errores {n} %', { n: dec(r.errors) }) : ''].filter(Boolean).join(', ')}` : ''}</td>
+                : !x ? <td className="two faint" colSpan={4}>{tr('Sin correr todavía')}{[r.p95 !== undefined ? tr('presupuesto p95 {n} ms', { n: num(r.p95) }) : '', r.errors !== undefined ? tr('errores {n} %', { n: dec(r.errors) }) : ''].filter(Boolean).map((b, i) => <span key={b}>{i ? ', ' : ' · '}<span style={{ whiteSpace: 'nowrap' }}>{b}</span></span>)}</td>
                 : x.error ? <><td className="two faint" colSpan={3}>{fromService(x.error)}</td><td className="two faint">{ago(x.at)} · {x.env}</td></>
                 : <><td className="two">{vs(x.p95, r.p95, 'ms', num)}</td><td className="two">{vs(x.errorRate, r.errors, '%', dec)}</td><td className="two">{x.rps === undefined ? <span className="faint">{tr('Sin medir')}</span> : num(x.rps)}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
             </tr>

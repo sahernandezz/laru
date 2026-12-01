@@ -81,7 +81,10 @@ export function Files() {
       <section className="panel block" aria-labelledby="f-runs">
         <header><h3 id="f-runs">{tr('Ejecuciones')}</h3><div className="meta">{plural(d.runs.count, 'run', 'runs')}</div></header>
         <dl className="places">
-          <Place label="Runs" path={d.runs.path} reveal={{ what: 'runs' }} bytes={d.runs.bytes} what={tr('{size} de vídeo{p1}.', { size: size(d.runs.videoBytes), p1: d.runs.rawBytes ? tr(', {size} repetidos en out/ (la salida en bruto del runner, que nunca se sirve): se borran al liberar espacio', { size: size(d.runs.rawBytes) }) : '' })} />
+          <Place label="Runs" path={d.runs.path} reveal={{ what: 'runs' }} bytes={d.runs.bytes} what={d.runs.videoBytes > 0
+            // the head under it says how much video: here only what is repeated in out/
+            ? (d.runs.rawBytes ? tr('{size} repetidos en out/ (la salida en bruto del runner, que nunca se sirve): se borran al liberar espacio.', { size: size(d.runs.rawBytes) }) : '')
+            : tr('{size} de vídeo{p1}.', { size: size(d.runs.videoBytes), p1: d.runs.rawBytes ? tr(', {size} repetidos en out/ (la salida en bruto del runner, que nunca se sirve): se borran al liberar espacio', { size: size(d.runs.rawBytes) }) : '' })} />
         </dl>
         {/* beside what it acts on, and saying how much: as it goes, the videos done of all and the bytes saved so far; then what it saved */}
         {/* a head of its own, as a panel's: how much video there is, what it would weigh in H.264, and the button that does it */}

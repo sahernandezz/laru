@@ -19,7 +19,7 @@ export function Origin({ of, label = true }: { of: Fact['origin']; label?: boole
   return <span className="origin" title={text}><Icon />{label ? text : <span className="sr-only">{text}</span>}</span>;
 }
 
-export type DotState = 'ok' | 'err' | 'run' | 'idle' | 'queue';
+export type DotState = 'ok' | 'err' | 'run' | 'warn' | 'idle' | 'queue';
 export const Dot = ({ state }: { state: DotState }) => <span className={`dot ${state}`} aria-hidden="true" />;
 export const Status = ({ state, children }: { state: DotState; children: ReactNode }) => <span className="status"><Dot state={state} />{children}</span>;
 

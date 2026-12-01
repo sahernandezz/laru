@@ -96,6 +96,9 @@ test('a gate that could not measure is a gap of the application, once (the cover
     ['imagenes', 'no image audit yet (laru images audit <env>)', 'laru images audit <env>', { job: 'images' }],
     ['mutacion', 'no mutation report', 'laru tests mutation shop', { job: 'mutation', body: { repo: 'shop' } }],
   ], 'with one project, its command names it and the page runs it');
+  mkdirSync(join(w.root, 'envs'), { recursive: true });
+  writeFileSync(join(w.root, 'envs', 'local.yaml'), 'name: local\n');
+  assert.deepEqual(gaps(w, g, { gates: [{ name: 'imagenes', summary: 'not measured: no image audit yet', unmeasured: 'no-image' }] }).at(-1)?.command, 'laru images audit local', 'with one env, it names it');
 });
 
 test('laru check warns of each, with its command, and the context of the service and of the application lists them', async () => {

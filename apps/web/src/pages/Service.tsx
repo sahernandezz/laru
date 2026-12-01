@@ -197,7 +197,7 @@ function Received({ id, seen }: { id: string; seen: boolean }) {
 function DastLine({ id }: { id: string }) {
   const n = (useApi<Finding[]>('/api/findings').data ?? []).filter((f) => f.subject === id && f.type.startsWith('dast-') && !f.accepted).length;
   if (!n) return null;
-  return <p className="verdict"><Status state="run"><a className="rowlink" href={href('map', id, 't', 'libs')}>{n === 1 ? tr('1 cabecera o respuesta que corregir (DAST) ›') : tr('{n} cabeceras o respuestas que corregir (DAST) ›', { n })}</a></Status></p>;
+  return <p className="verdict"><Status state="warn"><a className="rowlink" href={href('map', id, 't', 'libs')}>{n === 1 ? tr('1 cabecera o respuesta que corregir (DAST) ›') : tr('{n} cabeceras o respuestas que corregir (DAST) ›', { n })}</a></Status></p>;
 }
 
 /** How the flows through it did on their last run, and whether one failed on a hop into it. */
@@ -481,7 +481,8 @@ function whyOf(k: KnowledgeData | undefined, coords: string): string | undefined
     for (const r of (p.fields.critical ?? []) as Array<Record<string, unknown>>) {
       const d = String(r.dependency ?? ''), words = d.toLowerCase().replace(/\d[\w.]*/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1), have = coords.toLowerCase();
       // a row of a framework («Spring GraphQL») is not about a library outside it (npm's graphql)
-      if (!r.why || words.some((w) => GENERIC.has(w) && !have.includes(w))) continue;
+      // nor a row of what it runs about its test kit (spring-graphql-test)
+      if (!r.why || words.some((w) => GENERIC.has(w) && !have.includes(w)) || (/(^|[-.])tests?($|[-.])/.test(artifact) && !words.some((w) => w === 'test' || w === 'tests'))) continue;
       if ((words.some((w) => !GENERIC.has(w)) && words.every((w) => have.includes(w))) || flat(d).includes(flat(artifact)) || (head.length >= 4 && !GENERIC.has(head) && words.includes(head))) return String(r.why);
     }
   }
@@ -574,7 +575,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
             action={running ? audit : <div className="lv">{audit}{jvm && <ActionButton sm primary={needTree} icon={GitBranch} title={tr('Su propio Maven o Gradle resuelve aquí el árbol entero de sus dependencias, y se revisan también las que traen sus librerías.')} run={() => job.start({ resolve: [id] })}>{tr('Resolver su árbol y revisar')}</ActionButton>}</div>} />
         )}
         {/* what it could not work out, with what gets it (the versions, by the button their cells name); while the audit goes, the head says how */}
-        {!running && <Gaps subject={id} of={(x) => AUDIT_GAPS.has(x.key) && !(needTree && x.key === 'versions')} onEnd={job.reload} />}
+        {/* and a map read by an older Laru: what this one reads of its build (developmentOnly) would change these rows */}
+        {!running && <Gaps subject={[id, `repo:${g.nodes.get(id)?.repo}`]} of={(x) => (AUDIT_GAPS.has(x.key) && !(needTree && x.key === 'versions')) || x.key === 'old-map'} onEnd={job.reload} />}
         {failed && !own.some((x) => x.key === 'tree-failed') && <div className="notice warn">{tr('{tool} no pudo resolver su árbol de dependencias (terminó con {code}):', { tool: failed.tool === 'gradle' ? 'Gradle' : 'Maven', code: String(failed.code) })}{' '}<span className="mono">{failed.said ?? ''}</span></div>}
         {mine?.tree && <p className="api-note">{tr('Sus versiones salen del árbol que resolvió su build {ago}; si su build cambia, deja de valer hasta que lo resuelvas otra vez.', { ago: ago(mine.tree) })}</p>}
         {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
@@ -682,6 +684,9 @@ function ImageVulnCell({ x, fresh }: { x: ImageScan; fresh?: boolean }) {
   );
 }
 
+/** The first three of the vulnerable libraries one brings, by artifact; two versions of one, once. */
+const names = (xs: PackageVulns[]) => { const all = [...new Set(xs.map((t) => t.name.split(':').pop()))]; return all.slice(0, 3).join(', ') + (all.length > 3 ? '…' : ''); };
+
 /**
  * A library's known vulnerabilities: a bar of their severities, and one click away each advisory (to OSV's page) with
  * its severity, the version that fixes it and what it is; then the version that fixes them all.
@@ -689,14 +694,15 @@ function ImageVulnCell({ x, fresh }: { x: ImageScan; fresh?: boolean }) {
 function VulnCell({ p, unresolved, declared, jvm, fresh, brings = [] }: { p?: PackageVulns; unresolved?: boolean; declared?: string; jvm?: boolean; fresh?: boolean; brings?: PackageVulns[] }) {
   if (unresolved) return <span className="faint">{jvm ? tr('Sin versión escrita aquí: «Resolver su árbol y revisar» la lee de su build.') : tr('Sin versión escrita aquí: no se puede revisar.')}</span>;
   // none of its own, but it brings some: those are its risk too
-  if (!p && brings.length) return <><SeverityBar counts={bySeverity(brings.flatMap((t) => t.vulns))} fresh={fresh} /><span className="sub">{tr('Ninguna propia; trae {n}: {names}', { n: brings.length, names: brings.slice(0, 3).map((t) => t.name.split(':').pop()).join(', ') + (brings.length > 3 ? '…' : '') })}</span></>;
+  if (!p && brings.length) return <><SeverityBar counts={bySeverity(brings.flatMap((t) => t.vulns))} fresh={fresh} /><span className="sub">{tr('Ninguna propia; trae {n}: {names}', { n: brings.length, names: names(brings) })}</span></>;
   if (!p) return <span className="faint">{tr('Ninguna conocida')}</span>;
   // the version that fixes them all: the highest of their fixes, compared by number (2.10 after 2.9)
   const fixed = p.vulns.map((v) => v.fixed).filter((v): v is string => !!v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
   const sorted = [...p.vulns].sort((a, b) => rankOf(a.severity) - rankOf(b.severity) || a.id.localeCompare(b.id));
   return (
     <>
-      <SeverityBar counts={bySeverity(p.vulns)} fresh={fresh} />
+      {/* its own and what it brings: both are its risk */}
+      <SeverityBar counts={bySeverity([...p.vulns, ...brings.flatMap((t) => t.vulns)])} fresh={fresh} />
       <details><summary className="sub">{p.vulns.length === 1 ? tr('Ver su aviso') : tr('Ver sus {n} avisos', { n: p.vulns.length })}</summary>
         <ul className="plain" style={{ gap: 8, marginTop: 6, fontSize: 'var(--t-12)' }}>{sorted.map((v) => (
           <li key={v.id}>
@@ -706,6 +712,7 @@ function VulnCell({ p, unresolved, declared, jvm, fresh, brings = [] }: { p?: Pa
           </li>
         ))}</ul>
       </details>
+      {brings.length > 0 && <span className="sub">{tr('y trae {n}: {names}', { n: brings.length, names: names(brings) })}</span>}
       {/* a range in the build: the version its lockfile installed is the one these are of */}
       {declared && declared !== p.version && <span className="sub">{tr('En la {v} que instala su lockfile', { v: p.version })}</span>}
       {fixed && <span className="sub">{tr('Corregida en {v}', { v: fixed })}</span>}
@@ -960,22 +967,24 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
   const nSeen = endpoints(rows.filter((r) => seenOf(r)));
   const nEvents = (events ? groups.reduce((n, gr) => n + (gr.contract ? events(gr.contract).length : 0), 0) : 0) + loose.length;
   const shown = (list: ApiRow[]) => (diff ? list.filter(off) : list);
+  // the head below says how many the runs saw: the meta does not say it again
+  const headed = !env && Boolean(seen.data) && endpoints(rows) > 0;
   return (
     <section className="panel" aria-labelledby="api-h">
       <header>
         <h3 id="api-h">{title}</h3>
         <div className="meta">
-          {(!k || rows.length > 0 || nEvents > 0) && <span>{k ? [plural(endpoints(rows), tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: endpoints(rows.filter((r) => r.ep && documented(r))) }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>}
+          {(!k || rows.length > 0 || nEvents > 0) && <span>{k ? [plural(endpoints(rows), tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: endpoints(rows.filter((r) => r.ep && documented(r))) }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data && !headed ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>}
           {nOff > 0 && <button type="button" className="btn sm" aria-pressed={diff} onClick={() => setDiff((d) => !d)}>{tr('Solo diferencias ({n})', { n: nOff })}</button>}
           {rows.length > 0 && <AllButton o={o} keys={rows.map((r) => r.key)} />}
           {action}
         </div>
       </header>
       {/* how its endpoints stand against the runs, as the tests' head: seen and as the contract says, seen and off, never seen */}
-      {!env && seen.data && endpoints(rows) > 0 && (() => {
+      {headed && (() => {
         const all = endpoints(rows), seenIds = new Set(rows.filter((r) => r.ep && seenOf(r)).map((r) => r.ep!.id)), offIds = new Set(rows.filter((r) => r.ep && off(r)).map((r) => r.ep!.id));
         const fine = [...seenIds].filter((x) => !offIds.has(x)).length, unseen = all - new Set([...seenIds, ...offIds]).size;
-        return <SummaryHead parts={[{ tone: 'ok', n: fine, label: tr('vistos sin diferencias') }, { tone: 'warn', n: offIds.size, label: tr('con diferencias') }, { tone: 'idle', n: unseen, label: tr('sin ver en los runs') }]} total={all}
+        return <SummaryHead parts={[{ tone: 'ok', n: fine, label: fine === 1 ? tr('visto sin diferencias') : tr('vistos sin diferencias') }, { tone: 'warn', n: offIds.size, label: tr('con diferencias') }, { tone: 'idle', n: unseen, label: tr('sin ver en los runs') }]} total={all}
           headline={nSeen === all ? tr('Los runs vieron sus {all} endpoints', { all }) : tr('{n} de {all} endpoints vistos en los runs', { n: nSeen, all })} />;
       })()}
       <p className="api-note"><span>{lead}</span></p>

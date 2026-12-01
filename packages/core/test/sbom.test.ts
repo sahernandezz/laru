@@ -77,6 +77,12 @@ test('a service\'s SBOM: its lockfile\'s versions (a dependency\'s dependency to
     ['library', 'pkg:maven/org.junit.jupiter/junit-jupiter@5.10.0', 'excluded'],
   ], 'Maven\'s as its pom says them, a property unresolved here without a version, and the image it builds from');
   assert.ok(api.dependencies[0].dependsOn.includes('pkg:docker/eclipse-temurin@21-jre-alpine'));
+  // the tree its last audit resolved: what each library brings, at the version the build took
+  mkdirSync(join(root, 'ws', '.laru', 'dependency-trees', 'shop'), { recursive: true });
+  writeFileSync(join(root, 'ws', '.laru', 'dependency-trees', 'shop', 'api.txt'), '+--- com.fasterxml.jackson.core:jackson-databind:2.13.4\n|    \\--- org.yaml:snakeyaml:1.33\n');
+  assert.deepEqual(sbom(ws, g, 'svc:api').components.map((c) => [c.purl, c.scope]).filter(([p]) => /yaml|databind/.test(String(p))), [
+    ['pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4', 'required'], ['pkg:maven/org.yaml/snakeyaml@1.33', undefined],
+  ], 'Maven\'s resolved tree brings its own libraries in, as a lockfile does');
   assert.deepEqual(api.metadata.tools.components, [{ type: 'application', name: 'Laru' }]);
   // a version its pom does not write, once an audit resolved its tree: the SBOM says it too
   mkdirSync(join(root, 'ws', '.laru'), { recursive: true });
@@ -89,7 +95,7 @@ test('a service\'s SBOM: its lockfile\'s versions (a dependency\'s dependency to
   const purls = all.components.map((c) => c.purl);
   for (const p of ['pkg:pypi/django@4.2.0', 'pkg:pypi/sqlparse@0.4.3', 'pkg:golang/github.com/gin-gonic/gin@v1.9.0', 'pkg:nuget/Newtonsoft.Json@12.0.3', 'pkg:gem/rack@2.2.3', 'pkg:composer/guzzlehttp/guzzle@v7.4.0', 'pkg:cargo/tokio@1.18.0', 'pkg:npm/lodash@4.17.20', 'pkg:docker/eclipse-temurin@21-jre-alpine'])
     assert.ok(purls.includes(p), `${p} in the project's SBOM`);
-  assert.equal(all.components.length, 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1, 'web, api, py (and what poetry.lock brings), go, net, rb, php, rs; never another project\'s');
+  assert.equal(all.components.length, 4 + 5 + 2 + 1 + 1 + 1 + 1 + 1, 'web, api (and what its tree brings), py (and what poetry.lock brings), go, net, rb, php, rs; never another project\'s');
   assert.ok(all.dependencies[0].dependsOn.every((r) => purls.includes(r)), 'every ref it names is a component');
 
   assert.throws(() => sbom(ws, g, 'dep:npm:lodash'), /"dep:npm:lodash" is not a service or a project of the map: give svc:<name> or repo:<name>/);

@@ -263,7 +263,7 @@ function CoveragePanel({ cov, repo, job }: { cov?: RepoCoverage; repo: string; j
                 {r.branches && <RingFact parts={[{ tone: 'ok', n: r.branches.covered }]} total={r.branches.total} value={`${pct(r.branches)} %`} of={tr('de {n} ramas', { n: r.branches.total })} running={ring} />}
                 <div><b className="num">{r.files}</b><span>{tr('ficheros')}</span></div>
               </div>
-              {r.worst.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Los ficheros menos cubiertos')}{common && <span className="faint mono" style={{ fontWeight: 400 }}>{' '}{tr('bajo {dir}', { dir: common })}</span>}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
+              {r.worst.length > 0 && <div className="scroll-x"><table className="t cov-worst">{common && <caption className="faint">{tr('Bajo {dir}', { dir: common })}</caption>}<thead><tr><th>{tr('Los ficheros menos cubiertos')}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
                 <tbody>{r.worst.map((f) => (
                   <tr key={f.file}><td className="mono" title={f.file}><span className="faint">{slashed(f.file.slice(common.length, f.file.lastIndexOf('/') + 1))}</span><span style={{ whiteSpace: 'nowrap' }}>{f.file.split('/').pop()}</span></td>
                     {/* against the minimum the project holds what it changes to: how far each file is from it */}
@@ -458,6 +458,9 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
 /** A component of a CycloneDX SBOM, as much of it as its summary reads. */
 type SbomComponent = { type: string; name: string; purl: string; version?: string };
 
+/** A purl type as said: a base image, or its ecosystem's own name. */
+const ECO: Record<string, [string, string]> = { docker: [tr('imagen base'), tr('imágenes base')], maven: ['Maven', 'Maven'], npm: ['npm', 'npm'], pypi: ['PyPI', 'PyPI'], golang: ['Go', 'Go'], nuget: ['NuGet', 'NuGet'], gem: ['RubyGems', 'RubyGems'], composer: ['Packagist', 'Packagist'], cargo: ['crates.io', 'crates.io'] };
+
 /**
  * What its SBOM lists: a ring of its components with a version and those without one (no audit can read those), how many
  * of each kind of package (its libraries by ecosystem, its base images), the download, and what Laru could not work out of
@@ -480,7 +483,7 @@ function SbomPanel({ id, name, services, jvm }: { id: string; name: string; serv
         <SummaryHead parts={[{ tone: 'err', n: vulnerable, label: tr('con vulnerabilidades') }, { tone: 'ok', n: all.length - none - vulnerable, label: last ? tr('sin vulnerabilidades conocidas') : tr('con versión') }, { tone: 'warn', n: none, label: tr('sin versión') }]} total={all.length}
           running={job.state === 'running'} fresh={job.fresh}
           headline={vulnerable ? tr('{n} de {all} componentes con vulnerabilidades conocidas', { n: vulnerable, all: all.length }) : plural(all.length, tr('componente'), tr('componentes'))}
-          sub={<>{[...eco].map(([k, n]) => <span key={k}>{n} {k}</span>)}{last && <span>{tr('revisadas {ago} con OSV', { ago: ago(last.at) })}</span>}</>}
+          sub={<>{[...eco].map(([k, n]) => <span key={k}>{ECO[k] ? plural(n, ECO[k][0], ECO[k][1]) : `${n} ${k}`}</span>)}{last && <span>{tr('revisadas {ago} con OSV', { ago: ago(last.at) })}</span>}</>}
           action={<LiveAction job={job} icon={ShieldCheck} primary={!last} label={last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')} again={tr('Revisar de nuevo')} body={jvm.length ? { resolve: jvm } : undefined}
             title={jvm.length ? tr('Su propio Maven o Gradle resuelve el árbol de sus dependencias y se cruzan todas con OSV') : undefined} result={(_r, fresh) => (fresh ? tr('Revisión terminada') : null)} />} />
       )}

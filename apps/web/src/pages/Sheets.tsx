@@ -84,10 +84,12 @@ function DoraStats({ app }: { app: string }) {
   const d = useApi<Dora>('/api/dora').data;
   if (!d) return <div className="stats"><div className="stat"><Skeleton lines={2} /></div></div>;
   const tags = d.repos.filter((r) => r.source === 'tags').length, pushes = d.repos.filter((r) => r.source === 'pushes').length;
-  const none = d.repos.every((r) => r.source === 'none'), pipes = d.repos.flatMap((r) => r.pipelines);
+  const none = d.repos.every((r) => r.source === 'none');
+  // each `file: job` in words, the first one starting the sentence
+  const pipes = d.repos.flatMap((r) => r.pipelines).map((p, i) => p.replace(/^(.+?): (.+)$/, (_, f: string, st: string) => (i ? tr('el paso «{st}» de {f}', { st, f }) : tr('El paso «{st}» de {f}', { st, f }))));
   const restore = (
     <div className="stat"><span className="k" title={tr('Time to restore')}><LifeBuoy />{tr('Tiempo de recuperación')}</span>{d.restoreHours === undefined ? <Needs>{tr('sin postmortems')}</Needs> : <span className="v">{span(d.restoreHours)}</span>}
-      <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó: escribe un Postmortem con su inicio y su recuperación') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span>
+      <span className="s">{d.restoreHours === undefined ? tr('Escribe un postmortem con su inicio y su recuperación') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span>
       {d.restoreHours === undefined && <a className="rowlink" href={href('docs', 'new', 'postmortem', app)} style={{ fontSize: 'var(--t-12)', marginTop: 4 }}>{tr('Crear el primero')}</a>}</div>
   );
   // nothing to count from git: one line that says why, and the one command that starts it, instead of three empty cards
@@ -210,7 +212,7 @@ export function Traceability({ k }: { k: KnowledgeData }) {
         <>
           <SummaryHead total={all.length}
             parts={(['proven', 'failing', 'not-run', 'no-spec', 'no-flow'] as const).map((s) => ({ tone: TRACE_TONE[s], n: n(s), label: s === 'proven' ? undefined : s === 'failing' ? (n(s) === 1 ? tr('falla') : tr('fallan')) : TRACE[s].label.toLowerCase() }))}
-            headline={failing ? (failing === 1 ? tr('1 de {all} falla', { all: all.length }) : tr('{n} de {all} fallan', { n: failing, all: all.length })) : tr('{n} de {all} se cumplen', { n: n('proven'), all: all.length })} />
+            headline={failing ? (failing === 1 ? tr('1 de {all} falla', { all: all.length }) : tr('{n} de {all} fallan', { n: failing, all: all.length })) : n('proven') === all.length ? tr('Los {n} probados', { n: all.length }) : tr('{n} de {all} probados', { n: n('proven'), all: all.length })} />
           {!tested && <p className="api-note">{tr('Ninguna prueba del código nombra estos criterios: llama a la prueba con las palabras del criterio (p. ej. test_ver_los_indicadores…) y aparecerá aquí.')}</p>}
           {/* a filter with one state to pick filters nothing */}
           {TRACE_ORDER.filter(n).length > 1 && <div className="body"><Segmented label={tr('Filtrar por estado')} value={show} onChange={setShow} options={[{ key: 'all' as const, label: tr('Todos ({n})', { n: all.length }) }, ...TRACE_ORDER.filter(n).map((s) => ({ key: s, label: `${TRACE[s].label} (${n(s)})` }))]} /></div>}

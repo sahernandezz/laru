@@ -1541,8 +1541,9 @@ const noVisual = (g: Gap) => g.key === 'gate' && g.params.unmeasured === 'no-vis
 
 /** What only running a flow again measures, in one line with its command. */
 const AgainLine = ({ what }: { what: string }) => (
-  <p className="lv-gap-t faint" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: 0, padding: '0 16px 12px', fontSize: 'var(--t-12)' }}>
-    <CircleDashed className="lv-gap-i" size={14} aria-hidden="true" /> {what} <code>laru test</code><CopyButton value="laru test" label={tr('Copiar el comando')} />
+  <p className="lv-gap-t faint" style={{ margin: 0, padding: '0 16px 12px', fontSize: 'var(--t-12)' }}>
+    {/* one sentence that wraps as text: the command and its button together */}
+    <CircleDashed className="lv-gap-i" size={14} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 6 }} />{what}{' '}<span style={{ whiteSpace: 'nowrap' }}><code>laru test</code><CopyButton value="laru test" label={tr('Copiar el comando')} /></span>
   </p>
 );
 /** No approved screens to compare with, said once when the gate asks for them. */
