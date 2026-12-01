@@ -238,30 +238,33 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       </header>
       <nav className="side" aria-label={tr('Secciones')} onPointerOver={tipAt} onFocus={tipAt}>
         <div className="side-top">{hide}</div>
-        {NAV.map(([group, slots]): [string, Array<[boolean, ReactNode]>] => {
+        {NAV.map(([group, slots]): [string, Array<[boolean, ReactNode, string]>] => {
           // each entry with whether it is the page open
-          const link = (i: NavItem): [boolean, ReactNode] => {
+          const link = (i: NavItem): [boolean, ReactNode, string] => {
             const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
-            const on = i.tree ? tree && active === 'docs' : (PARENT[active] ?? active) === i.route && !(tree && active === 'docs');
+            // what belongs to a section of the application (a flow's data, a module) lights that section, not the screen it is on
+            const on = i.tree ? tree && active === 'docs' : !scope?.app && (PARENT[active] ?? active) === i.route && !(tree && active === 'docs');
             return [on, (
               <a key={i.tree ? 'tree' : i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={on ? 'page' : undefined} onClick={() => setTreeSection(Boolean(i.tree))}>
                 <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />
               </a>
-            )];
+            ), i.tree ? 'tree' : i.route];
           };
           const entries = slots.flatMap((x) => (x !== APP ? [link(x)] : !menu ? (group === BUILD ? [link(DOCS)] : [])
             // a kind of piece with none yet stays out (⌘K and «Nuevo documento» reach it), unless it is the one open
-            : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode] => [s.key === appOn, (
-              <a key={s.key} href={s.to} aria-current={s.key === appOn && !tree ? 'page' : undefined} onClick={() => setTreeSection(false)}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
-            )])));
+            : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode, string] => [s.key === appOn, (
+              <a key={s.key} href={s.to} aria-current={s.key === appOn && (!tree || Boolean(scope)) ? 'page' : undefined} onClick={() => setTreeSection(false)}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
+            ), s.key])));
           return [group, entries];
-        }).map(([group, entries], gi, all) => {
+        }).map(([group, entries], _gi, all) => {
           // what is open (a flow, an environment, «Documentación») unfolds its sections under its own entry, in the rail:
-          // no panel of its own beside it, so the page keeps its width; the first entry lit is its place, else the top
-          const at = all.flatMap(([g, es]) => es.map(([on], i) => (on ? `${g}:${i}` : ''))).find(Boolean) ?? (scope ? `${all[0][0]}:0` : '');
+          // no panel of its own beside it, so the page keeps its width. Its place is fixed: the application's section it
+          // belongs to (a flow and every screen of its data stay under «Escenarios y flujos»), else the entry lit, else the top
+          const spots = all.flatMap(([g, es]) => es.map(([on, , key], i) => ({ on, key, at: `${g}:${i}` })));
+          const at = !scope ? '' : (scope.app ? spots.find((x) => x.key === scope.app) : undefined)?.at ?? spots.find((x) => x.on)?.at ?? `${all[0][0]}:0`;
           return entries.length > 0 && (
             <div className="nav-group" key={group}>
-              <Fold name={group} count={entries.length} here={entries.some(([on]) => on) || (gi === 0 && Boolean(scope))} at={location.hash}>{entries.map(([, a], i) => (
+              <Fold name={group} count={entries.length} here={entries.some(([on]) => on) || at.startsWith(`${group}:`)} at={location.hash}>{entries.map(([, a], i) => (
                 <Fragment key={i}>{a}{scope && at === `${group}:${i}` && <ScopeMenu scope={scope} />}</Fragment>
               ))}</Fold>
             </div>

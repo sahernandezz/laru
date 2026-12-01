@@ -137,6 +137,12 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 /* a sheet, an environment or a section with sections of its own: their menu in a panel between the rail and the page */
 /* what is open, unfolded under its entry: indented on a guide line, smaller, its name on top */
 .nav-sub { display: grid; gap: 1px; margin: 2px 0 8px 17px; padding-left: 8px; border-left: 1px solid var(--line-2); }
+/* it opens once, when something is opened: a short fall into place; moving among its sections redraws nothing */
+.nav-sub { animation: nav-sub-in .18s cubic-bezier(.25, 1, .5, 1); transform-origin: top; }
+@keyframes nav-sub-in { from { opacity: 0; transform: translateY(-4px) scaleY(.96); } }
+@media (prefers-reduced-motion: reduce) { .nav-sub { animation: none; } }
+/* a click leaves no ring (the page's own marker says where you are); the keyboard's focus keeps it */
+.nav-sub a:focus:not(:focus-visible) { outline: none; }
 .nav-group .nav-sub a { height: 28px; font-size: var(--t-13); }
 .nav-sub a > svg:first-child { width: 15px; height: 15px; }
 .nav-sub-t { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px 2px; font-size: var(--t-12); font-weight: 600; color: var(--ink-1); }
@@ -147,7 +153,10 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
   .app.collapsed .nav-sub-t { display: none; }
   .app.collapsed .nav-sub a { min-height: 30px; padding-left: 10px; }
   .app.collapsed .side .nav-sub a > svg:first-child { width: 16px; height: 16px; }
-  .app.collapsed .side .nav-sub a[aria-current="page"]::before { left: -12px; }
+  .app.collapsed .side .nav-sub a[aria-current="page"]::before { left: -4px; top: 7px; bottom: 7px; }
+  /* its entry and the strip read as one: the strip hangs from the entry, a notch of its tint joining them */
+  .app.collapsed .side a[aria-current="page"]:has(+ .nav-sub) { border-radius: 10px 10px 4px 4px; }
+  .app.collapsed .side a:has(+ .nav-sub) + .nav-sub { margin-top: 0; border-radius: 4px 4px 10px 10px; }
   .app.collapsed .side .nav-sub .count { left: 19px; }
 }
 
