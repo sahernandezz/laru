@@ -4,7 +4,7 @@
  * nothing), in English it is the core's own text. Labels and what is said from data go through tr().
  */
 import type { DotState } from '../components/ui.tsx';
-import type { FlowInfo } from '../api.ts';
+import type { EnvSummary, FlowInfo } from '../api.ts';
 import { LANG, LOCALE, tr } from './i18n.ts';
 import { fromService, toSpanish } from './service-es.ts';
 import { FIDELITY_WORDS, fidelityText } from './fidelity.ts';
@@ -232,6 +232,12 @@ export function gapText(g: { key: string; what: string; why: string; params: Gap
 export const ENV_STATE: Record<string, string> = { ready: tr('Listo'), starting: tr('Arrancando'), failed: tr('Con fallos'), stopped: tr('Parado'), absent: tr('Sin levantar'), unknown: tr('Docker no responde') };
 /** An env's state as a dot, beside its word. */
 export const STATE_DOT: Record<string, DotState> = { ready: 'ok', starting: 'run', failed: 'err', stopped: 'idle', absent: 'idle', unknown: 'idle' };
+/** An env's dot and word: an operation under way first; an env by URL answers or not, since Laru neither starts nor stops it. */
+export function envState(e: EnvSummary): [DotState, string] {
+  if (e.op && !e.op.done) return ['run', e.op.kind === 'up' ? tr('Levantando') : tr('Destruyendo')];
+  if (e.url) return e.state === 'ready' ? ['ok', tr('Responde')] : ['err', tr('No responde')];
+  return [STATE_DOT[e.state] ?? 'idle', ENV_STATE[e.state] ?? e.state];
+}
 export const HEALTH: Record<string, string> = {
   healthy: tr('Sano'), running: tr('En marcha'), starting: tr('Arrancando'), waiting: tr('Esperando'), unhealthy: tr('No responde'), exited: tr('Se detuvo'),
   oom: tr('Sin memoria'), done: tr('Terminado'), host: tr('En tu máquina'), absent: tr('Sin contenedor'),

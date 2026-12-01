@@ -7,10 +7,10 @@
  * Two shapes: the main menu (the general sections and the application's own, with the one open lit up), or the menu of
  * one thing — a flow, a module, an environment, a service, a kind of piece — with a way back, its card and its sections.
  */
-import { ArrowLeftRight, BookText, Cable, Container, Database, FileCode, FileText, Flag, FlaskConical, Globe, HardDrive, KeyRound, Mail, Package, Radio, ScrollText, Server, Table2, Workflow, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowLeftRight, BookText, Cable, Container, Database, FileCode, FileText, Flag, FlaskConical, Globe, HardDrive, KeyRound, Mail, Package, Radio, ScrollText, Server, Table2, Workflow, type LucideIcon } from 'lucide-react';
 import type { DocPiece, EnvSummary, FlowInfo, Indexed, KnowledgeData, MapNode, RunInfo, StandardData } from '../api.ts';
 import type { DotState } from '../components/ui.tsx';
-import { ENV_STATE, KIND, lastWord, flowDot, pieceLabel } from './es.ts';
+import { envState, KIND, lastWord, flowDot, pieceLabel } from './es.ts';
 import { nodeParts, nodeTab, type NodeTab } from './nodeTabs.ts';
 import { CONTAINERS, FLOW_TABS, iconOf, sectionsOf, TABS_OF } from './pieceMenu.ts';
 import { href, pageOf, splitStop } from './route.ts';
@@ -90,12 +90,13 @@ function envMenu(env: string, active: string, d: MenuData, session?: string): Sc
   const e = d.envs?.find((x) => x.env === env);
   const open = d.runs && inProgress(d.runs).find((r) => r.kind === 'session' && r.env === env)?.id;
   const live = session ?? open;
+  const [state, sub] = e ? envState(e) : [];
   return {
     kind: 'scope',
     back: { label: tr('Todos los entornos'), to: href('envs') },
-    card: { icon: Container, kind: /^f-/.test(env) ? tr('Entorno de un flujo') : e?.url ? tr('Entorno por URL') : tr('Entorno'), title: env, sub: !e ? undefined : e.url ? (e.state === 'ready' ? tr('Responde') : tr('No responde')) : e.op && !e.op.done ? (e.op.kind === 'up' ? tr('Levantando') : tr('Destruyendo')) : ENV_STATE[e.state] },
+    card: { icon: Container, kind: /^f-/.test(env) ? tr('Entorno de un flujo') : e?.url ? tr('Entorno por URL') : tr('Entorno'), title: env, sub, state },
     sections: [
-      { key: 'state', label: tr('Estado y servicios'), to: href('envs', env), icon: Container },
+      { key: 'state', label: tr('Estado y servicios'), to: href('envs', env), icon: Activity },
       // an app by URL keeps its data where it lives: Laru has no store, queue or mailbox of it to open
       ...(e?.url ? [] : [
         { key: 'data', label: tr('Bases de datos'), to: href('data', env), icon: Database },

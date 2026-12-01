@@ -4,12 +4,12 @@
  */
 import { FidelityTable } from './Sheets.tsx';
 import { openStudio } from './Live.tsx';
-import { AppWindow, ArrowLeftRight, ArrowDown, CircleX, Container, Database, FlaskConical, GitBranch, Globe, Hammer, HardDrive, KeyRound, Laptop, Play, Plus, RotateCcw, Square, Trash2 } from 'lucide-react';
+import { AppWindow, ArrowLeftRight, ArrowDown, CircleX, Database, FlaskConical, GitBranch, Globe, Hammer, Laptop, Play, Plus, RotateCcw, Square, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, useApi, type Address, type Admission, type DestroyReport, type EnvDetail, type EnvEvent, type EnvSummary, type JointProposal, type RepoStatus, type ServiceStatus, type WorkspaceRow, apiUrl, type Indexed } from '../api.ts';
 import { ActionButton, Code, CodeBlock, CopyButton, Dialog, Dot, Level, MoreMenu, PathChip, Segmented, Skeleton, Status, toast, type DotState } from '../components/ui.tsx';
 import { askFirst, Cancelled } from '../lib/ask.ts';
-import { admissionText, BUILT, ENV_STATE, STATE_DOT, HEALTH, laruLine, MODE, PHASE, phaseNote, plural, secs, upError } from '../lib/es.ts';
+import { admissionText, BUILT, envState, HEALTH, laruLine, MODE, PHASE, phaseNote, plural, secs, upError } from '../lib/es.ts';
 import { HOME, href } from '../lib/route.ts';
 import { appsOf } from '../lib/sysmap.ts';
 import { MountAll } from '../components/MountAll.tsx';
@@ -26,13 +26,6 @@ const INIT = 'laru env init local --from <repo>:<compose>';
 
 const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 const mem = (b: number) => (b < 2 ** 30 ? `${Math.round(b / 2 ** 20)} MB` : `${nf.format(b / 2 ** 30)} GB`);
-
-function envState(e: EnvSummary): [DotState, string] {
-  if (e.op && !e.op.done) return ['run', e.op.kind === 'up' ? tr('Levantando') : tr('Destruyendo')];
-  // an env by URL: the app answers there or not; Laru neither starts nor stops it
-  if (e.url) return e.state === 'ready' ? ['ok', tr('Responde')] : ['err', tr('No responde')];
-  return [STATE_DOT[e.state], ENV_STATE[e.state]];
-}
 
 export function Envs({ selected, g }: { selected?: string; g?: Indexed | null }) {
   const envs = useApi<EnvSummary[]>('/api/envs');
