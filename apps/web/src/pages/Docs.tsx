@@ -23,7 +23,9 @@ import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walke
 import { docsTab } from '../lib/menu.ts';
 import { AgreementView } from './Agreement.tsx';
 import { Vars } from './Vars.tsx';
-import { CONTAINERS, iconOf, kindsOf, ownFlows, sectionsOf, TABS_OF, TYPE_ICON } from '../lib/pieceMenu.ts';
+import { BUILD, CONTAINERS, iconOf, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
+/** The menu's groups in the order a person goes through them. */
+const GROUPS = [SEE, TRY, BUILD, RUN];
 import { FlowList } from './FlowList.tsx';
 import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
@@ -351,8 +353,8 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   const counts: Record<string, number | undefined> = { modules: k.pieces.filter((x) => x.parent === p.id && x.type === 'module').length, processes: k.pieces.filter((x) => x.parent === p.id && x.type === 'process').length, flows: ownFlows(k, p.id).length, owed: (p.sheet?.owed.length ?? 0), code: p.anchors?.length };
   const nFronts = g ? frontNodes(g).length : 0;
   const tabs = [
-    ...(TABS_OF[p.type] ? TABS_OF[p.type].filter(([key]) => (key !== 'fronts' || nFronts) && (key !== 'processes' || counts.processes)).map(([key, label]) => ({ key, label, n: key === 'fronts' ? nFronts : counts[key] })) : []),
-    ...kinds.map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined })),
+    // a container's sections in the groups of the menu, each with its icon: they read as places, not as a line of words
+    ...(TABS_OF[p.type] ? sectionsOf(k, byId, p, tab.startsWith('p-') ? tab.slice(2) : undefined, nFronts).map((x) => ({ key: x.key, label: x.label, n: x.n, icon: x.icon, group: x.group })).sort((a, b) => GROUPS.indexOf(a.group ?? '') - GROUPS.indexOf(b.group ?? '')) : kinds.map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined }))),
     ...(TABS_OF[p.type] ? [] : [{ key: 'summary', label: p.type === 'contract' || p.type === 'data-model' ? tr('Referencia') : tr('Resumen') }]),
     ...(CONTAINERS.includes(p.type) && !TABS_OF[p.type] ? [{ key: 'facets', label: tr('Facetas'), n: facets.length + inherited.length }] : []),
     ...(p.anchors?.length && !TABS_OF[p.type] ? [{ key: 'code', label: tr('Código'), n: p.anchors.length }] : []),

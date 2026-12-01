@@ -297,7 +297,11 @@ export function Reveal({ name, load, masked }: { name: string; load: () => Promi
 }
 
 /** Tabs with arrow-key movement; the page renders one panel with `id={`${id}-panel`}` labelled by the selected tab. */
-export function Tabs<K extends string>({ id, label, tabs, value, onChange, className = 'tabs' }: { id: string; label: string; tabs: Array<{ key: K; label: ReactNode; n?: number; icon?: LucideIcon; italic?: boolean }>; value: K; onChange: (k: K) => void; className?: string }) {
+export function Tabs<K extends string>({ id, label, tabs: every, value, onChange, className = 'tabs' }: { id: string; label: string; tabs: Array<{ key: K; label: ReactNode; n?: number; icon?: LucideIcon; italic?: boolean; group?: string }>; value: K; onChange: (k: K) => void; className?: string }) {
+  // tabs in groups: the groups as a row of big buttons, and only the open group's tabs under them, as pills
+  const groups = [...new Set(every.map((t) => t.group).filter((x): x is string => Boolean(x)))];
+  const open = every.find((t) => t.key === value)?.group ?? groups[0];
+  const tabs = groups.length > 1 ? every.filter((t) => t.group === open) : every;
   const list = useRef<HTMLDivElement>(null);
   // A section opened from a menu while the page is scrolled past its tabs starts at them, not halfway down the new one.
   // Scrolled on the old section, still in the page, before the new one commits: one still loading is short, the scroll
@@ -318,14 +322,30 @@ export function Tabs<K extends string>({ id, label, tabs, value, onChange, class
     onChange(next.key);
     list.current?.querySelector<HTMLElement>(`[data-tab="${next.key}"]`)?.focus();
   };
-  return (
-    <div className={className} role="tablist" aria-label={label} ref={list}>
+  const bar = (
+    <div className={groups.length > 1 ? `${className} pills` : className} role="tablist" aria-label={label} ref={list}>
       {tabs.map((t, i) => (
         <button key={t.key} type="button" id={`${id}-tab-${t.key}`} data-tab={t.key} role="tab" aria-selected={t.key === value} aria-controls={`${id}-panel`}
           tabIndex={t.key === value ? 0 : -1} className={t.italic ? 'preview' : undefined} onClick={() => onChange(t.key)} onKeyDown={(e) => key(e, i)}>
           {t.icon && <t.icon />}{t.label}{t.n !== undefined && <span className="n num">{t.n}</span>}
         </button>
       ))}
+    </div>
+  );
+  if (groups.length < 2) return bar;
+  return (
+    <div className="tab-groups">
+      <div className="tab-group-row" role="group" aria-label={label}>
+        {groups.map((gname) => {
+          const mine = every.filter((t) => t.group === gname), n = mine.reduce((s, t) => s + (t.n ?? 0), 0);
+          return (
+            <button key={gname} type="button" className="tab-group" aria-pressed={gname === open} onClick={() => { if (gname !== open) onChange(mine[0].key); }}>
+              <span className="tg-name">{gname}</span><span className="tg-sub num">{mine.length === 1 ? tr('1 sección') : tr('{n} secciones', { n: mine.length })}{n ? ` · ${n}` : ''}</span>
+            </button>
+          );
+        })}
+      </div>
+      {bar}
     </div>
   );
 }

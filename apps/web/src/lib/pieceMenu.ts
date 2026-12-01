@@ -76,6 +76,8 @@ const STAGES = Object.keys(STAGE);
 export const SEE = tr('Ver@@menú'), TRY = tr('Probar'), BUILD = tr('Construir'), RUN = tr('Operar');
 /** The group of each of the application's own sections. */
 const TAB_GROUP: Record<string, string> = { summary: SEE, arch: SEE, trace: SEE, flows: TRY, modules: BUILD, processes: BUILD, fronts: BUILD, envs: RUN };
+/** The group a container's own section goes in: the application's by what it is for, any other's under «Ver». */
+export const tabGroup = (key: string) => TAB_GROUP[key] ?? (key === 'code' ? BUILD : SEE);
 /** The kinds of piece that keep the application running, shipped and recovered; every other one is written while building it. */
 const OPERATED = ['guide', 'versioning', 'artifact', 'stack', 'infrastructure', 'secrets', 'postmortem'];
 export const groupOf = (type: string) => (OPERATED.includes(type) ? RUN : BUILD);
@@ -88,7 +90,7 @@ export function sectionsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner:
   const counts: Record<string, number | undefined> = { modules: k.pieces.filter((x) => x.parent === owner.id && x.type === 'module').length, processes: k.pieces.filter((x) => x.parent === owner.id && x.type === 'process').length, flows: ownFlows(k, owner.id).length, code: owner.anchors?.length };
   return [
     // a tab with nothing in it that the application may lack is not shown: clients nobody recognised, processes nobody wrote
-    ...TABS_OF[owner.type].filter(([key]) => (key !== 'fronts' || fronts) && (key !== 'processes' || counts.processes)).map(([key, label]) => ({ key, label, n: key === 'fronts' ? fronts : counts[key], icon: SECTION_ICON[key], to: key === 'summary' ? href('docs', owner.id) : href('docs', owner.id, 't', key), group: owner.type === 'application' ? TAB_GROUP[key] : undefined })),
+    ...TABS_OF[owner.type].filter(([key]) => (key !== 'fronts' || fronts) && (key !== 'processes' || counts.processes)).map(([key, label]) => ({ key, label, n: key === 'fronts' ? fronts : counts[key], icon: SECTION_ICON[key], to: key === 'summary' ? href('docs', owner.id) : href('docs', owner.id, 't', key), group: tabGroup(key) })),
     ...kindsOf(k, byId, owner, keep).sort((a, b) => Number(groupOf(a.type) === RUN) - Number(groupOf(b.type) === RUN) || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage))
       .map((x) => ({ key: `p-${x.type}`, label: piecesLabel(x.type), n: x.n || undefined, icon: iconOf({ type: x.type }), to: href('docs', owner.id, 't', `p-${x.type}`), group: groupOf(x.type) })),
   ];

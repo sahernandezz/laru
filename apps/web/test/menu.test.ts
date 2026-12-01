@@ -68,9 +68,9 @@ test('the application\'s sections go into the group of what the person comes to 
   const groups = appMenuOf(app)!.sections.map((x) => `${x.group} ${x.key}`);
   assert.deepEqual(groups, ['Ver summary', 'Ver arch', 'Construir modules', 'Probar flows', 'Ver trace', 'Construir p-glossary', 'Construir p-decision', 'Operar p-guide'], 'kinds written while building first, by stage; the ones that keep it running after; «Entornos» is the main menu\'s');
   assert.deepEqual([SEE, TRY, BUILD, RUN], ['Ver', 'Probar', 'Construir', 'Operar']);
-  // a module's own tabs have no group; its kinds keep the same two
+  // a module's own tabs go in the same groups (its summary under «Ver», its flows under «Probar», its code under «Construir»); its kinds keep theirs
   const mod = menuOf(['docs', 'mod:pay'], { k: app });
-  assert.deepEqual(mod.kind === 'scope' && mod.sections.map((x) => x.group ?? '-'), ['-', '-', '-', 'Operar']);
+  assert.deepEqual(mod.kind === 'scope' && mod.sections.map((x) => x.group ?? '-'), ['Ver', 'Probar', 'Construir', 'Operar']);
 });
 
 test('a service\'s menu: its documentation, then what it does, how it is tested and what it depends on', () => {
