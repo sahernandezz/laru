@@ -15,8 +15,8 @@ import { href } from '../lib/route.ts';
 import { sayCtx } from '../lib/say.ts';
 import { layoutSeq } from '../lib/seq.ts';
 import { archGraph, layout as mapLayout, NO_MAP } from '../lib/sysmap.ts';
-import { ExchangeIO, Journey } from './Journey.tsx';
-import { ExchangeTable, FlowMap, LogsTab, NetTab, SeqView, Splitter, Tracks, useStudioPanels } from './Runs.tsx';
+import { Journey } from './Journey.tsx';
+import { ExchangeTable, FlowMap, LogsTab, NetTab, Splitter, Tracks, useStudioPanels } from './Runs.tsx';
 import { devicesOf, onlyDevice } from '../lib/devices.ts';
 import { tr } from '../lib/i18n.ts';
 
@@ -336,7 +336,7 @@ export function Session({ id, g, embedded }: { id: string; g: Indexed | null; em
   );
 }
 
-type View = 'journey' | 'seq' | 'map';
+type View = 'journey' | 'map';
 type Side = 'steps' | 'net' | 'logs' | 'data' | 'queues' | 'mail';
 
 /**
@@ -349,7 +349,6 @@ function LiveViews({ trace, g, base, open, sel, setSel }: { trace: Trace; g: Ind
   const now = open ? Date.now() - trace.t0 : Infinity;
   const layout = useMemo(() => layoutSeq(trace), [trace]);
   const ctx = useMemo(() => sayCtx({ trace, rows: layout.rows, chain: chainOf(trace), map: g?.map }), [trace, layout, g]);
-  const wrap = useRef<HTMLDivElement>(null);
   const arch = useMemo(() => {
     if (!trace.exchanges.length) return null;
     // with no code read (an app by URL), the map is who the browser talked to
@@ -357,29 +356,16 @@ function LiveViews({ trace, g, base, open, sel, setSel }: { trace: Trace; g: Ind
     return { lay: mapLayout(a.sub, a.edges, { keep: true, bands: true }), pieces: a.pieces, lit: a.lits[0] };
   }, [g, trace]);
   const hot = useMemo(() => new Set(trace.exchanges.filter((e) => now - e.t0 < 3000).map((e) => e.id)), [trace, now]);
-  // the sequence follows what comes, unless the person scrolled up to read
-  useEffect(() => { const w = wrap.current; if (view === 'seq' && w && w.scrollHeight - w.scrollTop - w.clientHeight < 200) w.scrollTop = w.scrollHeight; }, [view, layout]);
   return (
     <div className="live-main">
       <div className="live-bar">
-        <Tabs id="live-view" label={tr('Vista')} className="tabs live-tabs" value={view} onChange={setView} tabs={[{ key: 'journey', label: tr('Recorrido') }, { key: 'seq', label: tr('Secuencia') }, { key: 'map', label: tr('Mapa') }]} />
+        <Tabs id="live-view" label={tr('Vista')} className="tabs live-tabs" value={view} onChange={setView} tabs={[{ key: 'journey', label: tr('Recorrido') }, { key: 'map', label: tr('Mapa') }]} />
         <span className="faint num">{plural(hops, tr('salto'), tr('saltos'))}</span>
       </div>
       {view === 'journey' ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={layout.rows[sel]?.ex.id} onPick={(id) => setSel(layout.rows.findIndex((r) => r.ex.id === id && !r.reply))} hot={open ? hot : undefined} time={(t) => clock(t, base)} follow={open} />
-        : view === 'seq' ? (layout.rows.length ? <><SeqView layout={layout} now={now} sel={sel} onPick={setSel} wrap={wrap} still={!open} />{layout.rows[sel] && <LiveHop ex={layout.rows[sel].ex} base={base} names={new Map(layout.lanes.map((l) => [l.id, l.name]))} />}</> : <div className="empty">{tr('Todavía no ha pasado nada.')}</div>)
         : arch ? <div className="live-map"><FlowMap lay={arch.lay} pieces={arch.pieces} lit={arch.lit} hot={hot} /></div>
         : <div className="empty">{tr('Todavía no ha pasado nada.')}</div>}
     </div>
-  );
-}
-
-/** One hop of the sequence opened as it comes: who called whom, how it ended and what each side said (already masked). */
-function LiveHop({ ex, base, names }: { ex: Exchange; base: number; names: Map<string, string> }) {
-  const ms = ex.t1 !== undefined ? ex.t1 - ex.t0 : undefined;
-  return (
-    <section className="panel live-hop"><header><h3>{names.get(ex.from) ?? ex.from} → {names.get(ex.to) ?? ex.to}</h3><div className="meta"><span className="mono">{ex.label}</span><span>{ex.ok ? tr('bien') : tr('con error')}{ex.status ? ` · ${ex.status}` : ''}</span>{ms !== undefined && <span className="num">{ms} ms</span>}<span className="num faint">{clock(ex.t0, base)}</span></div></header>
-      <ExchangeIO ex={ex} names={names} />
-    </section>
   );
 }
 

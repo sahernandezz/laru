@@ -4,15 +4,14 @@
  * ran, what its steps and the code say it should do.
  */
 import { CircleX, Play } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, useApi, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type RunInfo } from '../api.ts';
 import { ActionButton, CopyButton, Segmented, Skeleton, Status, Tabs, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { ago, lastText, plural, RUN_STATUS, secs } from '../lib/es.ts';
 import { href, whereFailed } from '../lib/route.ts';
-import { expectedTrace, layoutSeq } from '../lib/seq.ts';
 import { archGraph, expectedGraph, layout, type FlowEdge } from '../lib/sysmap.ts';
-import { FlowEvidence, FlowMap, SeqView, useFlowView, type FlowView } from './Runs.tsx';
+import { FlowEvidence, FlowMap, useFlowView, type FlowView } from './Runs.tsx';
 
 /** A flow's glyph: its newest result that says something about the code (a cached one passed). */
 import { flowDot, lastWord } from '../lib/es.ts';
@@ -163,13 +162,10 @@ function LastEvidence({ g, flow, view, onView, test, address, k }: { g: Indexed 
   return <FlowEvidence run={run.data} slug={flow.slug} flow={flow} g={g} view={view} onView={onView} test={test} address={address} k={k} />;
 }
 
-const noop = () => {};
 
 /** A flow that never ran: its steps as a sequence and the code's edges among what it needs. Nothing here was seen. */
 function Expected({ g, flow, view: asked, onView }: { g: Indexed | null; flow: FlowInfo; view?: FlowView; onView: (v: FlowView) => void }) {
   const [view, pickView] = useFlowView(asked, onView);
-  const seq = useMemo(() => layoutSeq(expectedTrace(flow)), [flow]);
-  const wrap = useRef<HTMLDivElement>(null);
   // The full map, with what its Pasos and the code expect lit and the rest dimmed; every expected edge says only that.
   const arch = useMemo(() => {
     if (!g) return null;
@@ -187,12 +183,11 @@ function Expected({ g, flow, view: asked, onView }: { g: Indexed | null; flow: F
           : <><span className="dot idle" aria-hidden="true" />{tr('Sin prueba. Créala con')}{' '}<code>{cmd}</code><CopyButton value={cmd} label={tr('Copiar el comando para crear la prueba de {title}', { title: flow.title })} /></>}</h3>
       </header>
       <div className="view-bar">
-        <Tabs id="expected" className="tabs view-tabs" label={tr('Vista del flujo')} value={view} onChange={pickView} tabs={[{ key: 'seq', label: tr('Secuencia') }, { key: 'map', label: tr('Mapa') }]} />
-        <span className="faint num">{view === 'seq' ? plural(seq.rows.length, tr('mensaje esperado'), tr('mensajes esperados')) : arch ? plural(arch.lit.edges.size, tr('conexión esperada'), tr('conexiones esperadas')) : ''}</span>
+        <Tabs id="expected" className="tabs view-tabs" label={tr('Vista del flujo')} value={view} onChange={pickView} tabs={[{ key: 'map', label: tr('Mapa') }]} />
+        <span className="faint num">{arch ? plural(arch.lit.edges.size, tr('conexión esperada'), tr('conexiones esperadas')) : ''}</span>
       </div>
       <div role="tabpanel" id="expected-panel" aria-labelledby={`expected-tab-${view}`} className="diagram-panel">
-        {view === 'seq' ? <SeqView layout={seq} now={Infinity} sel={-1} onPick={noop} wrap={wrap} still />
-          : !arch ? <p className="empty">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>
+        {!arch ? <p className="empty">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>
           : <FlowMap lay={arch.lay} pieces={arch.pieces} lit={arch.lit} expected />}
       </div>
     </section>
