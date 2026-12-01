@@ -190,8 +190,14 @@ export function phaseText(p?: JobPhase): string {
   }
 }
 
-/** A running time as a person reads it: «12 s», «1 min 5 s». */
-const clock = (ms: number) => (ms < 1000 ? '0 s' : secs(Math.floor(ms / 1000) * 1000));
+/** A running time as a person reads it: «12 s», «1 min 5 s»; under a second it says so, never «0 s» (it ran: it was quick). */
+const clock = (ms: number) => (ms < 1000 ? tr('menos de 1 s') : secs(Math.floor(ms / 1000) * 1000));
+/** How far a job is, in what it counts: «2.000 de 7.272 avisos», «1 de 3 builds». */
+function countText(p: JobPhase | undefined, done: number, total: number): string {
+  const n = { done: dec(done), total: dec(total) };
+  const of: Partial<Record<JobPhase['key'], string>> = { match: tr('{done} de {total} avisos de OSV', n), build: tr('{done} de {total} builds', n), operation: tr('{done} de {total} operaciones', n), scan: tr('{done} de {total} imágenes', n), video: tr('{done} de {total} vídeos', n) };
+  return (p && of[p.key]) ?? tr('{done} de {total}', n);
+}
 
 /**
  * An action of the service as it goes. Before: its button. While it works: a turning ring (filling as it counts), what it
@@ -216,7 +222,7 @@ export function LiveAction<R = unknown, D = Record<string, unknown>>({ job, icon
         <Donut size={18} parts={counts ? [{ tone: 'ok', n: done }] : []} total={job.total} running />
         <div className="lv-body">
           <p className="lv-line"><span className="lv-phase">{phase?.(job) ?? phaseText(job.phase)}</span>
-            {counts && <span className="lv-count num">{tr('{done} de {total}', { done: dec(done), total: dec(job.total!) })}</span>}
+            {counts && <span className="lv-count num">{countText(job.phase, done, job.total!)}</span>}
             <span className="lv-time num">{clock(job.elapsed)}</span></p>
           {counts ? <span className="tbar" aria-hidden="true"><i style={{ width: `${Math.max(4, (done / job.total!) * 100)}%` }} /></span> : <span className="tbar indet" aria-hidden="true"><i /></span>}
           {job.tail.length > 0 && <details className="tout"><summary className="linkish">{tr('Ver la salida')}</summary><pre className="trun-tail">{job.tail.slice(-14).join('\n')}</pre></details>}
