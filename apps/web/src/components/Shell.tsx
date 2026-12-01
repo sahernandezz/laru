@@ -189,8 +189,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const workspaces = useApi<WorkspaceRow[]>('/api/workspaces');
   const { offline, running, docker, stale } = useService();
   const tree = useTreeSection(), screen = partsOf(location.hash)[0] ?? 'overview';
-  // in «Aplicación» the tree is the way around the documentation: no second panel of a piece's sections beside it (its tabs show)
-  const scope = nav.kind === 'scope' && !(tree && screen === 'docs') ? nav : undefined, active = nav.kind === 'main' ? nav.active : screen, appOn = nav.app;
+  // what is open has its menu beside the rail, in «Aplicación» too: a flow's data of its last run (databases, mail, secrets) live only there
+  const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : screen, appOn = nav.app;
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
   const toggle = () => (phone() ? setDrawer((d) => !d) : setCollapsed((c) => !c));
