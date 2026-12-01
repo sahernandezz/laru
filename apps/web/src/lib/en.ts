@@ -1765,6 +1765,7 @@ export const EN: Record<string, string> = {
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',
   'Sin regla': 'No rule',
+  'Cómo trabaja Laru': 'How Laru works',
   'Apariencia': 'Appearance',
   'Si cada recorrido pasa, qué prueba y cómo probarlo tú': 'Whether each journey passes, what it proves and how to try it yourself',
   'Cada flujo es un recorrido de negocio que se documenta y se prueba a la vez: aquí su último resultado, los criterios de aceptación y casos de uso que prueba, lo que falta por probar y cómo recorrerlo tú mismo en vivo.': 'Each flow is a business journey documented and tested at once: here its last result, the acceptance criteria and use cases it proves, what is still unproven and how to walk it yourself live.',

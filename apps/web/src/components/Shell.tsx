@@ -34,15 +34,20 @@ export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
   [TRY, [APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
   [BUILD, [APP]],
   [RUN, [{ route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
-  [tr('Manual'), [
-    { route: 'standard', icon: ScrollText, label: tr('Cómo se documenta') },
-    { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja') },
-  ]],
+  [tr('Manual'), [{ route: 'standard', icon: ScrollText, label: tr('Manual'), hub: true }]],
   // one entry: its screens are the panes of «Ajustes», each in the list of its own page (SettingsLayout)
   [tr('Ajustes'), [{ route: 'settings', icon: Settings2, label: tr('Ajustes'), hub: true }]],
 ];
+type Panes = Array<{ group: string; items: Array<NavItem & { tint: string }> }>;
+/** The panes of «Manual»: how Laru documents and how it draws. */
+export const MANUAL: Panes = [
+  { group: tr('Cómo trabaja Laru'), items: [
+    { route: 'standard', icon: ScrollText, label: tr('Cómo se documenta'), tint: '#30d158' },
+    { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja'), tint: '#ff375f' },
+  ] },
+];
 /** The panes of «Ajustes», in the order and groups of its list, each with the colour of its tile. */
-export const SETTINGS: Array<{ group: string; items: Array<NavItem & { tint: string }> }> = [
+export const SETTINGS: Panes = [
   { group: tr('Esta máquina'), items: [
     { route: 'settings', icon: Settings2, label: tr('Información del sistema'), tint: '#8e8e93' },
     { route: 'files', icon: FolderOpen, label: tr('Archivos locales'), tint: '#0a84ff' },
@@ -57,12 +62,12 @@ export const SETTINGS: Array<{ group: string; items: Array<NavItem & { tint: str
  * «Ajustes» as the Mac's: a list of its panes on the left, each with its icon on a tile of its colour, grouped; the
  * pane chosen on the right. The rail keeps one entry for all of them.
  */
-export function SettingsLayout({ active, children }: { active: string; children: ReactNode }) {
+export function SettingsLayout({ active, children, title = tr('Ajustes'), panes = SETTINGS }: { active: string; children: ReactNode; title?: string; panes?: Panes }) {
   return (
     <div className="settings-shell">
-      <nav className="settings-nav" aria-label={tr('Ajustes')}>
-        <h1>{tr('Ajustes')}</h1>
-        {SETTINGS.map(({ group, items }) => (
+      <nav className="settings-nav" aria-label={title}>
+        <h1>{title}</h1>
+        {panes.map(({ group, items }) => (
           <section key={group} aria-label={group}>
             <h2>{group}</h2>
             <ul>{items.map((i) => (
@@ -78,9 +83,9 @@ export function SettingsLayout({ active, children }: { active: string; children:
   );
 }
 /** Every screen the menu lists, with its group. */
-export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree || x.hub ? [] : [{ ...x, group }]))), ...SETTINGS.flatMap(({ items }) => items.map(({ tint: _tint, ...x }) => ({ ...x, group: tr('Ajustes') }))), { ...DOCS, group: BUILD }];
+export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree || x.hub ? [] : [{ ...x, group }]))), ...[...MANUAL.map((p) => [tr('Manual'), p] as const), ...SETTINGS.map((p) => [tr('Ajustes'), p] as const)].flatMap(([hub, { items }]) => items.map(({ tint: _tint, ...x }) => ({ ...x, group: hub }))), { ...DOCS, group: BUILD }];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
-const PARENT: Record<string, string> = { files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
+const PARENT: Record<string, string> = { diagrams: 'standard', files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
 export interface Jump { label: string; hint?: string; icon: LucideIcon; to: string }
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */
@@ -225,7 +230,9 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : screen, appOn = nav.app;
   // «Documentación» holds a dozen kinds: its menu is the page's own (pages/Docs.tsx), the rail only lights its entry
   // inside «Aplicación» (its tree) what is opened from it stays there: under its entry, lit alone, whatever kind it is
-  const inPage = scope?.app === DOCS_SECTION.key && !tree, here = tree && (active === 'docs' || Boolean(scope?.app));
+  // the manual's kinds of piece are its page's own list (pages/Standard.tsx), as «Documentación»'s are its own menu
+  const ownList = screen === 'standard';
+  const inPage = (scope?.app === DOCS_SECTION.key && !tree) || ownList, here = tree && (active === 'docs' || Boolean(scope?.app));
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
   const toggle = () => (phone() ? setDrawer((d) => !d) : setCollapsed((c) => !c));
@@ -256,7 +263,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const hide = <button type="button" className="icon-btn side-hide" onClick={toggle} aria-label={rail ? tr('Desplegar el menú') : phone() ? tr('Cerrar el menú') : tr('Plegar el menú')} title={rail ? tr('Desplegar el menú') : phone() ? tr('Cerrar el menú') : tr('Plegar solo el menú')}>{rail ? <PanelLeftOpen /> : <PanelLeftClose />}</button>;
 
   return (
-    <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope ? ' scoped' : ''}`}>
+    <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope && !ownList ? ' scoped' : ''}`}>
       {/* The hash is the router's: following #main would open a screen called «main», so this only moves the focus. */}
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{tr('Saltar al contenido')}</a>
       {offline && <div className="offline-bar" role="status"><span className="spin" aria-hidden="true" />{tr('Sin conexión con el servicio, reintentando…')}</div>}

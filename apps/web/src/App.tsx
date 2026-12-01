@@ -2,7 +2,7 @@
 import { Database, GitBranch, Globe, Server, Waypoints } from 'lucide-react';
 import { Component, createElement, lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
 import { indexMap, recordedFlow, useApi, useRecorded, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type RunInfo, type StandardData, type SystemMap, type WorkspaceInfo } from './api.ts';
-import { NAV_ITEMS, SettingsLayout, Shell, type Jump } from './components/Shell.tsx';
+import { MANUAL, NAV_ITEMS, SettingsLayout, Shell, type Jump } from './components/Shell.tsx';
 import { Skeleton } from './components/ui.tsx';
 import { FINDING, pieceLabel, piecesLabel } from './lib/es.ts';
 import { knowPieces, titles } from './lib/titles.ts';
@@ -119,8 +119,8 @@ export function App() {
   else if (screen === 'storage') body = <Storage parts={route.slice(1)} />;
   else if (screen === 'repos') body = <Repos g={g} selected={arg} tab={route[2] === 't' ? route[3] : undefined} reloadMap={map.reload} />;
   else if (screen === 'docs') body = <Docs g={g} parts={route.slice(1)} />;
-  else if (screen === 'standard') body = <Standard parts={route.slice(1)} />;
-  else if (screen === 'diagrams') body = <DiagramsManual parts={route.slice(1)} />;
+  else if (screen === 'standard') body = <SettingsLayout active={screen} title={tr('Manual')} panes={MANUAL}><Standard parts={route.slice(1)} /></SettingsLayout>;
+  else if (screen === 'diagrams') body = <SettingsLayout active={screen} title={tr('Manual')} panes={MANUAL}><DiagramsManual parts={route.slice(1)} /></SettingsLayout>;
   else if (screen === 'flows') body = <FlowList />;
   else if (screen === 'envs') body = <Envs selected={arg} g={g} />;
   else if (screen === 'data') body = <Data parts={route.slice(1)} g={g} />;
