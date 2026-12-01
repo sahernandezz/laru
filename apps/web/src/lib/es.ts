@@ -440,7 +440,7 @@ export function findingText(f: { key: string; type: string; subject: string; mes
   let x: RegExpMatchArray | null;
   switch (f.type) {
     case 'test-unstable': return (x = m.match(/^(.+?): (.+) changed result (\d+) times in its last (\d+) runs of the same code \((.*)\)$/)) ? `${x[1]}: «${x[2]}» cambió de resultado ${x[3]} veces en sus últimas ${x[4]} ejecuciones sin que cambiara su código (${x[5]}).` : m;
-    case 'secret-in-code': return (x = m.match(/^(.+?):(\d+) holds a secret \(([\w-]+)\)/)) ? `${x[1]}:${x[2]} tiene un secreto escrito (${x[3]}): llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.` : m;
+    case 'secret-in-code': return (x = m.match(/^(.+?):(\d+) holds a secret \([\w-]+\)/)) ? `${x[1].split(/[/:]/).pop()}:${x[2]} tiene un secreto escrito: llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.` : m;
     case 'a11y-violation': {
       const IMPACT: Record<string, string> = { minor: 'menor', moderate: 'moderado', serious: 'grave', critical: 'crítico' };
       return (x = m.match(/^(\S+), step (\d+) «(.*)»: (\S+) \((\w+)\), (.*); (\d+) element\(s\), first (.+?)(?:; also in steps (.+))?$/))

@@ -44,6 +44,10 @@ test('findings read in Spanish from their key and message shapes', () => {
   const drift = { key: 'contract-drift:backend:OPTIONS /graphql', type: 'contract-drift', subject: 'backend', message: 'OPTIONS /graphql reached backend and none of its contracts declares it' };
   assert.equal(findingTextAfter(drift, 'OPTIONS /graphql'), 'Llegó a backend, y ninguno de sus contratos lo declara.');
   assert.equal(findingTextAfter(drift, 'GET /x'), 'OPTIONS /graphql llegó a backend, y ninguno de sus contratos lo declara.', 'another operation: the whole text');
+  // a secret by its file's name and line, never its rule id; the repo-qualified path stays in the link's title
+  const shop = 'shop:back/src/main/java/com/x/jwt/JwtUtils.java';
+  assert.equal(f('secret-in-code', shop, 'code-secret:ab12', `${shop}:24 holds a secret (code-secret): move it to the vault or the environment, and rotate it if it ever left this machine`), 'JwtUtils.java:24 tiene un secreto escrito: llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.');
+  assert.equal(f('secret-in-code', 'shop:.env', 'env-password:cd34', 'shop:.env:3 holds a secret (env-password): move it'), '.env:3 tiene un secreto escrito: llévalo al vault o al entorno, y rótalo si alguna vez salió de esta máquina.', 'a file at the repo root');
   assert.equal(f('unused-var', 'var:KAFKA_BOOTSTRAP_SERVERS', '', 'KAFKA_BOOTSTRAP_SERVERS: set at app, but nothing in local reads it'), 'KAFKA_BOOTSTRAP_SERVERS tiene valor en aplicativo, y nada en local la lee.');
   assert.equal(f('undeclared-call', 'svc:a', 'svc:b', 'svc:a calls svc:b in runs, and nothing in the code says so'), 'a llama a b en los runs, y nada en el código lo dice.');
   assert.equal(f('table-multi-writer', 'tbl:x', '', 'tbl:x is written by a, b; its owner is a'), 'tbl:x la escriben a, b; su dueño es a.');

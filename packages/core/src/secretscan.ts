@@ -33,7 +33,7 @@ const CONFIG_FILE = /(^|\/)(\.env(\.[\w-]+)?|[\w.-]+\.(properties|ya?ml|json|ini
 const CONFIG_SECRET = /(?:^|[\s,{;"'])(?:[\w.-]*?(?:password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret|private[_-]?key)[\w.-]*)["']?\s*[:=]\s*["']?([^\s"']{8,})/i;
 /**
  * In code, where names alone are too noisy: a name that says secret given a long key written as a literal (hex or base64,
- * 32 characters or more), as `private static final String SECRET_KEY = "404E63…"`; a short password is left to the config rule.
+ * 32 characters or more), as `private static final String SECRET_KEY = "a1b2c3…"`; a short password is left to the config rule.
  */
 const CODE_SECRET = /(?:^|[^\w])[\w.-]*?(?:secret|passw(?:or)?d|token|api[_-]?key|private[_-]?key|signing[_-]?key)[\w-]*["']?\s*(?::\s*\w[\w<>[\]|.]*\s*)?(?::=|=|:)\s*[rbf]?["'`]([A-Za-z0-9+/=_-]{32,})["'`]/i;
 /** What a key looks like, never a path or a name: hex, or upper and lower case with digits, with a letter and a digit. */

@@ -287,7 +287,8 @@ function FindingsPanel({ d, g, k }: { d: Overview; g: Indexed | null; k?: Knowle
                 <i />
                 {SEVERITY[x.severity].label}
               </span>
-              <a className="main rowlink" href={home(x.type, [x.subject])}>
+              {/* a secret is said by its file's name: its whole path, on hover */}
+              <a className="main rowlink" href={home(x.type, [x.subject])} title={x.type === 'secret-in-code' ? x.subject : undefined}>
                 <Inline text={findingText(x)} />
               </a>
             </li>
