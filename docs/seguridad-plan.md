@@ -63,9 +63,13 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   amenaza escribiéndolo en su «Evidencia», y entonces la prueba o la vuelve a abrir (punto 4). `security_context` lista
   las amenazas que todavía no tienen un caso de abuso que las intente para que el agente lo escriba; un caso de abuso
   que ninguna amenaza nombra es el hallazgo `abuse-unlinked`. El pedido de otro usuario (IDOR/BOLA) se prueba así.
-- **8. Inyección dirigida por las trazas.** De las trazas, qué parámetro de cada operación llega a SQL, a una URL
-  saliente o a un comando. Solo esos se prueban con cargas de inyección (SQL, SSRF, plantillas). Hallazgo con la carga
-  y la consulta que provocó.
+- **8. Inyección dirigida por las trazas.** De las trazas de los últimos runs, qué parámetro de cada petición del
+  navegador llega a una consulta (su valor dentro de un literal SQL que mandó la app), a una URL saliente (a un
+  externo) o vuelve en la respuesta. `laru security inject <env>` (y `security_inject`) prueba solo esos, como el
+  primer llamante al que la app deja pasar: una comilla y un par verdadero/falso para SQL, una dirección de esta
+  máquina para una URL saliente, expresiones de plantilla para la respuesta. Lo que la app toma como código es el
+  hallazgo `injection`, con la carga y la consulta o dirección a la que llegaba el valor. Igual que la 6, solo en el
+  entorno de un flujo o uno desechable. Un comando del sistema no se ve en las trazas: queda fuera.
 - **9. Sesiones y tokens.** JWT con `alg: none`, caducados, firmados con una clave encontrada en el código, reusados
   tras cerrar sesión; fuerza bruta contra el inicio de sesión y los códigos de recuperación (¿hay límite?).
 - **10. Fuzzing desde los contratos.** Entradas inválidas o extremas según el esquema de cada operación (tipos,

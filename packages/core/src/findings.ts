@@ -19,10 +19,11 @@ import { lastVisual } from './visual.ts';
 import { ownService, passiveDast, type DastTrace, type DastType } from './dast.ts';
 import { canaries } from './canary.ts';
 import { openCalls, readAuthz } from './authztests.ts';
+import { injectionHits, readInjection } from './injecttests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection';
 
 export interface Finding {
   key: string;
@@ -240,6 +241,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   const PLACE = { log: 'the log of', url: 'a URL to', external: 'a call to the external', response: 'a response of', sql: 'a query to' };
   for (const l of canaries(traces).leaks)
     add({ type: 'canary-leak', subject: l.subject, detail: `${l.where}:${l.field}`, severity: l.class === 'personal' ? 'warning' : 'error', message: `the ${l.field} (${l.class}) that flow:${l.flow} sends in ${l.sent} turns up in ${PLACE[l.where]} ${l.subject} (${l.at})${l.where === 'sql' ? ', as it was typed: stored or compared in plain text' : ''}`, evidence: `run ${l.run}` });
+
+  // What the injection tests sent and the app took as code: a query, an address, a template.
+  const inj = readInjection(ws), WHAT = { sql: 'SQL injection', url: 'server-side request forgery', reflected: 'template injection' };
+  for (const h of injectionHits(inj))
+    add({ type: 'injection', subject: h.service, detail: `${h.op}:${h.field}:${h.kind}`, severity: 'error', message: `${h.op}: its ${h.field} takes ${WHAT[h.kind]}: sending «${h.payload}» on ${inj!.env}, ${h.evidence ?? ''}`, evidence: `injection tests, ${inj!.at.slice(0, 16)}` });
 
   // An abuse case no threat's «Evidence» names: what it proves is not on the threat model.
   const ran = new Map(idx.map((r) => [`flow:${r.flow}`, r.status]));

@@ -85,6 +85,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru impact [--json]                  what the working copies change: services, endpoints, contracts, conventions, flows and why
   laru security [svc:x] [--json]        the application's security in one read: attack surface, libraries, what the code and the runs showed, threats, and what is missing
   laru security authz <env> [--disposable] [--json]   every contract operation as nobody and as each identity of the env's scenario, against its «Auth»; it sends mutations, so a flow's env (f-<flow>) unless --disposable
+  laru security inject <env> [--disposable] [--json]  each parameter the last runs show reaching a query, an outgoing URL or the answer, sent again with the payloads of where it goes; a flow's env (f-<flow>) unless --disposable
   laru test --affected [--no-cache]     run only the flows the change affects (built from the working copy)
   laru test contracts [env] [--contract ctr:x]   each operation of the contracts sent to its service in the env (its path and body from its example): the status, content type and fields it answers against what the contract declares; one lacking data is skipped with why. Kept as JUnit (the contract level of test plans); exits 1 when one breaks its contract
   laru infra cost                      what the repos' Terraform costs a month, per resource, by your own infracost (it sends infracost's pricing API each resource's type, size and region, not your code); the infrastructure piece shows it

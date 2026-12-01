@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initWorkspace } from '@laru/core';
-import { EnvError, testAuthzOn } from '../src/index.ts';
+import { EnvError, testAuthzOn, testInjectionOn } from '../src/index.ts';
 
-test('laru security authz: an env that is not a flow\'s is refused unless said disposable, before anything is sent', async () => {
+test('laru security authz and inject: an env that is not a flow\'s is refused unless said disposable, before anything is sent', async () => {
   const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-authz-rt-')), { app: 'tienda', title: 'Tienda' });
   await assert.rejects(testAuthzOn(ws, 'local'), (e: Error) => e instanceof EnvError && /local is not a flow's env.*--disposable/.test(e.message));
+  await assert.rejects(testInjectionOn(ws, 'local'), (e: Error) => e instanceof EnvError && /local is not a flow's env: the injection tests.*--disposable/.test(e.message));
 });

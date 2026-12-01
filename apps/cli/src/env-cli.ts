@@ -9,10 +9,10 @@ import { visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
   runLoad, sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
-  rebuildText, setVar, status, testAuthzOn, testContractsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
+  rebuildText, setVar, status, testAuthzOn, testContractsOn, testInjectionOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
-import { authzLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { authzLines, injectionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { auditImages } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
@@ -801,6 +801,13 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'security': {
       // the application's security in one read: surface, libraries, what the code and the runs showed, threats
       const w = ws();
+      if (args[0] === 'inject') {
+        // each parameter that reaches a query, an outgoing URL or the answer, with its payloads: 1 when the app took one as code
+        const r = await testInjectionOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)), { disposable: Boolean(o.disposable), each: o.json ? undefined : (t) => io.log(`  ${t.hit ? '✗' : '✓'} ${t.op} · ${t.field} (${t.kind}): ${t.hit ? 'took it as code' : 'refused or kept it as data'} (${t.status})`) });
+        const k = loadKnowledge(w);
+        io.log(o.json ? JSON.stringify(r, null, 2) : injectionLines(securityContext(k, null, null, [], undefined, { ...(await securityInputs(w, k)), injection: r }).injection).join('\n'));
+        return r.tries.some((t) => t.hit) ? 1 : 0;
+      }
       if (args[0] === 'authz') {
         // every operation as nobody and as each identity, against its «Auth»: 1 when one lets in who it should not
         const WORD = { allowed: 'let in', denied: 'refused', unclear: 'unclear' };

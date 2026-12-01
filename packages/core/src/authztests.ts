@@ -133,35 +133,47 @@ export function signInOf(traces: AuthzTrace[]): SignIn | undefined {
 const refusal = (text: string): string | undefined => {
   try { const b = JSON.parse(text) as { errors?: Array<{ message?: string }>; message?: string; error?: string }; return b.errors?.[0]?.message ?? b.message ?? b.error; } catch { return undefined; }
 };
-const swap = (text: string, from: string, to: string) => text.split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(to).slice(1, -1));
+export const swap = (text: string, from: string, to: string) => text.split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(to).slice(1, -1));
 
 export type AuthzProgress = (c: AuthzCall, done: number, total: number) => void;
 
-/** Every operation with a request, as nobody and as each identity that could sign in; the run kept as the newest. */
-export async function testAuthz(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: Graph | null, env: string, view: EnvView, o: { identities: AuthzIdentity[]; given: Row[]; traces: AuthzTrace[]; each?: AuthzProgress }): Promise<AuthzRun> {
-  const run: AuthzRun = { env, at: new Date().toISOString(), identities: [], calls: [], untried: [] };
-  const urlOf = (pid: string) => (view.services.some((s) => s.service === pid && RUNNING.has(s.health)) ? view.addresses.find((a) => a.service === pid && a.url.startsWith('http:'))?.url.replace(/\/$/, '') : undefined);
-  const pidOf = (svc: string) => o.traces.flatMap((t) => t.participants ?? []).find((p) => p.node === svc)?.id ?? svc.replace(/^svc:/, '');
-  const headers = (r: Req): Record<string, string> => (r.type ? { 'content-type': r.type } : {});
+/** Where an env answers each participant of the traces over HTTP, if it runs there. */
+export const urlIn = (view: EnvView) => (pid: string) => (view.services.some((s) => s.service === pid && RUNNING.has(s.health)) ? view.addresses.find((a) => a.service === pid && a.url.startsWith('http:'))?.url.replace(/\/$/, '') : undefined);
+export const typeHeader = (r: { type?: string }): Record<string, string> => (r.type ? { 'content-type': r.type } : {});
+export type Sessions = Map<string, { role?: string; headers: Record<string, string> }>;
 
-  // each identity's session, from the flows' own sign-in
-  const signIn = signInOf(o.traces), sessions = new Map<string, { role?: string; headers: Record<string, string> }>();
+/** Each identity signed in the way the flows sign in: its session, or why it has none. */
+export async function signInAll(env: string, view: EnvView, o: { identities: AuthzIdentity[]; given: Row[]; traces: AuthzTrace[] }): Promise<{ sessions: Sessions; identities: AuthzRun['identities'] }> {
+  const urlOf = urlIn(view), identities: AuthzRun['identities'] = [];
+  const signIn = signInOf(o.traces), sessions: Sessions = new Map();
   for (const id of o.identities) {
     const login = id.email ?? id.username, base = signIn && urlOf(signIn.pid);
-    const said = roleOf(id.name, o.given), say = (why: string) => run.identities.push({ name: id.name, ...(said ? { role: said } : {}), signedIn: false, why });
+    const said = roleOf(id.name, o.given), say = (why: string) => identities.push({ name: id.name, ...(said ? { role: said } : {}), signedIn: false, why });
     if (!signIn) { say('no flow signs in with an email and a password in the last runs'); continue; }
     if (!base) { say(`${signIn.pid} does not run in ${env}`); continue; }
     if (!login || !id.password) { say('its scenario does not give its email and password'); continue; }
     try {
       const body = swap(swap(signIn.req.body!, signIn.user, login), signIn.password, id.password);
-      const a = await send(`${base}${signIn.req.target}`, signIn.req.method, body, headers(signIn.req));
+      const a = await send(`${base}${signIn.req.target}`, signIn.req.method, body, typeHeader(signIn.req));
       const token = tokenIn(a.text), sc = a.headers['set-cookie'], cookie = (Array.isArray(sc) ? sc : sc ? [String(sc)] : []).map((c) => c.split(';')[0]).join('; ');
       if (signIn.carry === 'cookie' ? !cookie : !token) { const said = refusal(a.text)?.split(id.password).join('…'); say(`its sign-in answered ${a.status}${said ? `: «${said}»` : ' with no session'}`); continue; }
       const role = roleOf(id.name, o.given, token);
       sessions.set(id.name, { ...(role ? { role } : {}), headers: signIn.carry === 'cookie' ? { cookie } : { [signIn.carry.header]: `${signIn.carry.prefix}${token}` } });
-      run.identities.push({ name: id.name, ...(role ? { role } : {}), signedIn: true });
+      identities.push({ name: id.name, ...(role ? { role } : {}), signedIn: true });
     } catch (e) { say(`no answer to its sign-in: ${(e as Error).message}`); }
   }
+  return { sessions, identities };
+}
+
+/** Every operation with a request, as nobody and as each identity that could sign in; the run kept as the newest. */
+export async function testAuthz(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: Graph | null, env: string, view: EnvView, o: { identities: AuthzIdentity[]; given: Row[]; traces: AuthzTrace[]; each?: AuthzProgress }): Promise<AuthzRun> {
+  const run: AuthzRun = { env, at: new Date().toISOString(), identities: [], calls: [], untried: [] };
+  const urlOf = urlIn(view), headers = typeHeader;
+  const pidOf = (svc: string) => o.traces.flatMap((t) => t.participants ?? []).find((p) => p.node === svc)?.id ?? svc.replace(/^svc:/, '');
+
+  // each identity's session, from the flows' own sign-in
+  const { sessions, identities } = await signInAll(env, view, o);
+  run.identities = identities;
 
   const { ops } = authzMatrix(k, g);
   const plan = ops.flatMap((op) => {

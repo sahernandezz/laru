@@ -32,7 +32,7 @@ function useSecurity() {
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
   // what the runs showed: passive DAST and the canaries
-  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak');
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -160,11 +160,41 @@ function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
           {x.auth.length ? <ul className="sec-items">{x.auth.map((a) => <li key={a.id} className="t-warn"><a className="rowlink" href={href('map', a.id)}>{nameOf(g, a.id)}</a><span className="faint">{tr('{n} de {all} endpoints sin autenticación en el código ni declarados públicos', { n: a.n, all: a.all })}</span></li>)}</ul> : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada endpoint pide autenticación o está declarado público.')}</p>}
         </section>
       </div>
+      {x.ctx && <Injection i={x.ctx.injection} />}
     </>
   );
 }
 
-/** Amenazas: the threat model's open rows, then what the map suggests it consider. */
+const SINK: Record<string, string> = { sql: tr('una consulta SQL'), url: tr('una URL saliente'), reflected: tr('la respuesta') };
+/**
+ * Inyección: the parameters the traces show reaching a query, an outgoing URL or the answer, the only ones tried with
+ * injection payloads, and what the newest tests got for each.
+ */
+function Injection({ i }: { i: SecurityContext['injection'] }) {
+  const t = i.tested, of = (r: { op: string; field: string }) => (t?.tries ?? []).filter((x) => x.op === r.op && x.field === r.field);
+  const skipped = (r: { op: string; field: string }) => t?.skipped.find((x) => x.op === r.op && x.field === r.field);
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('Inyección')}</h3><div className="meta faint">{t ? tr('probada en {env}, {ago}', { env: t.env, ago: ago(t.at) }) : tr('sin probar: laru security inject f-…')}</div></header>
+      <div className="body">
+        {!i.reach.length ? <p className="faint">{tr('Los últimos runs no muestran ningún parámetro que llegue a una consulta, a una URL saliente o a la respuesta.')}</p> : <>
+          <p className="faint" style={{ margin: '0 0 10px' }}>{tr('Solo se prueban los parámetros que, según las trazas, llegan a una consulta, a una URL saliente o vuelven en la respuesta: {n}.', { n: i.reach.length })}</p>
+          <ul className="sec-items">{i.reach.map((r) => {
+            const tries = of(r), hit = tries.find((x) => x.hit), skip = skipped(r);
+            return (
+              <li key={`${r.op}|${r.field}`} className={hit ? 't-err' : tries.length ? 't-ok' : 't-idle'}>
+                <code>{r.field}</code><span className="faint">{r.op}</span><span className="grow" />
+                <span className="faint">{hit ? tr('tomó la carga como código') : tries.length ? tr('probado: la trata como dato') : skip ? tr('sin probar: {why}', { why: skip.why }) : tr('sin probar')}</span>
+                <span className="sec-text faint">{tr('Llega a {sinks}.', { sinks: r.sinks.map((s) => SINK[s.kind]).join(', ') })}{hit ? ` ${tr('Con «{p}»: {e}', { p: hit.payload, e: hit.evidence ?? '' })}` : ''}</span>
+              </li>
+            );
+          })}</ul>
+        </>}
+      </div>
+    </section>
+  );
+}
+
 /** How each piece of a threat's evidence stands, in words. */
 const PROOF_WHY: Record<string, string> = {
   'flow-passed': tr('el flujo pasa'), 'flow-failed': tr('el flujo falla'), 'flow-not-run': tr('el flujo no se ha ejecutado'),

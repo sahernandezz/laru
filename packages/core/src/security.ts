@@ -16,10 +16,11 @@ import { evaluateConventions } from './knowledge/coverage.ts';
 import { lastTraces, runIndex } from './findings.ts';
 import { canaries, type Canaries } from './canary.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
+import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -41,6 +42,8 @@ export interface SecurityContext {
     rows: Array<{ architecture: string; index: number; element: string; stride: Stride; threat: string; mitigation?: string; status: string; proof: Proof[]; proven: 'proven' | 'failing' | 'unproven' }> };
   /** the decisions about security, and whether a convention with a rule keeps each */
   decisions: SecurityDecision[];
+  /** the parameters the traces show reaching a query, an outgoing URL or the answer (`reach`), and the newest injection tests (`tested`) */
+  injection: { reach: Array<Pick<Tainted, 'op' | 'service' | 'field' | 'sinks'>>; tested?: InjectRun };
   /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
   abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
   audit: { at: string } | null;
@@ -55,7 +58,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; authz?: AuthzRun } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -99,6 +102,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
       rows: threatRows,
     },
     decisions: securityDecisions(k),
+    injection: { reach: (o.reach ?? []).filter((t) => !service || t.service === service).map(({ op, service: svc, field, sinks }) => ({ op, service: svc, field, sinks })), ...(o.injection ? { tested: { ...o.injection, tries: o.injection.tries.filter((t) => !service || t.service === service) } } : {}) },
     abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
     missing,
@@ -118,10 +122,10 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; authz?: AuthzRun }> {
-  const flows = new Map<string, string>(), idx = runIndex(ws);
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun }> {
+  const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(lastTraces(ws, idx)), authz: readAuthz(ws) };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(traces), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws) };
 }
 
 /** What the newest authorization tests got, a line each for who could not sign in and what let in who it should not. */
@@ -135,6 +139,20 @@ export function authzLines(t: AuthzRun | undefined): string[] {
     ...open.map((c) => `  - ${c.op} lets in ${c.who === 'anon' ? 'nobody signed in' : c.who}: ${c.request} → ${c.status}`),
     ...(free.length ? [`  - with no «Auth» declared, a caller with no session gets in: ${free.slice(0, 15).join(', ')}${free.length > 15 ? ', …' : ''}. Declare who may call each in its contract`] : []),
   ];
+}
+
+/** Where the traces show parameters going and what the newest injection tests got. */
+export function injectionLines(i: SecurityContext['injection']): string[] {
+  const n = (k: string) => i.reach.filter((t) => t.sinks.some((s) => s.kind === k)).length, t = i.tested, hits = injectionHits(t);
+  const out = [`## Injection, guided by the traces: ${n('sql')} parameters reach a query, ${n('url')} an outgoing URL, ${n('reflected')} come back in the answer`];
+  for (const r of i.reach.slice(0, 12)) out.push(`- ${r.op} · ${r.field} → ${r.sinks.map((s) => (s.kind === 'reflected' ? 'the answer' : `${s.kind} ${s.at}`)).join(', ')}`);
+  if (i.reach.length > 12) out.push(`- and ${i.reach.length - 12} more`);
+  if (!t) out.push(i.reach.length ? '- not tested yet: laru security inject <env> (a flow\'s env, laru flow env <flow>) tries each with the payloads of where it goes' : '- the last runs show no parameter reaching a query, an outgoing URL or the answer');
+  else {
+    out.push(`- tested on ${t.env} ${t.at.slice(0, 16)}: ${t.tries.length} tries, ${hits.length} the app took as code${t.skipped.length ? `, ${t.skipped.length} parameters not tried` : ''}`);
+    for (const h of hits) out.push(`  - ${h.op}: ${h.field} (${h.kind}) with «${h.payload}»: ${h.evidence ?? ''}`);
+  }
+  return out;
 }
 
 /** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
@@ -179,6 +197,7 @@ export function securityText(c: SecurityContext): string {
   for (const o of a.ops.filter((x) => x.mismatch)) out.push(`- ${o.op} (${o.contract}): declared ${o.declared!.need === 'roles' ? `roles: ${o.declared!.roles?.join(', ')}` : o.declared!.need}, the code asks ${o.code!.need === 'roles' ? `roles: ${o.code!.roles?.join(', ')}` : o.code!.need} (${o.code!.via})`);
   if (a.undeclared) out.push(`- with no «Auth»: ${a.ops.filter((x) => !x.declared).slice(0, 12).map((x) => x.op).join(', ')}${a.undeclared > 12 ? ', …' : ''}. Write each operation's «Auth» (none, required, or roles: a, b) in its contract.`);
   out.push(...authzLines(a.tested));
+  out.push('', ...injectionLines(c.injection));
   out.push('', '## The application (your code and its running app: fixed by changing the code)');
   for (const f of c.findings) out.push(`- [${f.severity}] ${f.type} ${f.subject}: ${f.message}`);
   if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');
