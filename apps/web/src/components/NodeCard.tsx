@@ -32,7 +32,7 @@ const NAME_FONT = '600 14px Geist, ui-sans-serif, system-ui, sans-serif';
 /** A STRIDE cell's tip: its status and counts first, then its rows, the open ones first. */
 const ORDER: Array<CardModel['stride'][number]['rows'][number]['status']> = ['open', 'accepted', 'mitigated'];
 function strideTip(c: CardModel['stride'][number]): string {
-  if (!c.rows.length) return `${c.letter} · ${STRIDE_WORD[c.stride]}: ${tr('ninguna fila')}`;
+  if (!c.rows.length) return `${c.letter} · ${STRIDE_WORD[c.stride]}: ${tr('nada escrito en el modelo de amenazas')}`;
   const open = c.rows.filter((r) => r.status === 'open').length;
   const rows = [...c.rows]
     .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status))
@@ -41,7 +41,7 @@ function strideTip(c: CardModel['stride'][number]): string {
         `${STATUS_WORD[r.status]} · ${r.threat.replace(/[`*[\]]/g, '').slice(0, 140)}${r.mitigation ? '' : ` · ${tr('sin mitigación escrita')}`}`,
     );
   return [
-    `${c.letter} · ${STRIDE_WORD[c.stride]}: ${tr('{open} abiertas de {n}', { open, n: c.rows.length })}`,
+    `${c.letter} · ${STRIDE_WORD[c.stride]}: ${open} ${open === 1 ? tr('abierta de {n}', { n: c.rows.length }) : tr('abiertas de {n}', { n: c.rows.length })}`,
     ...rows,
   ].join('\n');
 }
@@ -92,7 +92,7 @@ const tabOf = (to: string, t: string) => {
   return `${path}/t/${t}${q ? `?${q}` : ''}`;
 };
 
-/** Its logo, its name (the card's one link) and the glyphs of its layer: the auth shield, the env it runs in. */
+/** Its logo, its name (the card's one link) and the glyphs of its layer: the auth shield, the secrets it holds, the env it runs in. */
 function CardHead({ m, g, to, sel, descId, list }: Pick<CardProps, 'm' | 'g' | 'to' | 'sel' | 'descId' | 'list'>) {
   const n = m.node,
     Icon = ICON[n.type as keyof typeof ICON] ?? Server;
@@ -106,6 +106,14 @@ function CardHead({ m, g, to, sel, descId, list }: Pick<CardProps, 'm' | 'g' | '
         {m.shield && (
           <span className={`mc-shield ${m.shield.tone}`} title={m.shield.words}>
             <ShieldGlyph tone={m.shield.tone} />
+          </span>
+        )}
+        {m.key && (
+          <span
+            className={`mc-key${m.key.red ? ' err' : ''}`}
+            title={tr('Guarda {secrets}', { secrets: m.key.secrets })}
+          >
+            <KeyRound size={12} aria-hidden="true" />
           </span>
         )}
         {m.env && (
@@ -177,16 +185,8 @@ function CardChips({ m, arch }: { m: CardModel; arch: string | null }) {
       <span className="ly ly-s">
         <StrideStrip cells={m.stride} to={arch ? pageOf(arch) : undefined} />
         {m.pill && (
-          <span className={`mc-chip ${m.pill.tone}`} title={guess}>
+          <span className={`mc-chip ${m.pill.tone}`} title={guess ?? m.pill.label}>
             {m.pill.label}
-          </span>
-        )}
-        {m.key && (
-          <span
-            className={`mc-key${m.key.red ? ' err' : ''}`}
-            title={tr('Guarda {secrets}', { secrets: m.key.secrets })}
-          >
-            <KeyRound size={12} aria-hidden="true" />
           </span>
         )}
       </span>
@@ -263,4 +263,12 @@ export const NodeCard = memo(function NodeCard(p: CardProps) {
 
 /** A gate's words for the list a phone shows instead of the drawing. */
 export const gateLine = (to: string, tone: GateTone, rows: NodeHealth['threats'], suggested: unknown[]) =>
-  [`${tr('Salida a {to}', { to })}: ${GATE_WORD[tone]}`, rowsText(rows, suggested)].filter(Boolean).join(' · ');
+  [
+    // a suggestion nobody modelled is not an open risk: its words say what it is
+    !rows.length && suggested.length
+      ? tr('Salida a {to}', { to })
+      : `${tr('Salida a {to}', { to })}: ${GATE_WORD[tone]}`,
+    rowsText(rows, suggested),
+  ]
+    .filter(Boolean)
+    .join(' · ');

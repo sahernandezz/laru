@@ -6,6 +6,7 @@
 import type { EnvSummary, FlowInfo, Gap, Indexed, MapNode, NodeHealth, Seen, SystemHealth } from '../api.ts';
 import { SEVERITIES, SEVERITY_WORDS, type Severity, type Tone } from './Live.tsx';
 import { HEALTH, norm } from './EnvMap.tsx';
+import { fitText } from './MapCanvas.tsx';
 import type { DotState } from './ui.tsx';
 import { dec, gapText, KIND, kindOf, pct, plural } from '../lib/es.ts';
 import {
@@ -142,6 +143,17 @@ const openRows = (h?: NodeHealth) => h?.threats.filter((r) => r.status === 'open
 const dastCount = (d?: NodeHealth['dast']) => (d ? d.error + d.warning + d.info : 0);
 
 /** «Todo»: the two gravest of a failing flow, critical libraries, the DAST's findings and open threats. */
+/** A card's row of chips: 12px words, 5px of padding each side and 4px apart, in its 162px. */
+const CHIP_FONT = '12px Geist, ui-sans-serif, system-ui, sans-serif',
+  CHIP_ROW = 162;
+/** The first chip, and the second when both fit whole: the rest is in the card's words, never cut mid-word. */
+function firstChips(all: Chip[]): Chip[] {
+  const [a, b] = all;
+  if (!b) return all;
+  const both = `${a.label}${b.label}`;
+  return fitText(both, CHIP_FONT, CHIP_ROW - 24) === both ? [a, b] : [a];
+}
+
 function todoChips(h: NodeHealth | undefined, failed: number): Chip[] {
   const dast = dastCount(h?.dast),
     open = openRows(h).length;
@@ -151,7 +163,7 @@ function todoChips(h: NodeHealth | undefined, failed: number): Chip[] {
     ...(dast ? [{ label: `DAST ${dast}`, tone: h?.dast?.error ? ('err' as const) : ('warn' as const) }] : []),
     ...(open ? [{ label: plural(open, tr('amenaza abierta'), tr('amenazas abiertas')), tone: 'warn' as const }] : []),
   ];
-  return all.slice(0, 2);
+  return firstChips(all);
 }
 
 /** «Calidad»: endpoints no flow goes through, cases with no result, tests that fail. */
@@ -163,7 +175,7 @@ function qualityChips(t: NodeHealth['tests'], untested: number): Chip[] {
     ...(t?.none ? [{ label: tr('{n} sin resultado', { n: t.none }), tone: 'idle' as const }] : []),
     ...(t?.failed ? [{ label: plural(t.failed, tr('prueba falla'), tr('pruebas fallan')), tone: 'err' as const }] : []),
   ];
-  return all.slice(0, 2);
+  return firstChips(all);
 }
 
 /** What it is, in one line: a service by its kind and endpoints, a store by its tables, an external by how it speaks. */
@@ -191,7 +203,8 @@ function pillOf(h?: NodeHealth): CardModel['pill'] {
       tone: open.some((r) => !r.mitigation) ? 'err' : 'warn',
     };
   const n = h?.suggested.length ?? 0;
-  return n ? { label: plural(n, tr('sugerida sin modelar'), tr('sugeridas sin modelar')), tone: 'dashed' } : undefined;
+  // dashed, «sugerida» fits beside STRIDE; its tip says nobody modelled it
+  return n ? { label: plural(n, tr('sugerida'), tr('sugeridas')), tone: 'dashed' } : undefined;
 }
 
 /** How it runs in an env that is up, by the map's name or the compose's. */
@@ -223,7 +236,7 @@ interface Ctx {
   flows?: FlowInfo[];
   seen?: Seen;
   several: boolean;
-  exits: Map<string, Array<{ to: string; tone: GateTone }>>;
+  exits: Map<string, Array<{ to: string; tone: GateTone; guess?: boolean }>>;
   covered: Set<string>;
   ready: EnvSummary[];
 }

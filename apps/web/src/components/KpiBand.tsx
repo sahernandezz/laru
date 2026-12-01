@@ -23,12 +23,12 @@ import { tr } from '../lib/i18n.ts';
 
 export type { BandData } from './kpiTiles.tsx';
 
-/** The six numbers of each layer. */
+/** The six numbers of each layer; a tile «Todo» shares with another keeps its slot, so a switch never reshuffles them. */
 export function tilesOf(capa: Capa, d: BandData): Tile[] {
   if (capa === 'calidad')
-    return [flowsTile(d), testsTile(d), coverageTile(d), traceTile(d), rulesTile(d), endpointsTile(d)];
+    return [flowsTile(d), coverageTile(d), testsTile(d), traceTile(d), rulesTile(d), endpointsTile(d)];
   if (capa === 'seguridad')
-    return [vulnsTile(d), threatsTile(d), dastTile(d), authTile(d), secretsTile(d), imagesTile(d)];
+    return [dastTile(d), authTile(d), secretsTile(d), vulnsTile(d), threatsTile(d), imagesTile(d)];
   return [flowsTile(d), coverageTile(d), testsTile(d), vulnsTile(d), threatsTile(d), envsTile(d)];
 }
 

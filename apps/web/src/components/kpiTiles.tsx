@@ -15,6 +15,7 @@ import type {
   TraceRow,
 } from '../api.ts';
 import { coverGap } from './cards.ts';
+import { fitText } from './MapCanvas.tsx';
 import { Count, Donut, SeverityBar, type Part } from './Live.tsx';
 import { StrideStrip } from './NodeCard.tsx';
 import { Dot } from './ui.tsx';
@@ -69,11 +70,16 @@ export const fig = (n: number, of?: number, unit?: string) => (
   </>
 );
 export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-/** A tile's words: the two that tell most on its line (what fits), all of them on hover and for a screen reader. */
+/** A tile's line: 12px of its font in the 148px it has on a phone, where nothing hovers (156 at 1440; narrower, «…»). */
+const SUB_FONT = '12px Geist, ui-sans-serif, system-ui, sans-serif',
+  SUB_W = 148;
+/** A tile's words: the first on its line, the second too when both fit whole; all of them on hover and for a screen reader. */
 export function said(parts: Array<string | false | 0 | null | undefined>): Pick<Tile, 'sub' | 'tip'> {
-  const all = parts.filter((x): x is string => Boolean(x)),
-    rest = all.slice(2).join(' · ');
-  const line = all.slice(0, 2).join(' · ');
+  const all = parts.filter((x): x is string => Boolean(x));
+  const two = all.slice(0, 2).join(' · '),
+    k = fitText(two, SUB_FONT, SUB_W) === two ? 2 : 1;
+  const line = all.slice(0, k).join(' · '),
+    rest = all.slice(k).join(' · ');
   return {
     sub: rest ? (
       <>
@@ -114,8 +120,8 @@ export function flowsTile(d: BandData): Tile {
     ),
     ...said([
       err ? plural(err, tr('falla'), tr('fallan')) : '',
+      hit ? tr('tus cambios tocan {n}', { n: hit }) : '',
       last ? tr('último run #{id} {ago}', { id: last.id, ago: ago(last.startedAt) }) : tr('todavía no hay runs'),
-      hit ? tr('{n} afectados por tus cambios', { n: hit }) : '',
     ]),
     spot: new Set(fl.flatMap((f) => f.last?.nodes ?? [])),
   };
@@ -159,12 +165,9 @@ export function coverageTile(d: BandData): Tile {
   const names = without.map((n) => n.name).join(', ');
   const words = said([
     tr('líneas'),
-    without.length
-      ? gap
-        ? tr('{names} sin medir: {why}', { names, why: gapText(gap).why })
-        : tr('{names} sin medir', { names })
-      : '',
+    without.length ? tr('{names} sin medir', { names }) : '',
     branches.total ? tr('ramas {p} %', { p: pct(branches) ?? '0' }) : '',
+    gap && gapText(gap).why,
     gap?.command,
   ]);
   return {
@@ -332,7 +335,11 @@ export function threatsTile(d: BandData): Tile {
     key: 'threats',
     label: tr('Amenazas'),
     n: open.length,
-    figure: fig(open.length, undefined, tr('abiertas de {n}', { n: rows.length })),
+    figure: fig(
+      open.length,
+      undefined,
+      open.length === 1 ? tr('abierta de {n}', { n: rows.length }) : tr('abiertas de {n}', { n: rows.length }),
+    ),
     bad: bare > 0,
     viz: <StrideStrip cells={strideCells(rows)} />,
     to: modelHome(d),

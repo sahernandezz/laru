@@ -210,7 +210,7 @@ export function authTile(d: BandData): Tile {
       )
     ) : (
       <>
-        {contract ? tr('el contrato la documenta en {n}', { n: contract }) : tr('ningún contrato la documenta')}
+        {contract ? tr('{n} en el contrato', { n: contract }) : tr('ningún contrato la documenta')}
         {contract ? <Origin of="declared" label={false} /> : null}
       </>
     ),
@@ -240,11 +240,14 @@ export function secretsTile(d: BandData): Tile {
     ]
       .filter(Boolean)
       .join(' · '),
+    // the line says what is documented; who holds them, on hover and for a screen reader
     sub: (
       <>
-        {pieces.length ? tr('{n} documentados en Secretos', { n: documented }) : tr('ninguna pieza de Secretos')}
+        {pieces.length ? tr('{n} documentados', { n: documented }) : tr('ninguna pieza de Secretos')}
         <Origin of="declared" label={false} />
-        {holders.length ? ` · ${tr('{n} piezas los guardan', { n: holders.length })}` : ''}
+        {holders.length > 0 && (
+          <span className="sr-only"> · {tr('{n} piezas los guardan', { n: holders.length })}</span>
+        )}
       </>
     ),
     to: inCode

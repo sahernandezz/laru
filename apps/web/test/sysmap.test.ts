@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Exchange, Participant, Trace } from '@laru/trace';
 import type { Fact, MapNode, SystemMap } from '@laru/core';
-import { appsOf, archGraph, expectedGraph, flowGraph, groupsOf, homeOf, LABEL_H, layout, litBy, NODE_H, NODE_W, pieceOn, type MapEdge } from '../src/lib/sysmap.ts';
+import { appsOf, archGraph, expectedGraph, flowGraph, groupsOf, homeOf, LABEL_BASE, LABEL_H, layout, litBy, NODE_H, NODE_W, pieceOn, type MapEdge } from '../src/lib/sysmap.ts';
 
 const nodes: MapNode[] = [
   { id: 'svc:frontend', type: 'service', name: 'frontend', kind: 'web' },
@@ -386,8 +386,8 @@ const MAPS: Array<[string, string[], Array<[MapEdge['kind'], string, string, str
   ]],
 ];
 const ACTOR_NAME: Record<string, string> = { 'actor:browser': 'Navegador', 'actor:runner': 'Prueba' };
-/** 10.5px of Geist Mono, as the browser measures it: 0.6em a character, 10.5px above its baseline and 3px below. */
-const CH = 6.3;
+/** 12px of Geist Mono, as the browser measures it: 0.6em a character, 12px above its baseline and 3.5px below. */
+const CH = 7.2;
 
 type Box = { x: number; y: number; w: number; h: number };
 const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -410,14 +410,14 @@ test('on the flow maps of runs 42 and 44 and the system map, no line runs behind
     const ns = ids.map((id): MapNode => ({ id, type: id.startsWith('ds:') ? 'datastore' : id.startsWith('ext:') ? 'external' : 'service', name: ACTOR_NAME[id] ?? id.replace(/^\w+:/, ''), kind: id.startsWith('actor:') ? 'actor' : undefined }));
     const lay = layout(index(ns, []), es.map(([kind, from, to, label]): MapEdge => ({ id: `${kind}|${from}|${to}`, kind, from, to, label, origin: 'observed', facts: [] })));
     assert.equal(lay.edges.length, es.length, name);
-    const back = lay.edges.map((e): Box => ({ x: e.lx - e.lw / 2, y: e.ly - 11, w: e.lw, h: LABEL_H }));
+    const back = lay.edges.map((e): Box => ({ x: e.lx - e.lw / 2, y: e.ly - LABEL_BASE, w: e.lw, h: LABEL_H }));
     const lines = lay.edges.map((e) => segments(e.d));
     // each edge turns in a lane of its own, however many turn in one gap
     for (const [i, ss] of lines.entries()) for (const s of ss.filter((s) => !s.w)) for (const o of lines.slice(i + 1).flat().filter((o) => !o.w && o.x === s.x)) assert.ok(Math.min(s.y + s.h, o.y + o.h) - Math.max(s.y, o.y) <= 0, `${name}: ${lay.edges[i].id} shares a lane at x=${s.x}`);
     // a long edge crosses the columns between above or below their nodes, never behind one it does not join
     for (const [i, e] of lay.edges.entries()) for (const s of lines[i]) for (const n of lay.nodes) if (n.node.id !== e.from && n.node.id !== e.to) assert.ok(!meets(s, { x: n.x, y: n.y, w: NODE_W, h: NODE_H }), `${name}: ${e.id} runs behind ${n.node.id}`);
     for (const [i, e] of lay.edges.entries()) {
-      const b = back[i], t = { x: e.lx - (e.label.length * CH) / 2, y: e.ly - 10.5, w: e.label.length * CH, h: 13.5 };
+      const b = back[i], t = { x: e.lx - (e.label.length * CH) / 2, y: e.ly - 12, w: e.label.length * CH, h: 15.5 };
       assert.ok(b.x <= t.x && t.x + t.w <= b.x + b.w && b.y <= t.y && t.y + t.h <= b.y + b.h, `${name}: the backdrop of «${e.label}» holds its words`);
       assert.ok(b.x >= 0 && b.x + b.w <= lay.width && b.y >= 0 && b.y + b.h <= lay.height, `${name}: «${e.label}» is inside the drawing`);
       assert.ok(lines[i].some((s) => meets({ x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 }, s)), `${name}: «${e.label}» is by its own line`);

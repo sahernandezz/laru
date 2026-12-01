@@ -12,7 +12,7 @@ import { tr } from './i18n.ts';
 export type EdgeKind = 'call' | 'event' | 'store';
 export interface MapEdge { id: string; from: string; to: string; kind: EdgeKind; label: string; origin: Fact['origin']; facts: Fact[] }
 export interface Placed { node: MapNode; x: number; y: number; col: number }
-/** An edge comes with its path and its label's box: centred on `lx`, `lw` wide, from 11px above its baseline `ly`, LABEL_H tall. */
+/** An edge comes with its path and its label's box: centred on `lx`, `lw` wide, from LABEL_BASE above its baseline `ly`, LABEL_H tall. */
 /** `end`: the point where an edge meets its target (its last stretch is horizontal); `nw` and `nh`: a node's size. */
 export interface Layout<E extends MapEdge = MapEdge> {
   nodes: Placed[]; edges: Array<E & { d: string; lx: number; ly: number; lw: number; end: [number, number] }>; width: number; height: number; columns: Array<{ x: number; title: string }>;
@@ -24,9 +24,10 @@ export interface Layout<E extends MapEdge = MapEdge> {
 export const NODE_W = 200, NODE_H = 56;
 const NODE_BOX = { w: NODE_W, h: NODE_H }, GAP = 120, EDGE = 24;
 const ROW_GAP = 26, TOP = 44, UNDER = 18, BAND_HEAD = 26, BAND_GAP = 14;
-/** An edge's label: 10.5px of a monospace font is 0.6em a character and 13.5px tall; its box keeps 3px each side. */
-const LABEL_CH = 6.3;
-export const LABEL_H = 14;
+/** An edge's label: 12px of a monospace font is 0.6em a character, 12px above its baseline and under 4px below; its box keeps 3px each side. */
+const LABEL_CH = 7.2;
+export const LABEL_H = 16,
+  LABEL_BASE = 12;
 const labelW = (s: string) => (s ? Math.ceil(s.length * LABEL_CH) + 6 : 0);
 
 const serviceOf = (g: Indexed, id: string): string | undefined => {
@@ -345,7 +346,7 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
     label[i] = all[k] ?? all[0];
   }
   const routed = plan.map(({ e, w, pts }, i) => ({
-    ...e, d: pts.map(([x, y], k) => (!k ? `M${x} ${y}` : y === pts[k - 1][1] ? `H${x}` : `V${y}`)).join(' '), lx: label[i].x + w / 2, ly: label[i].y + 11, lw: w, end: pts.at(-1) as [number, number],
+    ...e, d: pts.map(([x, y], k) => (!k ? `M${x} ${y}` : y === pts[k - 1][1] ? `H${x}` : `V${y}`)).join(' '), lx: label[i].x + w / 2, ly: label[i].y + LABEL_BASE, lw: w, end: pts.at(-1) as [number, number],
   }));
 
   // titled by the rank each column stands for, not by its place once the empty ones are gone; a column split in parts

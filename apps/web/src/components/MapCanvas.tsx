@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type SVGP
 import type { Indexed, MapNode } from '../api.ts';
 import { midCut } from '../lib/es.ts';
 import { TechIcon } from './TechIcon.tsx';
-import { LABEL_H, NODE_H, NODE_W, type Layout } from '../lib/sysmap.ts';
+import { LABEL_BASE, LABEL_H, NODE_H, NODE_W, type Layout } from '../lib/sysmap.ts';
 import { tr } from '../lib/i18n.ts';
 
 export const ICON: Record<string, LucideIcon> = { service: Server, datastore: Database, external: Globe };
@@ -134,5 +134,5 @@ export function NodeBox({ node, x, y, sub, className = '', g, ...rest }: { node:
 /** An edge's label on its own line, in the box the layout kept for it: its backdrop stops that line at its edges, and no other line runs under it. */
 export function EdgeLabel({ e, className = '' }: { e: Layout['edges'][number]; className?: string }) {
   if (!e.lw) return null;
-  return <><rect className="el-bg" x={e.lx - e.lw / 2} y={e.ly - 11} width={e.lw} height={LABEL_H} rx={3} /><text className={`el ${className}`} x={e.lx} y={e.ly} textAnchor="middle">{e.label}</text></>;
+  return <><rect className="el-bg" x={e.lx - e.lw / 2} y={e.ly - LABEL_BASE} width={e.lw} height={LABEL_H} rx={3} /><text className={`el ${className}`} x={e.lx} y={e.ly} textAnchor="middle">{e.label}</text></>;
 }

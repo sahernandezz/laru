@@ -264,7 +264,7 @@ export function cardWords(
     endpoints?: number;
     h?: NodeHealth;
     flows: { total: number; ok: number; failed: number };
-    exits?: Array<{ to: string; tone: GateTone }>;
+    exits?: Array<{ to: string; tone: GateTone; guess?: boolean }>;
   },
 ): string {
   const { h } = o;
@@ -278,7 +278,9 @@ export function cardWords(
   const flows = o.flows.total
     ? `${plural(o.flows.total, tr('flujo pasa por él'), tr('flujos pasan por él'))}, ${plural(o.flows.ok, tr('salió bien'), tr('salieron bien'))}`
     : tr('ningún flujo pasa por él');
-  const exits = (o.exits ?? []).map((x) => tr('salida a {to}: {tone}', { to: x.to, tone: GATE_WORD[x.tone] }));
+  const exits = (o.exits ?? []).map((x) =>
+    tr('salida a {to}: {tone}', { to: x.to, tone: x.guess ? tr('sin modelar (amenaza sugerida)') : GATE_WORD[x.tone] }),
+  );
   return [what.filter(Boolean).join(', '), ...(o.code ? codeWords(h) : []), flows, ...riskWords(h), ...exits]
     .filter(Boolean)
     .join('; ');

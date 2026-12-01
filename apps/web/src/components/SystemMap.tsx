@@ -306,9 +306,9 @@ function useCards(p: SystemMapProps, lay: Lay) {
   const { g, sys, flows, capa } = p;
   const gates = useMemo(() => gatesOf(lay, g, sys, flows), [lay, g, sys, flows]);
   const exits = useMemo(() => {
-    const m = new Map<string, Array<{ to: string; tone: GateTone }>>();
+    const m = new Map<string, Array<{ to: string; tone: GateTone; guess?: boolean }>>();
     for (const x of gates.filter((y) => y.from !== 'internet'))
-      m.set(x.from, [...(m.get(x.from) ?? []), { to: g.nodes.get(x.to)?.name ?? x.to, tone: x.tone }]);
+      m.set(x.from, [...(m.get(x.from) ?? []), { to: g.nodes.get(x.to)?.name ?? x.to, tone: x.tone, guess: x.guess }]);
     return m;
   }, [gates, g]);
   const several = severalOf(p);

@@ -876,7 +876,7 @@ html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top:
 .sysmap .e.derived { opacity: .55; }
 .sysmap .e.hot { stroke: var(--accent); stroke-width: 2; opacity: 1; }
 .sysmap .e.dim { opacity: .12; }
-.sysmap .el { font-size: 10.5px; fill: var(--ink-3); font-family: var(--mono); }
+.sysmap .el { font-size: 12px; fill: var(--ink-3); font-family: var(--mono); }
 .sysmap .el.hot { fill: var(--ink-1); }
 /* a label's backdrop: its own line stops at its edges; the layout keeps every other line out of it */
 .sysmap .el-bg { fill: var(--bg-100); }
@@ -3271,9 +3271,10 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-tile-fig small { font-family: var(--sans); font-size: var(--t-12); line-height: 1; font-weight: 400; color: var(--ink-3); }
 .mc-tile-viz { display: flex; align-items: center; height: 34px; min-width: 0; }
 .mc-tile-viz .lv-sev, .mc-tile-viz .lv-meter { width: 100%; min-width: 0; }
-.mc-tile-sub { margin: 0; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mc-tile-sub .origin { flex: none; }
-.mc-tile-i { width: 13px; height: 13px; flex: none; color: var(--run-ink); }
+/* a block, so a line too long for its tile ends in «…», never mid-glyph */
+.mc-tile-sub { margin: 0; display: block; min-width: 0; font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-tile-sub .origin { display: inline-flex; vertical-align: middle; margin-left: 4px; }
+.mc-tile-i { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; color: var(--run-ink); }
 /* what a blank tile could not measure: its command or its button, in the row a picture takes on the others */
 .mc-tile-act { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; height: 34px; min-width: 0; overflow: hidden; }
 .mc-tile-act > * { min-width: 0; }
@@ -3324,8 +3325,8 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-extra { font-size: 12px; color: var(--ink-3); }
 .mc-short { position: relative; z-index: 1; color: inherit; transition: opacity .22s ease; }
 .mc-ring { flex: none; display: grid; place-items: center; width: 40px; height: 40px; }
-.mc-ring .donut-fig { font-size: 10.5px; font-weight: 600; }
-.mc-ring-none { display: grid; place-items: center; width: 40px; height: 40px; border: 2px dashed var(--line-3); border-radius: 50%; font-size: 10px; line-height: 11px; text-align: center; color: var(--ink-3); }
+.mc-ring .donut-fig { font-size: 12px; font-weight: 600; }
+.mc-ring-none { display: grid; place-items: center; width: 40px; height: 40px; border: 2px dashed var(--line-3); border-radius: 50%; font-size: 11px; line-height: 11px; text-align: center; color: var(--ink-3); }
 .mc-metrics { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .mc-libs { display: grid; gap: 2px; min-width: 0; }
 .mc-libs .lv-sev { width: 100%; min-width: 0; }
@@ -3336,10 +3337,11 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-r4 { display: grid; align-items: center; min-width: 0; }
 .mc-r4 > .ly { grid-area: 1 / 1; display: flex; align-items: center; gap: 4px; min-width: 0; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility .22s; }
 .mc[data-capa="todo"] .mc-r4 > .ly-a, .mc[data-capa="calidad"] .mc-r4 > .ly-q, .mc[data-capa="seguridad"] .mc-r4 > .ly-s { opacity: 1; visibility: visible; }
-.mc-chip { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: 11px; white-space: nowrap; }
+/* a block, so a chip too long for its card's row ends in «…» inside it (its words whole on hover) */
+.mc-chip { display: inline-block; min-width: 0; height: 16px; padding: 0 5px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-chip.err { background: var(--err-soft); color: var(--err-ink); }
 .mc-chip.warn { background: var(--run-soft); color: var(--run-ink); }
-.mc-chip.dashed { background: none; border: 1px dashed var(--err); color: var(--err-ink); }
+.mc-chip.dashed { background: none; border: 1px dashed var(--err); color: var(--err-ink); line-height: 14px; }
 .mc-flag { position: absolute; z-index: 1; top: -1px; right: -1px; width: 16px; height: 16px; border-top-right-radius: 12px; background: linear-gradient(225deg, var(--err) 50%, transparent 50%); }
 .mc[data-capa="calidad"] .mc-flag { display: none; }
 .mc-shield { display: none; align-items: center; }
@@ -3348,24 +3350,26 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-shield.run { color: var(--run-ink); }
 .mc-shield.err { color: var(--err-ink); }
 .mc-shield.idle { color: var(--ink-3); }
-.mc-key { display: inline-flex; color: var(--ink-3); }
+/* the secrets it holds, beside the shield: «Seguridad»'s alone */
+.mc-key { display: none; color: var(--ink-3); }
+.mc[data-capa="seguridad"] .mc-key { display: inline-flex; }
 .mc-key.err { color: var(--err-ink); }
 .mc-env .dot { width: 8px; height: 8px; }
 /* STRIDE as six bars, each lettered: open red, accepted blue, mitigated green, nothing written empty */
 .mc-stride { display: inline-flex; gap: 2px; }
-.mc-stride > span { display: grid; justify-items: center; gap: 1px; width: 11px; }
-.mc-stride i { display: block; width: 11px; height: 4px; border-radius: 1px; background: var(--line-2); }
-.mc-stride b { font-size: 9px; line-height: 9px; font-weight: 600; color: var(--ink-3); }
+.mc-stride > span { display: grid; justify-items: center; gap: 1px; width: 12px; }
+.mc-stride i { display: block; width: 12px; height: 4px; border-radius: 1px; background: var(--line-2); }
+.mc-stride b { font-size: 11px; line-height: 11px; font-weight: 600; color: var(--ink-3); }
 .mc-stride .mc-st-open i { background: var(--err); }
 .mc-stride .mc-st-open b { color: var(--err-ink); }
 .mc-stride .mc-st-accepted i { background: var(--queue); }
 .mc-stride .mc-st-mitigated i { background: var(--ok); }
 /* each layer leans on what it is about: quality on the rings, security on what guards the system */
 .mc[data-capa="calidad"] .mc-ring { transform: scale(1.12); }
-.mc[data-capa="calidad"] .mc-libs { opacity: .3; }
+.mc[data-capa="calidad"] .mc-libs { opacity: .55; }
 .mc[data-capa="calidad"] .mc-card.cov-err { border-color: color-mix(in srgb, var(--err) 40%, var(--line-2)); }
 .mc[data-capa="calidad"] .mc-card.cov-warn { border-color: color-mix(in srgb, var(--run) 40%, var(--line-2)); }
-.mc[data-capa="seguridad"] .mc-q { opacity: .3; }
+.mc[data-capa="seguridad"] .mc-q { opacity: .55; }
 /* a critical piece breathes a ring: at most three on the drawing */
 .mc-card.mc-halo::before { content: ""; position: absolute; inset: -4px; border-radius: 15px; box-shadow: 0 0 0 2px var(--err), 0 0 18px 2px var(--err-soft); opacity: .6; pointer-events: none; }
 
@@ -3433,6 +3437,9 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   /* the tiles say their figure and words only, so the drawing starts on the first screen */
   .mc-tile { min-height: 0; grid-template-rows: auto auto auto; }
   .mc-tile-viz, .mc-tile-act:empty { display: none; }
+  /* a blank tile's button or command sits on its figure's row, right of the «—»: the tile is as tall as the others,
+     so a layer switch never moves the drawing */
+  .mc-tile.blank .mc-tile-act { position: absolute; inset: 34px 10px auto 36px; height: 28px; justify-content: flex-end; }
   .mc-toolbar { column-gap: 12px; }
   .mc-capa svg { display: none; }
   .mc-filters { gap: 4px; }
@@ -3457,6 +3464,10 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   .mc-capa button { justify-content: center; }
   .mc-filters { flex-wrap: nowrap; width: 100%; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
   .mc-filters > * { flex: none; scroll-snap-align: start; }
+  /* the zoom on a short row of its own, the keys under it across the whole width */
+  .mc .map-foot { flex-wrap: wrap; }
+  .mc .map-foot .mapzoom { order: -1; }
+  .mc-keys { flex-basis: 100%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

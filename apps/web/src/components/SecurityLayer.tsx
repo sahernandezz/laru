@@ -26,9 +26,13 @@ export function rowsOut(sys: SystemHealth | null | undefined, from: string, to: 
 function exitGate(g: Indexed, sys: SystemHealth | null | undefined, e: Lay['edges'][number]): Gate {
   const { rows, sug } = rowsOut(sys, e.from, e.to);
   const tone = gateTone(rows, sug),
-    to = g.nodes.get(e.to)?.name ?? e.to;
-  const title = [tr('Salida a {to}', { to }), GATE_WORD[tone], rowsText(rows, sug)].filter(Boolean).join(' · ');
-  return { x: e.end[0] - 22, y: e.end[1], tone, from: e.from, to: e.to, guess: !rows.length && sug.length > 0, title };
+    to = g.nodes.get(e.to)?.name ?? e.to,
+    guess = !rows.length && sug.length > 0;
+  // a suggestion nobody modelled is not an open risk: its words say what it is
+  const title = [tr('Salida a {to}', { to }), guess ? '' : GATE_WORD[tone], rowsText(rows, sug)]
+    .filter(Boolean)
+    .join(' · ');
+  return { x: e.end[0] - 22, y: e.end[1], tone, from: e.from, to: e.to, guess, title };
 }
 
 /** What the passive DAST saw of an entrance: its findings, nothing, or that no run went through it. */
