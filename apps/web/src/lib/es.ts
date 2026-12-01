@@ -200,7 +200,7 @@ export function unmeasuredText(key = ''): string {
 }
 
 type GapParams = Record<string, string | number | undefined>;
-/** A build as its project's page names it: its folder, without the project («ecommerce-back-end», not «e-commerce:ecommerce-back-end»). */
+/** A build as its project's page names it: its folder, without the project («shop-api», not «shop:shop-api»). */
 export const buildName = (b: unknown) => String(b ?? '').replace(/^[^:]+:/, '');
 /** Each quality gate in words, after «La quality gate». */
 export const GATE_NAME: Record<string, string> = {

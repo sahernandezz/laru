@@ -29,8 +29,8 @@ test('one-line text: code inside bold stays code, and a bold ends at its own ** 
 
 test('a long path written as code may break after its slashes, dots and underscores, never inside a word; a short one stays whole', () => {
   assert.deepEqual(codeBreaks('POST /graphql'), ['POST /graphql']);
-  const path = 'ecommerce-back-end/src/test/java/com/challenge/UserServiceTest.java';
-  assert.deepEqual(codeBreaks(path), ['ecommerce-back-end/', 'src/', 'test/', 'java/', 'com/', 'challenge/', 'UserServiceTest.', 'java']);
+  const path = 'shop-api/src/test/java/com/acme/shop/UserServiceTest.java';
+  assert.deepEqual(codeBreaks(path), ['shop-api/', 'src/', 'test/', 'java/', 'com/', 'acme/', 'shop/', 'UserServiceTest.', 'java']);
   assert.equal(codeBreaks(path).join(''), path, 'nothing added or lost');
 });
 
