@@ -2528,6 +2528,8 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 /* «Ajustes»: its list of panes (the menus' look, .docs-menu) and the pane chosen */
 .settings-shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100%; }
 .settings-pane { min-width: 0; }
+.look-row { margin-bottom: 24px; }
+.look-row .section-h { margin-top: 0; }
 @media (width <= 860px) { .settings-shell { grid-template-columns: minmax(0, 1fr); } }
 /* «Recolector de basura»: what each part of the plan would free, as a bar against the largest */
 .gc-parts { list-style: none; margin: 0; padding: 0; }

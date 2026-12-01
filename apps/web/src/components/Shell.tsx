@@ -1,7 +1,7 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
   AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, Eraser, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
-  Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
+  Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, ScrollText, Search, Server, Settings2, Palette, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { api, useApi, WS, type RunInfo, type WorkspaceRow } from '../api.ts';
@@ -50,8 +50,7 @@ export const SETTINGS: Panes = [
     { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja') },
   ] },
   { group: tr('Apariencia'), items: [
-    { route: 'theme', icon: Palette, label: tr('Tema') },
-    { route: 'language', icon: Languages, label: tr('Idioma') },
+    { route: 'theme', icon: Palette, label: tr('Tema e idioma') },
   ] },
 ];
 

@@ -33,7 +33,6 @@ const Data = page(() => import('./pages/Data.tsx'), 'Data');
 const Envs = page(() => import('./pages/Envs.tsx'), 'Envs');
 const Files = page(() => import('./pages/Files.tsx'), 'Files');
 const Theme = page(() => import('./pages/Theme.tsx'), 'Theme');
-const Language = page(() => import('./pages/Language.tsx'), 'Language');
 const Live = page(() => import('./pages/Live.tsx'), 'Live');
 const Scenarios = page(() => import('./pages/Scenarios.tsx'), 'Scenarios');
 const Mocks = page(() => import('./pages/Mocks.tsx'), 'Mocks');
@@ -69,7 +68,7 @@ export function App() {
   const fronts = g ? frontNodes(g).length : 0;
   const nav = useMenu(route, g, pieces.data, fronts);
   // The browser tab, from the specific to the general: «invoices · public · postgres · local · Bases · Comercio — Laru».
-  const screenName = NAV_ITEMS.find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run'), map: tr('Mapa y estado') } as Record<string, string>)[screen] ?? screen;
+  const screenName = NAV_ITEMS.find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run'), map: tr('Mapa y estado'), language: tr('Tema e idioma') } as Record<string, string>)[screen] ?? screen;
   // Parts that are words rather than names read in Spanish: «Variable sin uso», «Plan de pruebas · Nueva pieza», «Editar».
   // «Paso a paso»'s stop moves, and goes, without a hashchange: the tab names the screen, not the stop it opened on
   const parts = splitStop(route.slice(1))[0];
@@ -134,7 +133,7 @@ export function App() {
   else if (screen === 'settings') body = <SettingsLayout active={screen}><Settings /></SettingsLayout>;
   else if (screen === 'files') body = <SettingsLayout active={screen}><Files /></SettingsLayout>;
   else if (screen === 'theme') body = <SettingsLayout active={screen}><Theme /></SettingsLayout>;
-  else if (screen === 'language') body = <SettingsLayout active={screen}><Language /></SettingsLayout>;
+  else if (screen === 'language') body = <SettingsLayout active="theme"><Theme /></SettingsLayout>;
   else if (!(SCREENS as readonly string[]).includes(screen)) body = <div className="page"><div className="notice">{tr('No existe la pantalla «')}{screen}». <a className="rowlink" href="#/overview">{tr('Ir al resumen')}</a></div></div>;
 
   // The studio is a screen of its own, on the whole window: no shell, no menu, nothing of the page it came from.
