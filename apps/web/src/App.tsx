@@ -4,6 +4,7 @@ import { Component, createElement, lazy, Suspense, useEffect, useMemo, type Comp
 import { indexMap, recordedFlow, useApi, useRecorded, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type RunInfo, type StandardData, type SystemMap, type WorkspaceInfo } from './api.ts';
 import { NAV_ITEMS, SettingsLayout, Shell, type Jump } from './components/Shell.tsx';
 import { Gc } from './pages/Gc.tsx';
+import { Security } from './pages/Security.tsx';
 import { Skeleton } from './components/ui.tsx';
 import { FINDING, pieceLabel, piecesLabel } from './lib/es.ts';
 import { knowPieces, titles } from './lib/titles.ts';
@@ -121,6 +122,7 @@ export function App() {
   else if (screen === 'docs') body = <Docs g={g} parts={route.slice(1)} />;
   else if (screen === 'standard') body = <SettingsLayout active={screen}><Standard parts={route.slice(1)} /></SettingsLayout>;
   else if (screen === 'diagrams') body = <SettingsLayout active={screen}><DiagramsManual parts={route.slice(1)} /></SettingsLayout>;
+  else if (screen === 'security') body = <Security g={g} />;
   else if (screen === 'gc') body = <SettingsLayout active={screen}><Gc /></SettingsLayout>;
   else if (screen === 'flows') body = <FlowList />;
   else if (screen === 'envs') body = <Envs selected={arg} g={g} />;

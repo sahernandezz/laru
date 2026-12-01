@@ -43,7 +43,7 @@ if (typeof window !== 'undefined') { addEventListener('hashchange', sync); addEv
 if (typeof window !== 'undefined' && /\bElectron\//.test(navigator.userAgent)) addEventListener('mouseup', (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); history.go(e.button === 3 ? -1 : 1); } });
 
 /** Every screen App draws, by the first part of its address (`#/<screen>/…`); any other shows «No existe la pantalla». */
-export const SCREENS = ['gc', 'overview', 'mocks', 'queues', 'mail', 'storage', 'repos', 'docs', 'standard', 'diagrams', 'flows', 'envs', 'data', 'flowdata', 'runs', 'live', 'scenarios', 'vars', 'settings', 'files', 'theme', 'language', 'map', 'studio'] as const;
+export const SCREENS = ['gc', 'security', 'overview', 'mocks', 'queues', 'mail', 'storage', 'repos', 'docs', 'standard', 'diagrams', 'flows', 'envs', 'data', 'flowdata', 'runs', 'live', 'scenarios', 'vars', 'settings', 'files', 'theme', 'language', 'map', 'studio'] as const;
 
 /**
  * The page's history as the Navigation API tells it (Chromium, and so the desktop app): whether there is a step of

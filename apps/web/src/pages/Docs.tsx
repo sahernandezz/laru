@@ -1243,7 +1243,7 @@ export function facetsOf(k: KnowledgeData, p: DocPiece) {
 const hasValue = (v: unknown) => v !== undefined && (Array.isArray(v) ? v.length > 0 : String(v).trim() !== '');
 
 /** STRIDE's categories in the interface's language; their industry names in English stay in sight on hover. */
-const STRIDE_NAME: Record<string, string> = { spoofing: tr('Suplantación'), tampering: tr('Manipulación'), repudiation: tr('Repudio'), 'information-disclosure': tr('Revelación de información'), 'denial-of-service': tr('Denegación de servicio'), 'elevation-of-privilege': tr('Elevación de privilegios') };
+export const STRIDE_NAME: Record<string, string> = { spoofing: tr('Suplantación'), tampering: tr('Manipulación'), repudiation: tr('Repudio'), 'information-disclosure': tr('Revelación de información'), 'denial-of-service': tr('Denegación de servicio'), 'elevation-of-privilege': tr('Elevación de privilegios') };
 const STRIDE_EN: Record<string, string> = { spoofing: 'Spoofing', tampering: 'Tampering', repudiation: 'Repudiation', 'information-disclosure': 'Information disclosure', 'denial-of-service': 'Denial of service', 'elevation-of-privilege': 'Elevation of privilege' };
 /** The words of a column's enum values, by the column's name: `forbidden` reads «Prohibida», `out` «sale». */
 export const CELL_WORDS: Record<string, Record<string, string>> = {
