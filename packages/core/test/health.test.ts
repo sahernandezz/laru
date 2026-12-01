@@ -270,3 +270,24 @@ test('the passive DAST is counted by severity on its subject, never what was acc
   const store = g.ofType('datastore')[0];
   assert.equal(h.nodes[store.id], undefined, 'a store with nothing to say is left out');
 });
+
+test('a secret written in the code is on the service whose folder holds its file, by file and line; one accepted is not', () => {
+  const { ws, g } = shop();
+  const secret = (file: string, line: number, accepted?: boolean): Finding => ({
+    ...finding('secret-in-code', 'error', `shop:${file}`, accepted),
+    key: `secret-in-code:shop:${file}:${line}`,
+    message: `shop:${file}:${line} holds a secret (code-secret): move it to the vault or the environment`,
+  });
+  const h = systemHealth(ws, { pieces: [] }, g, [
+    secret('api/src/main/java/acme/JwtUtils.java', 24),
+    secret('api/src/main/java/acme/Old.java', 3, true),
+    secret('login/src/main/java/acme/Keys.java', 7),
+    secret('docs/notes.md', 1),
+  ]);
+  assert.deepEqual(h.nodes['svc:shop-api'].codeSecrets, ['JwtUtils.java:24']);
+  assert.deepEqual(h.nodes['svc:shop-login'].codeSecrets, ['Keys.java:7']);
+  assert.ok(
+    Object.values(h.nodes).every((n) => !n.codeSecrets?.some((x) => x.startsWith('notes.md'))),
+    "a file in no service's folder is no service's",
+  );
+});

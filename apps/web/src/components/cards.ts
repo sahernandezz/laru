@@ -14,6 +14,7 @@ import {
   bareAuth,
   cardWords,
   coverTone,
+  keyText,
   flowCount,
   hasCode,
   shieldTone,
@@ -43,7 +44,8 @@ export interface CardModel {
   stride: ReturnType<typeof strideCells>;
   pill?: { label: string; tone: 'err' | 'warn' | 'dashed' };
   shield?: { tone: GateTone; words: string };
-  key?: { secrets: string; red: boolean };
+  /** its key's title: the secrets it holds and those written in its code; red when a leak is open or one is in its code */
+  key?: { words: string; red: boolean };
   env?: { state: DotState; word: string };
 }
 
@@ -249,9 +251,10 @@ function codeParts(h: NodeHealth | undefined, n: MapNode, gaps: Gap[]): Pick<Car
 }
 
 /** What security adds: the auth shield, with why it is red when it is; the secrets it holds (red when a leak is open). */
-function guardParts(h?: NodeHealth): Pick<CardModel, 'shield' | 'key'> {
+function guardParts(h: NodeHealth | undefined, old: boolean): Pick<CardModel, 'shield' | 'key'> {
   if (!h) return {};
-  const red = openRows(h).some((r) => r.stride === 'information-disclosure');
+  const red = Boolean(h.codeSecrets?.length) || openRows(h).some((r) => r.stride === 'information-disclosure');
+  const key = keyText(h);
   const tone = shieldTone(h.auth, h.threats),
     bare = bareAuth(h.threats);
   const why =
@@ -262,14 +265,15 @@ function guardParts(h?: NodeHealth): Pick<CardModel, 'shield' | 'key'> {
       tr('amenazas abiertas de suplantación o escalada sin mitigación'),
     );
   return {
-    shield: h.auth?.endpoints ? { tone, words: [authText(h.auth), why].filter(Boolean).join(' · ') } : undefined,
-    key: h.secrets ? { secrets: h.secrets, red } : undefined,
+    shield: h.auth?.endpoints ? { tone, words: [authText(h.auth, old), why].filter(Boolean).join(' · ') } : undefined,
+    key: key ? { words: key[0].toUpperCase() + key.slice(1), red } : undefined,
   };
 }
 
 function modelOf(c: Ctx, n: MapNode): CardModel {
   const h = c.sys?.nodes[n.id],
-    code = hasCode(c.g, n, h);
+    code = hasCode(c.g, n, h),
+    old = Boolean(c.sys?.gaps.some((x) => x.key === 'old-map' && x.subject === `repo:${n.repo}`));
   const eps = c.g
     .out(n.id)
     .filter((f) => f.p === 'exposes' && c.g.nodes.get(f.o)?.type === 'endpoint')
@@ -283,7 +287,7 @@ function modelOf(c: Ctx, n: MapNode): CardModel {
     compact: !code,
     flows,
     sub: subOf(c.g, n, code, eps.length, c.several),
-    words: cardWords(n, { code, endpoints: eps.length, h, flows, exits: c.exits.get(n.id) }),
+    words: cardWords(n, { code, endpoints: eps.length, h, flows, exits: c.exits.get(n.id), old }),
     blank: Boolean(c.sys) && blankOf(h, flows.total),
     flag: flagOf(h, failing),
     ...(code ? codeParts(h, n, c.sys?.gaps ?? []) : {}),
@@ -292,7 +296,7 @@ function modelOf(c: Ctx, n: MapNode): CardModel {
     chips: { a: todoChips(h, flows.failed), q: qualityChips(h?.tests, eps.filter((id) => !c.covered.has(id)).length) },
     stride: strideCells(h?.threats ?? []),
     pill: pillOf(h),
-    ...guardParts(h),
+    ...guardParts(h, old),
     env: envOf(c.ready, n),
   };
 }

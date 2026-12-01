@@ -7,6 +7,7 @@ import { Donut, SeverityBar } from './Live.tsx';
 import { Origin } from './ui.tsx';
 import { plural } from '../lib/es.ts';
 import { findingHome, href, pageOf } from '../lib/route.ts';
+import { authUnmeasured } from '../lib/system.ts';
 import { tr } from '../lib/i18n.ts';
 
 import { fig, nameOf, said, sum, svcs, type BandData, type Tile } from './kpiTiles.tsx';
@@ -87,10 +88,12 @@ export function rulesTile(d: BandData): Tile {
 }
 
 export function endpointsTile(d: BandData): Tile {
+  // until the flows load, which endpoints have one is not known
+  if (!d.flows) return { key: 'endpoints', label: tr('Endpoints con flujo'), blank: true, to: href('map'), sub: '…' };
   const eps = svcs(d).flatMap((n) =>
     (d.g?.out(n.id) ?? []).filter((f) => f.p === 'exposes' && d.g?.nodes.get(f.o)?.type === 'endpoint').map((f) => f.o),
   );
-  const covered = new Set((d.flows ?? []).flatMap((f) => f.last?.endpoints.map((e) => e.id) ?? [])),
+  const covered = new Set(d.flows.flatMap((f) => f.last?.endpoints.map((e) => e.id) ?? [])),
     withFlow = eps.filter((id) => covered.has(id)).length;
   const subjects = eps.filter((id) => !covered.has(id));
   return {
@@ -182,7 +185,10 @@ export function authTile(d: BandData): Tile {
     code = sum(read.map(([, a]) => a!.code ?? 0)),
     open = sum(read.map(([, a]) => a!.open)),
     contract = sum(all.map(([, a]) => a!.contract));
-  const unmeasured = tr('sin medir: la seguridad central (SecurityFilterChain) no se lee todavía');
+  // unmeasured because its map is older than Laru's reading of the central rules: the gap that reads it again
+  const unread = all.filter(([, a]) => a!.code === undefined).map(([n]) => n);
+  const old = d.sys?.gaps.find((x) => x.key === 'old-map' && unread.some((n) => x.subject === `repo:${n.repo}`));
+  const unmeasured = authUnmeasured(Boolean(old));
   const most = [...all].sort((a, b) => b[1]!.endpoints - a[1]!.endpoints)[0]?.[0];
   const opened = open ? plural(open, tr('declarado público'), tr('declarados públicos')) : '';
   return {
@@ -192,6 +198,7 @@ export function authTile(d: BandData): Tile {
     n: code + open,
     figure: read.length ? fig(code + open, eps, tr('endpoints')) : undefined,
     blank: !read.length,
+    gap: read.length ? undefined : old,
     viz: eps ? (
       <Donut
         size={34}
@@ -207,7 +214,7 @@ export function authTile(d: BandData): Tile {
       ? [
           opened,
           contract ? tr('el contrato la documenta en {n}', { n: contract }) : tr('ningún contrato la documenta'),
-          read.length < all.length ? `${all.filter(([, a]) => a!.code === undefined).map(([n]) => n.name).join(', ')}: ${unmeasured}` : '',
+          unread.length ? `${unread.map((n) => n.name).join(', ')}: ${unmeasured}` : '',
         ]
           .filter(Boolean)
           .join(' · ')
@@ -239,6 +246,10 @@ export function secretsTile(d: BandData): Tile {
   const holders = Object.entries(d.sys?.nodes ?? {})
     .filter(([, h]) => h.secrets)
     .map(([id]) => id);
+  // the services whose own code holds one written
+  const coded = Object.entries(d.sys?.nodes ?? {})
+    .filter(([, h]) => h.codeSecrets?.length)
+    .map(([id]) => id);
   return {
     key: 'secrets',
     label: tr('Secretos'),
@@ -250,6 +261,7 @@ export function secretsTile(d: BandData): Tile {
     tip: [
       pieces.length ? tr('{n} documentados en Secretos', { n: documented }) : tr('ninguna pieza de Secretos'),
       holders.length ? tr('{n} piezas los guardan', { n: holders.length }) : '',
+      coded.length ? tr('escritos en el código de {names}', { names: coded.map((id) => nameOf(d.g, id)).join(', ') }) : '',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -263,12 +275,9 @@ export function secretsTile(d: BandData): Tile {
         )}
       </>
     ),
-    to: inCode
-      ? findingHome('secret-in-code', d.ov?.findings.subjects?.['secret-in-code'], (id) => Boolean(d.g?.nodes.has(id)))
-      : pieces[0]
-        ? pageOf(pieces[0].id)
-        : href('docs'),
-    spot: new Set(holders),
+    // where they are fixed: the Secrets piece, which lists them
+    to: findingHome('secret-in-code', d.ov?.findings.subjects?.['secret-in-code'], (id) => Boolean(d.g?.nodes.has(id)), d.k?.pieces),
+    spot: new Set([...holders, ...coded]),
   };
 }
 

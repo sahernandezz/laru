@@ -102,6 +102,11 @@ const words = (s: string) =>
     .toLowerCase();
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'ANY']);
 /** The first five, and `…` for the rest: the count is said beside it */
+/**
+ * A name written as prose, said mid-sentence: «Contraseña inicial de Jenkins» is «contraseña inicial de Jenkins»; an
+ * identifier, an acronym or a name before another capital (`SECRET_KEY`, `GitHub token`, `Stripe API key`) as written.
+ */
+const midSentence = (s: string) => (/^\p{Lu}\p{Ll}+\s+\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const some = (xs: string[], n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ', …' : '');
 export const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
 
@@ -204,8 +209,8 @@ export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null)
             new RegExp(`(^|[^\\w-])${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`, 'i').test(lives)),
       )) {
         const h = holders.get(n.id) ?? holders.set(n.id, { n, secrets: [], piece: sp.title }).get(n.id)!;
-        // the piece's markdown («usuario `postgres`») stays in the piece: titles and spoken text say it plain
-        if (r.secret) h.secrets.push(String(r.secret).replace(/`/g, ''));
+        // the piece's markdown («usuario `postgres`») stays in the piece: titles and spoken text say it plain, mid-sentence
+        if (r.secret) h.secrets.push(midSentence(String(r.secret).replace(/`/g, '')));
       }
     }
   for (const { n, secrets, piece } of holders.values())

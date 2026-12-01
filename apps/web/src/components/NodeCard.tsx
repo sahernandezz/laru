@@ -111,10 +111,7 @@ function CardHead({ m, g, to, sel, descId, list }: Pick<CardProps, 'm' | 'g' | '
           </span>
         )}
         {m.key && (
-          <span
-            className={`mc-key${m.key.red ? ' err' : ''}`}
-            title={tr('Guarda {secrets}', { secrets: m.key.secrets })}
-          >
+          <span className={`mc-key${m.key.red ? ' err' : ''}`} title={m.key.words}>
             <KeyRound size={12} aria-hidden="true" />
           </span>
         )}

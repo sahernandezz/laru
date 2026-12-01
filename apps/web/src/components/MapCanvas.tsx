@@ -36,7 +36,18 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
   // and the controls under it stay under the pointer.
   const [fz, setFz] = useState<number>();
   const fitTo = (f: number) => { setZ(f); setFz(f); };
-  const fit = () => { const b = box.current; if (b) { anchor.current = null; fitTo(Math.min(1, Math.max(ZOOM_MIN, Math.min(b.clientWidth / lay.width, b.clientHeight / lay.height)))); } };
+  // a map wider than its box opens fitted to it, down to 75 %: past that the names no longer read
+  const opening = (b: HTMLElement) => { anchor.current = null; fitTo(lay.width > b.clientWidth ? Math.max(0.75, b.clientWidth / lay.width) : 1); };
+  // The whole map: its width in the box, its height in the tallest frame the box's CSS allows, never in the frame it has
+  // now (that one follows the last fit: a fit made in a sheet's short frame would keep the map small for good).
+  const fit = () => {
+    const b = box.current;
+    if (!b) return;
+    anchor.current = null;
+    const w = Math.min(1, Math.max(ZOOM_MIN, b.clientWidth / lay.width)), mh = parseFloat(getComputedStyle(b).maxHeight);
+    setFz(w);
+    setZ(Math.max(ZOOM_MIN, Math.min(w, (Number.isFinite(mh) ? mh : b.clientHeight) / lay.height)));
+  };
   useLayoutEffect(() => {
     const b = box.current, a = anchor.current;
     if (!b || !a) return;
@@ -59,16 +70,33 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
     b.addEventListener('wheel', wheel, { passive: false });
     return () => b.removeEventListener('wheel', wheel);
   }, []);
-  const zRef = useRef(z);
+  const zRef = useRef(z), fzRef = useRef(fz);
   zRef.current = z;
-  // a map wider than its box opens fitted to it, down to 75 %: past that the names no longer read
-  const fitted = useRef(false);
+  fzRef.current = fz;
+  const refit = useRef(opening);
+  refit.current = opening;
+  // The opening fit, once; again when the box leaves a sheet's short frame, so the home is never left at a fit made in it.
+  const fitted = useRef(false), was = useRef(className);
   useLayoutEffect(() => {
-    const b = box.current;
-    if (fitted.current || !b || !lay.width) return;
+    const b = box.current, left = Boolean(was.current) && !className;
+    was.current = className;
+    if (!b || !lay.width || (fitted.current && !left)) return;
     fitted.current = true;
-    fitTo(lay.width > b.clientWidth ? Math.max(0.75, b.clientWidth / lay.width) : 1);
-  }, [lay.width]);
+    refit.current(b);
+  }, [lay.width, className]);
+  // While nobody zoomed since, a window that changes width fits it again.
+  useEffect(() => {
+    const b = box.current;
+    if (!b) return;
+    let w = b.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      if (b.offsetWidth === w) return;
+      w = b.offsetWidth;
+      if (zRef.current === fzRef.current) refit.current(b);
+    });
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, []);
   // Only when it is out of sight, and at once: the box scrolls, never the page.
   useLayoutEffect(() => {
     const b = box.current, p = lay.nodes.find((n) => n.node.id === keep);

@@ -4,7 +4,7 @@
  */
 import { AppWindow, Container, ExternalLink, History, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { EnvSummary, Indexed, Overview } from '../api.ts';
+import type { EnvSummary, Indexed, KnowledgeData, Overview } from '../api.ts';
 import { EnvPorts, front } from './RunningEnvs.tsx';
 import { ActionButton, Dot, type DotState } from './ui.tsx';
 import {
@@ -21,6 +21,7 @@ import {
   whyText,
 } from '../lib/es.ts';
 import { findingHome, href, pageOf } from '../lib/route.ts';
+import { Inline } from '../lib/md.tsx';
 import { tr } from '../lib/i18n.ts';
 
 /** Opens an env in the studio (pages/Live.tsx's, passed down: a component does not reach into a page). */
@@ -263,39 +264,45 @@ function ChangesPanel({ d, affected }: { d: Overview; affected: string[] }) {
   );
 }
 
-function FindingsPanel({ d, g }: { d: Overview; g: Indexed | null }) {
+function FindingsPanel({ d, g, k }: { d: Overview; g: Indexed | null; k?: KnowledgeData }) {
   const f = d.findings,
     high = f.errors.length;
+  const home = (t: string, subjects?: string[]) =>
+    findingHome(t, subjects, (id) => Boolean(g?.nodes.has(id)), k?.pieces);
   const meta = (
     <>
-      {f.open} {tr('abiertos')}
-      {high ? tr(' · {high} graves', { high }) : ''}
-      {f.accepted ? tr(' · {accepted} aceptados', { accepted: f.accepted }) : ''}
+      {plural(f.open, tr('abierto'), tr('abiertos'))}
+      {high ? ` · ${plural(high, tr('grave'), tr('graves'))}` : ''}
+      {f.accepted ? ` · ${plural(f.accepted, tr('aceptado'), tr('aceptados'))}` : ''}
     </>
   );
-  const body = high ? (
-    <ul className="feed">
-      {f.errors.map((x) => (
-        <li key={x.key}>
-          <span className={`sev ${SEVERITY[x.severity].cls}`}>
-            <i />
-            {SEVERITY[x.severity].label}
-          </span>
-          <span className="main" title={findingText(x)}>
-            {findingText(x)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  ) : Object.keys(f.byType).length ? (
-    <div className="body ov-chips">
-      {chipsOf(f).map(([t, n, subjects, label]) => (
-        <a key={t} className="chip" href={findingHome(t, subjects, (id) => Boolean(g?.nodes.has(id)))}>
-          {label}
-          <b className="num">{n}</b>
-        </a>
-      ))}
-    </div>
+  // the grave ones first, each a link to where it is fixed; then every open one by type
+  const body = Object.keys(f.byType).length ? (
+    <>
+      {high > 0 && (
+        <ul className="feed">
+          {f.errors.map((x) => (
+            <li key={x.key} className="feed-2">
+              <span className={`sev ${SEVERITY[x.severity].cls}`}>
+                <i />
+                {SEVERITY[x.severity].label}
+              </span>
+              <a className="main rowlink" href={home(x.type, [x.subject])}>
+                <Inline text={findingText(x)} />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="body ov-chips">
+        {chipsOf(f).map(([t, n, subjects, label]) => (
+          <a key={t} className="chip" href={home(t, subjects)}>
+            {label}
+            <b className="num">{n}</b>
+          </a>
+        ))}
+      </div>
+    </>
   ) : (
     <div className="empty">{tr('Nada abierto: el código, la documentación y los runs coinciden.')}</div>
   );
@@ -320,12 +327,14 @@ export function DayStrip({
   d,
   envs,
   g,
+  k,
   affected,
   studio,
 }: {
   d: Overview;
   envs?: EnvSummary[];
   g: Indexed | null;
+  k?: KnowledgeData;
   affected: string[];
   studio: Studio;
 }) {
@@ -335,7 +344,7 @@ export function DayStrip({
       <RunsPanel d={d} />
       <div className="mc-day-c">
         <ChangesPanel d={d} affected={affected} />
-        <FindingsPanel d={d} g={g} />
+        <FindingsPanel d={d} g={g} k={k} />
         {d.stale.length > 0 && (
           <Panel
             id="mc-stale"

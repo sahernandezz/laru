@@ -289,7 +289,7 @@ function BelowMap({ g, whole, sel, selected, tabArg, home, heading, close, onOpe
     );
   return (
     <>
-      {ov.data && <DayStrip d={ov.data} envs={envs.data} g={g} affected={affected} studio={openStudio} />}
+      {ov.data && <DayStrip d={ov.data} envs={envs.data} g={g} k={kd.data} affected={affected} studio={openStudio} />}
       <section className="panel mc-below">
         <header>
           <h3>{tr('Servicios por entorno')}</h3>

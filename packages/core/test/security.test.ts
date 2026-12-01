@@ -260,6 +260,8 @@ test('the threat model: the threats the map suggests, those its rows already cov
       fields: {
         needs: [
           { secret: 'DB_PASSWORD', lives: `En ${store.name}, cifrada` },
+          { secret: 'Contraseña inicial de `admin`', lives: `En ${store.name}` },
+          { secret: 'Stripe API key', lives: `En ${store.name}` },
           { secret: 'STRIPE_KEY', lives: 'Vault' },
         ],
       },
@@ -302,6 +304,11 @@ test('the threat model: the threats the map suggests, those its rows already cov
     'svc:shop-api -> ext:api.stripe.com information-disclosure threat-external modeled',
     `${store.id} information-disclosure threat-secrets-store`,
   ]);
+  assert.equal(
+    threatsToConsider(loadKnowledge(ws), g).find((x) => x.key === 'threat-secrets-store')?.params.secrets,
+    'DB_PASSWORD, contraseña inicial de admin, Stripe API key',
+    'a name written as prose is said mid-sentence; an identifier or a name before a capital, as written',
+  );
   const t = threatsToConsider(loadKnowledge(ws), g)[0];
   assert.deepEqual(
     [t.params.count, t.params.endpoints],

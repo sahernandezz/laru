@@ -95,11 +95,13 @@ export function said(parts: Array<string | false | 0 | null | undefined>): Pick<
 export const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name ?? id.replace(/^\w+:/, '');
 
 export function flowsTile(d: BandData): Tile {
-  const fl = d.flows ?? [],
+  // until the flows and the runs load, nothing is said of them: «0/0, todavía no hay runs» would be false
+  if (!d.flows || !d.ov) return { key: 'flows', label: tr('Flujos'), blank: true, to: href('docs'), sub: '…' };
+  const fl = d.flows,
     ok = fl.filter((f) => flowDot(f) === 'ok').length,
     err = fl.filter((f) => flowDot(f) === 'err').length;
-  const last = d.ov?.runs.find((r) => r.phase === 'done' && r.kind !== 'session');
-  const hit = d.ov?.impact?.flows.length ?? 0;
+  const last = d.ov.runs.find((r) => r.phase === 'done' && r.kind !== 'session');
+  const hit = d.ov.impact?.flows.length ?? 0;
   return {
     key: 'flows',
     label: tr('Flujos'),

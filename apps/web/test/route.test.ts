@@ -136,6 +136,10 @@ test('a chip of findings opens the sheet that lists them: one service\'s DAST pa
   assert.equal(findingHome('dast-hsts', ['env:qa'], has), href('map'));
   assert.equal(findingHome('fidelity-gap', ['env:local'], has), href('envs'));
   assert.equal(findingHome('stale-fact', ['mod:x'], has), href('docs'));
+  const pieces = [{ id: 'app:shop', type: 'application' }, { id: 'sec:secretos', type: 'secrets' }];
+  assert.equal(findingHome('secret-in-code', ['shop:api/Keys.java'], has, pieces), href('docs', 'sec:secretos'), 'a secret written in the code: the Secrets piece that lists them');
+  assert.equal(findingHome('secret-in-code', ['shop:api/Keys.java'], has, pieces.slice(0, 1)), href('docs'), 'with no Secrets piece, the documentation');
+  assert.equal(findingHome('stale-fact', ['mod:x'], has, pieces), href('docs'), 'only a secret goes to the Secrets piece');
 });
 
 test('an address that moved keeps its way of showing: the map in its security layer is the home in it', () => {

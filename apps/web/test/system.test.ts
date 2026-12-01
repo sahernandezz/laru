@@ -14,6 +14,7 @@ import {
   edgeTraffic,
   gateTone,
   haloNodes,
+  keyText,
   particleGap,
   rowsText,
   shieldTone,
@@ -203,8 +204,13 @@ test('the auth shield and its words never say «no auth»: the code may say noth
   assert.equal(authText({ endpoints: 12, code: 6, open: 6, contract: 0 }), 'auth en el código de sus 12 endpoints, 6 declarados públicos; ningún contrato la documenta');
   assert.equal(
     authText({ endpoints: 12, open: 0, contract: 0 }),
-    'sin medir: la seguridad central (SecurityFilterChain) no se lee todavía; ningún contrato la documenta',
+    'sin medir: Laru no pudo leer la seguridad central (SecurityFilterChain); ningún contrato la documenta',
     'a Spring Security app whose rules Laru cannot read',
+  );
+  assert.equal(
+    authText({ endpoints: 12, open: 0, contract: 0 }, true),
+    'sin medir: el mapa se leyó antes de que Laru supiera leer la seguridad central; léelo de nuevo; ningún contrato la documenta',
+    'a map read before Laru read the central rules: reading it again measures it',
   );
   for (const a of [auth, { endpoints: 2, code: 0, open: 0, contract: 0 }, { endpoints: 12, open: 0, contract: 0 }]) assert.doesNotMatch(authText(a), /sin auth|sin autenticación/);
 });
@@ -296,6 +302,17 @@ test('a card in words: every layer at once, what is unmeasured said so, and wher
     cardWords(nodes[0], { code: true, flows: { total: 1, ok: 1, failed: 0 } }),
     'frontend, servicio web; cobertura sin medir; librerías sin auditar; 1 flujo pasa por él, 1 salió bien',
   );
+  assert.equal(
+    cardWords(nodes[0], {
+      flows: { total: 0, ok: 0, failed: 0 },
+      h: { threats: [], suggested: [], secrets: 'contraseña de admin', codeSecrets: ['JwtUtils.java:24'], auth: { endpoints: 2, open: 0, contract: 0 } },
+      old: true,
+    }),
+    'frontend, servicio web; ningún flujo pasa por él; sin medir: el mapa se leyó antes de que Laru supiera leer la seguridad central; léelo de nuevo; ningún contrato la documenta; guarda contraseña de admin; secreto escrito en su código: JwtUtils.java:24',
+    'the secrets it holds and the one written in its code, each said where',
+  );
+  assert.equal(keyText({ codeSecrets: ['JwtUtils.java:24', 'Keys.java:3'] }), '2 secretos escritos en su código: JwtUtils.java:24, Keys.java:3');
+  assert.equal(keyText({}), '');
   assert.equal(
     cardWords(nodes[2], { flows: { total: 0, ok: 0, failed: 0 } }),
     'postgres-replica, servicio contenedor; ningún flujo pasa por él',

@@ -1296,7 +1296,7 @@ function SecretsLive() {
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="leak-h">
       <header><h3 id="leak-h">{tr('Secretos escritos en el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs y contraseñas escritas en la configuración. Nunca muestra el valor.')}</p>
+      <p className="api-note">{tr('Laru busca en cada fichero de los repos, en cualquier lenguaje, claves de proveedores (AWS, GitHub, GitLab, Slack, Stripe, Google…), claves privadas, credenciales en URLs, contraseñas escritas en la configuración y claves largas escritas en el código en una constante con nombre de secreto (SECRET_KEY = "404E63…"). Nunca muestra el valor.')}</p>
       {!fl.data ? <div className="body"><Skeleton lines={2} /></div> : !hits.length ? <div className="empty">{tr('Ningún secreto escrito en el código.')}</div> : (
         <ul className="owed-list">{hits.map((f) => (
           <li key={f.key}><span className="owed-kind">{tr('Hallazgo')}</span><span className="owed-text"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> <Inline text={findingText(f)} /></span>

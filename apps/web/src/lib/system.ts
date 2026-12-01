@@ -175,13 +175,22 @@ export function shieldTone(auth: NodeHealth['auth'], rows: Row[]): GateTone {
   return auth.code + auth.open > 0 || auth.contract > 0 ? 'run' : 'idle';
 }
 
+/**
+ * Why a Spring Security app's auth is not measured: its map was read before Laru read the central rules (`old`: the map's
+ * gap, read it again), or Laru could not read them (matchers it cannot resolve).
+ */
+export const authUnmeasured = (old?: boolean) =>
+  old
+    ? tr('sin medir: el mapa se leyó antes de que Laru supiera leer la seguridad central; léelo de nuevo')
+    : tr('sin medir: Laru no pudo leer la seguridad central (SecurityFilterChain)');
+
 /** Never «sin autenticación»: the code may say nothing because a global filter asks it, and one Laru cannot read is «sin medir». */
-export function authText(auth: NodeHealth['auth']): string {
+export function authText(auth: NodeHealth['auth'], old?: boolean): string {
   if (!auth?.endpoints) return '';
   const said = auth.code === undefined ? 0 : auth.code + auth.open;
   const code =
     auth.code === undefined
-      ? tr('sin medir: la seguridad central (SecurityFilterChain) no se lee todavía')
+      ? authUnmeasured(old)
       : [
           said === auth.endpoints
             ? tr('auth en el código de sus {n} endpoints', { n: auth.endpoints })
@@ -274,6 +283,8 @@ export function cardWords(
     h?: NodeHealth;
     flows: { total: number; ok: number; failed: number };
     exits?: Array<{ to: string; tone: GateTone; guess?: boolean }>;
+    /** its map was read by an older Laru */
+    old?: boolean;
   },
 ): string {
   const { h } = o;
@@ -290,7 +301,7 @@ export function cardWords(
   const exits = (o.exits ?? []).map((x) =>
     tr('salida a {to}: {tone}', { to: x.to, tone: x.guess ? tr('sin modelar (amenaza sugerida)') : GATE_WORD[x.tone] }),
   );
-  return [what.filter(Boolean).join(', '), ...(o.code ? codeWords(h) : []), flows, ...riskWords(h), ...exits]
+  return [what.filter(Boolean).join(', '), ...(o.code ? codeWords(h) : []), flows, ...riskWords(h, o.old), ...exits]
     .filter(Boolean)
     .join('; ');
 }
@@ -309,8 +320,20 @@ function codeWords(h?: NodeHealth): string[] {
   ];
 }
 
+/** The secrets written in its code, where: «secreto escrito en su código: JwtUtils.java:24». */
+export const inCodeText = (where: string[]) =>
+  where.length === 1
+    ? tr('secreto escrito en su código: {where}', { where: where[0] })
+    : tr('{n} secretos escritos en su código: {where}', { n: where.length, where: where.join(', ') });
+
+/** The secrets it holds, mid-sentence: those a Secrets piece says it keeps, and those written in its code. */
+export const keyText = (h: Pick<NodeHealth, 'secrets' | 'codeSecrets'>) =>
+  [h.secrets ? tr('guarda {secrets}', { secrets: h.secrets }) : '', h.codeSecrets?.length ? inCodeText(h.codeSecrets) : '']
+    .filter(Boolean)
+    .join('; ');
+
 /** What threatens it: open threats, suggestions nobody modelled, its auth, the secrets it holds. */
-function riskWords(h?: NodeHealth): string[] {
+function riskWords(h?: NodeHealth, old?: boolean): string[] {
   if (!h) return [];
   const open = h.threats.filter((r) => r.status === 'open').length;
   return [
@@ -318,8 +341,8 @@ function riskWords(h?: NodeHealth): string[] {
     h.suggested.length
       ? plural(h.suggested.length, tr('amenaza sugerida sin modelar'), tr('amenazas sugeridas sin modelar'))
       : '',
-    h.auth ? authText(h.auth) : '',
-    h.secrets ? tr('guarda {secrets}', { secrets: h.secrets }) : '',
+    h.auth ? authText(h.auth, old) : '',
+    keyText(h),
   ];
 }
 

@@ -2,7 +2,8 @@
  * How each piece of the system stands, in one answer for the architecture's home: per service, store and external, the
  * coverage its build's report gives its folder, how its code tests did, its libraries' known vulnerabilities, the auth its
  * endpoints ask in their code and in their contract, the threat model's rows about it and the threats the map suggests
- * that nobody modelled, the secrets a Secrets piece says it holds, what the passive DAST found on it and its image's scan.
+ * that nobody modelled, the secrets a Secrets piece says it holds and those written in its code, what the passive DAST
+ * found on it and its image's scan.
  * A row of the threat model about the flow between two (`svc:a -> ext:b`) is the pair's, not either end's.
  *
  * Everything here is read from files Laru already keeps; nothing runs. What could not be measured is in `gaps`.
@@ -52,6 +53,8 @@ export interface NodeHealth {
   suggested: Array<{ stride: Stride; key: string; params: Record<string, string | number> }>;
   /** the secrets a Secrets piece says it holds */
   secrets?: string;
+  /** the secrets written in its own code and still open, each by its file and line (`JwtUtils.java:24`), never its value */
+  codeSecrets?: string[];
   dast?: { error: number; warning: number; info: number };
   image?: { env: string; image: string; at: string; counts: Record<string, number> };
 }
@@ -176,10 +179,13 @@ function threatsIn(k: Pick<Knowledge, 'pieces'>, g: Graph) {
   return { node, stray, architecture: holder?.id ?? null };
 }
 
+/** A service's folder in its repo ('' for the repo's root). */
+const dirOf = (n: MapNode) => String(n.attrs?.dir ?? '').replace(/^\.$/, '');
+
 /** Its coverage, from the report that covers its folder. */
 function coverageOf(cov: ReturnType<typeof appCoverage>['repos'], n: MapNode): NodeHealth['coverage'] {
   if (n.type !== 'service' || !n.repo) return undefined;
-  const dir = String(n.attrs?.dir ?? '').replace(/^\.$/, '');
+  const dir = dirOf(n);
   const report = reportFor(cov.find((r) => r.repo === n.repo)?.reports ?? [], dir);
   if (!report) return undefined;
   const { lines, branches, tool, at, path, project } = report;
@@ -201,6 +207,27 @@ function dastOf(findings: Finding[], id: string): NodeHealth['dast'] {
   return mine.length ? { error: n('error'), warning: n('warning'), info: n('info') } : undefined;
 }
 
+/**
+ * The secrets written in the code (`repo:path`, open), each on the service whose folder holds its file (the deepest, when
+ * one service's folder is inside another's), by its file and line.
+ */
+function codeSecretsOf(findings: Finding[], services: MapNode[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const f of findings.filter((x) => x.type === 'secret-in-code' && !x.accepted)) {
+    const inside = (n: MapNode) => {
+      const file = f.subject.slice(`${n.repo}:`.length), dir = dirOf(n);
+      return f.subject.startsWith(`${n.repo}:`) && (!dir || file.startsWith(`${dir}/`));
+    };
+    const n = services.filter((x) => x.repo && inside(x)).sort((a, b) => dirOf(b).length - dirOf(a).length)[0];
+    if (!n) continue;
+    // its message says where: `repo:path:line holds a secret (rule)`
+    const line = /^:(\d+)/.exec(f.message.slice(f.subject.length))?.[1],
+      name = f.subject.slice(`${n.repo}:`.length).split('/').pop();
+    out.set(n.id, [...(out.get(n.id) ?? []), `${name}${line ? `:${line}` : ''}`]);
+  }
+  return out;
+}
+
 /** Drops what is undefined, so the answer says only what is known. */
 const known = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
@@ -212,6 +239,7 @@ interface Read {
   audit: ReturnType<typeof lastAudit>;
   cov: ReturnType<typeof appCoverage>['repos'];
   modelled: ReturnType<typeof threatsIn>['node'];
+  codeSecrets: Map<string, string[]>;
 }
 /** One piece: what everything above says of it; a service adds its tests, auth, image and libraries. */
 function nodeHealth(r: Read, n: MapNode): NodeHealth {
@@ -231,6 +259,7 @@ function nodeHealth(r: Read, n: MapNode): NodeHealth {
     auth: authOf(r.k, r.g, n.id),
     image: imageOf(r.ws, n.id),
     libs: libs && libsOf(libs),
+    codeSecrets: r.codeSecrets.get(n.id),
   });
 }
 
@@ -239,7 +268,8 @@ export function systemHealth(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: Gra
   const audit = lastAudit(ws);
   const model = threatsIn(k, g),
     { node: modelled, architecture } = model;
-  const read: Read = { ws, k, g, findings, audit, cov: appCoverage(ws).repos, modelled };
+  const codeSecrets = codeSecretsOf(findings, g.ofType('service'));
+  const read: Read = { ws, k, g, findings, audit, cov: appCoverage(ws).repos, modelled, codeSecrets };
   const nodes: SystemHealth['nodes'] = {};
   for (const n of g.map.nodes.filter((x) => PIECE.has(x.type) && x.kind !== 'actor')) {
     const h = nodeHealth(read, n);
