@@ -37,6 +37,8 @@ export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: 
   const tests = (node.attrs?.tests ?? {}) as Record<string, number>;
   const mine = flows ? through(flows, node.id) : [];
   const tabs: Array<{ key: NodeTab; label: string; n?: number }> = [
+    // what it is for, first: the documentation leads, the code follows
+    { key: 'docs', label: tr('Documentación') },
     // what it exposes and what it publishes or consumes, contract by contract
     ...(svc ? [{ key: 'contracts' as const, label: tr('Contratos'), n: endpoints.length + events.size }] : []),
     ...(node.type === 'external' ? [{ key: 'contract' as const, label: tr('Contrato') }] : []),
@@ -46,9 +48,8 @@ export function nodeParts(g: Indexed, node: MapNode, k?: KnowledgeData, flows?: 
     ...(svc ? [{ key: 'data' as const, label: tr('Datos'), n: tables.size }, { key: 'vars' as const, label: tr('Variables'), n: new Set(vars.map((f) => f.o)).size }, ...(flags.length ? [{ key: 'flags' as const, label: tr('Feature flags'), n: new Set(flags.map((f) => f.o)).size }] : []), { key: 'libs' as const, label: tr('Librerías'), n: libs.length }] : []),
     ...(svc ? [{ key: 'tests' as const, label: tr('Pruebas'), n: Object.values(tests).reduce((a, b) => a + b, 0) }] : []),
     { key: 'flows', label: tr('Flujos'), n: flows ? mine.length : undefined },
-    { key: 'docs', label: tr('Documentación') },
   ];
-  const first: NodeTab = svc ? 'contracts' : node.type === 'datastore' ? 'content' : 'contract';
+  const first: NodeTab = 'docs';
   return { svc, out, inn, endpoints, links, tables, events, vars, flags, libs, held, tests, mine, tabs, first };
 }
 
