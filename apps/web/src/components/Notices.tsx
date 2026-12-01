@@ -149,8 +149,7 @@ export function Notices({ docker }: { docker?: DockerSeen }) {
 
           {!items.length ? (
             <div className="nt-empty">
-              <b>{tr('Todo en calma')}</b>
-              <p>{tr('Lo que pase mientras esta página esté abierta aparece aquí:')}</p>
+              <div className="nt-calm"><span className="nt-calm-i" aria-hidden="true"><CheckCheck /></span><div><b>{tr('Todo en calma')}</b><p>{tr('Lo que pase mientras esta página esté abierta aparece aquí:')}</p></div></div>
               <ul>
                 <li><span className="nt-tile docker"><Container /></span>{tr('Docker deja de responder o vuelve')}</li>
                 <li><span className="nt-tile change"><RefreshCw /></span>{tr('Un agente o un editor cambia el workspace y la pantalla se actualiza')}</li>

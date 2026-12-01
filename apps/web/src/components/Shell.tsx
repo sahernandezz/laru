@@ -319,7 +319,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       <LiveNotices />
       <RunningDock running={running} />
       {/* the application's sections too, each with its group, kinds with no piece yet included */}
-      {cmdk && <CommandMenu jumps={[...SCREENS, ...(menu?.sections ?? []).map((s) => ({ label: s.label, hint: s.group, icon: s.icon ?? Library, to: s.to })), ...jumps]} actions={[
+      {cmdk && <CommandMenu jumps={[...SCREENS.filter((s) => !menu || s.to !== href('docs')), ...(menu?.sections ?? []).map((s) => ({ label: s.label, hint: s.group, icon: s.icon ?? Library, to: s.to })), ...jumps]} actions={[
         { label: tr('Plegar o desplegar el menú y el árbol'), hint: '⌘B', icon: PanelLeft, to: 'action:menu', run: both },
         ...others.map((w): Item => ({ label: tr('Cambiar a {nameOf}', { nameOf: nameOf(w, workspaces.data ?? []) }), hint: tr('Workspace'), icon: Box, to: `ws:${w.id}`, run: () => { location.href = wsPage(w.id!, screenOnly(location.hash)); } })),
         { label: tr('Todos los workspaces y esta máquina'), hint: tr('Inicio'), icon: HomeIcon, to: 'ws:', run: () => { location.href = HOME; } },
@@ -486,7 +486,7 @@ function CommandMenu({ jumps, actions, close }: { jumps: Jump[]; actions: Item[]
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="cmdk" role="dialog" aria-modal="true" aria-label={tr('Buscar')}>
-        <input autoFocus placeholder={tr('Busca una pantalla, un servicio, un endpoint, una tabla o un tema…')} aria-label={tr('Buscar')} value={q}
+        <label className="cmdk-q"><Search aria-hidden="true" /><input autoFocus placeholder={tr('Busca una pantalla, un servicio, un endpoint, una tabla o un tema…')} aria-label={tr('Buscar')} value={q}
           role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={shown.length ? `${id}-o${i}` : undefined}
           onChange={(e) => { setQ(e.target.value); setI(0); }}
           onKeyDown={(e) => {
@@ -496,7 +496,7 @@ function CommandMenu({ jumps, actions, close }: { jumps: Jump[]; actions: Item[]
             if (e.key === 'Enter') { e.preventDefault(); go(shown[i]); }
             if (e.key === 'Escape') close();
             if (e.key === 'Tab') e.preventDefault();
-          }} />
+          }} /><kbd>esc</kbd></label>
         <ul role="listbox" id={`${id}-list`} aria-label={tr('Resultados')} ref={list}>
           {groups.map(([g, items]) => items.length > 0 && [
             <li key={g} className="h" role="presentation">{g}</li>,
@@ -504,7 +504,7 @@ function CommandMenu({ jumps, actions, close }: { jumps: Jump[]; actions: Item[]
               const k = n++;
               return (
                 <li key={`${g}:${keyOf(j)}`} id={`${id}-o${k}`} className="o" role="option" aria-selected={k === i} onMouseEnter={() => setI(k)} onClick={() => go(j)}>
-                  <j.icon aria-hidden="true" /><span>{j.label}</span>{j.hint && <span className="hint">{j.hint}</span>}
+                  <span className="cmdk-i" aria-hidden="true"><j.icon /></span><span className="cmdk-l">{j.label}</span>{j.hint && <span className="hint">{j.hint}</span>}
                 </li>
               );
             }),

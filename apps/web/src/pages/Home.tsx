@@ -49,7 +49,7 @@ export function Home() {
                   <button className="btn sm" onClick={() => api('/api/workspaces/remove', { method: 'POST', body: { root: w.root } }).then(rows.reload, (e: Error) => toast(e.message))}><Trash2 />{tr('Quitar de la lista')}</button>
                 </div>
               ) : (
-                <div key={w.root} className={`ws-card${w.envs?.length ? ' on' : ''}`}>
+                <div key={w.root} className={`ws-card${w.envs?.length ? ' on' : ''} t-${w.lastRun ? RUN_DOT[w.lastRun.status] ?? 'idle' : 'idle'}`}>
                   <div className="ws-card-h">
                     <span className="ws-mark" aria-hidden="true" style={{ ['--h' as string]: hue(w.id) }}>{(w.title ?? w.id).slice(0, 1).toUpperCase()}</span>
                     <div style={{ minWidth: 0 }}><a className="rowlink ws-title" href={wsPage(w.id)}>{w.title ?? w.id}</a><div className="faint mono ws-id">{w.id}</div></div>
@@ -80,6 +80,12 @@ export function Home() {
  * «Lo que pesa cada workspace»: each one part by part, heaviest first, then what all of Laru takes on this machine. A
  * cleanup (Docker's, every few hours or after an up or a run) comes up as a notice, and the sizes are read again.
  */
+/** The parts of a workspace's weight, in the order they are drawn, each with its colour. */
+const WEIGHT: Array<[string, string, string]> = [
+  ['workspace', tr('Carpeta'), 'var(--sky)'], ['runs', 'Runs', 'var(--accent)'], ['envs', tr('Entornos'), 'var(--run)'],
+  ['state', tr('Resto del estado'), 'var(--ink-4)'], ['snapshots', tr('Instantáneas'), 'var(--violet)'], ['images', tr('Imágenes de Docker'), 'var(--cyan)'],
+];
+
 function Weights() {
   const d = useApi<WorkspacesDisk>('/api/workspaces/disk');
   const reload = d.reload;
@@ -103,25 +109,19 @@ function Weights() {
     <section className="panel" aria-labelledby="weights-h" style={{ marginTop: 16 }}>
       <header><h3 id="weights-h">{tr('Lo que pesa cada workspace')}</h3>{x && <div className="meta num" title={tr('Las imágenes e instantáneas de una app, una vez')}>{size(x.total)}{' '}{tr('en total')}</div>}</header>
       {d.error ? <div className="notice" role="alert" style={{ margin: 16 }}>{d.error}</div> : !x ? <div className="body"><Skeleton lines={3} /></div> : <>
-        <div className="scroll-x">
-          <table className="t weights">
-            <thead><tr><th>{tr('Workspace')}</th><th className="r">{tr('Carpeta')}</th><th className="r">Runs</th><th className="r">{tr('Entornos')}</th><th className="r">{tr('Resto del estado')}</th><th className="r">{tr('Instantáneas')}</th><th className="r">{tr('Imágenes de Docker')}</th><th className="r">{tr('Total')}</th></tr></thead>
-            <tbody>
-              {x.workspaces.map((w) => (
-                <tr key={w.root}>
-                  <td><b>{w.title ?? w.app}</b><div className="faint mono">{tilde(w.root)}</div></td>
-                  <td className="r num">{size(w.bytes.workspace)}</td>
-                  <td className="r num">{size(w.bytes.runs)}</td>
-                  <td className="r num">{size(w.bytes.envs)}</td>
-                  <td className="r num">{size(w.bytes.state)}</td>
-                  <td className="r num">{size(w.bytes.snapshots)}</td>
-                  <td className="r num">{w.bytes.images === null ? '—' : size(w.bytes.images)}</td>
-                  <td className="r num"><b>{size(w.total)}</b></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {/* each workspace as one bar, its parts in their colours, and what each part weighs under it */}
+        <ul className="wt-list">
+          {x.workspaces.map((w) => {
+            const parts = WEIGHT.map(([k, label, c]) => ({ label, c, bytes: (w.bytes as Record<string, number | null>)[k] ?? 0 }));
+            return (
+              <li key={w.root}>
+                <div className="wt-h"><b>{w.title ?? w.app}</b><span className="faint mono">{tilde(w.root)}</span><span className="grow" /><b className="num">{size(w.total)}</b></div>
+                <div className="wt-bar" role="img" aria-label={parts.map((p) => `${p.label} ${size(p.bytes)}`).join(', ')}>{parts.filter((p) => p.bytes > 0).map((p) => <i key={p.label} style={{ flexGrow: p.bytes, background: p.c }} title={`${p.label} · ${size(p.bytes)}`} />)}</div>
+                <div className="wt-legend">{parts.map((p) => <span key={p.label}><i style={{ background: p.c }} aria-hidden="true" />{p.label}<b className="num">{w.bytes.images === null && p.label === WEIGHT[5][1] ? '—' : size(p.bytes)}</b></span>)}</div>
+              </li>
+            );
+          })}
+        </ul>
         <div className="machine-line">
           <span className="lbl">{tr('Además')}</span>
           <span>{tr('Carpeta de Laru, sin las instantáneas')}{' '}<span className="num">{size(x.home.bytes)}</span></span>
