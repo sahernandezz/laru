@@ -11,12 +11,14 @@ import { saveMap } from '../src/graph.ts';
 import {
   authCell,
   authText,
+  authzMatrix,
   checkWorkspace,
   context,
   Graph,
   initWorkspace,
   knowledgeWrite,
   loadKnowledge,
+  openEndpoints,
   securityContext,
   securityText,
   threatsToConsider,
@@ -237,6 +239,30 @@ test("a contract operation's Auth is none, required or its roles, and check says
     mism.map((i) => [i.at, i.params?.said, i.params?.code, i.block]),
     [['fields.operations[1].auth', 'none', 'required', 'contrast']],
   );
+  // the authorization matrix: who each operation says may call it, its roles, and where its code asks otherwise
+  const m = authzMatrix(loadKnowledge(ws), g);
+  assert.deepEqual(m.roles, ['support']);
+  assert.deepEqual(m.ops.map((o) => [o.op, o.declared?.need, o.code?.need, o.mismatch]), [
+    ['POST /refunds', 'roles', 'roles', false],
+    ['GET /refunds/{id}', 'none', 'required', true],
+    ['DELETE /refunds/{id}', 'required', undefined, false],
+    ['POST /receipts', undefined, 'required', false],
+  ]);
+  assert.equal(authzMatrix(loadKnowledge(ws), null).ops[1].code, undefined, 'with no map, only what the contracts say');
+});
+
+test("the matrix reads a GraphQL operation by its kind and name, all of them behind one endpoint", () => {
+  const { ws, g } = shop();
+  const k = { pieces: [{ id: 'ctr:gql', type: 'contract', fields: { operations: [
+    { method: 'POST', path: '/graphql', service: 'svc:shop-api', summary: 'mutation `addProduct`: da de alta', auth: 'roles: ROLE_ADMIN' },
+    { method: 'POST', path: '/graphql', service: 'svc:shop-api', summary: 'una consulta sin nombre' },
+  ] } }] } as never;
+  const m = authzMatrix(k, g);
+  assert.deepEqual([m.roles, m.ops.map((o) => o.op)], [['admin'], ['mutation addProduct', 'POST /graphql']]);
+  const c = securityContext(k, g, null, []);
+  assert.deepEqual([c.authz.undeclared, c.authz.mismatched], [1, 0]);
+  assert.match(securityText(c), /## Authorization: 2 contract operations, 1 with no «Auth» declared[\s\S]*with no «Auth»: POST \/graphql/);
+  assert.ok(loadKnowledge(ws));
 });
 
 test('the threat model: the threats the map suggests, those its rows already cover, and a row with no mitigation warned', () => {
@@ -457,4 +483,15 @@ test("the security context: each service's surface, its libraries split from wha
   const one = securityContext(k, g, audit, findings, 'svc:portal');
   assert.deepEqual([one.surface.map((s) => s.service), one.libraries.length], [['svc:portal'], 0], 'one service: its own surface and libraries');
   assert.match(securityText(securityContext(k, null, null, [])), /No library audit yet[\s\S]*No map yet/);
+});
+
+test('a declared endpoint counts when the chain says what it asks (GraphQL behind permitAll), and is not judged when nothing is known', () => {
+  const node = (id: string, attrs: Record<string, unknown>) => ({ id, type: 'endpoint' as const, name: id.split(':').pop()!, service: 'svc:api', attrs });
+  const g = new Graph({ version: 1, app: 'a', builtAt: '', repos: [], nodes: [
+    { id: 'svc:api', type: 'service', name: 'api' },
+    node('ep:api:POST /graphql', { method: 'POST', path: '/graphql', declared: true, auth: { need: 'none', via: 'requestMatchers("/graphql/**").permitAll()' } }),
+    node('ep:api:GET /status', { method: 'GET', path: '/status', declared: true }),
+    node('ep:api:GET /orders', { method: 'GET', path: '/orders', auth: { need: 'required', via: 'anyRequest().authenticated()' } }),
+  ], facts: ['POST /graphql', 'GET /status', 'GET /orders'].map((e) => ({ s: 'svc:api', p: 'exposes' as const, o: `ep:api:${e}`, origin: 'declared' as const })) });
+  assert.deepEqual(openEndpoints(g, 'svc:api'), ['POST /graphql']);
 });

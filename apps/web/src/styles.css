@@ -2558,6 +2558,16 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .sec-app h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-13); font-weight: 600; color: var(--ink-1); }
 .sec-app h4 svg { width: 15px; height: 15px; color: var(--ink-3); }
 .sec-app h4 .num { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--fill-2); font-size: 11px; line-height: 18px; color: var(--ink-2); }
+.sec-card.warn { border-color: color-mix(in srgb, var(--run) 45%, var(--line-1)); }
+/* the authorization matrix: who may call each operation, a tick or a dash per caller; a row nobody decided, amber; one the code contradicts, red */
+.t.authz td.c, .t.authz th.c { text-align: center; width: 92px; }
+.t.authz td.c svg { width: 15px; height: 15px; vertical-align: -3px; }
+.t.authz td.yes { color: var(--ok-ink); }
+.t.authz td.no { color: var(--ink-3); opacity: .6; }
+.t.authz td.none { color: var(--run-ink); font-size: var(--t-12); }
+.t.authz tr.undeclared td:first-child { box-shadow: inset 3px 0 var(--run); }
+.t.authz tr.mismatch td:first-child { box-shadow: inset 3px 0 var(--err); }
+.t.authz tr.grp th { text-align: left; font-weight: 600; background: var(--bg-200); }
 .sec-ok { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-13); color: var(--ink-3); }
 .sec-ok svg { width: 15px; height: 15px; flex: none; color: var(--ok-ink); }
 @media (width <= 1000px) { .sec-band, .sec-app { grid-template-columns: minmax(0, 1fr); } }

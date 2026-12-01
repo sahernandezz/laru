@@ -7,7 +7,7 @@
  */
 import type { Graph } from './graph.ts';
 import type { Finding } from './findings.ts';
-import { openEndpoints, threatsToConsider, type Stride } from './knowledge/security.ts';
+import { authzMatrix, openEndpoints, threatsToConsider, type AuthzOp, type Stride } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { SEVERITIES, type Audit } from './vulns.ts';
@@ -22,6 +22,8 @@ export interface SecurityContext {
   libraries: Array<{ service: string; checked: number; vulnerable: number; grave: number; fixable: number; top: Array<{ name: string; version: string; severity: string; direct: boolean; fixed?: string }> }>;
   /** what its code and its running app showed */
   findings: Array<Pick<Finding, 'type' | 'subject' | 'severity' | 'message'>>;
+  /** who may call each contract operation, as the contracts say it, against what the code asks */
+  authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number };
   /** the threat model, and what the map suggests it consider */
   threats: { open: Array<{ element: string; stride: Stride; threat: string; mitigation?: string }>; mitigated: number; accepted: number; suggested: Array<{ element: string; stride: Stride; text: string }> };
   audit: { at: string } | null;
@@ -55,6 +57,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   });
   const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => (p.fields.threats ?? []) as Row[]).filter((r) => mine(String(r.element ?? '').trim()));
   const status = (r: Row) => r.status || 'open';
+  const matrix = authzMatrix(k, g), ops = matrix.ops.filter((o) => !service || o.service === service);
   const missing: string[] = [];
   if (!audit) missing.push('No library audit yet: `laru vulns audit` (or «Revisar las librerías» on a service) checks them against OSV, on this machine.');
   if (!k.pieces.some((p) => p.type === 'architecture' && ((p.fields.threats ?? []) as Row[]).length)) missing.push('No threat model yet: write the «threats» table of the Architecture piece (knowledge_write, type architecture); `suggested` below is where to start.');
@@ -62,6 +65,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   return {
     surface,
     libraries,
+    authz: { roles: matrix.roles, ops, undeclared: ops.filter((o) => !o.declared).length, mismatched: ops.filter((o) => o.mismatch).length },
     findings: findings.filter((f) => isSecurityFinding(f) && !f.accepted && (!service || f.subject === service || f.subject.startsWith(service.replace(/^svc:/, '')))).map(({ type, subject, severity, message }) => ({ type, subject, severity, message })),
     threats: {
       open: rows.filter((r) => status(r) === 'open').map((r) => ({ element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}) })),
@@ -85,6 +89,10 @@ export function securityText(c: SecurityContext): string {
     out.push(`- ${l.service}: ${l.vulnerable} of ${l.checked} vulnerable, ${l.grave} grave, ${l.fixable} with a fix`);
     for (const p of l.top) out.push(`  - ${p.severity} ${p.name} ${p.version}${p.direct ? '' : ' (transitive)'}${p.fixed ? `, fixed in ${p.fixed}` : ', no fix published'}`);
   }
+  const a = c.authz;
+  out.push('', `## Authorization: ${a.ops.length} contract operations, ${a.undeclared} with no «Auth» declared, ${a.mismatched} whose code asks otherwise${a.roles.length ? `; roles: ${a.roles.join(', ')}` : ''}`);
+  for (const o of a.ops.filter((x) => x.mismatch)) out.push(`- ${o.op} (${o.contract}): declared ${o.declared!.need === 'roles' ? `roles: ${o.declared!.roles?.join(', ')}` : o.declared!.need}, the code asks ${o.code!.need === 'roles' ? `roles: ${o.code!.roles?.join(', ')}` : o.code!.need} (${o.code!.via})`);
+  if (a.undeclared) out.push(`- with no «Auth»: ${a.ops.filter((x) => !x.declared).slice(0, 12).map((x) => x.op).join(', ')}${a.undeclared > 12 ? ', …' : ''}. Write each operation's «Auth» (none, required, or roles: a, b) in its contract.`);
   out.push('', '## The application (your code and its running app: fixed by changing the code)');
   for (const f of c.findings) out.push(`- [${f.severity}] ${f.type} ${f.subject}: ${f.message}`);
   if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');

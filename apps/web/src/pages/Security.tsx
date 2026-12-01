@@ -4,9 +4,9 @@
  * version) and tu aplicativo (what was written here, fixed by changing the code or the design). Then each part on its
  * own page: the libraries service by service, what the code and the running app showed, and the design's threats.
  */
-import { Code2, FileWarning, KeyRound, Package, ShieldCheck, Workflow } from 'lucide-react';
+import { Check, Code2, FileWarning, KeyRound, Minus, Package, ShieldCheck, Workflow } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
-import { useApi, type Finding, type Indexed, type SystemHealth } from '../api.ts';
+import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
 import { FINDING, findingText, plural } from '../lib/es.ts';
@@ -24,6 +24,7 @@ const SEV_WORD: Record<string, string> = { MALICIOUS: tr('maliciosa'), CRITICAL:
 function useSecurity() {
   const sys = useApi<SystemHealth>('/api/system');
   const fl = useApi<Finding[]>('/api/findings');
+  const ctx = useApi<SecurityContext>('/api/security');
   const s = sys.data, findings = (fl.data ?? []).filter((f) => !f.accepted);
   const nodes = Object.entries(s?.nodes ?? {});
   const libs = nodes.flatMap(([id, h]) => (h.libs ? [{ id, l: h.libs }] : []));
@@ -35,7 +36,7 @@ function useSecurity() {
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
   return {
-    s, error: sys.error, libs, worst, secrets, dast, auth, threats, suggested, open: threats.filter((t) => t.status === 'open'),
+    s, ctx: ctx.data, error: sys.error, libs, worst, secrets, dast, auth, threats, suggested, open: threats.filter((t) => t.status === 'open'),
     vulnerable: libs.reduce((n, x) => n + x.l.vulnerable, 0), checked: libs.reduce((n, x) => n + x.l.checked, 0), fixable: libs.reduce((n, x) => n + x.l.fixable, 0),
     grave: (worst.MALICIOUS ?? 0) + (worst.CRITICAL ?? 0) + (worst.HIGH ?? 0),
   };
@@ -47,6 +48,7 @@ const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
   threats: (x) => x.open.length,
+  authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched : 0),
 };
 const PARTS = SEC_PARTS.map((p) => ({ ...p, n: COUNT[p.key] }));
 
@@ -58,6 +60,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'libs') return <Libraries g={g} x={x} />;
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
     if (at === 'threats') return <Threats x={x} />;
+    if (at === 'authz') return <Authz x={x} />;
     return <Summary x={x} />;
   };
   if (x.error) return <div className="page"><div className="notice" role="alert">{x.error}</div></div>;
@@ -171,6 +174,55 @@ function Threats({ x }: { x: Sec }) {
         </section>
       )}
       {x.suggested.length > 0 && <p className="faint">{plural(x.suggested.length, tr('amenaza sugerida por el mapa sin modelar'), tr('amenazas sugeridas por el mapa sin modelar'))}{s.architecture ? <> · <a className="rowlink" href={pageOf(s.architecture)}>{tr('verlas en la Arquitectura')}</a></> : null}</p>}
+    </>
+  );
+}
+
+type Need = { need: string; roles?: string[] };
+/** Whether a caller may call an operation, as its «Auth» says: anyone, anyone with a session, or one of its roles. */
+const allows = (d: Need | undefined, who: string): boolean | undefined => {
+  if (!d) return undefined;
+  if (d.need === 'none') return true;
+  if (who === 'anon') return false;
+  if (d.need === 'required') return true;
+  return who !== 'session' && (d.roles ?? []).some((r) => r.toLowerCase().replace(/^role_/, '') === who);
+};
+const needWord = (d: Need) => (d.need === 'none' ? tr('nada') : d.need === 'required' ? tr('una sesión') : tr('roles: {r}', { r: (d.roles ?? []).join(', ') }));
+
+/**
+ * Autorización: who may call each operation, as its contract's «Auth» says (anyone, a session, a role), against what
+ * its endpoint's code asks. An operation that says nothing is a hole that shows; one whose code asks otherwise, a red one.
+ */
+function Authz({ x }: { x: Sec }) {
+  const a = x.ctx?.authz;
+  if (!a) return <Skeleton lines={8} />;
+  const cols = [{ key: 'anon', label: tr('Sin sesión') }, { key: 'session', label: tr('Con sesión') }, ...a.roles.map((r) => ({ key: r, label: r }))];
+  const byContract = Map.groupBy(a.ops, (o) => o.contract);
+  return (
+    <>
+      <div className="head"><div><h1>{tr('Autorización')}</h1><Lead short={tr('Quién puede llamar cada operación, y qué pide su código')}>{tr('Lo que dice la columna «Auth» de cada operación de los contratos (none: cualquiera; required: con sesión; roles: a, b: solo esos roles), contra lo que pide el código de su endpoint. Una operación sin «Auth» es un hueco: nadie decidió quién puede llamarla. Las pruebas de autorización la comprobarán contra el aplicativo en marcha.')}</Lead></div></div>
+      <div className="fh-band sec-band">
+        <div className={`fh-card sec-card${a.undeclared ? ' warn' : ''}`}><span className="k">{tr('Sin «Auth» declarado')}</span><span className="v"><b className="num">{a.undeclared}</b><span className="faint">{tr('de {n} operaciones', { n: a.ops.length })}</span></span><span className="s">{a.undeclared ? tr('nadie decidió quién puede llamarlas') : tr('todas dicen quién puede llamarlas')}</span></div>
+        <div className={`fh-card sec-card${a.mismatched ? ' bad' : ''}`}><span className="k">{tr('El código pide otra cosa')}</span><span className="v"><b className="num">{a.mismatched}</b><span className="faint">{a.mismatched === 1 ? tr('operación') : tr('operaciones')}</span></span><span className="s">{a.roles.length ? tr('roles: {r}', { r: a.roles.join(', ') }) : tr('ningún rol declarado todavía')}</span></div>
+      </div>
+      <section className="panel sec-block">
+        <div className="scroll-x"><table className="t authz">
+          <thead><tr><th>{tr('Operación')}</th>{cols.map((c) => <th key={c.key} className="c">{c.label}</th>)}<th>{tr('Lo que pide el código')}</th></tr></thead>
+          {[...byContract].map(([contract, ops]) => (
+            <tbody key={contract}>
+              <tr className="grp"><th colSpan={cols.length + 2} scope="colgroup"><a className="rowlink" href={pageOf(contract)}>{contract.replace(/^ctr:/, '')}</a><span className="faint"> · {plural(ops.length, tr('operación'), tr('operaciones'))}</span></th></tr>
+              {ops.map((o, i) => (
+                <tr key={i} className={!o.declared ? 'undeclared' : o.mismatch ? 'mismatch' : undefined}>
+                  <td><code>{o.op}</code></td>
+                  {o.declared ? cols.map((c) => { const ok = allows(o.declared, c.key); return <td key={c.key} className={`c ${ok ? 'yes' : 'no'}`} aria-label={ok ? tr('puede') : tr('no puede')}>{ok ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}</td>; })
+                    : <td colSpan={cols.length} className="c none">{tr('sin «Auth»: nadie decidió quién puede llamarla')}</td>}
+                  <td>{o.code ? <span className={o.mismatch ? 'err-ink' : 'faint'}>{needWord(o.code)} <span className="faint">({o.code.via})</span></span> : <span className="faint">{tr('su código no dice nada')}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table></div>
+      </section>
     </>
   );
 }

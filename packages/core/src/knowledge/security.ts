@@ -76,6 +76,42 @@ export function authMismatches(k: Pick<Knowledge, 'pieces'>, g: Graph): AuthMism
   return out;
 }
 
+/** One operation of a contract in the authorization matrix: who it says may call it, and what its endpoint's code asks. */
+export interface AuthzOp {
+  contract: string;
+  /** `GET /orders/{id}`, or a GraphQL operation by its kind and name: `mutation createOrder` */
+  op: string;
+  service?: string;
+  /** its «Auth»: undefined when nothing (or something unreadable) is written */
+  declared?: Need;
+  /** what its endpoint's code asks; undefined when its code says nothing */
+  code?: Auth;
+  /** the code asks other than what is declared */
+  mismatch: boolean;
+}
+/** A GraphQL operation by its kind and name, as its summary starts: «query `getDashboardStats`: …» */
+const GQL = /^\s*(query|mutation|subscription)\s+`?([A-Za-z_]\w*)`?/i;
+/** Who may call each operation of every contract, the roles they name, and where its code asks otherwise. */
+export function authzMatrix(k: Pick<Knowledge, 'pieces'>, g: Graph | null): { roles: string[]; ops: AuthzOp[] } {
+  const ops: AuthzOp[] = [];
+  for (const c of k.pieces.filter((p) => p.type === 'contract'))
+    for (const o of (c.fields.operations ?? []) as Row[]) {
+      const method = String(o.method ?? '').toUpperCase(), path = String(o.path ?? ''),
+        gql = /graphql$/i.test(path) ? GQL.exec(String(o.summary ?? '')) : null;
+      const declared = authCell(o.auth);
+      const ep = g && o.service ? g.outOf(o.service).filter((f) => f.p === 'exposes').map((f) => g.nodes.get(f.o))
+        .find((n) => (n?.attrs?.method === method || n?.attrs?.method === 'ANY') && normalizePath(String(n.attrs?.path)) === normalizePath(path)) : undefined;
+      const code = ep?.attrs?.auth as Auth | undefined;
+      ops.push({
+        contract: c.id, op: gql ? `${gql[1].toLowerCase()} ${gql[2]}` : `${method} ${path}`, ...(o.service ? { service: o.service } : {}),
+        ...(declared ? { declared } : {}), ...(code ? { code } : {}),
+        mismatch: Boolean(declared && code && (code.need !== declared.need || roleSet(code) !== roleSet(declared))),
+      });
+    }
+  const roles = [...new Set(ops.flatMap((x) => (x.declared?.roles ?? []).map((r) => r.toLowerCase().replace(/^role_/, ''))))].sort();
+  return { roles, ops };
+}
+
 /** A threat the map suggests: the element it threatens, its STRIDE category, and why, with a stable key and its values for the interface. */
 export interface ThreatHint {
   element: string;
@@ -110,13 +146,16 @@ const midSentence = (s: string) => (/^\p{Lu}\p{Ll}+\s+\p{Ll}/u.test(s) ? s[0].to
 const some = (xs: string[], n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ', …' : '');
 export const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
 
-/** A service's endpoints its code serves (not only declared, not a catch-all `/**`). */
+/**
+ * A service's endpoints, not a catch-all `/**`: those its code serves, and those laru.yaml declares (a GraphQL endpoint,
+ * a route a framework adds) when Spring Security's chain says what they ask: one with nothing known about it is not judged.
+ */
 const endpointsOf = (g: Graph, svc: string) =>
   g
     .outOf(svc)
     .filter((f) => f.p === 'exposes')
     .map((f) => g.nodes.get(f.o))
-    .filter((n): n is MapNode => n?.type === 'endpoint' && !n.attrs?.declared && !String(n.attrs?.path).endsWith('/**'));
+    .filter((n): n is MapNode => n?.type === 'endpoint' && !(n.attrs?.declared && !n.attrs?.auth) && !String(n.attrs?.path).endsWith('/**'));
 /** A service's endpoints that take calls with no auth in their code, health probes aside; those that change something first: they are the ones an anonymous caller hurts most. */
 export const openEndpoints = (g: Graph, svc: string): string[] =>
   endpointsOf(g, svc)
