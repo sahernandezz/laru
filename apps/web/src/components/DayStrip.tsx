@@ -5,7 +5,7 @@
 import { AppWindow, Container, ExternalLink, History, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { EnvSummary, Indexed, KnowledgeData, Overview } from '../api.ts';
-import { EnvPorts, front } from './RunningEnvs.tsx';
+import { front } from './RunningEnvs.tsx';
 import { ActionButton, Dot, type DotState } from './ui.tsx';
 import {
   ago,
@@ -123,7 +123,12 @@ function EnvCard({
           {e.lastReadyAt ? ` · ${ago(e.lastReadyAt)}` : ''}
         </span>
       </div>
-      {on && full && <EnvPorts e={full} />}
+      {/* the addresses live on the env's page: here, only how many, so a big app's card stays a card */}
+      {on && full && full.addresses.length > 0 && (
+        <a className="rowlink ov-env-ports" href={href('envs', e.env)}>
+          {plural(full.addresses.length, tr('dirección'), tr('direcciones'))} ›
+        </a>
+      )}
       {on && (
         <div className="mc-env-act">
           <ActionButton icon={AppWindow} sm run={() => studio(e.env)}>

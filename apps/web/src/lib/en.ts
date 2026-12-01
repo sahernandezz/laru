@@ -20,6 +20,8 @@ export const EN: Record<string, string> = {
   'Úsalo en la ventana del Simulador: aquí ves lo que pasa en él': 'Use it in the Simulator window: here you see what happens on it',
   'Tus marcas serán sus Pasos, y su prueba un fichero de Maestro con un runFlow por paso que queda por escribir.': 'Your marks will be its Steps, and its test a Maestro file with a runFlow per step, left for you to write.',
   'Estudio': 'Studio',
+  'dirección': 'address',
+  'direcciones': 'addresses',
   'Datos del último run': 'Data from the last run',
   'Nueva pieza': 'New piece',
   'Editar': 'Edit',
