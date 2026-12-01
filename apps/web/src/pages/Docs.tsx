@@ -86,6 +86,9 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   // The tree stands beside the sheet only in «Aplicación», the menu's section for it; the header's button (⌘B) puts it
   // away with the menu for a while, and brings both back.
   const section = useTreeSection();
+  // a module lives in «Aplicación»: opened from anywhere (Documentación, Flujos, a link), it opens there, beside the tree
+  const isModule = kd.data?.pieces.some((p) => p.id === parts[0] && p.type === 'module');
+  useEffect(() => { if (isModule && !section) setTreeSection(true); }, [isModule, section]);
   const [away, setAway] = useState(false);
   useEffect(() => { const on = (e: Event) => setAway(!(e as CustomEvent<boolean>).detail); addEventListener('laru:tree', on); return () => removeEventListener('laru:tree', on); }, []);
   const showTree = section && !away;
