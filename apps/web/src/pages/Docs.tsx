@@ -387,7 +387,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   // «Documentación»: one kind of the application's pieces, its list alone; the section's menu, beside it, is its way around
   if (p.type === 'application' && inDocs(tab)) return (
     <div className="page">
-      {tab === 'modules' ? <ModuleCards k={k} p={p} /> : tab === 'processes' ? <ModuleCards k={k} p={p} type="process" /> : tab === 'fronts' ? <FrontCards g={g} envs={envs} /> : <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}
+      {tab === 'arch' ? <Architecture /> : tab === 'modules' ? <ModuleCards k={k} p={p} /> : tab === 'processes' ? <ModuleCards k={k} p={p} type="process" /> : tab === 'fronts' ? <FrontCards g={g} envs={envs} /> : <PieceList k={k} p={p} type={tab.slice(2)} under={under} />}
     </div>
   );
   return (

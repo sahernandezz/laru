@@ -98,8 +98,8 @@ export function sectionsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner:
 
 /** The application's written pieces as one section of the menu, with a menu of its own: one per kind. */
 export const DOCS_SECTION = { key: 'pieces', label: tr('Documentación'), icon: Library };
-/** What «Documentación» holds of the application: its modules, processes and clients, and every kind of its pieces. */
-export const inDocs = (key: string) => key === 'modules' || key === 'processes' || key === 'fronts' || key.startsWith('p-');
+/** What «Documentación» holds of the application: its diagrams, modules, processes and clients, and every kind of its pieces. */
+export const inDocs = (key: string) => key === 'arch' || key === 'modules' || key === 'processes' || key === 'fronts' || key.startsWith('p-');
 
 /**
  * The application's own menu: what is written about it (summary, diagrams, modules, flows and every kind of living piece),
