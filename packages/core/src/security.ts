@@ -7,13 +7,13 @@
  */
 import type { Graph } from './graph.ts';
 import type { Finding } from './findings.ts';
-import { authzMatrix, openEndpoints, threatsToConsider, type AuthzOp, type Stride } from './knowledge/security.ts';
+import { authzMatrix, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AuthzOp, type Crossing, type Stride, type ZoneOf } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { SEVERITIES, type Audit } from './vulns.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-');
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-');
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -22,6 +22,8 @@ export interface SecurityContext {
   libraries: Array<{ service: string; checked: number; vulnerable: number; grave: number; fixable: number; top: Array<{ name: string; version: string; severity: string; direct: boolean; fixed?: string }> }>;
   /** what its code and its running app showed */
   findings: Array<Pick<Finding, 'type' | 'subject' | 'severity' | 'message'>>;
+  /** where each element sits, declared or proposed, and the calls between zones */
+  zones: { elements: ZoneOf[]; crossings: Crossing[] };
   /** who may call each contract operation, as the contracts say it, against what the code asks */
   authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number };
   /** the threat model, and what the map suggests it consider */
@@ -57,6 +59,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   });
   const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => (p.fields.threats ?? []) as Row[]).filter((r) => mine(String(r.element ?? '').trim()));
   const status = (r: Row) => r.status || 'open';
+  const zones = trustZones(k, g);
   const matrix = authzMatrix(k, g), ops = matrix.ops.filter((o) => !service || o.service === service);
   const missing: string[] = [];
   if (!audit) missing.push('No library audit yet: `laru vulns audit` (or «Revisar las librerías» on a service) checks them against OSV, on this machine.');
@@ -65,6 +68,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   return {
     surface,
     libraries,
+    zones: { elements: zones.filter((z) => mine(z.element)), crossings: zoneCrossings(g, zones).filter((c) => mine(c.from) || mine(c.to)) },
     authz: { roles: matrix.roles, ops, undeclared: ops.filter((o) => !o.declared).length, mismatched: ops.filter((o) => o.mismatch).length },
     findings: findings.filter((f) => isSecurityFinding(f) && !f.accepted && (!service || f.subject === service || f.subject.startsWith(service.replace(/^svc:/, '')))).map(({ type, subject, severity, message }) => ({ type, subject, severity, message })),
     threats: {
@@ -88,6 +92,17 @@ export function securityText(c: SecurityContext): string {
   for (const l of c.libraries) {
     out.push(`- ${l.service}: ${l.vulnerable} of ${l.checked} vulnerable, ${l.grave} grave, ${l.fixable} with a fix`);
     for (const p of l.top) out.push(`  - ${p.severity} ${p.name} ${p.version}${p.direct ? '' : ' (transitive)'}${p.fixed ? `, fixed in ${p.fixed}` : ', no fix published'}`);
+  }
+  if (c.zones.elements.length) {
+    out.push('', '## Trust zones (internet < perimeter < internal < data)');
+    for (const zone of ['internet', 'perimeter', 'internal', 'data'] as const) {
+      const here = c.zones.elements.filter((z) => z.zone === zone);
+      if (here.length) out.push(`- ${zone}: ${here.map((z) => `${z.name}${z.declared ? '' : ' (proposed)'}${z.ports.length ? ` [publishes ${z.ports.join(', ')} on the host]` : ''}`).join(', ')}`);
+    }
+    const skips = c.zones.crossings.filter((x) => x.way === 'skips'), outs = c.zones.crossings.filter((x) => x.way === 'out');
+    if (skips.length) out.push(`- skipping a zone: ${skips.map((x) => `${x.from} -> ${x.to}`).join(', ')}`);
+    if (outs.length) out.push(`- out to a less trusted zone (what leaves, over TLS?): ${outs.map((x) => `${x.from} -> ${x.to}`).join(', ')}`);
+    if (c.zones.elements.some((z) => !z.declared)) out.push('- write the Architecture\'s «zones» table to confirm or correct the proposed ones');
   }
   const a = c.authz;
   out.push('', `## Authorization: ${a.ops.length} contract operations, ${a.undeclared} with no «Auth» declared, ${a.mismatched} whose code asks otherwise${a.roles.length ? `; roles: ${a.roles.join(', ')}` : ''}`);

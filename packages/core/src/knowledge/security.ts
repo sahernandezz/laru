@@ -9,7 +9,7 @@ import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
 import type { Row } from './piece.ts';
 import type { Knowledge, Loaded } from './store.ts';
-import type { STRIDE } from './standard.ts';
+import { ZONES, type STRIDE } from './standard.ts';
 
 export type Stride = (typeof STRIDE)[number];
 type Need = Omit<Auth, 'via'>;
@@ -264,5 +264,47 @@ export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null)
       `${n.name} holds ${some(secrets)}, as «${piece}» says: who can read it, is it encrypted, and what does a leak open?`,
       { store: n.name, secrets: some(secrets), piece },
     );
+  return out;
+}
+
+export type Zone = (typeof ZONES)[number];
+/** Why Laru proposes a zone for an element no row of «Zonas de confianza» places: the web says each in its words. */
+export type ZoneWhy = 'external' | 'store' | 'front' | 'open-endpoints' | 'internal' | 'infra';
+export interface ZoneOf { element: string; name: string; zone: Zone; declared: boolean; why?: ZoneWhy; said?: string; ports: number[] }
+const PLACED = new Set(['service', 'datastore', 'external']);
+/** The ports an element publishes on the host (compose's `5432:5432`), not those it listens on inside its network. */
+const hostPorts = (n: MapNode): number[] =>
+  ((n.attrs?.ports ?? []) as unknown[]).flatMap((p) => (p && typeof p === 'object' && typeof (p as { host?: unknown }).host === 'number' ? [(p as { host: number }).host] : []));
+
+/** Each service, store and external system with its trust zone: as the Architecture's «Zonas de confianza» says, else proposed from the map. */
+export function trustZones(k: Pick<Knowledge, 'pieces'>, g: Graph | null): ZoneOf[] {
+  if (!g) return [];
+  const rows = new Map(k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => (p.fields.zones ?? []) as Row[])
+    .filter((r) => (ZONES as readonly string[]).includes(String(r.zone))).map((r) => [String(r.element).trim(), r]));
+  return g.map.nodes.filter((n) => PLACED.has(n.type)).map((n): ZoneOf => {
+    const r = rows.get(n.id), ports = hostPorts(n);
+    if (r) return { element: n.id, name: n.name, zone: r.zone as Zone, declared: true, ...(r.why ? { said: String(r.why) } : {}), ports };
+    const why: ZoneWhy = n.type === 'datastore' ? 'store' : n.type === 'external' ? (n.kind === 'infra' ? 'infra' : 'external')
+      : n.kind === 'web' ? 'front' : openEndpoints(g, n.id).length ? 'open-endpoints' : 'internal';
+    const zone: Zone = why === 'store' ? 'data' : why === 'external' ? 'internet' : why === 'front' || why === 'open-endpoints' ? 'perimeter' : 'internal';
+    return { element: n.id, name: n.name, zone, declared: false, why, ports };
+  });
+}
+
+/** A call between two elements of different zones: out to a less trusted one, into the next, or skipping one on the way in. */
+export interface Crossing { from: string; to: string; fromZone: Zone; toZone: Zone; way: 'out' | 'in' | 'skips' }
+const RANK: Record<Zone, number> = { internet: 0, perimeter: 1, internal: 2, data: 3 };
+/** The calls, reads and writes between elements of different zones, once per pair; an endpoint's call is its service's. */
+export function zoneCrossings(g: Graph | null, zones: ZoneOf[]): Crossing[] {
+  if (!g) return [];
+  const at = new Map(zones.map((z) => [z.element, z.zone])), seen = new Set<string>(), out: Crossing[] = [];
+  for (const f of g.map.facts) {
+    if (!['calls', 'uses', 'reads', 'writes', 'forwards-to'].includes(f.p)) continue;
+    const s = g.nodes.get(f.s)?.type === 'endpoint' ? g.nodes.get(f.s)?.service : f.s, o = g.nodes.get(f.o)?.type === 'endpoint' ? g.nodes.get(f.o)?.service : f.o;
+    const a = s ? at.get(s) : undefined, b = o ? at.get(o) : undefined;
+    if (!a || !b || a === b || seen.has(`${s} ${o}`)) continue;
+    seen.add(`${s} ${o}`);
+    out.push({ from: s!, to: o!, fromZone: a, toZone: b, way: RANK[b] < RANK[a] ? 'out' : RANK[b] - RANK[a] > 1 ? 'skips' : 'in' });
+  }
   return out;
 }

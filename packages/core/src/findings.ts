@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Graph } from './graph.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
+import { trustZones, zoneCrossings } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
@@ -19,7 +20,7 @@ import { ownService, passiveDast, type DastTrace, type DastType } from './dast.t
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip';
 
 export interface Finding {
   key: string;
@@ -217,6 +218,16 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   for (const h of await scanSecrets(ws)) {
     const subject = `${h.repo}:${h.file}`;
     out.push({ key: `secret-in-code:${subject}:${h.rule}:${h.fingerprint}`, type: 'secret-in-code', subject, severity: h.test ? 'warning' : 'error', message: `${subject}:${h.line} holds a secret (${h.rule}): move it to the vault or the environment, and rotate it if it ever left this machine`, ...(ws.repos.length > 1 ? { project: h.repo } : {}) });
+  }
+
+  // The trust zones: a store or an internal service that publishes a port outside the system's network, and a call from
+  // the perimeter straight to a store, past the internal zone (if the perimeter falls, its credentials open the data)
+  if (g) {
+    const zones = trustZones(k, g), name = new Map(zones.map((z) => [z.element, z.name]));
+    for (const z of zones.filter((x) => (x.zone === 'data' || x.zone === 'internal') && x.ports.length))
+      add({ type: 'zone-exposed', subject: z.element, severity: z.zone === 'data' ? 'error' : 'warning', message: `${z.name} sits in the ${z.zone} zone${z.declared ? '' : ' (proposed)'} but publishes ${z.ports.join(', ')} on the host: anyone who reaches the machine reaches it, past every other zone` });
+    for (const c of zoneCrossings(g, zones).filter((x) => x.way === 'skips'))
+      add({ type: 'zone-skip', subject: c.from, detail: c.to, severity: 'info', message: `${name.get(c.from)} (${c.fromZone}) reaches ${name.get(c.to)} (${c.toZone}) directly, skipping the zones between: if it falls, what it holds to reach it opens ${name.get(c.to)}` });
   }
 
   // What the browser received from the application's own services: passive DAST of the last traces.

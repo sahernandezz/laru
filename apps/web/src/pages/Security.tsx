@@ -9,7 +9,7 @@ import { Fragment, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { FINDING, findingText, plural } from '../lib/es.ts';
+import { FINDING, findingText, plural, ZONE } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
@@ -48,6 +48,7 @@ const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
   threats: (x) => x.open.length,
+  zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched : 0),
 };
 const PARTS = SEC_PARTS.map((p) => ({ ...p, n: COUNT[p.key] }));
@@ -61,6 +62,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
     if (at === 'threats') return <Threats x={x} />;
     if (at === 'authz') return <Authz x={x} />;
+    if (at === 'zones') return <Zones g={g} x={x} />;
     return <Summary x={x} />;
   };
   if (x.error) return <div className="page"><div className="notice" role="alert">{x.error}</div></div>;
@@ -223,6 +225,54 @@ function Authz({ x }: { x: Sec }) {
           ))}
         </table></div>
       </section>
+    </>
+  );
+}
+
+const ZONES = ['internet', 'perimeter', 'internal', 'data'] as const;
+/** Why Laru proposes a zone, in a few words. */
+const WHY: Record<string, string> = { external: tr('sistema externo'), store: tr('almacén'), front: tr('front web'), 'open-endpoints': tr('recibe llamadas sin sesión'), internal: tr('solo lo llama el sistema'), infra: tr('infraestructura del compose') };
+const WAY: Record<string, string> = { out: tr('sale a una zona menos confiable: ¿por TLS, con qué credenciales?'), skips: tr('se salta una zona'), in: tr('entra a la zona siguiente') };
+
+/**
+ * Zonas de confianza: each service, store and external system in its zone, from the least trusted to the most, as the
+ * Architecture says or as Laru proposes; the calls between zones; what publishes a port outside its zone.
+ */
+function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
+  const z = x.ctx?.zones;
+  if (!z) return <Skeleton lines={8} />;
+  const name = (id: string) => z.elements.find((e) => e.element === id)?.name ?? nameOf(g, id);
+  const found = (x.ctx?.findings ?? []).filter((f) => f.type.startsWith('zone-'));
+  const proposed = z.elements.filter((e) => !e.declared).length;
+  return (
+    <>
+      <div className="head"><div><h1>{tr('Zonas de confianza')}</h1><Lead short={tr('Dónde está cada pieza, y qué cruza de una zona a otra')}>{tr('Cada servicio, almacén y sistema externo en su zona, de la menos confiable a la más: internet, perímetro (lo que recibe llamadas de fuera), interna (lo que solo llama el sistema) y datos. Lo que la Arquitectura no ubica, Laru lo propone desde el mapa. Se avisa de un almacén o un servicio interno que publica un puerto hacia fuera, y de una llamada que se salta una zona.')}</Lead></div>
+        {x.s?.architecture && <div className="actions"><a className="btn" href={pageOf(x.s.architecture)}>{tr('Escribir las zonas')}</a></div>}</div>
+      {proposed > 0 && <p className="api-note">{tr('{n} de {all} ubicadas por Laru desde el mapa: confírmalas o corrígelas en la tabla «Zonas de confianza» de la Arquitectura.', { n: proposed, all: z.elements.length })}</p>}
+      <div className="zone-board">
+        {ZONES.map((zone) => (
+          <section key={zone} className={`zone z-${zone}`} aria-label={ZONE[zone]}>
+            <h3>{ZONE[zone]}<span className="num">{z.elements.filter((e) => e.zone === zone).length}</span></h3>
+            {z.elements.filter((e) => e.zone === zone).map((e) => (
+              <div key={e.element} className={`zone-el${(zone === 'data' || zone === 'internal') && e.ports.length ? ' bad' : ''}`}>
+                <b>{e.name}</b>
+                <span className="faint">{e.declared ? (e.said ?? tr('declarada')) : `${tr('propuesta')} · ${WHY[e.why ?? ''] ?? ''}`}</span>
+                {e.ports.length > 0 && <span className="zone-port">{tr('publica {p} en el anfitrión', { p: e.ports.join(', ') })}</span>}
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
+      {found.length > 0 && (
+        <section className="panel sec-block"><header><h3>{tr('Lo que hay que arreglar')}</h3></header>
+          <div className="body"><ul className="sec-items">{found.map((f, i) => <li key={i} className={f.severity === 'error' ? 't-err' : f.severity === 'warning' ? 't-warn' : undefined}><span className="sec-sev">{FINDING[f.type] ?? f.type}</span><span className="sec-text">{findingText({ ...f, key: `${f.type}:${f.subject}` })}</span></li>)}</ul></div></section>
+      )}
+      {z.crossings.length > 0 && (
+        <section className="panel sec-block"><header><h3>{tr('Lo que cruza de una zona a otra')}</h3></header>
+          <div className="body"><ul className="sec-items">{z.crossings.map((c, i) => (
+            <li key={i} className={c.way === 'skips' ? 't-warn' : undefined}><b>{name(c.from)}</b><span className="faint">{ZONE[c.fromZone]}</span><span aria-hidden="true">→</span><b>{name(c.to)}</b><span className="faint">{ZONE[c.toZone]}</span><span className="grow" /><span className="faint">{WAY[c.way]}</span></li>
+          ))}</ul></div></section>
+      )}
     </>
   );
 }

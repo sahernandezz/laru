@@ -428,6 +428,7 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'), 'visual-drift': tr('Regresión visual'),
+  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'),
   'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'), 'fidelity-gap': tr('Distinto de producción'), 'deviation-fixed': tr('Desviación ya corregida'),
   'dast-csp': tr('Sin Content-Security-Policy'), 'dast-hsts': tr('Sin HSTS'), 'dast-nosniff': tr('Sin X-Content-Type-Options'), 'dast-frame': tr('Se puede enmarcar (clickjacking)'), 'dast-referrer': tr('Sin Referrer-Policy'),
   'dast-cookie': tr('Cookie sin sus atributos'), 'dast-cors': tr('CORS abierto con credenciales'), 'dast-version': tr('Versión del servidor a la vista'), 'dast-url-secret': tr('Secreto en la URL'), 'dast-stacktrace': tr('Stack trace en la respuesta'),
@@ -438,6 +439,10 @@ export const SEVERITY: Record<string, { cls: 'high' | 'mid' | 'low'; label: stri
  * A finding in Spanish, read from its type and the parts its key carries (`type:subject:detail`). The core writes
  * `message` in English for the CLI; a shape this does not know falls back to it rather than to nothing.
  */
+/** A trust zone as a sentence says it, mid-sentence. */
+const ZONE_WORD: Record<string, string> = { internet: 'internet', perimeter: tr('perímetro'), internal: tr('interna'), data: tr('datos') };
+/** A trust zone as a heading says it. */
+export const ZONE: Record<string, string> = { internet: tr('Internet'), perimeter: tr('Perímetro'), internal: tr('Interna'), data: tr('Datos') };
 export function findingText(f: { key: string; type: string; subject: string; message: string }): string {
   if (LANG === 'en') return f.message;
   const detail = f.key.startsWith(`${f.type}:${f.subject}:`) ? f.key.slice(f.type.length + f.subject.length + 2) : '';
@@ -474,6 +479,8 @@ export function findingText(f: { key: string; type: string; subject: string; mes
       return (x = m.match(/^(\S+): (.+) \((\w+)\) runs (.*); production: (.*) \(([^()]*)\)$/))
         ? `En ${x[1]}, ${aspect ? `${word(FIDELITY_WORDS[aspect] ?? aspect)} de ${x[2]}` : `${KIND_ES[x[3]] ?? x[3]} ${x[2]}`}: ${end(own(fidelityText(x[4])))}. ${x[5] === 'null' ? 'En producción, nada lo dice.' : `En producción: ${end(fidelityText(x[5]))}. Lo dice ${x[6]}.`}` : m;
     }
+    case 'zone-exposed': return (x = m.match(/^(.+) sits in the (\w+) zone( \(proposed\))? but publishes (.+) on the host/)) ? `${x[1]} está en la zona ${ZONE_WORD[x[2]] ?? x[2]}${x[3] ? ' (propuesta)' : ''} pero publica ${x[4]} en el anfitrión: quien llega a la máquina llega a él, saltándose las demás zonas.` : m;
+    case 'zone-skip': return (x = m.match(/^(.+) \((\w+)\) reaches (.+) \((\w+)\) directly/)) ? `${x[1]} (${ZONE_WORD[x[2]] ?? x[2]}) llega directo a ${x[3]} (${ZONE_WORD[x[4]] ?? x[4]}), saltándose las zonas de en medio: si cae, lo que usa para llegar abre ${x[3]}.` : m;
     case 'undeclared-call': return `${bare(f.subject)} llama a ${bare(detail)} en los runs, y nada en el código lo dice.`;
     case 'dead-declaration': return `${bare(f.subject)} declara una llamada a ${bare(detail)} que ningún run ha hecho.`;
     case 'untested-endpoint': return `Ningún flujo recorre ${m.replace(/^no flow reaches /, '')}.`;

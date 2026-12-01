@@ -22,6 +22,8 @@ import {
   securityContext,
   securityText,
   threatsToConsider,
+  trustZones,
+  zoneCrossings,
 } from '../src/index.ts';
 import type { Audit } from '../src/vulns.ts';
 import type { Workspace } from '../src/workspace.ts';
@@ -494,4 +496,32 @@ test('a declared endpoint counts when the chain says what it asks (GraphQL behin
     node('ep:api:GET /orders', { method: 'GET', path: '/orders', auth: { need: 'required', via: 'anyRequest().authenticated()' } }),
   ], facts: ['POST /graphql', 'GET /status', 'GET /orders'].map((e) => ({ s: 'svc:api', p: 'exposes' as const, o: `ep:api:${e}`, origin: 'declared' as const })) });
   assert.deepEqual(openEndpoints(g, 'svc:api'), ['POST /graphql']);
+});
+
+test('trust zones: proposed from the map, as the Architecture says when it does; the calls between them, and what publishes a port outside its zone', () => {
+  const node = (id: string, type: 'service' | 'datastore' | 'external' | 'endpoint', kind?: string, attrs: Record<string, unknown> = {}) => ({ id, type, name: id.replace(/^\w+:/, ''), ...(kind ? { kind } : {}), attrs });
+  const g = new Graph({ version: 1, app: 'a', builtAt: '', repos: [], nodes: [
+    node('svc:web', 'service', 'web'), node('svc:api', 'service', 'docker'), node('svc:worker', 'service', 'docker'),
+    { ...node('ep:api:POST /graphql', 'endpoint', undefined, { method: 'POST', path: '/graphql', auth: { need: 'none', via: 'permitAll' } }), service: 'svc:api' },
+    node('ds:db', 'datastore', 'relational', { ports: [{ host: 5432, container: 5432 }] }), node('ext:mail', 'external', 'service'), node('ext:ci', 'external', 'infra', { ports: [{ host: 8081, container: 8080 }] }),
+  ], facts: [
+    { s: 'svc:api', p: 'exposes', o: 'ep:api:POST /graphql', origin: 'extracted' },
+    { s: 'svc:web', p: 'calls', o: 'ep:api:POST /graphql', origin: 'extracted' },
+    { s: 'svc:api', p: 'uses', o: 'ds:db', origin: 'extracted' }, { s: 'svc:api', p: 'uses', o: 'ext:mail', origin: 'extracted' },
+    { s: 'svc:worker', p: 'uses', o: 'ds:db', origin: 'extracted' },
+  ] });
+  const z = trustZones({ pieces: [] }, g);
+  assert.deepEqual(z.map((x) => [x.element, x.zone, x.why]), [
+    ['svc:web', 'perimeter', 'front'], ['svc:api', 'perimeter', 'open-endpoints'], ['svc:worker', 'internal', 'internal'],
+    ['ds:db', 'data', 'store'], ['ext:mail', 'internet', 'external'], ['ext:ci', 'internal', 'infra'],
+  ]);
+  assert.deepEqual(z.find((x) => x.element === 'ds:db')?.ports, [5432]);
+  assert.deepEqual(zoneCrossings(g, z).map((c) => `${c.from}>${c.to}:${c.way}`), ['svc:api>ds:db:skips', 'svc:api>ext:mail:out', 'svc:worker>ds:db:in'],
+    'the front calling the API is one zone: no crossing; the API reaching the store skips the internal zone');
+  const declared = trustZones({ pieces: [{ type: 'architecture', fields: { zones: [{ element: 'svc:api', zone: 'internal', why: 'behind the gateway' }, { element: 'ds:db', zone: 'nowhere' }] } }] } as never, g);
+  assert.deepEqual(declared.find((x) => x.element === 'svc:api'), { element: 'svc:api', name: 'api', zone: 'internal', declared: true, said: 'behind the gateway', ports: [] });
+  assert.equal(declared.find((x) => x.element === 'ds:db')?.declared, false, 'a zone that is none of the four is not taken');
+  const c = securityContext({ pieces: [] }, g, null, []);
+  assert.match(securityText(c), /## Trust zones[\s\S]*- data: db \(proposed\) \[publishes 5432 on the host\][\s\S]*skipping a zone: svc:api -> ds:db[\s\S]*out to a less trusted zone \(what leaves, over TLS\?\): svc:api -> ext:mail/);
+  assert.deepEqual(trustZones({ pieces: [] }, null), []);
 });
