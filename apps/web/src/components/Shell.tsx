@@ -209,7 +209,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const menuShown = phone() ? drawer : !collapsed, rail = collapsed && !phone();
 
   // the menu alone folds to its rail and unfolds from its top, on the row of «back»; the header's button does both panels
-  const hide = <button type="button" className="icon-btn side-hide" onClick={toggle} aria-label={rail ? tr('Desplegar el menú') : tr('Plegar el menú')} title={rail ? tr('Desplegar el menú') : tr('Plegar solo el menú')}>{rail ? <PanelLeftOpen /> : <PanelLeftClose />}</button>;
+  const hide = <button type="button" className="icon-btn side-hide" onClick={toggle} aria-label={rail ? tr('Desplegar el menú') : phone() ? tr('Cerrar el menú') : tr('Plegar el menú')} title={rail ? tr('Desplegar el menú') : phone() ? tr('Cerrar el menú') : tr('Plegar solo el menú')}>{rail ? <PanelLeftOpen /> : <PanelLeftClose />}</button>;
 
   return (
     <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope ? ' scoped' : ''}`}>
@@ -218,7 +218,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       {offline && <div className="offline-bar" role="status"><span className="spin" aria-hidden="true" />{tr('Sin conexión con el servicio, reintentando…')}</div>}
       <header className="top">
         {/* the menu and the documentation's tree together: the menu folds to its rail of icons (on a phone, a drawer opens) */}
-        <button className="icon-btn menu-btn" onClick={both} aria-pressed={!menuShown} aria-label={menuShown ? tr('Plegar el menú y ocultar el árbol (⌘B)') : tr('Desplegar el menú y mostrar el árbol (⌘B)')} title={menuShown ? tr('Plegar el menú y ocultar el árbol ⌘B') : tr('Desplegar el menú y mostrar el árbol ⌘B')}>{menuShown ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
+        <button className="icon-btn menu-btn" onClick={both} aria-label={menuShown ? tr('Plegar el menú y ocultar el árbol (⌘B)') : tr('Desplegar el menú y mostrar el árbol (⌘B)')} title={menuShown ? tr('Plegar el menú y ocultar el árbol ⌘B') : tr('Desplegar el menú y mostrar el árbol ⌘B')}>{menuShown ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
         <HistoryButtons />
         <a className="brand" href={href('overview')} aria-label={tr('Laru, inicio')}><Logo /><span className="hide-sm">Laru</span></a>
         <span className="slash" aria-hidden="true">/</span>
@@ -233,7 +233,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           const link = (i: NavItem) => {
             const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
             return (
-              <a key={i.route} href={href(i.route)} aria-current={(PARENT[active] ?? active) === i.route ? 'page' : undefined}>
+              <a key={i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={(PARENT[active] ?? active) === i.route ? 'page' : undefined}>
                 <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />
               </a>
             );
@@ -314,7 +314,7 @@ function Entry({ icon: I, label, n, live }: { icon?: LucideIcon; label: string; 
     <>
       {I ? <I /> : <span className="monogram" aria-hidden="true">{label.slice(0, 2)}</span>}
       <span className="lbl" data-n={live ?? n}>{label}</span>
-      {n !== undefined && <span className={`count num${live ? ' live' : ''}${n ? '' : ' zero'}`} title={live}>{n > 99 ? <><span className="all">{n}</span><span className="cap">99+</span></> : n}</span>}
+      {n !== undefined && <span className={`count num${live ? ' live' : ''}${n ? '' : ' zero'}`}>{n > 99 ? <><span className="all">{n}</span><span className="cap">99+</span></> : n}</span>}
     </>
   );
 }

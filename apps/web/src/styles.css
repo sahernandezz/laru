@@ -322,7 +322,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   /* a group's name in a sheet's menu: a line, its words still there for a screen reader */
   .app.collapsed .nav-group h2 { height: 1px; margin: 6px 0; overflow: hidden; color: transparent; background: var(--line-1); }
   .app.collapsed .side-top { justify-content: center; margin: 0; }
-  .app.collapsed .scope-top { flex-direction: column-reverse; align-items: stretch; }
+  /* «back» stays first, as it is in the page's order and so for Tab; the button that unfolds the menu under it */
+  .app.collapsed .scope-top { flex-direction: column; align-items: stretch; }
   .app.collapsed .scope-top > .side-hide { align-self: center; }
   .app.collapsed .scope-back { flex: none; height: 32px; }
   /* the icon stays where it was while the rail narrows: never centred by the shrinking width */
@@ -334,6 +335,10 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
     padding: 4px 8px; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-float);
     color: var(--ink-1); font-size: var(--t-13); font-weight: 400; pointer-events: none;
   }
+  /* one tooltip at a time: while the keyboard is in the rail, the entry left under the resting pointer says nothing */
+  .app.collapsed .side:has(:focus-visible) :is(a:hover:not(:focus-visible) > .lbl, .scope-card:hover b > .lbl) {
+    position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; box-shadow: none;
+  }
   .app.collapsed .side .lbl[data-n]::after { content: attr(data-n) / ""; margin-left: 8px; color: var(--ink-3); }
   /* two letters in an icon's place, set low so a badge above them leaves them whole */
   .app.collapsed .monogram { display: block; width: 16px; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; transform: translateY(2px); }
@@ -342,15 +347,17 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
     position: absolute; top: 0; left: 23px; min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px;
     font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; color: var(--ink-1); background: linear-gradient(var(--line-3), var(--line-3)), var(--bg-200); box-shadow: 0 0 0 2px var(--bg-200);
   }
-  .app.collapsed .side .count.live { background: linear-gradient(var(--run-soft), var(--run-soft)), var(--bg-200); color: var(--run-ink); }
+  /* the runs going: a solid circle of the run colour, its digits a dark shade of it, so it reads on the rail in either theme */
+  .app.collapsed .side .count.live { background: var(--run); color: color-mix(in srgb, var(--run) 25%, #000); }
   .app.collapsed :is(.side .count.zero, .count .all) { display: none; }
   .app.collapsed .count .cap { display: inline; }
   /* 99+ narrower, so its ring ends inside the rail */
   .app.collapsed .side .count:has(.cap) { padding: 0 2px; letter-spacing: -.03em; }
-  .app.collapsed .scope-card { height: 36px; padding-left: 11px; }
+  /* what you are in: a header over its sections, not a box that looks like the entry you are on; its icon on the rail's axis */
+  .app.collapsed .side .scope-card { height: 36px; padding-left: 11px; border-color: transparent transparent var(--line-1); border-radius: 0; background: none; }
   .app.collapsed :is(.scope-kind, .scope-card b) { display: contents; }
-  .app.collapsed .scope-kind svg { width: 16px; height: 16px; }
-  .app.collapsed .scope-card .dot { position: absolute; top: 5px; left: 24px; box-shadow: 0 0 0 2px var(--bg-100); }
+  .app.collapsed :is(.scope-kind, .scope-back) svg { width: 16px; height: 16px; }
+  .app.collapsed .scope-card .dot { position: absolute; top: 5px; left: 24px; box-shadow: 0 0 0 2px var(--bg-200); }
 }
 
 main { overflow: auto; min-width: 0; background: var(--bg-100); }

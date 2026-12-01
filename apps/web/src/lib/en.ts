@@ -442,6 +442,7 @@ export const EN: Record<string, string> = {
   '{what} terminó': '{what} finished',
   'Plegar el menú': 'Collapse the menu',
   'Plegar solo el menú': 'Collapse only the menu',
+  'Cerrar el menú': 'Close the menu',
   'Desplegar el menú': 'Expand the menu',
   'Saltar al contenido': 'Skip to content',
   'Sin conexión con el servicio, reintentando…': 'No connection to the service, retrying…',
