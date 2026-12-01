@@ -1,6 +1,6 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
+  AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, Radio, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
@@ -14,12 +14,13 @@ import { LiveNotices, noticeCleanups, Notices, notify, type Cleanups, type Docke
 import { RunningDock } from './RunningDock.tsx';
 import { tr } from '../lib/i18n.ts';
 import { BUILD, RUN, SEE, TRY } from '../lib/pieceMenu.ts';
+import { setTreeSection, useTreeSection } from '../lib/treeSection.ts';
 import { ranked, search } from '../lib/search.ts';
 
 /** The «add a workspace» dialog lives with the machine's home page: fetched when it is opened. */
 const AddWorkspace = lazy(() => import('../pages/Home.tsx').then((m) => ({ default: m.AddWorkspace })));
 
-interface NavItem { route: string; icon: LucideIcon; label: string }
+interface NavItem { route: string; icon: LucideIcon; label: string; /** «Aplicación»: the documentation with its tree, a section of its own */ tree?: true }
 /** Where a group puts the application's own sections of it (lib/pieceMenu.ts): its summary, diagrams, flows, modules, pieces. */
 const APP = 'app';
 /** The application's sections while it has none (no application written yet): its documentation, whole. */
@@ -29,7 +30,7 @@ const DOCS: NavItem = { route: 'docs', icon: Library, label: tr('Documentación 
  * the application's sections go each into its group, among the system's screens. The manual and the settings at its foot.
  */
 export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
-  [SEE, [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }, APP]],
+  [SEE, [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }, { route: 'docs', icon: AppWindow, label: tr('Aplicación'), tree: true }, APP]],
   [TRY, [APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'live', icon: Radio, label: tr('En vivo') }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
   [BUILD, [APP]],
   [RUN, [{ route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
@@ -45,7 +46,7 @@ export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
   ]],
 ];
 /** Every screen the menu lists, with its group. */
-export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP ? [] : [{ ...x, group }]))), { ...DOCS, group: BUILD }];
+export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree ? [] : [{ ...x, group }]))), { ...DOCS, group: BUILD }];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
 const PARENT: Record<string, string> = { map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
@@ -187,6 +188,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const [adding, setAdding] = useState(false);
   const workspaces = useApi<WorkspaceRow[]>('/api/workspaces');
   const { offline, running, docker, stale } = useService();
+  const tree = useTreeSection();
   const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : '', appOn = nav.kind === 'main' ? nav.app : undefined;
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
@@ -238,9 +240,10 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
         {scope ? null : NAV.map(([group, slots]) => {
           // each entry with whether it is the page open
           const link = (i: NavItem): [boolean, ReactNode] => {
-            const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined, on = (PARENT[active] ?? active) === i.route;
+            const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
+            const on = i.tree ? tree && active === 'docs' : (PARENT[active] ?? active) === i.route && !(tree && active === 'docs');
             return [on, (
-              <a key={i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={on ? 'page' : undefined}>
+              <a key={i.tree ? 'tree' : i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={on ? 'page' : undefined} onClick={() => setTreeSection(Boolean(i.tree))}>
                 <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />
               </a>
             )];
@@ -248,7 +251,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           const entries = slots.flatMap((x) => (x !== APP ? [link(x)] : !menu ? (group === BUILD ? [link(DOCS)] : [])
             // a kind of piece with none yet stays out (⌘K and «Nuevo documento» reach it), unless it is the one open
             : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode] => [s.key === appOn, (
-              <a key={s.key} href={s.to} aria-current={s.key === appOn ? 'page' : undefined}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
+              <a key={s.key} href={s.to} aria-current={s.key === appOn && !tree ? 'page' : undefined} onClick={() => setTreeSection(false)}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
             )])));
           return entries.length > 0 && (
             <div className="nav-group" key={group}>

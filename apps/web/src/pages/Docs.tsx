@@ -21,6 +21,7 @@ import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/
 import { fromService } from '../lib/service-es.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
 import { docsTab } from '../lib/menu.ts';
+import { setTreeSection, useTreeSection } from '../lib/treeSection.ts';
 import { AgreementView } from './Agreement.tsx';
 import { Vars } from './Vars.tsx';
 import { BUILD, CONTAINERS, iconOf, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
@@ -81,11 +82,12 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   const flows = useApi<FlowInfo[]>('/api/flows');
   const envs = useApi<EnvSummary[]>('/api/envs');
   const seen = useApi<Seen>('/api/seen');
-  // The tree can be put away to give the sheet the whole width; the choice is kept in this browser.
-  const [showTree, setShowTree] = useState(() => { try { return localStorage.getItem('laru.docs.tree') !== 'off'; } catch { return true; } });
-  const toggleTree = (on: boolean) => { setShowTree(on); try { localStorage.setItem('laru.docs.tree', on ? 'on' : 'off'); } catch { /* not kept */ } };
-  // the header's button puts the menu and the tree away together, and brings both back
-  useEffect(() => { const on = (e: Event) => toggleTree((e as CustomEvent<boolean>).detail); addEventListener('laru:tree', on); return () => removeEventListener('laru:tree', on); }, []);
+  // The tree stands beside the sheet only in «Aplicación», the menu's section for it; the header's button (⌘B) puts it
+  // away with the menu for a while, and brings both back.
+  const section = useTreeSection();
+  const [away, setAway] = useState(false);
+  useEffect(() => { const on = (e: Event) => setAway(!(e as CustomEvent<boolean>).detail); addEventListener('laru:tree', on); return () => removeEventListener('laru:tree', on); }, []);
+  const showTree = section && !away;
   const k = kd.data;
   const byId = useMemo(() => new Map((k?.pieces ?? []).map((p) => [p.id, p])), [k]);
   // «Paso a paso»'s stop sits after a flow's view and test: the player reads it
@@ -109,8 +111,8 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   }
   return (
     <div className={`docs${showTree ? '' : ' no-tree'}`}>
-      {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => toggleTree(false)} />}
-      <div className="sheet" key={first ?? ''}>{!showTree && <button className="btn sm tree-show" onClick={() => toggleTree(true)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}{main}</div>
+      {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => setTreeSection(false)} />}
+      <div className="sheet" key={first ?? ''}>{section && away && <button className="btn sm tree-show" onClick={() => setAway(false)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}{main}</div>
     </div>
   );
 }
