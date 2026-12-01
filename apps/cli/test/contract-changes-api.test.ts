@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { initWorkspace, knowledgeWrite } from '@laru/core';
-import { makeFixture } from '../../../packages/core/test/fixture.ts';
+import { makeFixture } from '@laru/core/test/fixture';
 import { makeApi } from '../src/daemon.ts';
 
 test('GET /api/contract-changes: a contract against its file at the last tag, breaking or not; none before a tag', async () => {
