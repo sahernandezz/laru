@@ -171,13 +171,13 @@
   },
   "apps/web/src/pages/Docs.tsx": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 6
+      "count": 5
     }
   },
   "apps/web/src/pages/Envs.tsx": {
@@ -296,7 +296,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 2
+      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1

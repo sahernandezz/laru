@@ -1,5 +1,5 @@
 /** Small pieces shared by every screen. The vocabulary — origin marks, status dots — is the one the reference fixed. */
-import { Activity, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
+import { Activity, ChevronRight, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { api, WS, type ApiError, type Fact } from '../api.ts';
 import { Cancelled, setAskHost } from '../lib/ask.ts';
@@ -86,6 +86,53 @@ export function Lead({ short, children, className }: { short: ReactNode; childre
       </p>
       {children != null && <div id={id} className="lead-full" hidden={!open}>{children}</div>}
     </div>
+  );
+}
+
+/** How a jump to a section moves: smooth, unless the person asks for less motion. */
+export const glide = (): ScrollBehavior => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+/** The section an address points at, as its last part (`…/f-rules`) or a bare `#f-rules`. */
+const aimed = () => location.hash.match(/(?:^#|\/)(f-[\w-]+)$/)?.[1];
+/** Opens the folded section with this id, or the one that holds it, and brings it into sight. */
+export function reveal(id: string) {
+  dispatchEvent(new CustomEvent('laru:fold', { detail: id }));
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: glide(), block: 'start' }));
+}
+
+/**
+ * A section that folds when it is long: its title and one line of what it holds (a count, its first sentence), and the
+ * rest a click away. A short one stays open, with no button. Open or closed is kept per kind of section (`keep`), in
+ * this browser; the section the address points at opens. `bare`: a toggle under a panel's own head, not a heading.
+ */
+export function Fold({ id, keep, short, title, digest, bare, children }: { id?: string; keep: string; short: boolean; title: ReactNode; digest?: ReactNode; bare?: boolean; children: ReactNode }) {
+  const key = `laru.fold.${keep}`;
+  const [open, setOpen] = useState(() => {
+    if (short || (id && aimed() === id)) return true;
+    try { const v = localStorage.getItem(key); if (v) return v === '1'; } catch { /* not kept */ }
+    return false;
+  });
+  const body = useRef<HTMLDivElement>(null), bodyId = useId();
+  useEffect(() => {
+    if (short) return;
+    const toAimed = () => { if (id && aimed() === id) { setOpen(true); requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' })); } };
+    toAimed();
+    const on = (e: Event) => { const at = (e as CustomEvent<string>).detail; if (at === id || body.current?.querySelector(`[id="${CSS.escape(at)}"]`)) setOpen(true); };
+    addEventListener('laru:fold', on);
+    addEventListener('hashchange', toAimed);
+    return () => { removeEventListener('laru:fold', on); removeEventListener('hashchange', toAimed); };
+  }, [id, short]);
+  const toggle = () => { const next = !open; setOpen(next); try { localStorage.setItem(key, next ? '1' : '0'); } catch { /* not kept */ } };
+  const button = (
+    <button type="button" className="fold-btn" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+      <ChevronRight aria-hidden="true" /><span className="fold-t">{title}</span>{!open && digest && <span className="fold-digest">{digest}</span>}
+    </button>
+  );
+  if (bare) return short ? <>{children}</> : <div id={id} className="fold-bare">{button}<div id={bodyId} ref={body} hidden={!open}>{children}</div></div>;
+  return (
+    <section id={id} className={`field-view${short ? '' : ' folds'}`}>
+      <h3>{short ? title : button}</h3>
+      {short ? children : <div id={bodyId} ref={body} hidden={!open}>{children}</div>}
+    </section>
   );
 }
 

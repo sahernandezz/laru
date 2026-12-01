@@ -3,17 +3,17 @@
  * projects and environments), a flow's start and its computed lists, and what a scenario holds. Each part says where it
  * comes from (declared, extracted, observed, calculated) and nothing here is a number typed by hand.
  */
-import { ArrowLeftRight, CircleDashed, Container, Database, Gauge, HardDrive, KeyRound, LifeBuoy, Monitor, Play, Plus, Radio, Rocket, Server, Smartphone, Timer, Trash2, TriangleAlert, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, CircleDashed, Database, HardDrive, KeyRound, LifeBuoy, Monitor, Play, Plus, Radio, Rocket, Smartphone, Timer, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
-import { api, useApi, type Dora, type TraceRow, type TraceStatus, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
+import { api, useApi, type Dora, type TraceRow, type TraceStatus, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
 import { ActionButton, CopyButton, Dot, Lead, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
-import { Donut, jobSpec, SummaryHead, useJob, type Tone } from '../components/Live.tsx';
+import { Donut, SummaryHead, type Tone } from '../components/Live.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { AppDebtPanel, GatesPanel } from '../components/Quality.tsx';
 import { askFirst } from '../lib/ask.ts';
-import { admissionText, ago, dec, ENV_STATE, pct, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
+import { admissionText, ago, dec, ENV_STATE, plural, pieceLabel, piecesLabel, PLATFORM, reasonText, STACK, STAGE, STATUS } from '../lib/es.ts';
 import { frontNodes } from '../lib/fronts.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { noteLevel, PieceFields } from './Docs.tsx';
@@ -25,33 +25,19 @@ import { Inline } from '../lib/md.tsx';
 import { namesPiece, titles } from '../lib/titles.ts';
 
 /**
- * The application's first page: what it is (purpose, users, scope), how it is doing (flows, environments, what the
- * documentation still owes), the flows that need a look and its quality gates, where each service runs, and its
- * modules. In that order: from understanding it, to its state, to the parts.
+ * The application's first page, under its summary (how its flows, environments, services and coverage are doing): what it
+ * is (purpose, users, scope), the flows that need a look and its quality gates, how it delivers, where each service runs,
+ * its debt and its modules. In that order: from understanding it, to its state, to the parts.
  */
 export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocPiece; g: Indexed | null; flows?: FlowInfo[]; envs?: EnvSummary[] }) {
   const runnable = (flows ?? []).filter((f) => f.exists);
-  const failing = runnable.filter((f) => flowDot(f) === 'err'), passing = runnable.filter((f) => flowDot(f) === 'ok'), idle = runnable.filter((f) => flowDot(f) === 'idle');
+  const failing = runnable.filter((f) => flowDot(f) === 'err'), idle = runnable.filter((f) => flowDot(f) === 'idle');
   const attention = [...failing, ...idle, ...(flows ?? []).filter((f) => !f.exists)].slice(0, 6);
-  // a flow's own env (f-…) is not one of the application's: Overview counts the same way
-  const own = (envs ?? []).filter((e) => !/^f-/.test(e.env)), ready = own.filter((e) => e.state === 'ready');
-  const covApi = useApi<AppCoverage>('/api/coverage'), cov = covApi.data, reported = cov?.repos.filter((r) => r.reports.length) ?? [];
-  // the coverage card follows a measurement wherever it was started, and leads to where it is taken
-  const covRepo = reported[0]?.repo ?? cov?.repos[0]?.repo, covJob = useJob(covRepo ? jobSpec('coverage', { repo: covRepo }) : null, covApi.reload);
-  const ring = (parts: Array<{ tone: Tone; n: number }>, total: number, running?: boolean) => <Donut size={28} parts={parts} total={total} running={running} />;
-  const row = { display: 'flex', alignItems: 'center', gap: 10 } as const;
   return (
     <>
       <PieceFields k={k} p={p} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />
-      <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Cómo va')}</h2>
-      <div className="stats">
-        <a className="stat" href={href('docs', p.id, 't', 'flows')}><span className="k"><Workflow />{tr('Flujos que pasan')}</span><span className="v" style={row}>{ring([{ tone: 'ok', n: passing.length }, { tone: 'err', n: failing.length }, { tone: 'idle', n: idle.length }], flows?.length ?? 0)}<span>{passing.length}<span className="faint"> / {flows?.length ?? '…'}</span></span></span><span className="s">{failing.length ? `${plural(failing.length, tr('falla'), tr('fallan'))}` : idle.length ? `${plural(idle.length, tr('sin ejecutar'), tr('sin ejecutar'))}` : tr('sin fallos')}</span></a>
-        <a className="stat" href={href('envs')}><span className="k"><Container />{tr('Entornos listos')}</span><span className="v" style={row}>{ring([{ tone: 'ok', n: ready.length }], own.length)}<span>{ready.length}<span className="faint"> / {envs ? own.length : '…'}</span></span></span><span className="s">{ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado')}</span></a>
-        <a className="stat" href={href('map')}><span className="k"><Server />{tr('Servicios')}</span><span className="v">{g?.map.nodes.filter((n) => n.type === 'service').length ?? '—'}</span><span className="s">{g ? plural(g.map.repos.length, tr('proyecto leído'), tr('proyectos leídos')) : tr('sin leer el código')}</span></a>
-        <a className="stat" href={covRepo ? href('repos', covRepo, 't', 'coverage') : href('repos')}><span className="k"><Gauge />{tr('Cobertura')}</span><span className="v" style={row}>{ring([{ tone: 'ok', n: cov?.lines.covered ?? 0 }], cov?.lines.total ?? 0, covJob.state === 'running')}<span>{covJob.state === 'running' ? tr('Midiendo…') : reported.length ? `${pct(cov!.lines)} %` : '—'}</span></span><span className="s">{!cov ? '…' : reported.length ? tr('{n} de {m} proyectos con informe de cobertura', { n: reported.length, m: cov.repos.length }) : tr('sin informe: «Medir la cobertura» en su proyecto')}</span></a>
-      </div>
       {attention.length > 0 && (
-        <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('docs', p.id, 't', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>
+        <section className="panel" style={{ marginTop: 24 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('docs', p.id, 't', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>
           <ul className="feed">{attention.map((f) => {
             const [dot, word] = lastWord(f);
             return <li key={f.slug}><Dot state={dot} /><a className="main rowlink" href={pageOf(f.id)}>{f.title}</a><span className="faint">{word}</span>

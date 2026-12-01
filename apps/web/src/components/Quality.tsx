@@ -13,7 +13,7 @@ import { pathBase, titles } from '../lib/titles.ts';
 import { LOCALE, tr } from '../lib/i18n.ts';
 import { pageOf } from '../lib/route.ts';
 import { Count, GapButton, jobSpec, LiveAction, Meter, SEVERITIES, SeverityBar, SummaryHead, useJob, type Severity } from './Live.tsx';
-import { CopyButton, Lead, Origin, Skeleton, slashed, Status } from './ui.tsx';
+import { CopyButton, Fold, Lead, Origin, Skeleton, slashed, Status } from './ui.tsx';
 
 export const RULE: Record<string, string> = { forbidden: tr('Prohibida'), allowed: tr('Permitida') };
 
@@ -46,7 +46,7 @@ export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
             parts={[{ tone: 'err', n: broken, label: tr('sin cumplir') }, { tone: 'warn', n: unnamed, label: tr('sin ningún fichero') }, { tone: 'ok', n: rules.length - broken - unnamed, label: tr('se cumplen') }]}
             headline={broken ? tr('{n} de {all} sin cumplir', { n: broken, all: rules.length }) : tr('{n} de {all} se cumplen', { n: rules.length - unnamed, all: rules.length })}
             sub={a.violations.length > 0 && plural(a.violations.length, tr('importación la rompe'), tr('importaciones las rompen'))} />
-          <div className="scroll-x"><table className="t">
+          <Fold bare keep="architecture.rules-check" short={rules.length <= 4} title={tr('Ver las {n} reglas', { n: rules.length })}><div className="scroll-x"><table className="t">
             <thead><tr><th>{tr('Desde')}</th><th>{tr('Hacia')}</th><th>{tr('Regla')}</th><th>{tr('En el código')}</th></tr></thead>
             <tbody>{rules.map((r) => (
               <tr key={r.index}>
@@ -57,7 +57,7 @@ export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
                 <td className="two">{!filed(r) ? <span className="chip warn">{tr('No nombra ningún fichero')}</span> : n(r.index) ? <Imports vs={breaks.get(r.index)!} rel={rel} /> : <span className="chip ok">{tr('Se cumple')}</span>}</td>
               </tr>
             ))}</tbody>
-          </table></div>
+          </table></div></Fold>
         </>
       )}
     </section>

@@ -9,12 +9,12 @@
  * Motion says only «working» or «just changed», and stops when the person asks for less of it.
  */
 import { CircleDashed, CircleX, Gauge, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { api, useApi, type ApiError, type EnvSummary, type Gap, type Job, type JobName, type JobPhase } from '../api.ts';
 import { dec, gapText, pct, plural, secs } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
-import { ActionButton, CopyButton } from './ui.tsx';
+import { ActionButton, CopyButton, reveal } from './ui.tsx';
 
 /* ------------------------------------------------------------------ donut */
 
@@ -293,6 +293,57 @@ export function SummaryHead({ parts, total, headline, sub, running, figure, acti
       </div>
       {action}
     </div>
+  );
+}
+
+/* -------------------------------------------------------- a sheet's summary */
+
+/** A key figure of a sheet: its name, the figure (beside a ring of its parts, given some), a few words under it, where it leads (`to`) or the section it opens (`open`). */
+export interface Tile { label: string; icon?: LucideIcon; value: ReactNode; sub?: ReactNode; parts?: Part[]; total?: number; running?: boolean; to?: string; open?: string; title?: string }
+/** One thing still missing: what, in one short line (`plain` whole on hover), and its button or link. */
+export interface Todo { key: string; text: ReactNode; plain: string; action?: ReactNode }
+export interface SheetState { tone: Tone; word: string; title?: string }
+
+/**
+ * What every sheet opens with, in one card and no prose: what it is (its kind and name, its own one-line summary, whole on
+ * hover), how it is doing as chips of their tone, three to five key figures, and the first three things it still lacks,
+ * each with its way out. `more` leads to the whole list when there are more.
+ */
+export function SheetSummary({ badge, title, headRef, sub, states, meta, actions, tiles, todo, more }: {
+  badge: ReactNode; title: ReactNode; headRef?: Ref<HTMLHeadingElement>; sub?: string; states: SheetState[]; meta?: ReactNode; actions?: ReactNode; tiles: Tile[]; todo: Todo[]; more?: ReactNode;
+}) {
+  const tile = (t: Tile) => {
+    const inner = (
+      <>
+        <span className="k">{t.icon && <t.icon aria-hidden="true" />}{t.label}</span>
+        <span className="v">{t.parts && <Donut size={24} parts={t.parts} total={t.total} running={t.running} />}<span>{t.value}</span></span>
+        {t.sub !== undefined && <span className="s">{t.sub}</span>}
+      </>
+    );
+    return t.to ? <a key={t.label} className="stat" href={t.to} title={t.title}>{inner}</a>
+      : t.open ? <button key={t.label} type="button" className="stat" title={t.title} onClick={() => reveal(t.open!)}>{inner}</button>
+      : <div key={t.label} className="stat" title={t.title}>{inner}</div>;
+  };
+  return (
+    <section className="sheet-sum" aria-label={tr('Resumen')}>
+      <div className="head">
+        <div className="sheet-sum-id">
+          {badge}
+          <h1 ref={headRef} tabIndex={headRef ? -1 : undefined}>{title}</h1>
+          {sub && <p className="sheet-sum-sub" title={sub}>{sub}</p>}
+          <div className="idline">{states.map((s) => <span key={s.word} className={CHIP[s.tone]} title={s.title}>{s.word}</span>)}{meta}</div>
+        </div>
+        {actions && <div className="actions" style={{ position: 'relative' }}>{actions}</div>}
+      </div>
+      {tiles.length > 0 && <div className="sheet-tiles">{tiles.slice(0, 5).map(tile)}</div>}
+      {todo.length > 0 && (
+        <div className="sheet-todo">
+          <h2>{tr('Lo que falta')}</h2>
+          <ul>{todo.slice(0, 3).map((x) => <li key={x.key}><CircleDashed aria-hidden="true" /><span className="sheet-todo-t" title={x.plain}>{x.text}</span>{x.action}</li>)}</ul>
+          {todo.length > 3 && more}
+        </div>
+      )}
+    </section>
   );
 }
 

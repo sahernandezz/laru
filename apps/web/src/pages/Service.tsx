@@ -4,8 +4,8 @@
  */
 import { Braces, Database, Download, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type ContractRun, type ImageAudit, type ImageScan, type Audit, type DbMigration, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Gap, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData, type VersionFrom } from '../api.ts';
-import { Count, Donut, Gaps, jobSpec, LiveAction, SEVERITIES, SEVERITY_WORDS, SeverityBar, SummaryHead, useJob, type Part, type Severity, type Tone } from '../components/Live.tsx';
+import { api, useApi, type AppCoverage, type ContractRun, type ImageAudit, type ImageScan, type Audit, type DbMigration, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Gap, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData, type VersionFrom } from '../api.ts';
+import { Count, Donut, Gaps, jobSpec, LiveAction, SEVERITIES, SEVERITY_WORDS, SeverityBar, SheetSummary, SummaryHead, useJob, type Part, type Severity, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
 import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Lead, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
@@ -15,7 +15,7 @@ import { Inline } from '../lib/md.tsx';
 import { href, queryOf } from '../lib/route.ts';
 import { appsOf, groupsOf, pieceOn } from '../lib/sysmap.ts';
 import { linkEnd, nodeParts, nodeTab, through } from '../lib/nodeTabs.ts';
-import { AddMenu, Anchors, FacetList, facetsOf, PieceFields, Stale } from './Docs.tsx';
+import { AddMenu, Anchors, coverageTile, docState, FacetList, facetsOf, flowsTile, PieceFields, staleTodo, useOwed } from './Docs.tsx';
 import { failedOn, flowDot, Spark, walkers } from './Flows.tsx';
 import { LEVEL_WORD } from './Sheets.tsx';
 import { LOCALE, tr, trx } from '../lib/i18n.ts';
@@ -108,35 +108,61 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
   const repo = g.nodes.get(`repo:${node.repo}`);
   const open = node.type === 'external' ? ['mocks', tr('Mocks y fallos')] : OPEN_IN[node.kind ?? ''];
 
+  // what its sheet opens with: how its flows, libraries and documentation are doing, its figures, and what it lacks
+  const audit = useApi<{ last: Audit | null }>(svc ? '/api/vulnerabilities' : null).data?.last?.services[node.id];
+  const cov = useApi<AppCoverage>(svc && node.repo ? '/api/coverage' : null).data;
+  const dast = (useApi<Finding[]>(svc ? '/api/findings' : null).data ?? []).filter((f) => f.subject === node.id && f.type.startsWith('dast-') && !f.accepted).length;
+  const owed = useOwed(k, piece);
+  const bad = mine.filter(failed), at = mine.filter((f) => here(f));
+  const worst = bySeverity(audit?.packages.map((x) => ({ severity: SEVERITIES[worstOf(x)] ?? 'UNKNOWN' })) ?? []);
+  const grave = (['MALICIOUS', 'CRITICAL', 'HIGH'] as const).reduce((n, x) => n + (worst[x] ?? 0), 0), vulnerable = audit?.packages.length ?? 0;
+  const states: SheetState[] = [
+    flows ? (!mine.length ? { tone: 'idle', word: tr('Sin flujos'), title: tr('Ningún flujo lo recorre en su último run.') } : bad.length ? { tone: 'err', word: tr('Falla'), title: bad.map((f) => f.title).join(', ') } : { tone: 'ok', word: tr('Pasa') }) as SheetState : undefined,
+    vulnerable ? { tone: grave ? 'err' : 'warn', word: plural(vulnerable, tr('librería vulnerable'), tr('librerías vulnerables')) } as SheetState : undefined,
+    dast ? { tone: 'warn', word: tr('DAST: {n}', { n: dast }), title: tr('Cabeceras o respuestas que corregir') } as SheetState : undefined,
+    piece?.freshness === 'stale' ? { tone: 'warn', word: tr('Desactualizada'), title: tr('El código anclado cambió') } as SheetState : undefined,
+    piece ? docState(piece) : k ? { tone: 'warn', word: tr('Sin documentar') } as SheetState : undefined,
+  ].filter((x): x is SheetState => Boolean(x));
+  const tab_ = (key: string) => href('map', node.id, 't', key);
+  const total = Object.values(tests).reduce((a, b) => a + b, 0);
+  const tiles: Tile[] = svc ? [
+    { label: tr('Endpoints'), icon: Plug, value: endpoints.length, sub: plural(events.size, tr('evento'), tr('eventos')), to: tab_('contracts') },
+    flowsTile(mine, Boolean(flows), tab_('flows')),
+    ...(node.repo ? [coverageTile(cov, [node.repo], false, href('repos', node.repo, 't', 'coverage'))] : []),
+    { label: tr('Librerías vulnerables'), icon: ShieldCheck, value: audit ? <>{vulnerable}<span className="faint"> / {audit.checked}</span></> : '—', parts: audit ? severityParts(worst) : undefined, total: audit?.checked, sub: audit ? <SeverityBar counts={worst} legend={false} /> : tr('sin revisar'), to: tab_('libs') },
+    { label: tr('Pruebas'), value: total, sub: Object.entries(tests).map(([t, n]) => `${t} ${n}`).join(' · ') || undefined, to: tab_('tests') },
+  ] : [flowsTile(mine, Boolean(flows), tab_('flows')), ...tabs.filter((t) => t.n !== undefined && t.key !== 'flows').map((t) => ({ label: t.label, value: t.n, to: tab_(t.key) }))];
+  const say = (f: FlowInfo) => { const hop = here(f)!; return tr('«{title}» falló aquí: {status} en {what}', { title: f.title, status: String(hop.status ?? hop.error ?? tr('sin respuesta')), what: hop.what }); };
+  const line = (key: string, t: string, action?: ReactNode): Todo => ({ key, text: t, plain: t, action });
+  const todo: Todo[] = [
+    ...(!piece && k ? [line('doc', tr('Escribir para qué está y qué hacer cuando falla'), <a className="btn sm" href={href('docs', 'new', node.type, app?.id ?? '-', node.id)}>{tr('Documentar')}</a>)] : []),
+    ...(piece ? staleTodo(piece, reload) : []),
+    ...at.map((f) => line(`here-${f.id}`, say(f), <a className="btn sm" href={href('docs', f.id, 'map')}>{tr('Ver')}</a>)),
+    ...bad.filter((f) => !at.includes(f)).map((f) => line(`fail-${f.id}`, tr('«{title}» falló en su último run', { title: f.title }), <a className="btn sm" href={href('docs', f.id, 'map')}>{tr('Ver')}</a>)),
+    ...(grave ? [line('vulns', plural(grave, tr('librería con vulnerabilidades graves'), tr('librerías con vulnerabilidades graves')), <a className="btn sm" href={tab_('libs')}>{tr('Ver')}</a>)] : []),
+    ...(dast ? [line('dast', dast === 1 ? tr('1 cabecera o respuesta que corregir (DAST)') : tr('{n} cabeceras o respuestas que corregir (DAST)', { n: dast }), <a className="btn sm" href={tab_('libs')}>{tr('Ver')}</a>)] : []),
+    ...(owed?.lines ?? []),
+  ];
+
   return (
     <div className="node-sheet" onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
-      <div className="head">
-        <div style={{ minWidth: 0 }}>
-          <span className="type-badge"><TechIcon g={g} node={node} fallback={Icon} />{pieceLabel(node.type)}{kindOf(node) ? `, ${kindOf(node)}` : ''}</span>{' '}
-          {piece && <Origin of="declared" />} <Origin of="extracted" />
-          <h1 ref={headRef} tabIndex={-1} style={{ marginTop: 10 }}>{node.name}</h1>
-          <p>{piece?.summary ? <Inline text={piece.summary} /> : (k && tr('Existe en el código —{plural}— pero nadie ha escrito lo que el código no dice: para qué está, qué no debe hacer, qué hacer cuando falla.', { plural: plural(out.length + inn.length, tr('hecho extraído'), tr('hechos extraídos')) }))}</p>
-          {features.length > 0 && <p className="node-features"><span className="faint">{tr('Features que viven aquí:')}</span>{' '}{features.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a className="rowlink" href={href('docs', p.id)}>{p.title}</a></span>)}</p>}
-          <div className="idline">
-            <code>{node.id}</code><CopyButton value={node.id} label={tr('Copiar el id')} />
-            {node.repo && <a className="rowlink" href={href('repos', node.repo)} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><GitBranch size={13} />{node.repo}</a>}
-            {node.attrs?.dir !== undefined && <span className="mono">{String(node.attrs.dir)}/</span>}
-            {repo && <span className="mono">{String(repo.attrs?.ref)}@{String(repo.attrs?.commit).slice(0, 7)}</span>}
-            {node.attrs?.cloud !== undefined && <span title={String(node.attrs.terraform ?? node.attrs.manifest ?? '')}>{tr('Desplegado como {cloud}', { cloud: deployedAs(node) })}</span>}
-            {node.attrs?.source === 'terraform' && node.anchor && <span>{tr('Solo lo declara el Terraform, en')}{' '}<span className="mono">{node.anchor.repo}:{node.anchor.path}:{node.anchor.line}</span></span>}
-            {svc && <span title={Object.entries(tests).map(([t, n]) => `${t}: ${n}`).join(', ') || undefined}>{plural(Object.values(tests).reduce((a, b) => a + b, 0), tr('prueba'), tr('pruebas'))}</span>}
-          </div>
-        </div>
-        <div className="actions" style={{ position: 'relative' }}>
+      <SheetSummary headRef={headRef} title={node.name} sub={piece?.summary} states={states} tiles={tiles} todo={todo}
+        badge={<><span className="type-badge"><TechIcon g={g} node={node} fallback={Icon} />{pieceLabel(node.type)}{kindOf(node) ? `, ${kindOf(node)}` : ''}</span>{' '}{piece && <Origin of="declared" />} <Origin of="extracted" /></>}
+        meta={<>
+          <code>{node.id}</code><CopyButton value={node.id} label={tr('Copiar el id')} />
+          {node.repo && <a className="rowlink" href={href('repos', node.repo)} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><GitBranch size={13} />{node.repo}</a>}
+          {node.attrs?.dir !== undefined && <span className="mono">{String(node.attrs.dir)}/</span>}
+          {repo && <span className="mono">{String(repo.attrs?.ref)}@{String(repo.attrs?.commit).slice(0, 7)}</span>}
+          {node.attrs?.cloud !== undefined && <span title={String(node.attrs.terraform ?? node.attrs.manifest ?? '')}>{tr('Desplegado como {cloud}', { cloud: deployedAs(node) })}</span>}
+          {node.attrs?.source === 'terraform' && node.anchor && <span>{tr('Solo lo declara el Terraform, en')}{' '}<span className="mono">{node.anchor.repo}:{node.anchor.path}:{node.anchor.line}</span></span>}
+          {features.length > 0 && <span className="node-features"><span className="faint">{tr('Features que viven aquí:')}</span>{' '}{features.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a className="rowlink" href={href('docs', p.id)}>{p.title}</a></span>)}</span>}
+        </>}
+        actions={<>
           {open && <a className="btn" href={href(open[0])}>{node.type === 'external' ? <Plug /> : <Database />}{open[1]}</a>}
           {piece && k ? <><a className="btn" href={href('docs', piece.id, 'edit')}><Pencil />{tr('Editar la documentación')}</a><AddMenu k={k} p={piece} /></>
             : k && <a className="btn primary" href={href('docs', 'new', node.type, app?.id ?? '-', node.id)}><Pencil />{tr('Documentar')}</a>}
-        </div>
-      </div>
-
-      {piece && <Stale p={piece} reload={reload} />}
-      {flows && <Verdict mine={mine} here={here} />}
-      {svc && tab !== 'libs' && <DastLine id={node.id} />}
+        </>}
+        more={piece && <a className="rowlink linkish" href={href('docs', piece.id)}>{tr('Ver todo lo que debe ({n}) ›', { n: todo.length })}</a>} />
 
       <Tabs id="node" label={tr('Secciones de {name}', { name: node.name })} value={tab} className="tabs piece-tabs" onChange={(t) => { location.hash = href('map', node.id, 't', t); }} tabs={tabs} />
       <div role="tabpanel" id="node-panel" aria-labelledby={`node-tab-${tab}`}>
@@ -190,26 +216,6 @@ function Received({ id, seen }: { id: string; seen: boolean }) {
       })}</ul>
       {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => { setAccepting(null); fl.reload(); }} />}
     </section>
-  );
-}
-
-/** On the tabs that are not its security's, its DAST findings as one line that leads there. */
-function DastLine({ id }: { id: string }) {
-  const n = (useApi<Finding[]>('/api/findings').data ?? []).filter((f) => f.subject === id && f.type.startsWith('dast-') && !f.accepted).length;
-  if (!n) return null;
-  return <p className="verdict"><Status state="warn"><a className="rowlink" href={href('map', id, 't', 'libs')}>{n === 1 ? tr('1 cabecera o respuesta que corregir (DAST) ›') : tr('{n} cabeceras o respuestas que corregir (DAST) ›', { n })}</a></Status></p>;
-}
-
-/** How the flows through it did on their last run, and whether one failed on a hop into it. */
-function Verdict({ mine, here }: { mine: FlowInfo[]; here: (f: FlowInfo) => Hop | undefined }) {
-  const bad = mine.filter(failed), at = mine.filter((f) => here(f));
-  if (!mine.length) return <p className="verdict"><Status state="idle">{tr('Ningún flujo lo recorre en su último run.')}</Status></p>;
-  if (!bad.length) return <p className="verdict"><Status state="ok">{mine.length === 1 ? tr('Lo recorre 1 flujo, y pasó en su último run.') : tr('Lo recorren {length} flujos, y todos pasaron en su último run.', { length: mine.length })}</Status></p>;
-  return (
-    <p className="verdict"><Status state="err"><span>
-      {mine.length === 1 ? tr('Lo recorre 1 flujo, y falló en su último run.') : tr('Lo recorren {length} flujos; {p1} en su último run.', { length: mine.length, p1: bad.length === 1 ? tr('1 falló') : tr('{n} fallaron', { n: bad.length }) })}{' '}
-      {at.length ? <>{tr('Falló aquí:')}{' '}{at.map((f, i) => { const hop = here(f)!; return <span key={f.id}>{i ? '; ' : ''}<a className="rowlink" href={href('docs', f.id, 'map')}>{f.title}</a>, {hop.status ?? hop.error ?? tr('sin respuesta')}{' '}{tr('en')}{' '}{hop.what}</span>; })}.</> : tr('Ninguno falló en un salto suyo.')}
-    </span></Status></p>
   );
 }
 

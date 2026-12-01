@@ -4,17 +4,17 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  Coins, Container, Gauge, Plug, Workflow, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type PlanRowContrast, type RepoCoverage, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type AppCoverage, type PlanRowContrast, type RepoCoverage, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
-import { ActionButton, copy, copyLater, CopyButton, Dot, Lead, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, copy, copyLater, CopyButton, Dot, Fold, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
@@ -29,7 +29,7 @@ import { Scenarios } from './Scenarios.tsx';
 import { Accept, fixPrompt } from '../components/Accept.tsx';
 import { ownerOf } from '../lib/findingOwner.ts';
 import { PieceForm } from './PieceForm.tsx';
-import { CoverageAction, Gaps, jobSpec, LiveAction, Meter, SummaryHead, toolName, useJob, type LiveJob, type Tone } from '../components/Live.tsx';
+import { CoverageAction, Gaps, jobSpec, LiveAction, Meter, SheetSummary, SummaryHead, toolName, useJob, type LiveJob, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
 import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras, Traceability } from './Sheets.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
@@ -361,24 +361,20 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   return (
     <div className="page">
       <nav className="crumbs" aria-label={tr('Ruta')}>{[...chain, p].map((x, i) => <span key={x.id} style={{ display: 'contents' }}>{i > 0 && <ChevronRight />}<a href={pageOf(x.id)}>{x.title}</a></span>)}</nav>
-      <div className="head">
-        <div style={{ minWidth: 0 }}>
-          <span className="type-badge" style={{ '--c': typeColor(p.type) } as React.CSSProperties}><Icon />{pieceLabel(p.type)}{p.kind ? `, ${KIND[p.kind] ?? p.kind}` : ''}</span>
-          <h1 style={{ marginTop: 10 }}>{p.title}</h1>
-          <p>{p.summary}</p>
-          <div className="idline">
-            <Status state={statusDot(p.status)}>{STATUS[p.status] ?? p.status}</Status>
-            <details className="meta-more"><summary>{tr('Detalles')}</summary>
-              <dl className="piece-facts">
-                <dt>{tr('Id')}</dt><dd className="idline"><code>{p.id}</code><CopyButton value={p.id} label={tr('Copiar el id')} /></dd>
-                <dt>{tr('Fichero')}</dt><dd className="mono">{p.path}</dd>
-                {p.owner && <><dt>{tr('Dueño')}</dt><dd><Users size={13} style={{ verticalAlign: -2, marginRight: 4 }} />{p.owner} <Origin of="declared" /></dd></>}
-                {p.type === 'flow' && flow && <FlowFacts flow={flow} live={href('docs', p.id, 't', 'live')} />}
-              </dl>
-            </details>
-          </div>
-        </div>
-        <div className="actions" style={{ position: 'relative' }}>
+      <PieceSummary k={k} g={g} p={p} flows={flows.data} envs={envs} reload={reload}
+        badge={<span className="type-badge" style={{ '--c': typeColor(p.type) } as React.CSSProperties}><Icon />{pieceLabel(p.type)}{p.kind ? `, ${KIND[p.kind] ?? p.kind}` : ''}</span>}
+        meta={<>
+          <Status state={statusDot(p.status)}>{STATUS[p.status] ?? p.status}</Status>
+          <details className="meta-more"><summary>{tr('Detalles')}</summary>
+            <dl className="piece-facts">
+              <dt>{tr('Id')}</dt><dd className="idline"><code>{p.id}</code><CopyButton value={p.id} label={tr('Copiar el id')} /></dd>
+              <dt>{tr('Fichero')}</dt><dd className="mono">{p.path}</dd>
+              {p.owner && <><dt>{tr('Dueño')}</dt><dd><Users size={13} style={{ verticalAlign: -2, marginRight: 4 }} />{p.owner} <Origin of="declared" /></dd></>}
+              {p.type === 'flow' && flow && <FlowFacts flow={flow} live={href('docs', p.id, 't', 'live')} />}
+            </dl>
+          </details>
+        </>}
+        actions={<>
           {p.type === 'flow' && (
             <>
               <div className="act-g"><small>{tr('Tú usas la aplicación y Laru lo registra')}</small><div className="act-row"><a className="btn primary" href={href('docs', p.id, 't', 'live')}><Radio />{tr('Probar en vivo')}</a></div></div>
@@ -388,10 +384,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
           {p.type !== 'flow' && <a className="btn" href={href('docs', p.id, 'edit')}><Pencil />{tr('Editar')}</a>}
           {CONTAINERS.includes(p.type) && <AddMenu k={k} p={p} />}
           {p.type !== 'application' && p.id !== 'guide:flujos-e2e' && <DeleteButton k={k} p={p} reload={reload} />}
-        </div>
-      </div>
-      <Stale p={p} reload={reload} />
-      <Progress p={p} />
+        </>} />
       {p.type === 'flow' ? (
         <>
           <Tabs id="piece" label={tr('Secciones de {title}', { title: p.title })} value={tab} onChange={pick} tabs={tabs} className="tabs piece-tabs" />
@@ -450,6 +443,153 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   );
 }
 
+
+/** Its own flows in one figure: how many passed of them, the ring of passed, failed and not run, and where they are. */
+export function flowsTile(own: FlowInfo[], loaded: boolean, to?: string): Tile {
+  const n = (d: DotState) => own.filter((f) => flowDot(f) === d).length, pass = n('ok'), fail = n('err'), idle = own.length - pass - fail;
+  return {
+    label: tr('Flujos que pasan'), icon: Workflow, to, parts: [{ tone: 'ok', n: pass }, { tone: 'err', n: fail }, { tone: 'idle', n: idle }], total: own.length,
+    value: <>{pass}<span className="faint"> / {loaded ? own.length : '…'}</span></>,
+    sub: fail ? plural(fail, tr('falla'), tr('fallan')) : idle ? plural(idle, tr('sin ejecutar'), tr('sin ejecutar')) : own.length ? tr('sin fallos') : tr('ninguno todavía'),
+  };
+}
+const rowsOf = (p: DocPiece, name: string) => (Array.isArray(p.fields[name]) ? (p.fields[name] as unknown[]).length : 0);
+/** The share of lines its tests cover, over these projects: a ring and a percentage, or what it lacks. */
+export function coverageTile(cov: AppCoverage | undefined, repos: string[] | null, running: boolean, to: string): Tile {
+  const mine = (cov?.repos ?? []).filter((r) => r.reports.length && (!repos || repos.includes(r.repo)));
+  const lines = mine.reduce((a, r) => ({ covered: a.covered + r.lines.covered, total: a.total + r.lines.total }), { covered: 0, total: 0 });
+  return {
+    label: tr('Cobertura'), icon: Gauge, to, parts: [{ tone: 'ok', n: lines.covered }], total: lines.total, running,
+    value: running ? tr('Midiendo…') : mine.length ? `${pct(lines)} %` : '—',
+    sub: !cov ? '…' : mine.length ? (repos ? repos.join(', ') : tr('{n} de {m} proyectos con informe de cobertura', { n: mine.length, m: cov.repos.length })) : tr('sin informe: «Medir la cobertura» en su proyecto'),
+  };
+}
+/** The code it is anchored to changed since it was verified: one line, and the button that marks it still true. */
+export function staleTodo(p: DocPiece, reload: () => void): Todo[] {
+  if (p.freshness !== 'stale') return [];
+  const t = tr('El código anclado cambió desde {commits}', { commits: commits(p) });
+  return [{ key: 'stale', text: t, plain: t, action: <button className="btn sm" onClick={() => { void api('/api/knowledge/verify', { method: 'POST', body: { id: p.id } }).then(() => { toast(tr('Verificada contra el código actual')); reload(); }); }}><RefreshCw />{tr('Sigue siendo cierta')}</button> }];
+}
+/** Whether its documentation is whole: «Documentada», or «Incompleta» with its note (the smaller of its two). */
+export function docState(p: DocPiece): SheetState {
+  const score = p.sheet?.shown ?? p.note.score;
+  if (score >= 100) return { tone: 'ok', word: tr('Documentada') };
+  return { tone: score >= 50 ? 'warn' : 'err', word: tr('Incompleta · {score}', { score }), title: tr('Nota {score} de 100', { score }) };
+}
+/** Opens «Lo que debe» and brings it into sight. */
+const toOwed = () => { const d = document.getElementById('owed') as HTMLDetailsElement | null; if (d) { d.open = true; d.scrollIntoView({ behavior: glide(), block: 'start' }); } };
+
+/**
+ * What a piece's sheet opens with: its kind and name, how it is doing (its flows, its contrast with the code, whether it is
+ * up to date and whole), the figures that say most of its kind, and the first things it still owes.
+ */
+function PieceSummary({ k, g, p, flows, envs, reload, badge, meta, actions }: { k: KnowledgeData; g: Indexed | null; p: DocPiece; flows?: FlowInfo[]; envs?: EnvSummary[]; reload: () => void; badge: ReactNode; meta: ReactNode; actions: ReactNode }) {
+  const app = p.type === 'application';
+  const homes = (p.homes?.projects ?? []).map((r) => r.replace(/^repo:/, ''));
+  const owed = useOwed(k, p);
+  const arch = useApi<ArchitectureCheck[]>(p.type === 'architecture' ? '/api/architecture' : null).data?.find((a) => a.piece === p.id);
+  const covApi = useApi<AppCoverage>(app || (p.type === 'module' && homes.length) ? '/api/coverage' : null), cov = covApi.data;
+  // what an infrastructure's SLO and a test plan's scope hold against what was measured: the rows their panels read
+  const slo = useApi<SloResult[]>(p.type === 'infrastructure' ? `/api/slo?id=${encodeURIComponent(p.id)}` : null).data;
+  const plan = useApi<PlanRowContrast[]>(p.type === 'test-plan' ? `/api/testplan?id=${encodeURIComponent(p.id)}` : null).data;
+  // the application's coverage tile follows a measurement wherever it was started, and leads to where it is taken
+  const covRepo = app ? (cov?.repos.find((r) => r.reports.length) ?? cov?.repos[0])?.repo : undefined;
+  const covJob = useJob(covRepo ? jobSpec('coverage', { repo: covRepo }) : null, covApi.reload);
+  const byId = new Map((flows ?? []).map((f) => [f.id, f]));
+  const own = app ? (flows ?? []).filter((f) => f.exists) : p.type === 'flow' ? [byId.get(p.id)].filter((f): f is FlowInfo => Boolean(f)) : ownFlows(k, p.id).flatMap((id) => byId.get(id) ?? []);
+  const failing = own.filter((f) => flowDot(f) === 'err'), passing = own.filter((f) => flowDot(f) === 'ok');
+  const conv = p.type === 'convention' ? k.conventions[p.id] : undefined;
+  const broken = arch ? new Set(arch.violations.map((v) => v.index)).size : 0;
+  const threats = (p.fields.threats ?? []) as Rows;
+
+  const states: SheetState[] = [];
+  if (own.length) states.push(failing.length ? { tone: 'err', word: tr('Falla'), title: failing.map((f) => f.title).join(', ') } : passing.length ? { tone: 'ok', word: tr('Pasa') } : { tone: 'idle', word: tr('Sin ejecutar') });
+  if (conv?.violations.length) states.push({ tone: 'err', word: plural(conv.violations.length, tr('incumplimiento'), tr('incumplimientos')) });
+  else if (conv?.unchecked?.length) states.push({ tone: 'run', word: tr('Sin comprobar'), title: conv.unchecked.map((u) => `${u.rule}: ${u.reason}`).join('\n') });
+  else if (conv) states.push({ tone: 'ok', word: tr('Se cumple') });
+  if (broken) states.push({ tone: 'err', word: plural(broken, tr('regla rota'), tr('reglas rotas')) });
+  const planBad = (plan ?? []).filter((r) => r.missing.length || r.below), sloBad = (slo ?? []).filter((r) => r.breached.length);
+  if (planBad.length + sloBad.length) states.push({ tone: 'err', word: tr('{n} sin cumplir', { n: planBad.length + sloBad.length }) });
+  const see = (at: string, rows: unknown[] | undefined, n: number): Todo[] => { const t = tr('{n} de {all} sin cumplir', { n, all: rows?.length ?? 0 }); return n ? [{ key: at, text: t, plain: t, action: <button className="btn sm" onClick={() => reveal(at)}>{tr('Ver')}</button> }] : []; };
+  if (p.progress) states.push({ tone: p.progress.state === 'done' ? 'ok' : 'run', word: PROGRESS[p.progress.state], title: p.progress.state === 'done' ? reasonText(p.progress.reasons[0]) : undefined });
+  if (p.freshness === 'stale') states.push({ tone: 'warn', word: tr('Desactualizada'), title: tr('El código anclado cambió') });
+  states.push(docState(p));
+
+  // the figures of its kind first, then how many of each list it holds, how much of it is written and when it was verified
+  const live: Tile[] = [];
+  const used = new Set<string>();
+  if (app) {
+    const own2 = (envs ?? []).filter((e) => !/^f-/.test(e.env)), ready = own2.filter((e) => e.state === 'ready');
+    live.push(
+      flowsTile(own, Boolean(flows), href('docs', p.id, 't', 'flows')),
+      { label: tr('Entornos listos'), icon: Container, to: href('envs'), parts: [{ tone: 'ok', n: ready.length }], total: own2.length, value: <>{ready.length}<span className="faint"> / {envs ? own2.length : '…'}</span></>, sub: ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado') },
+      { label: tr('Servicios'), icon: Server, to: href('map'), value: g?.map.nodes.filter((n) => n.type === 'service').length ?? '—', sub: g ? plural(g.map.repos.length, tr('proyecto leído'), tr('proyectos leídos')) : tr('sin leer el código') },
+      coverageTile(cov, null, covJob.state === 'running', covRepo ? href('repos', covRepo, 't', 'coverage') : href('repos')),
+    );
+  } else if (p.type === 'flow') {
+    const f = own[0];
+    if (f) live.push({ label: tr('Último run'), icon: Play, value: lastWord(f)[1], sub: f.last ? ago(f.last.at) : undefined, parts: [{ tone: flowDot(f) === 'idle' ? 'idle' : flowDot(f) === 'err' ? 'err' : 'ok', n: 1 }], total: 1, to: f.last ? href('runs', f.last.run, f.slug) : undefined });
+    if (rowsOf(p, 'steps')) { used.add('steps'); live.push({ label: k.shapes.flow.fields.find((x) => x.name === 'steps')?.heading ?? 'steps', value: rowsOf(p, 'steps'), to: href('docs', p.id, 't', 'doc') }); }
+  } else if (CONTAINERS.includes(p.type)) {
+    const cases = (p.fields.usecases ?? []) as Rows;
+    if (cases.length) {
+      used.add('usecases');
+      const st = cases.map((r) => { const f = r.flow ? byId.get(r.flow) : undefined; return !f?.last ? 'idle' : f.last.status === 'failed' ? 'err' : 'ok'; });
+      const ok = st.filter((x) => x === 'ok').length, bad = st.filter((x) => x === 'err').length;
+      live.push({ label: tr('Casos probados'), icon: CircleCheck, value: <>{ok}<span className="faint"> / {cases.length}</span></>, parts: [{ tone: 'ok', n: ok }, { tone: 'err', n: bad }], total: cases.length, sub: bad ? plural(bad, tr('falla'), tr('fallan')) : cases.length - ok ? tr('{n} sin probar', { n: cases.length - ok }) : tr('todos en verde') });
+    }
+    live.push(flowsTile(own, Boolean(flows), p.type === 'module' ? href('docs', p.id, 't', 'flows') : undefined));
+    if (p.type === 'module' && homes.length) live.push(coverageTile(cov, homes, false, href('repos', homes[0], 't', 'coverage')));
+    if (g && p.anchors?.length) live.push({ label: tr('Endpoints'), icon: Plug, value: ownedEndpoints(g, p).length, sub: plural(p.anchors.length, tr('ancla'), tr('anclas')), to: p.type === 'module' ? href('docs', p.id, 't', 'code') : undefined });
+  }
+  if (conv) {
+    used.add('check');
+    live.push({ label: tr('Incumplimientos'), icon: Ruler, value: conv.violations.length, parts: [{ tone: conv.violations.length ? 'err' : 'ok', n: 1 }], total: 1, sub: plural(conv.checked, tr('fichero revisado'), tr('ficheros revisados')) });
+    live.push({ label: tr('Comprobaciones'), value: rowsOf(p, 'check'), sub: conv.unchecked?.length ? tr('{n} sin poder correr', { n: conv.unchecked.length }) : tr('todas corren') });
+  }
+  if (p.type === 'architecture') {
+    used.add('rules').add('threats');
+    if (arch) live.push({ label: tr('Reglas que se cumplen'), icon: Ruler, value: <>{arch.rules.length - broken}<span className="faint"> / {arch.rules.length}</span></>, parts: [{ tone: 'ok', n: arch.rules.length - broken }, { tone: 'err', n: broken }], total: arch.rules.length, open: 'arch-rules-h', sub: broken ? plural(arch.violations.length, tr('importación la rompe'), tr('importaciones la rompen')) : tr('ninguna rota') });
+    if (threats.length) {
+      const tone = (r: Rows[number]) => THREAT_TONE[r.status] ?? 'err', open = threats.filter((r) => tone(r) === 'err').length;
+      live.push({ label: tr('Amenazas'), icon: CircleAlert, value: <>{threats.length - open}<span className="faint"> / {threats.length}</span></>, parts: [{ tone: 'ok', n: threats.filter((r) => tone(r) === 'ok').length }, { tone: 'warn', n: threats.filter((r) => tone(r) === 'warn').length }, { tone: 'err', n: open }], total: threats.length, sub: open ? tr('{n} abiertas', { n: open }) : tr('mitigadas o aceptadas') });
+    }
+  }
+  if (slo?.length) {
+    used.add('slo');
+    const met = slo.filter((r) => r.got && !r.breached.length).length, bad = slo.filter((r) => r.breached.length).length;
+    live.push({ label: tr('SLO que se cumplen'), icon: Gauge, value: <>{met}<span className="faint"> / {slo.length}</span></>, parts: [{ tone: 'ok', n: met }, { tone: 'err', n: bad }], total: slo.length, open: 'slo-h', sub: bad ? tr('{n} sin cumplir', { n: bad }) : slo.length - met ? tr('{n} sin medir', { n: slo.length - met }) : tr('todos') });
+  }
+  if (plan?.length) {
+    used.add('scope');
+    const unmet = plan.filter((r) => r.missing.length || r.below).length;
+    live.push({ label: tr('Objetivos que se cumplen'), icon: CircleCheck, value: <>{plan.length - unmet}<span className="faint"> / {plan.length}</span></>, parts: [{ tone: 'ok', n: plan.length - unmet }, { tone: 'err', n: unmet }], total: plan.length, open: 'tp-h', sub: unmet ? tr('{n} sin cumplir', { n: unmet }) : tr('según sus pruebas y flujos') });
+  }
+  if (p.type === 'decision') live.push({ label: tr('Estado'), value: STATUS[p.status] ?? p.status, sub: typeof p.meta?.number === 'string' ? p.meta.number : undefined, parts: [{ tone: statusDot(p.status) === 'ok' ? 'ok' : statusDot(p.status) === 'idle' ? 'idle' : 'run', n: 1 }], total: 1 });
+  if (p.progress) live.push({ label: tr('Progreso'), value: PROGRESS[p.progress.state], sub: p.progress.state === 'done' ? undefined : plural(p.progress.reasons.length, tr('cosa pendiente'), tr('cosas pendientes')) });
+  const fields = k.shapes[p.type].fields;
+  const counts: Tile[] = fields.filter((f) => !used.has(f.name) && rowsOf(p, f.name) > 0).map((f) => ({ label: f.heading, value: rowsOf(p, f.name), ...(p.type === 'flow' ? { to: href('docs', p.id, 't', 'doc') } : { open: `f-${f.name}` }) }));
+  const written = fields.filter((f) => hasValue(p.fields[f.name])).length;
+  const rest: Tile[] = [
+    ...counts.slice(0, 2),
+    { label: tr('Secciones escritas'), value: <>{written}<span className="faint"> / {fields.length}</span></>, parts: [{ tone: 'ok', n: written }], total: fields.length },
+    ...(p.verified ? [{ label: tr('Verificada'), value: ago(p.verified.at), sub: date(p.verified.at), title: commits(p) }] : []),
+  ];
+  const tiles = [...live, ...rest].slice(0, Math.max(4, live.length));
+
+  const todo: Todo[] = [
+    ...staleTodo(p, reload),
+    ...(p.type === 'flow' ? [] : failing.slice(0, 3).map((f) => { const t = tr('«{title}» falló en su último run', { title: f.title }); return { key: `fail-${f.id}`, text: t, plain: t, action: whereFailed(f) ? <a className="btn sm" href={whereFailed(f)}>{tr('Ver dónde falló')}</a> : undefined }; })),
+    // a test plan's targets and an infrastructure's SLO that what was measured does not meet, with the way to their rows
+    ...see('tp-h', plan, planBad.length), ...see('slo-h', slo, sloBad.length),
+    ...(p.progress && p.progress.state !== 'done' ? p.progress.reasons.map((r, i) => { const t = reasonText(r); return { key: `prog-${i}`, text: t, plain: t }; }) : []),
+    ...(owed?.lines ?? []),
+  ];
+  return (
+    <SheetSummary badge={badge} title={p.title} sub={p.summary} states={states} meta={meta} actions={actions} tiles={tiles} todo={todo}
+      more={<button type="button" className="linkish" onClick={toOwed}>{tr('Ver todo lo que debe ({n}) ›', { n: todo.length })}</button>} />
+  );
+}
 
 /** The application's secrets: the pieces that say where they live, and the variables and secrets of every env, edited here (one place for both). */
 function AppVars() {
@@ -680,30 +820,46 @@ export function owedItemText(k: KnowledgeData, p: DocPiece, o: OwedItem): string
 }
 
 const SEV_RANK: Record<string, number> = { error: 0, warning: 1, info: 2 };
-/** «Lo que debe»: what the piece still owes, structure and contrast, each with its way out. */
-function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
-  const [accepting, setAccepting] = useState<OwedItem | null>(null);
-  const [acceptingFinding, setAcceptingFinding] = useState<Finding | null>(null);
+/** What a piece still owes, structure and contrast, each with its way out: «Lo que debe» lists it whole, its summary the first. */
+export function useOwed(k: KnowledgeData | undefined, p: DocPiece | undefined) {
   // Findings (code, documentation and runs disagreeing) live with the piece they are about; the rest, with the application.
-  const fl = useApi<Finding[]>(CONTAINERS.includes(p.type) ? '/api/findings' : null);
-  const ids = useMemo(() => new Set(k.pieces.map((x) => x.id)), [k]);
+  const fl = useApi<Finding[]>(p && CONTAINERS.includes(p.type) ? '/api/findings' : null);
+  const ids = useMemo(() => new Set((k?.pieces ?? []).map((x) => x.id)), [k]);
+  // an Architecture's contrast, from what its page already reads: each rule the imports break, each threat left bare
+  const arch = useApi<ArchitectureCheck[]>(p?.type === 'architecture' ? '/api/architecture' : null).data?.find((a) => a.piece === p?.id);
+  const { rel } = rulePaths(arch);
+  if (!k || !p) return undefined;
   const appId = k.pieces.find((x) => x.type === 'application')?.id ?? '';
   const mine = (fl.data ?? []).filter((f) => !f.accepted && ownerOf(f.subject, ids, appId) === p.id).sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity]);
   const items: OwedItem[] = p.sheet?.items ?? p.note.owed.map((o) => ({ key: `doc-${o.key}`, kind: 'structure' as const, at: o.at, weight: o.weight, ok: false, params: o.params, action: 'complete' as const }));
   const owed = items.filter((i) => !i.ok), done = items.filter((i) => i.ok && i.accepted);
-  // an Architecture's contrast, from what its page already reads: each rule the imports break, each threat left bare
-  const arch = useApi<ArchitectureCheck[]>(p.type === 'architecture' ? '/api/architecture' : null).data?.find((a) => a.piece === p.id);
   const broken = arch?.rules.map((r) => ({ r, n: arch.violations.filter((v) => v.index === r.index).length })).filter((x) => x.n) ?? [];
-  const { rel } = rulePaths(arch);
   const bare = p.type === 'architecture' ? ((p.fields.threats ?? []) as Rows).filter((t) => String(t.threat ?? '').trim() && !String(t.mitigation ?? '').trim() && t.status !== 'accepted') : [];
   const toRules = () => { const h = document.getElementById('arch-rules-h'); if (h) h.scrollIntoView({ block: 'start' }); else location.hash = href('docs', p.id); };
-  if (!owed.length && !done.length && !mine.length && !broken.length && !bare.length) return null;
   const go = (i: OwedItem) => i.action === 'create' && i.create ? <a className="btn sm" href={href('docs', 'new', i.create, p.id)}>{tr('Crear')}</a>
     : i.action === 'run' ? <button className="btn sm" onClick={() => document.getElementById('estado-h')?.scrollIntoView({ block: 'start' })}>{tr('Ejecutar')}</button>
     : i.action === 'review' ? <a className="btn sm" href={href('docs', p.id, 'edit')}>{tr('Revisar')}</a>
     : i.action === 'complete' ? <a className="btn sm" href={href('docs', p.id, 'edit')}>{tr('Completar')}</a> : null;
+  const app = k.pieces.find((x) => x.type === 'application')?.title ?? '';
+  // the same things, as one line each: what the summary shows first
+  const lines: Todo[] = [
+    ...broken.map(({ r, n }) => { const t = `${rel(r.from)} → ${rel(r.to)}: ${plural(n, tr('importación la rompe'), tr('importaciones la rompen'))}`; return { key: `rule-${r.index}`, text: t, plain: t, action: <button className="btn sm" onClick={toRules}>{tr('Ver')}</button> }; }),
+    ...mine.map((f) => { const t = `${FINDING[f.type] ?? f.type}: ${findingText(f)}`; return { key: f.key, text: <><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span> <Inline text={t} /></>, plain: t, action: <button className="btn sm" onClick={() => { void copy(fixPrompt(f, app), tr('Copiado: pégalo en Claude Code y lo coge el agente developer')); }}>{tr('Pedir arreglo')}</button> }; }),
+    ...owed.map((i, n) => { const t = owedItemText(k, p, i); return { key: `owed-${n}`, text: <Inline text={t} />, plain: t, action: go(i) ?? undefined }; }),
+    ...bare.map((t, n) => ({ key: `threat-${n}`, text: <>{tr('Sin mitigación:')} <Inline text={String(t.threat)} /></>, plain: `${tr('Sin mitigación:')} ${t.threat}`, action: <a className="btn sm" href={href('docs', p.id, 'edit')}>{tr('Completar')}</a> })),
+  ];
+  return { fl, mine, owed, done, broken, bare, rel, toRules, go, lines };
+}
+
+/** «Lo que debe»: what the piece still owes, structure and contrast, each with its way out. */
+function Owed({ k, p }: { k: KnowledgeData; p: DocPiece }) {
+  const [accepting, setAccepting] = useState<OwedItem | null>(null);
+  const [acceptingFinding, setAcceptingFinding] = useState<Finding | null>(null);
+  const o = useOwed(k, p)!;
+  const { fl, mine, owed, done, broken, bare, rel, toRules, go } = o;
+  if (!owed.length && !done.length && !mine.length && !broken.length && !bare.length) return null;
   return (
-    <details className="owed">
+    <details className="owed" id="owed">
       <summary id="owed-h" title={tr('Cada cosa que falta baja una de las dos notas')}>{tr('Lo que debe (')}{owed.length + mine.length + broken.length + bare.length}){' '}<NoteChip note={p.note} shown={p.sheet?.shown} /></summary>
       <ul className="owed-list">
         {broken.map(({ r, n }) => (
@@ -802,14 +958,14 @@ function UseCases({ p, flows }: { p: DocPiece; flows?: FlowInfo[] }) {
           </div>
         </div>
       )}
-      <div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Caso')}</th><th>{tr('Actor')}</th><th>{tr('Flujo')}</th><th>{tr('Último run')}</th></tr></thead><tbody>
+      <Fold bare keep="module.usecases" short={rows.length <= 4} title={tr('Ver los {n} casos', { n: rows.length })}><div className="body scroll-x"><table className="t"><thead><tr><th>{tr('Caso')}</th><th>{tr('Actor')}</th><th>{tr('Flujo')}</th><th>{tr('Último run')}</th></tr></thead><tbody>
         {rows.map((r, i) => {
           const f = flowOf(r);
           return <tr key={i}><td className="wrap"><Inline text={r.case} /></td><td>{r.actor}</td>
             <td className="wrap">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{f?.title ?? r.flow}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
             <td>{!r.flow ? '—' : !f ? tr('cargando…') : f.last ? <span className="uc-last" title={tr('Run {run}, {when}', { run: f.last.run, when: ago(f.last.at) })}><Status state={flowDot(f)}>{lastText(f.last)}</Status><Spark history={f.history} /></span> : <span className="faint">{tr('sin ejecutar')}</span>}</td></tr>;
         })}
-      </tbody></table></div></section>
+      </tbody></table></div></Fold></section>
   );
 }
 
@@ -956,7 +1112,8 @@ function useReading(ids: string[], nav: React.RefObject<HTMLElement | null>): [s
     if (!ids.length) return;
     const spy = (e?: Event) => {
       const line = (nav.current?.getBoundingClientRect().top ?? 0) + 40;
-      const tops = ids.map((id) => [id, document.getElementById(id)?.getBoundingClientRect().top] as const).filter((x): x is readonly [string, number] => x[1] !== undefined);
+      // a heading inside a folded section has no box: it is not where the reader is
+      const tops = ids.map((id) => { const el = document.getElementById(id); return [id, el?.getClientRects().length ? el.getBoundingClientRect().top : undefined] as const; }).filter((x): x is readonly [string, number] => x[1] !== undefined);
       let now = [...tops].reverse().find(([, top]) => top <= line)?.[0] ?? ids[0];
       // a last section too short to reach the line is still where the reader is once the page ends
       const pane = e?.target === document ? document.scrollingElement : e?.target instanceof Element ? e.target : null;
@@ -976,6 +1133,23 @@ function useReading(ids: string[], nav: React.RefObject<HTMLElement | null>): [s
   return [at, (id) => { picked.current = id; setAt(id); }];
 }
 
+/** Short enough to read at a glance, so it stays open: up to 4 rows or items, or up to 3 lines of text and no diagram. */
+export function isShort(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length <= 4;
+  const t = String(v ?? '');
+  return !/```/.test(t) && t.split('\n').filter((l) => l.trim()).reduce((n, l) => n + Math.ceil(l.length / 100), 0) <= 3;
+}
+/** What a folded section holds, in one line: how many rows or items, or its first sentence cut at 90 characters. */
+export function digestOf(v: unknown, rows: boolean): string {
+  if (Array.isArray(v)) return rows ? plural(v.length, tr('fila'), tr('filas')) : plural(v.length, tr('elemento'), tr('elementos'));
+  const t = String(v ?? ''), drawn = (t.match(/```mermaid/g) ?? []).length, code = Math.floor((t.match(/```/g) ?? []).length / 2) - drawn;
+  const said = t.replace(/```[\s\S]*?```/g, ' ').replace(/^#{1,6}\s+/gm, '').replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a: string, b?: string) => b ?? titles.get(a) ?? a)
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`>|]/g, '').replace(/\s+/g, ' ').trim();
+  if (!said) return [drawn && plural(drawn, tr('diagrama'), tr('diagramas')), code > 0 && plural(code, tr('bloque de código'), tr('bloques de código'))].filter(Boolean).join(' · ');
+  const first = said.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? said;
+  return first.length > 90 ? `${first.slice(0, 89).trimEnd()}…` : first;
+}
+
 /** A piece's own fields and its links, as written. */
 export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: DocPiece; skip?: string[]; only?: string[]; empty?: string }) {
   // A link reads as what it points at: a piece by its title, a map node by its name (its id is the title attribute).
@@ -985,14 +1159,14 @@ export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: 
   const index = shown.length >= 3 ? shown.map((f) => ({ id: `f-${f.name}`, title: f.heading, subs: typeof p.fields[f.name] === 'string' ? [...String(p.fields[f.name]).replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,3}\s+(.+?)\s*#*$/gm)].map((m) => m[1]) : [] })) : [];
   const nav = useRef<HTMLElement>(null);
   const [reading, pick] = useReading(index.flatMap((x) => [x.id, ...x.subs.map(anchorOf)]), nav);
-  const go = (id: string) => (e: React.MouseEvent) => { e.preventDefault(); pick(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const go = (id: string) => (e: React.MouseEvent) => { e.preventDefault(); pick(id); reveal(id); };
   const here = (id: string) => (reading === id ? 'location' as const : undefined);
   return (
     <section className={`panel${index.length ? ' with-index' : ''}`}><div className="body fields">
       {empty && !k.shapes[p.type].fields.some((f) => hasValue(p.fields[f.name]) && (!only || only.includes(f.name))) && <p className="faint">{empty}</p>}
       {shown.map((f) => (
-        <section key={f.name} id={`f-${f.name}`} className="field-view"><h3>{f.heading}</h3>{p.type === 'architecture' && f.name === 'threats' && f.columns
-          ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</section>
+        <Fold key={f.name} id={`f-${f.name}`} keep={`${p.type}.${f.name}`} title={f.heading} short={isShort(p.fields[f.name])} digest={digestOf(p.fields[f.name], Boolean(f.columns))}>{p.type === 'architecture' && f.name === 'threats' && f.columns
+          ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</Fold>
       ))}
       {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket' && m !== 'pr').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
     </div>
@@ -1214,7 +1388,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
           <SummaryHead parts={[{ tone: 'err', n: unmet, label: tr('sin cumplir') }, { tone: 'ok', n: rows.length - unmet, label: tr('se cumplen') }]}
             headline={unmet ? tr('{n} de {all} sin cumplir', { n: unmet, all: rows.length }) : tr('Todo lo que piden se cumple')} sub={tr('según sus pruebas y el último run de sus flujos')}
             action={repo ? <CoverageAction job={cov} lines={lines.data?.lines} /> : undefined} />
-          <div className="scroll-x"><table className="t">
+          <Fold bare keep="test-plan.contrast" short={rows.length <= 4} title={tr('Ver los {n} objetivos', { n: rows.length })}><div className="scroll-x"><table className="t">
             <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Pide')}</th><th>{tr('Tiene')}</th><th>{tr('Cobertura')}</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.target}>
@@ -1228,7 +1402,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
                   {r.below && <span className="chip err">{tr('Por debajo del mínimo')}</span>}</td>
               </tr>
             ))}</tbody>
-          </table></div>
+          </table></div></Fold>
           {/* a target with no coverage: why, and how to measure it (its button, when Laru can) */}
           {rows.some((r) => !r.coverage?.total) && <Gaps of={(g) => g.key === 'no-coverage' || g.key === 'coverage-tool'} onEnd={plan.reload} />}
         </>
@@ -1556,7 +1730,7 @@ function threatText(t: ThreatHint): string {
 /** The threats the map suggests the threat model consider, STRIDE by STRIDE, each marked when a row of «Modelo de amenazas» already does. */
 function ThreatsLive({ id, written }: { id: string; written: boolean }) {
   // where a threat is written: the model below, when it has rows; its editor, when it has none
-  const toModel = (e: React.MouseEvent) => { const at = document.getElementById('f-threats'); if (at) { e.preventDefault(); at.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+  const toModel = (e: React.MouseEvent) => { if (document.getElementById('f-threats')) { e.preventDefault(); reveal('f-threats'); } };
   const threats = useApi<ThreatHint[]>('/api/threats'), list = threats.data;
   const open = list?.filter((t) => !t.modeled).length ?? 0;
   return (
@@ -1568,10 +1742,10 @@ function ThreatsLive({ id, written }: { id: string; written: boolean }) {
           <SummaryHead parts={[{ tone: 'err', n: open, label: tr('por modelar') }, { tone: 'ok', n: list.length - open, label: tr('en el modelo') }]}
             headline={open ? tr('{n} de {all} sin modelar', { n: open, all: list.length }) : tr('Todas tienen su fila en el modelo de amenazas')} />
           {/* what is not in the model yet, first */}
-          <ul className="owed-list">{[...list].sort((a, b) => Number(a.modeled) - Number(b.modeled)).map((t) => (
+          <Fold bare keep="architecture.threat-hints" short={list.length <= 4} title={tr('Ver las {n} amenazas', { n: list.length })}><ul className="owed-list">{[...list].sort((a, b) => Number(a.modeled) - Number(b.modeled)).map((t) => (
             <li key={`${t.element} ${t.key}`}><span className="owed-kind" title={t.element}>{t.element.split(' -> ').map((e) => titles.get(e) ?? e.replace(/^\w+:/, '')).join(' → ')}</span><span className="owed-text"><span className="chip" title={STRIDE_EN[t.stride]}>{STRIDE_NAME[t.stride] ?? t.stride}</span> <Inline text={threatText(t)} /></span>
               <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <><span className="chip err">{tr('Por modelar')}</span><a className="btn sm" href={href('docs', id, 'edit')} onClick={written ? toModel : undefined}>{tr('Escribirla')}</a></>}</span></li>
-          ))}</ul>
+          ))}</ul></Fold>
         </>
       )}
       {/* a map read by an older Laru misses what this one reads: its threats too */}
@@ -1636,26 +1810,6 @@ function PostmortemLive({ id }: { id: string }) {
         </>
       )}
     </section>
-  );
-}
-
-/** Where a Spec stands, from its flows and the pieces it changes: what is left before it is done. */
-function Progress({ p }: { p: DocPiece }) {
-  if (!p.progress) return null;
-  const { state, reasons } = p.progress;
-  const done = state === 'done';
-  return (
-    <div className={`notice ${done ? 'info' : 'warn'}`}>{done ? <CircleCheck /> : <CircleDashed />}<div><b>{PROGRESS[state]}</b>
-      {done ? <>{'. '}{reasonText(reasons[0])}</> : <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{reasons.map((r) => <li key={`${r.key}:${JSON.stringify(r.params ?? {})}`}>{reasonText(r)}</li>)}</ul>}
-    </div></div>
-  );
-}
-
-/** The code a piece is anchored to changed since it was verified: it says so, and the piece can be marked still true. */
-export function Stale({ p, reload }: { p: DocPiece; reload: () => void }) {
-  if (p.freshness !== 'stale') return null;
-  return (
-    <div className="notice warn"><CircleAlert /><div><b>{tr('El código anclado cambió')}</b>{' '}{tr('desde')}{' '}{commits(p)}{tr('. Revisa que la pieza siga siendo cierta y márcala como verificada.')}<div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => api('/api/knowledge/verify', { method: 'POST', body: { id: p.id } }).then(() => { toast(tr('Verificada contra el código actual')); reload(); })}><RefreshCw />{tr('Sigue siendo cierta')}</button></div></div></div>
   );
 }
 
