@@ -4,13 +4,13 @@
  */
 import { Braces, Database, Download, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
-import { api, useApi, type ImageAudit, type ImageScan, type Audit, type DbMigration, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Gap, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData, type VersionFrom } from '../api.ts';
-import { Count, Gaps, jobSpec, LiveAction, SEVERITIES, SEVERITY_WORDS, SeverityBar, SummaryHead, useJob, type Part, type Severity, type Tone } from '../components/Live.tsx';
+import { api, useApi, type ContractRun, type ImageAudit, type ImageScan, type Audit, type DbMigration, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Gap, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData, type VersionFrom } from '../api.ts';
+import { Count, Donut, Gaps, jobSpec, LiveAction, SEVERITIES, SEVERITY_WORDS, SeverityBar, SummaryHead, useJob, type Part, type Severity, type Tone } from '../components/Live.tsx';
 import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, seenOfOp, serviceApi, strayDrift, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
-import { ago, FINDING, findingText, findingTextAfter, KIND, kindOf, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS, unmeasuredText } from '../lib/es.ts';
+import { ago, FINDING, findingText, findingTextAfter, KIND, kindOf, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, queryOf } from '../lib/route.ts';
 import { appsOf, groupsOf, pieceOn } from '../lib/sysmap.ts';
@@ -136,7 +136,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
 
       {piece && <Stale p={piece} reload={reload} />}
       {flows && <Verdict mine={mine} here={here} />}
-      {svc && <Received id={node.id} />}
+      {svc && tab !== 'libs' && <DastLine id={node.id} />}
 
       <Tabs id="node" label={tr('Secciones de {name}', { name: node.name })} value={tab} className="tabs piece-tabs" onChange={(t) => { location.hash = href('map', node.id, 't', t); }} tabs={tabs} />
       <div role="tabpanel" id="node-panel" aria-labelledby={`node-tab-${tab}`}>
@@ -148,7 +148,7 @@ export function NodeSheet({ g, node, flows, k, seen, reload, headRef, close, tab
         {tab === 'vars' && <ServiceVars g={g} vars={vars} k={k} />}
         {tab === 'flags' && <ServiceFlags g={g} flags={flags} k={k} />}
         {tab === 'tests' && <ServiceTests g={g} node={node} flows={flows} mine={mine} />}
-        {tab === 'libs' && <Libs g={g} libs={libs} k={k} id={node.id} />}
+        {tab === 'libs' && <><Received id={node.id} seen={mine.length > 0} /><Libs g={g} libs={libs} k={k} id={node.id} /></>}
         {tab === 'flows' && <NodeFlows g={g} node={node} flows={flows} mine={mine} here={here} />}
         {tab === 'docs' && (!k ? <section className="panel"><div className="empty">—</div></section> : piece ? <><DesignList k={k} g={g} p={piece} seen={seen.data} /><PieceFields k={k} p={piece} /><div style={{ height: 16 }} />{piece.anchors?.length ? <><Anchors p={piece} /><div style={{ height: 16 }} /></> : null}<FacetList k={k} {...facetsOf(k, piece)} /></> : (
           <section className="panel"><div className="empty">{tr('Nadie ha escrito para qué está, qué no debe hacer ni qué hacer cuando falla.')}{' '}<a className="rowlink" href={href('docs', 'new', node.type, app?.id ?? '-', node.id)}>{tr('Documentar')}</a></div></section>
@@ -166,25 +166,38 @@ const FINDING_RANK: Record<Finding['severity'], number> = { error: 0, warning: 1
  * What its answers to the browser carried, or lacked, in the last runs (passive DAST findings): a ring of them by
  * severity (and those accepted), then each, the gravest first, to accept with its reason.
  */
-function Received({ id }: { id: string }) {
+function Received({ id, seen }: { id: string; seen: boolean }) {
   const fl = useApi<Finding[]>('/api/findings');
   const [accepting, setAccepting] = useState<Finding | null>(null);
   const all = (fl.data ?? []).filter((f) => f.subject === id && f.type.startsWith('dast-'));
   const hits = all.filter((f) => !f.accepted).sort((a, b) => FINDING_RANK[a.severity] - FINDING_RANK[b.severity]);
-  if (!hits.length) return null;
+  // checked and clean is not the same as never checked: a run that went through it says so
+  if (!hits.length) return fl.data && seen ? <p className="verdict"><Status state="ok">{all.length ? tr('DAST pasivo: nada que corregir en sus respuestas; {n} aceptados con su motivo.', { n: all.length }) : tr('DAST pasivo: sus respuestas en los últimos runs no traen nada que corregir.')}</Status></p> : null;
   const ring: Part[] = [...(Object.keys(FINDING_SEV) as Array<Finding['severity']>).map((s): Part => { const n = hits.filter((f) => f.severity === s).length, [tone, sev] = FINDING_SEV[s]; return { tone, n, label: SEVERITY_WORDS[sev][n === 1 ? 0 : 1] }; }), { tone: 'ok', n: all.length - hits.length, label: all.length - hits.length === 1 ? tr('aceptado con su motivo') : tr('aceptados con su motivo') }];
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="dast-h">
       <header><h3 id="dast-h"><ShieldCheck size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{tr('Lo que el navegador recibió de él (DAST pasivo)')}</h3><div className="meta"><Origin of="observed" /></div></header>
       <SummaryHead parts={ring} headline={hits.length === 1 ? tr('1 cabecera o respuesta que corregir') : tr('{n} cabeceras o respuestas que corregir', { n: hits.length })} sub={tr('en los últimos runs')} />
       <p className="api-note">{tr('Lo que las respuestas de este servicio en los últimos runs no deberían llevar, o les falta: cabeceras de seguridad, cookies, CORS, versiones, secretos en URLs y stack traces. Se lee de las trazas; a la aplicación no se le envía nada.')}</p>
-      <ul className="owed-list">{hits.map((f) => (
-        <li key={f.key}><span className="owed-kind"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span></span><span className="owed-text" title={FINDING[f.type] ?? f.type}><Inline text={findingText(f)} /></span>
+      <ul className="owed-list">{hits.map((f) => {
+        // the run and the step its evidence comes from: «run 32 registrar-cliente · Registrar un cliente»
+        const ev = f.evidence?.match(/^run (\d+) \S+ · (.+)$/);
+        return (
+        <li key={f.key}><span className="owed-kind"><span className={`sev ${SEVERITY[f.severity].cls}`}><i aria-hidden="true" />{SEVERITY[f.severity].label}</span></span><span className="owed-text" title={FINDING[f.type] ?? f.type}><Inline text={findingText(f)} />
+          {ev && <span className="sub faint" style={{ display: 'block', fontSize: 'var(--t-12)' }}><a className="rowlink" href={href('runs', ev[1])}>{tr('run {n}', { n: ev[1] })}</a> · {ev[2]}</span>}</span>
           <span className="owed-btns"><button className="btn sm" onClick={() => setAccepting(f)}>{tr('Aceptar con motivo')}</button></span></li>
-      ))}</ul>
+        );
+      })}</ul>
       {accepting && <Accept f={{ key: accepting.key, title: tr('el hallazgo'), text: `${FINDING[accepting.type] ?? accepting.type}. ${findingText(accepting)}` }} onClose={() => setAccepting(null)} onDone={() => { setAccepting(null); fl.reload(); }} />}
     </section>
   );
+}
+
+/** On the tabs that are not its security's, its DAST findings as one line that leads there. */
+function DastLine({ id }: { id: string }) {
+  const n = (useApi<Finding[]>('/api/findings').data ?? []).filter((f) => f.subject === id && f.type.startsWith('dast-') && !f.accepted).length;
+  if (!n) return null;
+  return <p className="verdict"><Status state="run"><a className="rowlink" href={href('map', id, 't', 'libs')}>{n === 1 ? tr('1 cabecera o respuesta que corregir (DAST) ›') : tr('{n} cabeceras o respuestas que corregir (DAST) ›', { n })}</a></Status></p>;
 }
 
 /** How the flows through it did on their last run, and whether one failed on a hop into it. */
@@ -466,8 +479,10 @@ function whyOf(k: KnowledgeData | undefined, coords: string): string | undefined
   for (const p of k?.pieces ?? []) {
     if (p.type !== 'stack') continue;
     for (const r of (p.fields.critical ?? []) as Array<Record<string, unknown>>) {
-      const d = String(r.dependency ?? '');
-      if (r.why && (flat(d).includes(flat(artifact)) || (head.length >= 4 && !GENERIC.has(head) && d.toLowerCase().split(/[^a-z0-9]+/).includes(head)))) return String(r.why);
+      const d = String(r.dependency ?? ''), words = d.toLowerCase().replace(/\d[\w.]*/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 1), have = coords.toLowerCase();
+      // a row of a framework («Spring GraphQL») is not about a library outside it (npm's graphql)
+      if (!r.why || words.some((w) => GENERIC.has(w) && !have.includes(w))) continue;
+      if ((words.some((w) => !GENERIC.has(w)) && words.every((w) => have.includes(w))) || flat(d).includes(flat(artifact)) || (head.length >= 4 && !GENERIC.has(head) && words.includes(head))) return String(r.why);
     }
   }
   return undefined;
@@ -522,9 +537,13 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
     return { f, n, coords, a, v, ver, p: unresolved.has(f.o) ? undefined : vulnsOf(coords, ver?.version ?? v.replace(/^[\^~=v]+/, '')) };
   });
   const shown = new Set(rows.flatMap((r) => (r.p ? [r.p] : [])));
-  // the vulnerable first, the gravest and the most of them on top
-  const order = (xs: typeof rows) => [...xs].sort((a, b) => worstOf(a.p) - worstOf(b.p) || (b.p?.vulns.length ?? 0) - (a.p?.vulns.length ?? 0));
   const transitive = (mine?.packages.filter((p) => !p.direct && !shown.has(p)) ?? []).sort((a, b) => worstOf(a) - worstOf(b) || b.vulns.length - a.vulns.length);
+  // the vulnerable ones a declared library brings: a starter with none of its own may bring the gravest (Tomcat by Spring Web)
+  const brings = (coords: string) => transitive.filter((t) => t.via?.includes(coords));
+  const worst = (r: (typeof rows)[number]) => Math.min(worstOf(r.p), ...brings(r.coords).map(worstOf));
+  // the vulnerable first, by what they have or bring, the gravest and the most of them on top
+  const many = (r: (typeof rows)[number]) => (r.p?.vulns.length ?? 0) + brings(r.coords).reduce((n, t) => n + t.vulns.length, 0);
+  const order = (xs: typeof rows) => [...xs].sort((a, b) => worst(a) - worst(b) || many(b) - many(a));
   // what brings each, when its tree says (a Maven or Gradle tree does; a lockfile may not)
   const brought = transitive.some((p) => p.via?.length);
   const parts: Array<[string, string, typeof rows]> = [
@@ -533,24 +552,29 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
   ];
   // how it stands: each vulnerable library at its gravest, those with none known, and those whose version is not known
   const checked = mine?.checked ?? 0, vulnerable = mine?.packages.length ?? 0;
-  const ring: Part[] = mine ? [...severityParts(bySeverity(mine.packages.map((p) => ({ severity: SEVERITIES[worstOf(p)] ?? 'UNKNOWN' })))), { tone: 'ok', n: checked - vulnerable, label: tr('sin vulnerabilidades conocidas') }, { tone: 'idle', n: mine.unresolved.length, label: tr('sin versión conocida') }] : [];
+  // libraries, not vulnerabilities: «6 con críticas», beside «113 sin vulnerabilidades conocidas»
+  const worstCounts = bySeverity(mine?.packages.map((p) => ({ severity: SEVERITIES[worstOf(p)] ?? 'UNKNOWN' })) ?? []);
+  const ring: Part[] = mine ? [...SEVERITIES.map((s): Part => ({ tone: SEV_TONE[s], n: worstCounts[s] ?? 0, label: s === 'UNKNOWN' ? tr('de gravedad desconocida') : tr('con {w}', { w: SEVERITY_WORDS[s][1] }) })), { tone: 'ok', n: checked - vulnerable, label: tr('sin vulnerabilidades conocidas') }, { tone: 'idle', n: mine.unresolved.length, label: tr('sin versión conocida') }] : [];
+  // versions its build does not write, and its tree never resolved: the button that reads them is the one to press
+  const needTree = jvm && unresolved.size > 0 && !mine?.tree;
   const audit = (
-    <LiveAction job={job} icon={ShieldCheck} primary={!mine || own.some((x) => x.auto)} label={last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')} again={tr('Revisar de nuevo')}
-      result={(_, fresh) => (fresh ? tr('Revisión terminada') : null)} />
+    <LiveAction job={job} icon={ShieldCheck} primary={!needTree && (!mine || own.some((x) => x.auto))} label={last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')} again={tr('Revisar de nuevo')}
+      result={(r, fresh) => (fresh ? trx('Revisadas {n} librerías de {services}', { n: <Count n={r.checked} from={0} />, services: plural(r.services, tr('servicio'), tr('servicios')) }) : null)} />
   );
   return (
     <>
       <section className="panel" aria-labelledby="libs-h">
         <header><h3 id="libs-h">{tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}
           {' '}{libs.length > 0 && <ActionButton sm icon={Download} title={tr('CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base')} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${id.replace(/^svc:/, '')}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton>}</div></header>
+        {job.loading ? <div className="body"><Skeleton lines={3} /></div> : <>
         {libs.length > 0 && (
           <SummaryHead parts={ring} total={checked + (mine?.unresolved.length ?? 0) || libs.length} running={running} fresh={job.fresh}
             headline={mine ? (vulnerable ? tr('{n} de {all} librerías con vulnerabilidades', { n: vulnerable, all: checked }) : tr('Ninguna de sus {n} librerías tiene vulnerabilidades conocidas', { n: checked })) : running ? tr('Revisando sus vulnerabilidades con OSV…') : tr('Vulnerabilidades sin revisar')}
             sub={last && mine ? tr('Vulnerabilidades revisadas {ago} con OSV', { ago: ago(last.at) }) : undefined}
-            action={running ? audit : <div className="lv">{audit}{jvm && <ActionButton sm icon={GitBranch} title={tr('Su propio Maven o Gradle resuelve aquí el árbol entero de sus dependencias, y se revisan también las que traen sus librerías.')} run={() => job.start({ resolve: [id] })}>{tr('Resolver su árbol y revisar')}</ActionButton>}</div>} />
+            action={running ? audit : <div className="lv">{audit}{jvm && <ActionButton sm primary={needTree} icon={GitBranch} title={tr('Su propio Maven o Gradle resuelve aquí el árbol entero de sus dependencias, y se revisan también las que traen sus librerías.')} run={() => job.start({ resolve: [id] })}>{tr('Resolver su árbol y revisar')}</ActionButton>}</div>} />
         )}
-        {/* what it could not work out, with what gets it; while the audit goes, the head says how */}
-        {!running && <Gaps subject={id} of={(x) => AUDIT_GAPS.has(x.key)} onEnd={job.reload} />}
+        {/* what it could not work out, with what gets it (the versions, by the button their cells name); while the audit goes, the head says how */}
+        {!running && <Gaps subject={id} of={(x) => AUDIT_GAPS.has(x.key) && !(needTree && x.key === 'versions')} onEnd={job.reload} />}
         {failed && !own.some((x) => x.key === 'tree-failed') && <div className="notice warn">{tr('{tool} no pudo resolver su árbol de dependencias (terminó con {code}):', { tool: failed.tool === 'gradle' ? 'Gradle' : 'Maven', code: String(failed.code) })}{' '}<span className="mono">{failed.said ?? ''}</span></div>}
         {mine?.tree && <p className="api-note">{tr('Sus versiones salen del árbol que resolvió su build {ago}; si su build cambia, deja de valer hasta que lo resuelvas otra vez.', { ago: ago(mine.tree) })}</p>}
         {libs.length > 0 && !last && !running && <p className="api-note">{tr('Laru descarga la base pública de OSV (la de npm pesa unos 220 MB la primera vez) y la cruza aquí con las versiones de cada librería: ningún nombre de tus librerías sale de esta máquina.')}</p>}
@@ -574,7 +598,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
                       : !v ? <><span>{managed ? managed.replace(/^.* /, '') : <span className="faint">{tr('sin escribir')}</span>}</span><span className="sub">{managed ? tr('la que fija {by}', { by: managed }) : maven ? tr('La fija su build; revisar sus vulnerabilidades la lee de su árbol.') : tr('la que fije su build')}</span></>
                       : /^\$\{/.test(v) ? <><span className="mono">{v}</span><span className="sub">{tr('una propiedad que su build no define')}</span></>
                       : <><span className="mono">{v}</span>{prop && <span className="sub">{tr('de la propiedad {p}', { p: prop })}</span>}</>}</td>
-                    {mine && <td className="two"><VulnCell p={p} unresolved={unresolved.has(f.o)} declared={ver?.version ?? v} jvm={maven && !mine.tree} fresh={job.fresh} /></td>}
+                    {mine && <td className="two"><VulnCell p={p} unresolved={unresolved.has(f.o)} declared={ver?.version ?? v} jvm={maven && !mine.tree} fresh={job.fresh} brings={brings(coords)} /></td>}
                   </tr>
                 );
               })}</tbody>
@@ -596,6 +620,7 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
               ))}</tbody></table></div>
           </section>
         )}
+        </>}
       </section>
       <ServiceImages id={id} />
     </>
@@ -614,6 +639,8 @@ type ImagesResult = { images: number; failed: number; severities: Partial<Record
 function ServiceImages({ id }: { id: string }) {
   const job = useJob<ImagesResult, { last: ImageAudit | null }>(jobSpec('images', { service: id }));
   const running = job.state === 'running';
+  // Trivy reads the image an env runs: with none up, the button can only fail
+  const envs = useApi<EnvSummary[]>('/api/envs').data, up = envs?.some((e) => e.state === 'ready');
   const scans = Object.entries(job.data?.last?.envs ?? {}).flatMap(([env, s]) => (s[id] ? [{ env, x: s[id] }] : []));
   const newest = [...scans].sort((a, b) => b.x.at.localeCompare(a.x.at))[0];
   const total = newest ? Object.values(newest.x.counts).reduce((a, b) => a + b, 0) : 0;
@@ -621,9 +648,9 @@ function ServiceImages({ id }: { id: string }) {
     <section className="panel" style={{ marginTop: 16 }} aria-labelledby="img-h">
       <header><h3 id="img-h">{tr('Su imagen')}</h3>{scans.length > 0 && <div className="meta">{plural(scans.length, tr('entorno'), tr('entornos'))}</div>}</header>
       <SummaryHead parts={newest && !newest.x.error ? (total ? severityParts(newest.x.counts) : [{ tone: 'ok', n: 1 }]) : []} total={total || 1} running={running} fresh={job.fresh}
-        headline={running ? tr('Revisándola con Trivy…') : !newest ? tr('Vulnerabilidades sin revisar') : newest.x.error ? <>{tr('No se pudo revisar:')}{' '}{fromService(newest.x.error)}</> : total ? tr('{n} en su imagen de {env}', { n: plural(total, tr('vulnerabilidad'), tr('vulnerabilidades')), env: newest.env }) : tr('Ninguna vulnerabilidad conocida en su imagen de {env}', { env: newest.env })}
-        sub={newest ? tr('revisada {ago}', { ago: ago(newest.x.at) }) : unmeasuredText('no-image')}
-        action={<LiveAction job={job} icon={ShieldCheck} label={scans.length ? tr('Revisar de nuevo la imagen') : tr('Revisar la imagen')} again={tr('Revisar de nuevo la imagen')}
+        headline={running ? tr('Revisándola con Trivy…') : !newest ? tr('Su imagen sin revisar') : newest.x.error ? <>{tr('No se pudo revisar:')}{' '}{fromService(newest.x.error)}</> : total ? tr('{n} en su imagen de {env}', { n: plural(total, tr('vulnerabilidad'), tr('vulnerabilidades')), env: newest.env }) : tr('Ninguna vulnerabilidad conocida en su imagen de {env}', { env: newest.env })}
+        sub={newest ? tr('revisada {ago}', { ago: ago(newest.x.at) }) : up ? tr('Pulsa «Revisar la imagen»: Trivy la lee del entorno levantado.') : trx('Ninguna imagen revisada: levanta un entorno ({cmd}) y pulsa «Revisar la imagen».', { cmd: <code>laru up {envs?.[0]?.env ?? '<entorno>'}</code> })}
+        action={<LiveAction job={job} icon={ShieldCheck} disabled={!up && !running} title={up ? undefined : tr('Levanta un entorno para revisar su imagen')} label={scans.length ? tr('Revisar de nuevo la imagen') : tr('Revisar la imagen')} again={tr('Revisar de nuevo la imagen')}
           result={(r, fresh) => (fresh ? <><Count n={r.images} from={0} /> {r.images === 1 ? tr('imagen revisada') : tr('imágenes revisadas')}</> : null)} />} />
       <p className="api-note">{tr('Lo que trae la imagen que Laru construye para sus entornos: el sistema de su imagen base y lo instalado en ella, revisado con Trivy. Trivy descarga su base pública; la imagen no sale de esta máquina.')}</p>
       {scans.length > 0 && <div className="scroll-x"><table className="t lib-t">
@@ -659,8 +686,10 @@ function ImageVulnCell({ x, fresh }: { x: ImageScan; fresh?: boolean }) {
  * A library's known vulnerabilities: a bar of their severities, and one click away each advisory (to OSV's page) with
  * its severity, the version that fixes it and what it is; then the version that fixes them all.
  */
-function VulnCell({ p, unresolved, declared, jvm, fresh }: { p?: PackageVulns; unresolved?: boolean; declared?: string; jvm?: boolean; fresh?: boolean }) {
+function VulnCell({ p, unresolved, declared, jvm, fresh, brings = [] }: { p?: PackageVulns; unresolved?: boolean; declared?: string; jvm?: boolean; fresh?: boolean; brings?: PackageVulns[] }) {
   if (unresolved) return <span className="faint">{jvm ? tr('Sin versión escrita aquí: «Resolver su árbol y revisar» la lee de su build.') : tr('Sin versión escrita aquí: no se puede revisar.')}</span>;
+  // none of its own, but it brings some: those are its risk too
+  if (!p && brings.length) return <><SeverityBar counts={bySeverity(brings.flatMap((t) => t.vulns))} fresh={fresh} /><span className="sub">{tr('Ninguna propia; trae {n}: {names}', { n: brings.length, names: brings.slice(0, 3).map((t) => t.name.split(':').pop()).join(', ') + (brings.length > 3 ? '…' : '') })}</span></>;
   if (!p) return <span className="faint">{tr('Ninguna conocida')}</span>;
   // the version that fixes them all: the highest of their fixes, compared by number (2.10 after 2.9)
   const fixed = p.vulns.map((v) => v.fixed).filter((v): v is string => !!v).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
@@ -843,11 +872,31 @@ export function ServiceContracts({ g, node, k, seen, flows, env, title = tr('Con
   const rows = serviceApi(node.id, eps, ops, forwardsOf(g));
   // what the runs saw reach it out of every contract and no row stands for (a chip of «Desacuerdos» opens here)
   const fl = useApi<Finding[]>(env ? null : '/api/findings');
+  // a client of other services: their contracts are on their own sheets
+  const called = [...new Set(g.out(node.id).filter((f) => f.p === 'calls').map((f) => { const n = g.nodes.get(f.o); return n?.type === 'endpoint' ? n.service : n?.id; }))].filter((x): x is string => Boolean(x) && x !== node.id && g.nodes.get(x!)?.type === 'service');
   return (
     <ApiView g={g} k={k} seen={seen} flows={flows} rows={rows} services={[node.id]} title={title} env={env} write={href('docs', 'new', 'contract', piece?.id ?? '-')}
       own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)} apart loose={loose} strays={strayDrift(fl.data ?? [], node, rows)} onAccepted={fl.reload}
       lead={lead ?? tr('Lo que expone y lo que publica o consume, contrato a contrato: para qué sirve cada operación, qué recibe y sus estados —lo que su contrato dice de cada respuesta, lo que responde su código y lo que vieron los runs—, y cada evento con lo que lleva y lo que se vio de él.')}
-      empty={<Missing how={trx('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo {endpoints} y relee el mapa; otra mensajería, bajo {publishes} y {consumes}.', { endpoints: <code>{`services.<${tr('nombre')}>.endpoints`}</code>, publishes: <code>{`services.<${tr('nombre')}>.publishes`}</code>, consumes: <code>consumes</code> })}>{tr('Ni su código ni sus contratos le dan endpoints HTTP o eventos a {name}.', { name: node.name })}</Missing>} />
+      empty={<>{called.length > 0 && <p style={{ margin: '0 0 8px' }}>{trx('Llama a {list}: sus contratos están en la ficha de cada uno.', { list: called.map((id, i) => <span key={id}>{i ? ', ' : ''}<a className="rowlink" href={href('map', id, 't', 'contracts')}>{g.nodes.get(id)?.name ?? id}</a></span>) })}</p>}<Missing how={trx('Si los tiene y Laru no los ve (un router propio, una imagen sin código), decláralos en laru.yaml bajo {endpoints} y relee el mapa; otra mensajería, bajo {publishes} y {consumes}.', { endpoints: <code>{`services.<${tr('nombre')}>.endpoints`}</code>, publishes: <code>{`services.<${tr('nombre')}>.publishes`}</code>, consumes: <code>consumes</code> })}>{tr('Ni su código ni sus contratos le dan endpoints HTTP o eventos a {name}.', { name: node.name })}</Missing></>} />
+  );
+}
+
+/**
+ * A contract's newest verification against an env, in its group's head: a small ring and how many of its operations
+ * complied, where and when; never verified, the way to its page, where «Verificar contra el entorno» is.
+ */
+function ContractVerdict({ c }: { c: DocPiece }) {
+  const last = useApi<ContractRun | null>(`/api/contract-tests?id=${encodeURIComponent(c.id)}`).data;
+  if (last === undefined) return null;
+  if (!last) return <a className="rowlink faint" href={href('docs', c.id)}>{tr('Sin verificar contra un entorno · Verificar ›')}</a>;
+  const n = (st: string) => last.cases.filter((x) => x.status === st).length, ok = n('passed'), bad = n('failed'), all = last.cases.length;
+  const when = { env: last.env, when: ago(new Date(last.at).toISOString()) };
+  return (
+    <a className="rowlink api-verdict" href={href('docs', c.id)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+      <Donut size={16} parts={[{ tone: 'ok', n: ok }, { tone: 'err', n: bad }, { tone: 'idle', n: all - ok - bad }]} total={all} />
+      <span className={bad ? 'err-ink' : 'faint'}>{bad ? tr('{n} de {all} no cumplen en {env}, {when}', { n: bad, all, ...when }) : tr('{n} de {all} cumplen en {env}, {when}', { n: ok, all, ...when })}</span>
+    </a>
   );
 }
 
@@ -916,12 +965,19 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
       <header>
         <h3 id="api-h">{title}</h3>
         <div className="meta">
-          <span>{k ? [plural(endpoints(rows), tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: endpoints(rows.filter((r) => r.ep && documented(r))) }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>
+          {(!k || rows.length > 0 || nEvents > 0) && <span>{k ? [plural(endpoints(rows), tr('endpoint'), tr('endpoints')), tr('{n} con contrato', { n: endpoints(rows.filter((r) => r.ep && documented(r))) }), nEvents ? plural(nEvents, tr('evento'), tr('eventos')) : '', seen.data ? seenText(nSeen, env) : ''].filter(Boolean).join(' · ') : tr('Leyendo los contratos…')}</span>}
           {nOff > 0 && <button type="button" className="btn sm" aria-pressed={diff} onClick={() => setDiff((d) => !d)}>{tr('Solo diferencias ({n})', { n: nOff })}</button>}
           {rows.length > 0 && <AllButton o={o} keys={rows.map((r) => r.key)} />}
           {action}
         </div>
       </header>
+      {/* how its endpoints stand against the runs, as the tests' head: seen and as the contract says, seen and off, never seen */}
+      {!env && seen.data && endpoints(rows) > 0 && (() => {
+        const all = endpoints(rows), seenIds = new Set(rows.filter((r) => r.ep && seenOf(r)).map((r) => r.ep!.id)), offIds = new Set(rows.filter((r) => r.ep && off(r)).map((r) => r.ep!.id));
+        const fine = [...seenIds].filter((x) => !offIds.has(x)).length, unseen = all - new Set([...seenIds, ...offIds]).size;
+        return <SummaryHead parts={[{ tone: 'ok', n: fine, label: tr('vistos sin diferencias') }, { tone: 'warn', n: offIds.size, label: tr('con diferencias') }, { tone: 'idle', n: unseen, label: tr('sin ver en los runs') }]} total={all}
+          headline={nSeen === all ? tr('Los runs vieron sus {all} endpoints', { all }) : tr('{n} de {all} endpoints vistos en los runs', { n: nSeen, all })} />;
+      })()}
       <p className="api-note"><span>{lead}</span></p>
       {seen.error && <p className="api-note err-ink">{env ? tr('No se pudo leer lo que vio el interceptor de {env}:', { env }) : tr('No se pudo leer lo que vieron los runs:')}{' '}{seen.error}</p>}
       {!groups.length && !loose.length && !strays.length ? <div className="empty">{empty}</div> : groups.map((gr) => {
@@ -936,6 +992,7 @@ function ApiView({ g, k, seen, flows, rows, services, title, lead, empty, write,
               <div className="api-group-t">
                 <h4 className={`ttl${gr.kind === 'resource' ? ' mono' : ''}`}>{c ? <a className="rowlink" href={href('docs', c.id)}><Braces />{c.title}</a> : gr.kind === 'forward' ? tr('Reenvía a otros servicios') : gr.prefix}</h4>
                 {c ? <Status state={c.status === 'deprecated' ? 'idle' : c.status === 'active' ? 'ok' : 'queue'}>{STATUS[c.status] ?? c.status}</Status> : gr.kind === 'resource' ? <Drift>{tr('Sin contrato')}</Drift> : null}
+                {c && !env && gr.rows.some((r) => r.op) && <ContractVerdict c={c} />}
                 <span className="faint">{[gr.rows.length ? (shared ? tr('{ops} en {eps}', { ops: plural(gr.rows.length, tr('operación'), tr('operaciones')), eps: plural(eps, tr('endpoint'), tr('endpoints')) }) : plural(gr.rows.length, tr('endpoint'), tr('endpoints'))) : '', evs.length ? plural(evs.length, tr('evento'), tr('eventos')) : '', gr.rows.length && seen.data ? seenText(seenHere, env) : ''].filter(Boolean).join(' · ')}</span>
               </div>
               {c ? <p className="api-group-d"><Inline text={c.summary} /></p> : gr.kind === 'forward' ? <p className="api-group-d faint">{tr('Pasan las llamadas a otros servicios: el contrato de cada una es el de lo que alcanza, que se ve al abrirla.')}</p> : <p className="api-group-d faint">{tr('Ningún contrato los documenta todavía.')}</p>}

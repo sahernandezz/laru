@@ -22,8 +22,8 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, pieceCoverage, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
-import { isRunbook, postmortemActions, runbookCheck } from '@laru/core';
+import { changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { isRunbook, postmortemActions, runbookCheck, stampMeasured } from '@laru/core';
 import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
 import { VERSION } from './version.ts';
@@ -285,6 +285,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
         let kept = false;
         try { kept = Boolean(p.mutation && recordMutation(w, p)); } catch { /* not kept: the run says how it ended */ }
         r.code = kept ? 0 : code; r.endedAt = new Date().toISOString();
+        // a measurement that passed is now's, even if its tool rewrote no report
+        if (o.coverage && r.code === 0 && w.checkouts[o.coverage]) try { stampMeasured(w, o.coverage, w.checkouts[o.coverage], p.project); } catch { /* the report keeps its own time */ }
         try { if (p.files.length) recordRun(w, testFiles(w, p.files).known); } catch { /* no history this time */ }
       });
     return shownRun(r);
@@ -761,7 +763,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'GET /api/contract-tests': async (_req, url) => contractReports(ws()).find((r) => r.cases[0]?.contract === url.searchParams.get('id')) ?? null,
     // a test plan's load rows with their last k6 result against their budgets (laru test load runs them)
     'GET /api/testplan-load': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return loadContrast(w, p); },
-    'GET /api/piece-coverage': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return pieceCoverage(w, k, graph(w), p) ?? null; },
+    'GET /api/piece-coverage': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const c = pieceCoverageIn(w, k, graph(w), p); return c.counted ? { ...c.counted, measured: c.measured, unmeasured: c.unmeasured } : null; },
     'GET /api/diff-coverage': async (_req, url) => diffCoverage(ws(), url.searchParams.get('repo') ?? ''),
     // every acceptance criterion and use case, the flow and the code tests that prove it, and how they last went
     'GET /api/traceability': async () => { const w = ws(); return traceability(w, loadKnowledge(w)); },

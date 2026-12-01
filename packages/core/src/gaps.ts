@@ -46,7 +46,10 @@ const LOCKS: Record<string, string> = { npm: 'npm install --package-lock-only', 
 const GATE_COMMAND: Record<string, string> = {
   'no-report': 'laru tests coverage <repo>', 'no-mutation': 'laru tests mutation <repo>', 'no-image': 'laru images audit <env>', 'no-load-run': 'laru test load <env>',
   'no-contract-run': 'laru test contracts <env>', 'no-flow-run': 'laru test', 'no-axe': 'laru test', 'no-vital': 'laru test', 'no-visual': 'laru test', 'no-slo-requests': 'laru test',
+  'no-tag': 'git tag v1.0.0',
 };
+/** The job that measures a gate's «not measured» of a project, by why: run here when the workspace has one project to run it on. */
+const GATE_JOB: Record<string, JobName> = { 'no-report': 'coverage', 'no-mutation': 'mutation' };
 /** A gate's «not measured» because there is nothing to measure (no line changed, no row declared): no gap, nothing is unknown. */
 const NOTHING = new Set(['no-changed-lines', 'no-load-rows', 'no-slo-rows', 'no-contract']);
 /** A gate's «not measured» that a gap of its own already says: not said twice. */
@@ -94,9 +97,13 @@ export function gaps(ws: Workspace, g: Graph | null, o: { gates?: Array<{ name: 
     for (const k of coveragePlan(ws, r.name).skipped) out.push({ key: 'coverage-tool', subject: `repo:${r.name}`, what: `the coverage of ${k.name}`, why: k.why, params: { repo: r.name, build: k.name, lacks: k.key } });
   }
   if (p.mutacion !== undefined) for (const r of cloned) for (const k of mutationLacks(ws, r.name)) out.push({ key: 'mutation-tool', subject: `repo:${r.name}`, what: `the mutation score of ${k.name}`, why: k.why, params: { repo: r.name, build: k.name, lacks: k.key } });
+  // with one project, a gate's command names it, and the page can run it
+  const one = cloned.length === 1 ? cloned[0].name : undefined;
   for (const x of o.gates ?? []) {
     if (!x.unmeasured || NOTHING.has(x.unmeasured) || (SAID_BY[x.unmeasured] && out.some((y) => y.key === SAID_BY[x.unmeasured!]))) continue;
-    out.push({ key: 'gate', subject: app, what: `the quality gate ${x.name}`, why: x.summary.replace(/^not measured: /, ''), ...(GATE_COMMAND[x.unmeasured] ? { command: GATE_COMMAND[x.unmeasured] } : {}), ...(x.unmeasured === 'no-image' ? { auto: { job: 'images' as const } } : {}), params: { gate: x.name, unmeasured: x.unmeasured } });
+    const command = GATE_COMMAND[x.unmeasured] && one ? GATE_COMMAND[x.unmeasured].replace('<repo>', one) : GATE_COMMAND[x.unmeasured], job = GATE_JOB[x.unmeasured];
+    const auto = x.unmeasured === 'no-image' ? { job: 'images' as const } : job && one ? { job, body: { repo: one } } : undefined;
+    out.push({ key: 'gate', subject: app, what: `the quality gate ${x.name}`, why: x.summary.replace(/^not measured: /, ''), ...(command ? { command } : {}), ...(auto ? { auto } : {}), params: { gate: x.name, unmeasured: x.unmeasured } });
   }
   return out;
 }

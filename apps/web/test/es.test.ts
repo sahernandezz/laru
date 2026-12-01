@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { VarIssue } from '@laru/runtime';
-import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, dec, gapText, gateFailureText, issueText, lacksText, laruLine, pct, probeText, reasonText, runbooksText, secs, twinText, workspaceError, faultText, findingText, findingTextAfter, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
+import { admissionText, bindingMatch, BLOCKS, checkName, checkNote, date, dec, plural, gapText, gateFailureText, issueText, lacksText, laruLine, pct, probeText, reasonText, runbooksText, secs, twinText, workspaceError, faultText, findingText, findingTextAfter, importWarning, lastText, rabbitText, redisNote, routeText, size, upError, varIssueText, whyText, type Said } from '../src/lib/es.ts';
 import { toSpanish } from '../src/lib/service-es.ts';
 
 const issue = (code: VarIssue['code'], key: string): VarIssue => ({ level: 'error', code, key, service: 'api', at: 'compose.yml:12', message: `${key}: english` });
@@ -249,9 +249,15 @@ test('what Laru could not measure is said in Spanish, in a panel and as a check 
   const versions = { key: 'versions', what: 'the version of 1 library (org.projectlombok:lombok)', why: 'its build has a BOM or a parent set them', params: { service: 'svc:api', n: 1, libraries: 'org.projectlombok:lombok' } };
   assert.deepEqual(gapText(versions), { what: 'La versión de 1 librería (org.projectlombok:lombok)', why: 'Su build las fija con un BOM o un padre, y aquí no se ha resuelto su árbol.' });
   assert.deepEqual(gapText({ key: 'tree-failed', what: '', why: '', params: { n: 2, libraries: 'a, b', tool: 'Gradle', code: 1, said: 'Could not resolve' } }).why, 'Gradle no pudo resolver su árbol (terminó con 1): Could not resolve');
-  assert.deepEqual(gapText({ key: 'coverage-tool', what: '', why: '', params: { build: 'shop:web', lacks: 'vitest-no-coverage' } }), { what: 'La cobertura de shop:web', why: 'Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.' });
-  assert.equal(gapText({ key: 'gate', what: '', why: '', params: { gate: 'contratos', unmeasured: 'no-contract-run' } }).why, 'Ningún contrato se ha probado aquí contra un entorno (laru test contracts <entorno>).');
+  assert.deepEqual(gapText({ key: 'coverage-tool', what: '', why: '', params: { build: 'shop:web', lacks: 'vitest-no-coverage' } }), { what: 'La cobertura de web', why: 'Vitest mide la cobertura con @vitest/coverage-v8 (o -istanbul) y el proyecto no lo tiene: añádelo a sus devDependencies.' });
+  assert.deepEqual(gapText({ key: 'gate', what: '', why: '', params: { gate: 'contratos', unmeasured: 'no-contract-run' } }), { what: 'La quality gate de contratos', why: 'Ningún contrato se ha probado aquí contra un entorno.' }, 'the gate in words; its command is beside it, not in the sentence');
   assert.deepEqual(gapText({ key: 'new-kind', what: 'something new', why: 'because', params: {} }), { what: 'Something new', why: 'because' }, 'one the web does not know yet: the service\'s words');
   assert.equal(issueText({ key: 'unmeasured', message: '', params: { gap: 'versions', service: 'svc:api', n: 1, libraries: 'org.projectlombok:lombok', command: 'laru deps audit --resolve' } }),
     'Laru no pudo saber la versión de 1 librería (org.projectlombok:lombok). Su build las fija con un BOM o un padre, y aquí no se ha resuelto su árbol. `laru deps audit --resolve` lo resuelve.');
+});
+
+test('a day reads as a person says it, whatever the clock\'s zone; a count of thousands with its separator', () => {
+  assert.equal(date('2026-11-27'), '27 de noviembre de 2026');
+  assert.equal(plural(233253, 'entrada', 'entradas'), '233.253 entradas');
+  assert.equal(plural(1, 'entrada', 'entradas'), '1 entrada');
 });

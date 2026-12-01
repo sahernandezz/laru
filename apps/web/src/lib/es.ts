@@ -179,40 +179,48 @@ export const MUTATION_SKIPPED: Record<string, string> = {
 /** Why a gate was not measured here, by the reason laru gate gives it. */
 export function unmeasuredText(key = ''): string {
   switch (key) {
-    case 'no-report': return tr('No hay informe de cobertura: las pruebas de los proyectos no han corrido aquí (laru tests coverage <repo>).');
-    case 'no-changed-lines': return tr('Ninguna línea cambiada está en un informe de cobertura.');
-    case 'no-mutation': return tr('Las pruebas de mutación no han corrido aquí (laru tests mutation <repo>).');
-    case 'no-image': return tr('Ninguna imagen de un entorno revisada aquí (laru images audit <entorno>, con el entorno levantado).');
+    case 'no-report': return tr('No hay informe de cobertura: las pruebas de los proyectos no han corrido aquí.');
+    case 'no-changed-lines': return tr('Nada ha cambiado desde la referencia: no hay líneas nuevas que medir.');
+    case 'no-mutation': return tr('Las pruebas de mutación no han corrido aquí.');
+    case 'no-image': return tr('Ninguna imagen de un entorno revisada aquí: Trivy revisa las de un entorno levantado.');
     case 'no-history': return tr('Ningún flujo ni prueba ha corrido aquí las 3 veces que dicen si cambia de resultado.');
     case 'no-visual': return tr('Ningún flujo con capturas aprobadas ha corrido aquí desde que se aprobaron.');
     case 'no-axe': return tr('Ninguna página de un flujo pasó por axe-core aquí.');
     case 'no-vital': return tr('Ninguna página de un flujo midió aquí esta métrica.');
-    case 'no-tag': return tr('Ningún contrato tiene una versión anterior con la que compararlo: no hay ninguna etiqueta.');
+    case 'no-tag': return tr('Ningún contrato tiene una versión anterior con la que compararlo: etiqueta una versión del proyecto y se compara con ella.');
     case 'no-contract': return tr('No hay contratos que comparar: ninguna pieza de contrato ni ningún fichero OpenAPI de un proyecto en su última etiqueta.');
     case 'no-load-rows': return tr('Ningún plan de pruebas tiene filas de «Carga».');
-    case 'no-load-run': return tr('Ninguna fila de «Carga» ha corrido aquí (laru test load <entorno>).');
+    case 'no-load-run': return tr('Ninguna fila de «Carga» ha corrido aquí.');
     case 'no-slo-rows': return tr('Ninguna pieza de infraestructura tiene filas de «SLO».');
     case 'no-slo-requests': return tr('Ninguna petición de los últimos runs llegó a lo que miden los SLO.');
-    case 'no-contract-run': return tr('Ningún contrato se ha probado aquí contra un entorno (laru test contracts <entorno>).');
+    case 'no-contract-run': return tr('Ningún contrato se ha probado aquí contra un entorno.');
     case 'no-flow-run': return tr('Ningún flujo ha corrido aquí: el DAST pasivo lee lo que recibió el navegador.');
     default: return tr('Nada que medir aquí todavía.');
   }
 }
 
 type GapParams = Record<string, string | number | undefined>;
+/** A build as its project's page names it: its folder, without the project («ecommerce-back-end», not «e-commerce:ecommerce-back-end»). */
+export const buildName = (b: unknown) => String(b ?? '').replace(/^[^:]+:/, '');
+/** Each quality gate in words, after «La quality gate». */
+export const GATE_NAME: Record<string, string> = {
+  a11y: tr('de accesibilidad'), lcp: tr('del LCP'), cls: tr('del CLS'), inp: tr('del INP'), visual: tr('de regresión visual'), carga: tr('de carga'), imagenes: tr('de las imágenes'),
+  mutacion: tr('de mutación'), contratos: tr('de contratos'), incompatibles: tr('de cambios incompatibles'), cobertura: tr('de cobertura'), slo: tr('de los SLO'), dast: tr('del DAST'),
+  inestables: tr('de pruebas inestables'), secretos: tr('de secretos'), vulnerabilidades: tr('de vulnerabilidades'), check: tr('de la documentación'),
+};
 const libs = (p: GapParams) => (p.n === 1 ? tr('La versión de 1 librería ({libraries})', { libraries: p.libraries }) : tr('La versión de {n} librerías ({libraries})', { n: p.n, libraries: p.libraries }));
 /** What each kind of gap says, in Spanish: what Laru could not work out, and why. */
 const GAP: Record<string, (p: GapParams) => { what: string; why: string }> = {
-  'old-map': (p) => ({ what: tr('El mapa de {repo}', { repo: p.repo }), why: tr('Lo leyó una versión anterior de Laru (detectores {read}, ahora {now}): falta lo que esta lee.', { read: p.read, now: p.now }) }),
+  'old-map': (p) => ({ what: tr('El mapa de {repo}', { repo: p.repo }), why: tr('Lo leyó una versión anterior de Laru: le falta lo que esta sabe leer.') }),
   'no-audit': () => ({ what: tr('Las vulnerabilidades conocidas de las librerías'), why: tr('Aquí no se ha revisado ninguna todavía.') }),
   'stale-audit': (p) => ({ what: tr('Las vulnerabilidades conocidas de sus librerías'), why: tr('Su lockfile o su build cambiaron después de la última revisión ({at}).', { at: String(p.at ?? '').slice(0, 16).replace('T', ' ') }) }),
   versions: (p) => ({ what: libs(p), why: p.tree ? tr('El árbol que resolvió su build no las tiene.') : tr('Su build las fija con un BOM o un padre, y aquí no se ha resuelto su árbol.') }),
   'tree-failed': (p) => ({ what: libs(p), why: tr('{tool} no pudo resolver su árbol (terminó con {code}): {said}', { tool: p.tool, code: p.code, said: p.said }) }),
   lockfile: (p) => ({ what: libs(p), why: tr('Su build les da un rango y ningún lockfile lo resuelve, en {dir}.', { dir: p.dir }) }),
   'no-coverage': (p) => ({ what: tr('Cuánto de su código ejecutan sus pruebas ({repo})', { repo: p.repo }), why: tr('No hay informe de cobertura: sus pruebas no han corrido aquí con cobertura.') }),
-  'coverage-tool': (p) => ({ what: tr('La cobertura de {build}', { build: p.build }), why: COVERAGE_SKIPPED[String(p.lacks)] ?? '' }),
-  'mutation-tool': (p) => ({ what: tr('La puntuación de mutación de {build}', { build: p.build }), why: MUTATION_SKIPPED[String(p.lacks)] ?? '' }),
-  gate: (p) => ({ what: tr('La quality gate {gate}', { gate: p.gate }), why: unmeasuredText(String(p.unmeasured)) }),
+  'coverage-tool': (p) => ({ what: tr('La cobertura de {build}', { build: buildName(p.build) }), why: COVERAGE_SKIPPED[String(p.lacks)] ?? '' }),
+  'mutation-tool': (p) => ({ what: tr('La puntuación de mutación de {build}', { build: buildName(p.build) }), why: MUTATION_SKIPPED[String(p.lacks)] ?? '' }),
+  gate: (p) => ({ what: tr('La quality gate {name}', { name: GATE_NAME[String(p.gate)] ?? p.gate }), why: unmeasuredText(String(p.unmeasured)) }),
 };
 /** A gap in the person's language: what Laru could not work out and why (the service's own English when it has no Spanish). */
 export function gapText(g: { key: string; what: string; why: string; params: GapParams }): { what: string; why: string } {
@@ -236,7 +244,9 @@ export const PHASE: Record<string, string> = {
 const PHASE_NOTE: Record<string, string> = { 'compose.yml changed': tr('compose.yml cambió'), 'compose.yml unchanged': tr('compose.yml sin cambios'), 'nothing to pull': tr('Nada que descargar'), 'all images cached': tr('Todo en caché') };
 export const phaseNote = (n?: string) => (n ? PHASE_NOTE[n] ?? n : '');
 export const LEVEL: Record<string, string> = { app: tr('Aplicativo'), env: tr('Entorno'), service: tr('Servicio'), flows: tr('Flujos'), personal: tr('Personal') };
-export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many: string) => `${nf.format(n)} ${n === 1 ? one : many}`;
+/** A day as a person reads it: «27 de noviembre de 2026». */
+export const date = (iso: string | number) => new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric', ...(typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? { timeZone: 'UTC' } : {}) });
 /** Covered out of total, in percent with one decimal; nothing when there is nothing to cover. */
 /** A number with one decimal at most, as the interface's language writes it: 13,8 in Spanish, 13.8 in English. */
 export const dec = (n: number) => nf.format(n);

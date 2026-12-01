@@ -4,18 +4,18 @@
  * its latest evidence. Declared, extracted and observed sit together with their origin in sight.
  */
 import {
-  Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
+  Coins, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Copy, CornerLeftUp, Gauge, GitBranch, GitPullRequestArrow, Play, Radio, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Ruler, Server, Trash2, Users, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type PlanRowContrast, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
-import { ArchitectureRules, DebtPanel, RULE, rulePaths } from '../components/Quality.tsx';
+import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, Method, Origin, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
-import { ago, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
+import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { anchorOf, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
@@ -439,7 +439,7 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
             {p.type !== 'application' && tab === 'summary' && (p.type === 'contract' ? <><ContractCheck p={p} envs={envs} /><ContractReference k={k} g={g} p={p} seen={seen} focus={op} /><PieceFields k={k} p={p} skip={['purpose', 'operations', 'events', 'errors']} /><div style={{ height: 16 }} /><ContractChanges id={p.id} /><div style={{ height: 16 }} /><ReferencedBy k={k} p={p} /></>
               : p.type === 'data-model' ? <DataModelReference p={p} g={g} />
               : p.type === 'agreement' ? <AgreementView p={p} />
-              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive id={p.id} />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'guide' && <RunbookLive id={p.id} />}{p.type === 'postmortem' && <PostmortemLive id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'specification' && <SpecWork id={p.id} />}{p.type === 'architecture' && <><ArchitectureRules k={k} id={p.id} /><ThreatsLive /></>}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : p.type === 'architecture' ? ['rules'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} here={p.id} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
+              : <>{p.type === 'module' && ((p.fields.usecases as Array<Record<string, string>> | undefined)?.length ?? 0) > 0 && <UseCases p={p} flows={flows.data} />}{/* a module's summary is its whole document: its use cases with the flows that prove them, then every section written, then its facets */}{p.type === 'infrastructure' && <InfraLive id={p.id} />}{p.type === 'secrets' && <SecretsLive />}{p.type === 'test-plan' && <><TestPlanLive k={k} id={p.id} /><TestPlanLoad id={p.id} /></>}{p.type === 'guide' && <RunbookLive id={p.id} />}{p.type === 'postmortem' && <PostmortemLive id={p.id} />}{p.type === 'versioning' && <ReleaseLive />}{p.type === 'specification' && <SpecWork id={p.id} />}{p.type === 'architecture' && <><ArchitectureRules k={k} id={p.id} /><ThreatsLive id={p.id} written={((p.fields.threats ?? []) as Rows).length > 0} /></>}<PieceFields k={k} p={p} skip={p.type === 'module' ? ['usecases'] : p.type === 'architecture' ? ['rules'] : undefined} />{p.type === 'module' && (facets.length > 0 || inherited.length > 0) && <><div style={{ height: 16 }} /><FacetList k={k} facets={facets} inherited={inherited} /></>}{p.type === 'scenario' && <><div style={{ height: 16 }} /><ScenarioExtras k={k} p={p} envs={envs} /></>}<div style={{ height: 16 }} />{p.type === 'infrastructure' && <><FidelityByEnv envs={envs} here={p.id} /><div style={{ height: 16 }} /></>}<ReferencedBy k={k} p={p} />{p.type !== 'module' && <><div style={{ height: 16 }} /></>}</>)}
             {tab === 'facets' && <FacetList k={k} facets={facets} inherited={inherited} />}
             {tab === 'code' && p.type !== 'module' && <CodePanel p={p} g={g} />}
           </div>
@@ -510,15 +510,21 @@ function ModuleTests({ k, g, p, under, flows }: { k: KnowledgeData; g: Indexed |
   const own = new Set(ownFlows(k, p.id)), ids = new Set(eps.map((e) => e.id));
   // its own flows, and those whose last run walked an endpoint of its code
   const mine = (flows ?? []).filter((f) => own.has(f.id) || f.last?.endpoints.some((e) => ids.has(e.id)));
-  const cov = useApi<Counted | null>(p.anchors?.length ? `/api/piece-coverage?id=${encodeURIComponent(p.id)}` : null).data;
+  const covApi = useApi<(Counted & { measured: string[]; unmeasured: string[] }) | null>(p.anchors?.length ? `/api/piece-coverage?id=${encodeURIComponent(p.id)}` : null), cov = covApi.data;
   const repo = p.homes?.projects[0]?.replace(/^repo:/, '');
+  // measured from here as on its project's page, against the minimum its project holds (the policy, else 80 %)
+  const job = useJob(repo ? jobSpec('coverage', { repo }) : null, covApi.reload);
+  const plan = useApi<DiffCoverage>(repo ? `/api/diff-coverage?repo=${encodeURIComponent(repo)}` : null).data?.minimum;
   return (
     <>
       <TestPlans k={k} p={p} under={under} tests={live.data?.tests} flows={(flows ?? []).filter((f) => own.has(f.id))} />
       <div style={{ height: 16 }} />
       <TestsPanel title={tr('Pruebas de su código')} files={live.data?.tests ?? (live.error ? [] : undefined)} reload={live.reload} eps={eps} flows={flows} mine={mine}
-        note={cov ? <><b>{tr('Cobertura de su código: {pct} % de {n} líneas', { pct: pct(cov) ?? 0, n: cov.total })}</b>{' '}<span className="faint">{tr('según los informes de cobertura más nuevos de sus proyectos.')}</span></>
-          : cov === null && repo ? <>{tr('Sin cobertura medida: «Medir la cobertura» en')}{' '}<a className="rowlink" href={href('repos', repo, 't', 'coverage')}>{tr('Proyectos › {repo} › Cobertura', { repo })}</a></> : undefined}
+        note={cov !== undefined && repo ? <span className="module-cov">
+          {cov ? (plan ? <Meter value={Math.round((cov.covered / cov.total) * 1000) / 10} target={plan} max={100} label={tr('Cobertura de su código')} format={(n) => `${dec(n)} %`} /> : <b>{tr('Cobertura de su código: {pct} %', { pct: pct(cov) ?? 0 })}</b>) : <span className="faint">{tr('Cobertura de su código sin medir')}</span>}
+          <LiveAction job={job} icon={Gauge} label={tr('Medir la cobertura')} again={tr('Medir de nuevo')} />
+          {cov && <span className="faint" style={{ flexBasis: '100%' }}>{cov.unmeasured.length ? tr('{n} líneas de {measured}; {unmeasured} no lo mide ningún informe.', { n: cov.total, measured: cov.measured.join(', ') || '—', unmeasured: cov.unmeasured.join(', ') }) : tr('{n} líneas, según los informes de cobertura más nuevos de sus proyectos.', { n: cov.total })}</span>}
+        </span> : undefined}
         empty={p.anchors?.length ? <>{tr('Ninguna prueba cuelga de sus anclas.')}{' '}<span className="faint">{tr('Una prueba es de esta pieza si su fichero cuelga de la carpeta de sus anclas o de su espejo en')}{' '}<code>src/test</code>.</span></> : tr('Sin anclas al código: ánclalo y Laru encontrará sus pruebas.')} />
     </>
   );
@@ -733,11 +739,26 @@ function ArchBreaks({ k, p }: { k: KnowledgeData; p: DocPiece }) {
   const all = useApi<ArchitectureCheck[]>('/api/architecture').data ?? [];
   const mine = all.flatMap((a) => a.violations.filter((v) => { const [repo, path] = v.file.split(/:(.+)/); return (p.anchors ?? []).some((an) => anchorMatches(an, repo, path ?? '', '')); }).map((v) => ({ a, v })));
   if (!mine.length) return null;
-  const rules = new Set(mine.map(({ a, v }) => `${a.piece} ${v.index}`)).size, at = mine[0].a;
+  // by rule, the most broken first: what it says, why, and the imports of this code that break it
+  const groups = [...Map.groupBy(mine, ({ a, v }) => `${a.piece} ${v.index}`).values()].sort((x, y) => y.length - x.length);
+  const at = mine[0].a, of = new Set(mine.map(({ a }) => a)), total = [...of].reduce((n, a) => n + a.rules.length, 0);
   return (
-    <div className="notice warn" style={{ marginTop: 16 }}><CircleAlert /><div>
-      {trx('Su código rompe {rules} de {piece}: {imports}.', { rules: plural(rules, tr('regla de dependencias'), tr('reglas de dependencias')), piece: <a className="rowlink" href={`${href('docs', at.piece)}`} onClick={() => requestAnimationFrame(() => document.getElementById('arch-rules-h')?.scrollIntoView({ block: 'start' }))}>{k.pieces.find((x) => x.id === at.piece)?.title ?? at.title}</a>, imports: plural(mine.length, tr('importación'), tr('importaciones')) })}
-    </div></div>
+    <section className="panel" style={{ marginTop: 16 }} aria-labelledby="arch-breaks-h">
+      <header><h3 id="arch-breaks-h">{tr('Reglas de dependencias que rompe')}</h3>
+        <div className="meta"><a className="rowlink" href={href('docs', at.piece)} onClick={() => requestAnimationFrame(() => document.getElementById('arch-rules-h')?.scrollIntoView({ block: 'start' }))}>{k.pieces.find((x) => x.id === at.piece)?.title ?? at.title} ›</a></div></header>
+      <SummaryHead parts={[{ tone: 'err', n: groups.length, label: tr('reglas sin cumplir') }]} total={total}
+        headline={tr('Su código rompe {n} de {all} reglas de dependencias', { n: groups.length, all: total })} sub={plural(mine.length, tr('importación'), tr('importaciones'))} />
+      <ul className="feed">{groups.map((vs) => {
+        const { a, v } = vs[0], r = a.rules.find((x) => x.index === v.index), { rel } = rulePaths(a);
+        return (
+          <li key={`${a.piece} ${v.index}`} className="feed-2 piece-row">
+            <span className="piece-row-h"><span className="main">{v.kind === 'forbidden' ? tr('{from} no puede depender de {to}', { from: rel(v.from), to: rel(v.to) }) : tr('{from} solo puede depender de {to}', { from: rel(v.from), to: rel(v.to) })}</span></span>
+            {r?.reason && <span className="piece-row-d faint"><Inline text={r.reason} /></span>}
+            <Imports vs={vs.map((x) => x.v)} rel={rel} />
+          </li>
+        );
+      })}</ul>
+    </section>
   );
 }
 
@@ -1064,7 +1085,18 @@ function ThreatModel({ rows, columns }: { rows: Rows; columns: Array<{ name: str
       <SummaryHead parts={[{ tone: 'err', n: open, label: tr('abiertas') }, { tone: 'warn', n: n('warn'), label: tr('aceptadas') }, { tone: 'ok', n: n('ok'), label: tr('mitigadas') }]}
         headline={open ? tr('{n} de {all} amenazas sin mitigar', { n: open, all: rows.length }) : tr('Todas mitigadas o aceptadas como riesgo')}
         sub={bare ? tr('{n} sin mitigación escrita', { n: bare }) : undefined} />
-      <FieldView value={[...rows].sort((a, b) => TONE_RANK[threatTone(a)] - TONE_RANK[threatTone(b)])} columns={columns} />
+      {/* each threat as a row of prose, not a table squeezed beside the index: what it threatens, its kind and state on one
+          line, the threat at full width, its mitigation under it (or that none is written) */}
+      <ul className="plain threat-list">{[...rows].sort((a, b) => TONE_RANK[threatTone(a)] - TONE_RANK[threatTone(b)]).map((r, i) => {
+        const mit = String(r.mitigation ?? '').trim();
+        return (
+          <li key={i}>
+            <span className="threat-h">{r.element && <span className="threat-el"><Cell column="element" value={r.element} /></span>}{r.stride && <span className="chip" title={STRIDE_EN[r.stride]}>{STRIDE_NAME[r.stride] ?? r.stride}</span>}<Cell column="status" value={r.status || 'open'} /></span>
+            {r.threat && <span><Inline text={r.threat} /></span>}
+            {mit ? <span className="faint">{columns.find((c) => c.name === 'mitigation')?.heading ?? tr('Mitigación')}: <Inline text={mit} /></span> : <span className="err-ink">{tr('Sin mitigación escrita')}</span>}
+          </li>
+        );
+      })}</ul>
     </>
   );
 }
@@ -1167,21 +1199,26 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
   const title = (t: string) => k.pieces.find((x) => x.id === t)?.title ?? t;
   // a target meets its row when every level it asks for has what proves it and its coverage is not under its minimum
   const unmet = rows?.filter((r) => r.missing.length || r.below).length ?? 0;
+  // its coverage column is a measurement: taken from here, in the project of its first target's code
+  const repo = rows?.map((r) => k.pieces.find((x) => x.id === r.target)?.homes?.projects[0]).find(Boolean)?.replace(/^repo:/, '');
+  const cov = useJob(repo ? jobSpec('coverage', { repo }) : null, plan.reload);
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tp-h">
       <header><h3 id="tp-h">{tr('Contrastado con lo que lo prueba')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       <p className="api-note">{tr('Cada objetivo del alcance con las pruebas de su código (en cualquier lenguaje), los flujos que lo prueban y la cobertura de su código frente a su mínimo.')}</p>
       {!rows ? <div className="body"><Skeleton lines={2} /></div> : !rows.length ? <div className="empty">{tr('El alcance no nombra ningún objetivo.')}</div> : (
         <>
-          <SummaryHead parts={[{ tone: 'ok', n: rows.length - unmet, label: tr('se cumplen') }, { tone: 'err', n: unmet, label: tr('sin cumplir') }]}
-            headline={unmet ? tr('{n} de {all} sin cumplir', { n: unmet, all: rows.length }) : tr('Todo lo que piden se cumple')} sub={tr('según sus pruebas y el último run de sus flujos')} />
+          <SummaryHead parts={[{ tone: 'err', n: unmet, label: tr('sin cumplir') }, { tone: 'ok', n: rows.length - unmet, label: tr('se cumplen') }]}
+            headline={unmet ? tr('{n} de {all} sin cumplir', { n: unmet, all: rows.length }) : tr('Todo lo que piden se cumple')} sub={tr('según sus pruebas y el último run de sus flujos')}
+            action={repo ? <LiveAction job={cov} icon={Gauge} label={tr('Medir la cobertura')} again={tr('Medir de nuevo')} /> : undefined} />
           <div className="scroll-x"><table className="t">
             <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Pide')}</th><th>{tr('Tiene')}</th><th>{tr('Cobertura')}</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.target}>
                 <td className="two">{r.unknown ? <span className="mono">{r.target}</span> : <a className="rowlink" href={pageOf(r.target)}>{title(r.target)}</a>}</td>
                 <td className="two"><span className="chips-inline">{r.levels.map((l) => <span key={l} className={`chip ${r.missing.includes(l) ? 'err' : 'ok'}`}>{LEVEL_WORD[l]}</span>)}</span></td>
-                <td className="two faint">{tr('{u} unitarias · {i} de integración · {c} de contrato · {e} e2e', { u: r.found.unit, i: r.found.integration, c: r.found.contract, e: r.found.e2e })}</td>
+                {/* what it has, as the levels it asks for read: a level with none it does not ask for says nothing */}
+                <td className="two"><span className="chips-inline">{(['unit', 'integration', 'contract', 'e2e'] as const).filter((l) => r.found[l] > 0 || r.levels.includes(l)).map((l) => <span key={l} className={`chip ${r.found[l] ? 'ok' : 'err'}`}>{r.found[l]} {LEVEL_WORD[l]}</span>)}</span></td>
                 <td className="two">{!r.coverage?.total ? <><span className="faint">{tr('Sin medir')}</span>{r.minimum ? <span className="sub">{tr('mínimo {m} %', { m: r.minimum })}</span> : null}</>
                   : r.minimum ? <Meter label={BARE} value={Math.round((r.coverage.covered / r.coverage.total) * 1000) / 10} target={r.minimum} max={100} format={(n) => `${dec(n)} %`} />
                   : `${pct(r.coverage)} %`}
@@ -1208,9 +1245,13 @@ function TestPlanLoad({ id }: { id: string }) {
     </section>
   );
   const budget = (b: number | undefined, unit: string) => (b === undefined ? null : <span className="sub">{tr('presupuesto {b}', { b: `${num(b)} ${unit}` })}</span>);
+  // how its rows stand, as the tests' head: over their budget, within it, never run
+  const ran = rows.filter((r) => r.result && !r.result.error), over = ran.filter((r) => (r.p95 !== undefined && (r.result!.p95 ?? 0) > r.p95) || (r.errors !== undefined && (r.result!.errorRate ?? 0) > r.errors)).length, idle = rows.length - ran.length;
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="tpl-h">
       <header><h3 id="tpl-h">{tr('Bajo carga')}</h3><div className="meta"><Origin of="observed" /></div></header>
+      <SummaryHead parts={[{ tone: 'err', n: over, label: tr('por encima del presupuesto') }, { tone: 'ok', n: ran.length - over, label: tr('dentro del presupuesto') }, { tone: 'idle', n: idle, label: tr('sin correr') }]} total={rows.length}
+        headline={over ? tr('{n} de {all} por encima de su presupuesto', { n: over, all: rows.length }) : !ran.length ? tr('{n} de {all} sin correr', { n: idle, all: rows.length }) : idle ? tr('{n} de {all} dentro de su presupuesto', { n: ran.length, all: rows.length }) : tr('Todas dentro de su presupuesto')} />
       <p className="api-note">{tr('Cada fila de su carga con lo que midió k6 la última vez, frente a sus presupuestos. Se corren con')} <code>laru test load &lt;env&gt; --plan {id}</code></p>
       <div className="scroll-x"><table className="t">
         <thead><tr><th>{tr('Objetivo')}</th><th>{tr('Carga')}</th><th>p95</th><th>{tr('Errores')}</th><th>{tr('Peticiones/s')}</th><th>{tr('Cuándo')}</th></tr></thead>
@@ -1222,17 +1263,15 @@ function TestPlanLoad({ id }: { id: string }) {
           return (
             <tr key={r.key}>
               <td className="two">{named(r.target)}{r.service && <span className="sub">{named(r.service)}</span>}</td>
-              <td className="two">{r.vus ? tr('{n} usuarios', { n: r.vus }) : tr('{n} por segundo', { n: r.rps ?? 0 })}<span className="sub">{secs(r.durationMs)}</span></td>
+              <td className="two" style={{ whiteSpace: 'nowrap' }}>{r.vus ? tr('{n} usuarios', { n: r.vus }) : tr('{n} por segundo', { n: r.rps ?? 0 })}<span className="sub">{secs(r.durationMs)}</span></td>
               {r.invalid ? <td className="two faint" colSpan={4}>{LOAD_INVALID[r.invalid]}</td>
-                : !x ? <><td className="two"><span className="faint">{tr('Sin medir')}</span>{budget(r.p95, 'ms')}</td><td className="two"><span className="faint">{tr('Sin medir')}</span>{budget(r.errors, '%')}</td><td className="two faint">{tr('Sin medir')}</td><td className="two faint">{tr('Sin correr todavía')}</td></>
+                : !x ? <td className="two faint" colSpan={4}>{tr('Sin correr todavía')}{r.p95 !== undefined || r.errors !== undefined ? ` · ${[r.p95 !== undefined ? tr('presupuesto p95 {n} ms', { n: num(r.p95) }) : '', r.errors !== undefined ? tr('errores {n} %', { n: dec(r.errors) }) : ''].filter(Boolean).join(', ')}` : ''}</td>
                 : x.error ? <><td className="two faint" colSpan={3}>{fromService(x.error)}</td><td className="two faint">{ago(x.at)} · {x.env}</td></>
                 : <><td className="two">{vs(x.p95, r.p95, 'ms', num)}</td><td className="two">{vs(x.errorRate, r.errors, '%', dec)}</td><td className="two">{x.rps === undefined ? <span className="faint">{tr('Sin medir')}</span> : num(x.rps)}<span className="sub">{tr('{n} peticiones', { n: x.requests ?? 0 })}</span></td><td className="two faint">{ago(x.at)} · {x.env}</td></>}
             </tr>
           );
         })}</tbody>
       </table></div>
-      {/* a row that never ran: why, and the command that runs it (it needs an env: Laru never starts one from here) */}
-      {rows.some((r) => !r.invalid && !r.result) && <Gaps of={(g) => g.params.unmeasured === 'no-load-run'} />}
     </section>
   );
 }
@@ -1384,7 +1423,8 @@ function CiHead({ pipelines, lasts, read, fresh, action }: { pipelines: Pipeline
   const headline = !(passed + failed + going) ? tr('{pipelines} en {repos}', { pipelines: plural(all, tr('pipeline'), tr('pipelines')), repos: plural(new Set(pipelines.map((p) => p.repo)).size, tr('repo'), tr('repos')) })
     : failed ? tr('{n} de {all} fallaron en su último run', { n: failed, all }) : passed === all ? tr('Todos pasaron en su último run') : tr('{n} de {all} pasaron en su último run', { n: passed, all });
   const sub = others.length ? tr('Laru lee el último run de GitHub Actions y de GitLab CI; el de {tools}, no.', { tools: others.join(', ') }) : !read ? tr('Su último run, cuando lo pides') : undefined;
-  return <SummaryHead parts={[{ tone: 'ok', n: passed, label: tr('pasaron') }, { tone: 'err', n: failed, label: tr('fallaron') }, { tone: 'run', n: going, label: tr('en curso') }]} total={all} headline={headline} sub={sub} fresh={fresh} action={action} />;
+  // what Laru cannot read (a Jenkinsfile) says why it is grey, by its own chip
+  return <SummaryHead parts={[{ tone: 'ok', n: passed, label: tr('pasaron') }, { tone: 'err', n: failed, label: tr('fallaron') }, { tone: 'run', n: going, label: tr('en curso') }, { tone: 'idle', n: read || others.length ? all - passed - failed - going : 0, label: tr('sin leer') }]} total={all} headline={headline} sub={sub} fresh={fresh} action={action} />;
 }
 
 /** What the code says of the infrastructure, beside what its piece says: its SLOs against the runs, the deployment its Terraform declares, and how its pipelines deliver. */
@@ -1413,7 +1453,7 @@ function InfraLive({ id }: { id: string }) {
           {read?.filter((r) => r.skipped).map((r) => <div key={r.repo} className="notice warn"><CircleAlert /><div><b>{r.repo}</b>: {CI_SKIP[r.skipped!.key] ?? r.skipped!.why}</div></div>)}
           <ul className="feed">{ci.pipelines.map((p) => (
             <li key={`${p.repo}:${p.file}`} className="feed-2 piece-row">
-              <span className="piece-row-h"><span className="main mono">{p.repo}:{p.file}</span><span className="faint">{CI_TOOL[p.tool]}{p.triggers.length ? ` · ${p.triggers.join(', ')}` : ''}</span></span>
+              <span className="piece-row-h"><span className="main mono">{p.file}</span><span className="faint">{p.repo} · {CI_TOOL[p.tool]}{p.triggers.length ? ` · ${p.triggers.join(', ')}` : ''}</span></span>
               <span className="piece-row-d chips-inline">{p.jobs.map((j) => <span key={j.name} className={`chip${j.environment ? ' accent' : ''}`} title={j.needs.length ? tr('Después de {jobs}', { jobs: j.needs.join(', ') }) : undefined}>{j.name}{j.does.length ? ` · ${doesText(j.does)}` : ''}{j.environment ? ` → ${j.environment}` : ''}</span>)}</span>
               <PipelineCi p={p} last={lastOf(p)} />
             </li>
@@ -1509,7 +1549,9 @@ function threatText(t: ThreatHint): string {
 }
 
 /** The threats the map suggests the threat model consider, STRIDE by STRIDE, each marked when a row of «Modelo de amenazas» already does. */
-function ThreatsLive() {
+function ThreatsLive({ id, written }: { id: string; written: boolean }) {
+  // where a threat is written: the model below, when it has rows; its editor, when it has none
+  const toModel = (e: React.MouseEvent) => { const at = document.getElementById('f-threats'); if (at) { e.preventDefault(); at.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
   const threats = useApi<ThreatHint[]>('/api/threats'), list = threats.data;
   const open = list?.filter((t) => !t.modeled).length ?? 0;
   return (
@@ -1519,11 +1561,11 @@ function ThreatsLive() {
       {!list ? <div className="body"><Skeleton lines={2} /></div> : !list.length ? <div className="empty">{tr('El mapa no sugiere ninguna amenaza: o no hay mapa todavía, o nada de lo que lee la pide.')}</div> : (
         <>
           <SummaryHead parts={[{ tone: 'err', n: open, label: tr('por modelar') }, { tone: 'ok', n: list.length - open, label: tr('en el modelo') }]}
-            headline={open ? tr('{n} sin una fila en el modelo de amenazas.', { n: open }) : tr('Todas tienen su fila en el modelo de amenazas')} />
+            headline={open ? tr('{n} de {all} sin modelar', { n: open, all: list.length }) : tr('Todas tienen su fila en el modelo de amenazas')} />
           {/* what is not in the model yet, first */}
           <ul className="owed-list">{[...list].sort((a, b) => Number(a.modeled) - Number(b.modeled)).map((t) => (
             <li key={`${t.element} ${t.key}`}><span className="owed-kind" title={t.element}>{t.element.split(' -> ').map((e) => titles.get(e) ?? e.replace(/^\w+:/, '')).join(' → ')}</span><span className="owed-text"><span className="chip" title={STRIDE_EN[t.stride]}>{STRIDE_NAME[t.stride] ?? t.stride}</span> <Inline text={threatText(t)} /></span>
-              <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <span className="chip err">{tr('Por modelar')}</span>}</span></li>
+              <span className="owed-btns">{t.modeled ? <span className="chip ok">{tr('En el modelo')}</span> : <><span className="chip err">{tr('Por modelar')}</span><a className="btn sm" href={href('docs', id, 'edit')} onClick={written ? toModel : undefined}>{tr('Escribirla')}</a></>}</span></li>
           ))}</ul>
         </>
       )}
@@ -1623,7 +1665,7 @@ export function Anchors({ p }: { p: DocPiece }) {
   return (
     <section className="panel"><header><h3>{tr('Anclas')}</h3><div className="meta"><Origin of="declared" />{p.verified && <span className="mono">{p.verified.fingerprint}</span>}</div></header>
       {(p.anchors ?? []).map((a) => { const [lead, end] = anchorEnd(a); return <div key={a} className="anchor" title={a}><GitBranch /><code><bdi><span className="lead">{lead}</span>{end}</bdi></code></div>; })}
-      <div className="legend">{p.freshness === 'fresh' ? tr('Verificada el {p0} contra {commits}', { p0: p.verified?.at, commits: commits(p) }) : p.freshness === 'stale' ? tr('El código cambió desde la última verificación') : tr('Sin verificar')}</div>
+      <div className="legend">{p.freshness === 'fresh' ? tr('Verificada el {p0} contra {commits}', { p0: p.verified ? date(p.verified.at) : '', commits: commits(p) }) : p.freshness === 'stale' ? tr('El código cambió desde la última verificación') : tr('Sin verificar')}</div>
     </section>
   );
 }

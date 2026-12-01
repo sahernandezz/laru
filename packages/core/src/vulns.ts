@@ -360,7 +360,8 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
     // ponytail: the whole zip in memory (npm's is ~220 MB); read it by parts if that ever weighs
     for (const z of zipEntries(readFileSync(zip))) {
       // how far through the database, now and then: it is most of an audit's time
-      if (z.index % 2000 === 0) opts.step?.({ key: 'match', what: eco, libraries: names.size }, z.index, z.count);
+      // and the event loop gets a turn: a status asked meanwhile is answered, so the page sees the match go
+      if (z.index % 2000 === 0) { opts.step?.({ key: 'match', what: eco, libraries: names.size }, z.index, z.count); await new Promise((r) => setImmediate(r)); }
       if (!z.name.endsWith('.json')) continue;
       const text = z.data().toString('utf8');
       // most entries name none of these packages: reading the names in the text spares parsing them

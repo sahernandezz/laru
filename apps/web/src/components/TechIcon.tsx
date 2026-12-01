@@ -14,7 +14,8 @@ type Logos = typeof import('../lib/techIcons.ts');
 let logos: Logos | null = null;
 let loading: Promise<Logos> | null = null;
 
-export function TechIcon({ g, node, size = 16, fallback, color, style }: { g: Indexed | null | undefined; node: MapNode; size?: number; fallback: LucideIcon; color?: string; style?: CSSProperties }) {
+/** `named`: words after the icon, its logo's name when it has one (a container that runs Spring Boot says «Spring Boot»). */
+export function TechIcon({ g, node, size = 16, fallback, color, style, named }: { g: Indexed | null | undefined; node: MapNode; size?: number; fallback: LucideIcon; color?: string; style?: CSSProperties; named?: string }) {
   const role = roleOf(node);
   const Fallback = role ? ROLE_ICON[role] : fallback;
   const [m, setM] = useState(logos);
@@ -27,6 +28,7 @@ export function TechIcon({ g, node, size = 16, fallback, color, style }: { g: In
   const key = m ? techOf(g, node, m.ALIASES) : undefined;
   const logo = key ? m!.LOGOS[key] : undefined;
   // a tinted icon (the docs tree's) keeps its own colour: only a colour asked for is passed
-  if (!logo) return <Fallback size={size} {...(color ? { color } : {})} style={style} aria-hidden="true" />;
-  return <svg className="tech-logo" width={size} height={size} viewBox={logo.v} style={style} role="img" aria-label={logo.t} dangerouslySetInnerHTML={{ __html: `<title>${logo.t}</title>${logo.s}` }} />;
+  if (!logo) return <><Fallback size={size} {...(color ? { color } : {})} style={style} aria-hidden="true" />{named}</>;
+  const svg = <svg className="tech-logo" width={size} height={size} viewBox={logo.v} style={style} role={named === undefined ? 'img' : undefined} aria-hidden={named === undefined ? undefined : true} aria-label={named === undefined ? logo.t : undefined} dangerouslySetInnerHTML={{ __html: `<title>${logo.t}</title>${logo.s}` }} />;
+  return named === undefined ? svg : <>{svg}{logo.t}</>;
 }

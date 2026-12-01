@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appCoverage, coverageDir, coverageLines, filesCovered, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage } from '../src/index.ts';
+import { appCoverage, coverageDir, coverageLines, filesCovered, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, stampMeasured } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -61,6 +61,10 @@ test('the coverage Laru measured is read beside the build\'s own, the newest win
   assert.match(coverageLines(appCoverage(ws).repos[0]).join('\n'), /- web: 90% of 10 lines \(lcov, measured by Laru, [\d-]+ [\d:]+\)\n {2}- src\/a\.ts: 9\/10/);
   utimesSync(join(shop, 'web/coverage/lcov.info'), new Date(), new Date(Date.now() + 60_000));
   assert.equal(appCoverage(ws).repos[0].reports[0].byLaru, undefined, 'a build\'s report written after it wins');
+  // a measurement whose tool rewrote nothing (Gradle UP-TO-DATE) still says it is now's
+  const later = Date.now() + 120_000;
+  stampMeasured(ws, 'shop', shop, join(shop, 'web'), later);
+  assert.equal(Math.round(appCoverage(ws).repos[0].reports[0].at / 1000), Math.round(later / 1000), 'its newest report takes the time it was measured');
 });
 
 test('every ecosystem\'s report reads the same, and each file is named from the root of the checkout, line by line', () => {

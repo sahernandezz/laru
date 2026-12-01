@@ -8,7 +8,7 @@ import { endpointMatcher } from '@laru/trace/assemble';
 import { actorOf, chain as chainOf, isConsume, isHello, isStream, type Act, type Cause, type Chain } from '@laru/trace/chain';
 import { endpointOf } from '@laru/trace/summarize';
 import type { DocPiece, Fact, MapNode } from '../api.ts';
-import { entitiesOf, errorsOf, eventsOf, listed, norm, opsOf } from './contracts.ts';
+import { askedFor, entitiesOf, errorsOf, eventsOf, graphqlName, listed, norm, opsOf } from './contracts.ts';
 /** An object key as a request carried it: one with a stray % (the app's own key) is shown as it came, never breaking the narration. */
 const decodedPath = (k: string) => { try { return decodeURIComponent(k); } catch { return k; } };
 import type { Row, Stop } from './seq.ts';
@@ -30,7 +30,8 @@ export interface SayCtx {
   /** `via proxy /api/`: the path a front passes through to a service as is */
   proxy(from: string, to: string): string | undefined;
   /** the contract operation a service's endpoint implements (`{x}` and `{}` compare) */
-  op(service: string, method: string, template: string): { summary?: string; contract: string; errors: Array<{ status: string; when: string }> } | undefined;
+  /** `body`: the request's, which tells the operations of one GraphQL endpoint apart */
+  op(service: string, method: string, template: string, body?: string): { summary?: string; contract: string; errors: Array<{ status: string; when: string }> } | undefined;
   /** a table's entity and the service that owns it: data models, else the map's maps-table */
   entity(table: string): { entity: string; owner?: string } | undefined;
   /** the method that consumes a topic in a service, from the map's consumes fact */
@@ -56,8 +57,10 @@ export function sayCtx(o: { trace: SayTrace; rows: Row[]; chain?: Chain; map?: {
     endpointOf: (e) => endpointOf(e, match),
     handler: (ep) => { const h = byId.get(ep)?.attrs?.handler; return typeof h === 'string' ? h : undefined; },
     proxy: (from, to) => facts.find((f) => f.p === 'calls' && f.s === `svc:${from}` && f.o.startsWith(`ep:${to}:`) && /via proxy/.test(f.note ?? ''))?.note?.match(/via proxy (\S+)/)?.[1],
-    op: (service, method, template) => {
-      const x = ops.find((p) => p.service === `svc:${service}` && p.method === method && norm(p.path) === norm(template));
+    op: (service, method, template, body) => {
+      const all = ops.filter((p) => p.service === `svc:${service}` && p.method === method && norm(p.path) === norm(template));
+      // a GraphQL endpoint holds many operations: only the one its body asks for, and none when it asks for none of them
+      const x = all.some((p) => graphqlName(p.summary)) ? all.find((p) => { const n = graphqlName(p.summary); return n && askedFor(n, body); }) : all[0];
       return x && { summary: x.summary || undefined, contract: x.contract.title, errors: errorsOf(x.contract) };
     },
     entity: (table) => {
@@ -119,7 +122,7 @@ function deepest(ctx: SayCtx, e: Exchange): Exchange {
 /** A call as its endpoint's template; a proxy's wildcard rule (`/api/files/**`) says less than the call's own path. */
 const named = (ctx: SayCtx, e: Exchange) => { const ep = ctx.endpointOf(e); return ep && !ep.includes('*') ? tpl(ep) : e.label; };
 const what = (ctx: SayCtx, e: Exchange) => { const d = deepest(ctx, e); return named(ctx, d === e || ctx.endpointOf(d) ? d : e); };
-const opOf = (ctx: SayCtx, e: Exchange) => { const ep = ctx.endpointOf(e); return ep && e.method ? ctx.op(e.to, e.method, tpl(ep).replace(/^\S+ /, '')) : undefined; };
+const opOf = (ctx: SayCtx, e: Exchange) => { const ep = ctx.endpointOf(e); return ep && e.method ? ctx.op(e.to, e.method, tpl(ep).replace(/^\S+ /, ''), e.req?.text) : undefined; };
 /** At most 2 status-like fields of an object; for an array, its size and up to 3 distinct status-like values. */
 function fields(body: unknown): { n?: number; vals: string[] } {
   const pick = (o: Record<string, unknown>) => Object.entries(o).filter(([k, v]) => STATUSY.test(k) && prim(v)).map(([k, v]) => `${k} ${v}`);

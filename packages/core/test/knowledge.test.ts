@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  addRepo, checkDigest, checkWorkspace, context, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, specPath, specProgress, stateDir, testPlanContrast, todoOf,
+  addRepo, checkDigest, checkWorkspace, context, coverage, docsTree, freshness, initWorkspace, knowledgeShape, knowledgeWrite, loadGraph, loadKnowledge, parsePiece, specPath, specProgress, stateDir, testPlanContrast, pieceCoverageIn, todoOf,
   E2E_GUIDE, E2E_RULES, Graph, PIECE_TYPES, documentNote, refreshMap, terraformOf, withTerraform, renderPiece, sheetNote, STANDARD, syncRepos, validatePiece, verifyPiece, type FieldValue, type Piece,
 } from '../src/index.ts';
 import { EXAMPLE_ES } from '../src/knowledge/standard-es.ts';
@@ -311,6 +311,7 @@ test('the documentation model over a real workspace', async (t) => {
     const k = loadKnowledge(ws), [row, unknown] = testPlanContrast(ws, k, g, k.byId.get('tp:pruebas-de-devoluciones')!);
     assert.deepEqual([row.levels, row.found, row.missing], [['unit', 'integration', 'contract', 'e2e'], { unit: 0, integration: 2, contract: 0, e2e: 1 }, ['unit', 'contract']], 'its @QuarkusTest is integration, its flow is e2e');
     assert.deepEqual([row.coverage, row.minimum, row.below], [{ covered: 1, total: 2 }, 80, true], 'the lines of its anchored code its tests run, from JaCoCo');
+    assert.deepEqual(pieceCoverageIn(ws, k, g, k.byId.get('mod:devoluciones')!).measured, ['api'], 'the folder of its code a report counts');
     assert.equal(unknown.unknown, true);
     const said = (await checkWorkspace(ws, loadGraph(ws))).issues.filter((i) => i.id === 'tp:pruebas-de-devoluciones' && /^test-plan-/.test(i.key)).map((i) => `${i.key} ${i.params?.level ?? `${i.params?.got}<${i.params?.want}`}`);
     assert.deepEqual(said, ['test-plan-level-missing unit', 'test-plan-level-missing contract', 'test-plan-below-minimum 50<80']);

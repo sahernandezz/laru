@@ -5,7 +5,7 @@
 import { Eraser, Film, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { api, useApi, type DiskReport, type PruneReport } from '../api.ts';
-import { Count, jobSpec, LiveAction, phaseText, useJob } from '../components/Live.tsx';
+import { Count, jobSpec, LiveAction, phaseText, SummaryHead, useJob } from '../components/Live.tsx';
 import { ActionButton, Dialog, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, RUN_DOT, RUN_STATUS, size } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
@@ -71,7 +71,7 @@ export function Files() {
           </dl>
         )}
         <div className="retention" style={{ borderBottom: 0, borderTop: '1px solid var(--line-1)' }}>
-          {d.images ? <>{tr('Imágenes de Docker:')}{' '}{d.images.count}{' '}{tr('etiquetas')}{' '}<span className="mono">{tr('ks-')}{d.vaultKey.account}/…</span>{d.images.old ? tr(', {old} de Laru que ningún contenedor usa (se conserva la más nueva de cada servicio y las que use un contenedor)', { old: d.images.old }) : ''}.</> : tr('Docker no responde: no se pueden contar las imágenes.')}
+          {d.images ? <>{tr('Imágenes de Docker:')}{' '}{d.images.count}{' '}{tr('etiquetas')}{' '}<span className="mono">{tr('ks-')}{d.vaultKey.account}/…</span>{d.images.old ? `${tr(', {old} de Laru que ningún contenedor usa (se conserva la más nueva de cada servicio y las que use un contenedor)', { old: d.images.old })}.` : ''}</> : tr('Docker no responde: no se pueden contar las imágenes.')}
         </div>
         <p className="retention">{tr('Limpieza de Docker: tras cada levantamiento, tras cada run, al arrancar el servicio y cada 6 horas. Se borran las imágenes de Laru que ningún contenedor usa (queda la más nueva de cada servicio), las imágenes y volúmenes de apps sin espacio de trabajo en esta máquina y los contenedores que el compose ya no declara; el')}{' '}<span className="mono">compose.yml</span>{' '}{tr('de cada entorno se queda.')}{' '}{tr('Caché de compilación de Laru (su propio builder, «laru»; la de Docker, que comparten tus otros proyectos, nunca se toca):')}{' '}{d.docker.buildCacheBytes === null ? tr('Docker no responde') : size(d.docker.buildCacheBytes)}{d.docker.buildCacheGB ? tr(', tope {buildCacheGB} GB: primero se borra lo que ninguna compilación usó en {days} días; por encima del tope, lo menos usado y, si no baja, toda la que ninguna compilación usa (solo se pierde tiempo de la siguiente compilación)', { buildCacheGB: d.docker.buildCacheGB, days: d.docker.buildCacheDays }) : tr(', Laru no la toca (buildCacheGB: 0)')}.
           {d.docker.lastCleanup ? tr(' Última limpieza: {ago}, {plural} y {plural2}{p3}.', { ago: ago(d.docker.lastCleanup.at), plural: plural(d.docker.lastCleanup.images, tr('imagen'), tr('imágenes')), plural2: plural(d.docker.lastCleanup.volumes, tr('volumen'), tr('volúmenes')), p3: d.docker.lastCleanup.buildCache?.error ? tr('; la caché no se pudo recortar: {error}', { error: d.docker.lastCleanup.buildCache.error }) : d.docker.lastCleanup.buildCache?.before !== undefined && d.docker.lastCleanup.buildCache.after !== undefined ? tr('; caché de compilación de {size} a {size2}', { size: size(d.docker.lastCleanup.buildCache.before), size2: size(d.docker.lastCleanup.buildCache.after) }) : '' }) : ''}
@@ -84,19 +84,20 @@ export function Files() {
           <Place label="Runs" path={d.runs.path} reveal={{ what: 'runs' }} bytes={d.runs.bytes} what={tr('{size} de vídeo{p1}.', { size: size(d.runs.videoBytes), p1: d.runs.rawBytes ? tr(', {size} repetidos en out/ (la salida en bruto del runner, que nunca se sirve): se borran al liberar espacio', { size: size(d.runs.rawBytes) }) : '' })} />
         </dl>
         {/* beside what it acts on, and saying how much: as it goes, the videos done of all and the bytes saved so far; then what it saved */}
-        {(d.runs.videoBytes > 0 || shrink.state !== 'idle') && <div className="retention">
-          <LiveAction job={shrink} icon={Film} label={tr('Reducir {size} de vídeo', { size: size(d.runs.videoBytes) })} disabled={!d.runs.videoBytes}
+        {/* a head of its own, as a panel's: how much video there is, what it would weigh in H.264, and the button that does it */}
+        {(d.runs.videoBytes > 0 || shrink.state !== 'idle') && <SummaryHead parts={[{ tone: 'warn', n: d.runs.videoBytes }]} total={d.runs.bytes} running={shrink.state === 'running'}
+          headline={tr('{size} de vídeo de sus runs', { size: size(d.runs.videoBytes) })}
+          sub={tr('En H.264 pesan unas cinco veces menos (unos {after}), se ven igual de nítidos y cada fotograma sigue en su instante; los nuevos ya se guardan así.', { after: size(d.runs.videoBytes / 5) })}
+          action={<LiveAction job={shrink} icon={Film} primary label={tr('Reducir los vídeos')} disabled={!d.runs.videoBytes}
             title={tr('Vuelve a codificar en H.264 los vídeos de los runs y de la evidencia: pesan unas cinco veces menos, se ven igual de nítidos y cada fotograma sigue en su instante')}
             phase={(j) => <>{phaseText(j.phase)}{saved(j.result) > 0 && <>{' · '}<b>{trx('{size} menos', { size: <Count n={saved(j.result)} format={size} /> })}</b></>}</>}
             result={(r, fresh) => (r.videos ? trx('{plural}: de {before} a {after}{p1}.', {
               plural: <><Count n={r.videos} from={fresh ? 0 : undefined} /> {r.videos === 1 ? tr('vídeo reducido') : tr('vídeos reducidos')}</>, before: size(r.before), after: size(r.after),
               p1: <>{' · '}<b>{trx('{size} menos', { size: <Count n={saved(r)} from={fresh ? 0 : undefined} format={size} /> })}</b></>,
-            }) : tr('Ningún vídeo que reducir: ya estaban todos en H.264.'))} />
-        </div>}
+            }) : tr('Ningún vídeo que reducir: ya estaban todos en H.264.'))} />} />}
         <p className="retention">{tr('Retención: de cada flujo se guardan sus últimos')}{' '}{p.keepRuns}{' '}{tr('runs y, siempre, su último run verde, que no se borra nunca (ni su vídeo); los anteriores se borran. Vídeos de los demás')}{' '}{p.videoDays}{' '}{tr('días · máximo')}{' '}{p.maxGB}{' '}{tr('GB. Se aplica tras cada run.')}{last ? tr(' Última limpieza: {ago}, {plural} y {plural2} ({size}).', { ago: ago(last.at), plural: plural(last.removed.media, tr('run aligerado'), tr('runs aligerados')), plural2: plural(last.removed.runs, tr('run borrado'), tr('runs borrados')), size: size(last.removed.bytes) }) : ''}
           {' '}{tr('Se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(retention).')}</p>
-        <p className="retention">{tr('Cada vídeo se guarda en H.264 al grabarse, unas cinco veces más ligero que como lo graba el navegador; «Reducir» hace lo mismo con los de antes.')}
-          {' '}{tr('La calidad se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(videoCrf; videoOptimize: false los deja como se grabaron).')}</p>
+        <p className="retention">{tr('La calidad se cambia en')}{' '}<span className="mono">~/.laru/config.yaml</span>{' '}{tr('(videoCrf; videoOptimize: false los deja como se grabaron).')}</p>
         {runs.length > 0 && <>
           <div style={{ padding: '10px 16px 0' }}><Segmented label={tr('Orden de los runs')} value={order} onChange={setOrder} options={[{ key: 'recent', label: tr('Más recientes') }, { key: 'size', label: tr('Más grandes') }]} /></div>
           <div className="scroll-x">

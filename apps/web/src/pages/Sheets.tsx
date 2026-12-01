@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
 import { api, useApi, type Dora, type TraceRow, type TraceStatus, type AppCoverage, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
 import { ActionButton, CopyButton, Dot, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
-import { SummaryHead, type Tone } from '../components/Live.tsx';
+import { Donut, jobSpec, SummaryHead, useJob, type Tone } from '../components/Live.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { AppDebtPanel, GatesPanel } from '../components/Quality.tsx';
@@ -35,16 +35,20 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
   const attention = [...failing, ...idle, ...(flows ?? []).filter((f) => !f.exists)].slice(0, 6);
   // a flow's own env (f-…) is not one of the application's: Overview counts the same way
   const own = (envs ?? []).filter((e) => !/^f-/.test(e.env)), ready = own.filter((e) => e.state === 'ready');
-  const cov = useApi<AppCoverage>('/api/coverage').data, reported = cov?.repos.filter((r) => r.reports.length) ?? [];
+  const covApi = useApi<AppCoverage>('/api/coverage'), cov = covApi.data, reported = cov?.repos.filter((r) => r.reports.length) ?? [];
+  // the coverage card follows a measurement wherever it was started, and leads to where it is taken
+  const covRepo = reported[0]?.repo ?? cov?.repos[0]?.repo, covJob = useJob(covRepo ? jobSpec('coverage', { repo: covRepo }) : null, covApi.reload);
+  const ring = (parts: Array<{ tone: Tone; n: number }>, total: number, running?: boolean) => <Donut size={28} parts={parts} total={total} running={running} />;
+  const row = { display: 'flex', alignItems: 'center', gap: 10 } as const;
   return (
     <>
       <PieceFields k={k} p={p} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />
       <h2 className="section-h" style={{ marginTop: 24 }}>{tr('Cómo va')}</h2>
       <div className="stats">
-        <a className="stat" href={href('docs', p.id, 't', 'flows')}><span className="k"><Workflow />{tr('Flujos que pasan')}</span><span className="v">{passing.length}<span className="faint"> / {flows?.length ?? '…'}</span></span><span className="s">{failing.length ? `${plural(failing.length, tr('falla'), tr('fallan'))}` : idle.length ? `${plural(idle.length, tr('sin ejecutar'), tr('sin ejecutar'))}` : tr('sin fallos')}</span></a>
-        <a className="stat" href={href('envs')}><span className="k"><Container />{tr('Entornos listos')}</span><span className="v">{ready.length}<span className="faint"> / {envs ? own.length : '…'}</span></span><span className="s">{ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado')}</span></a>
+        <a className="stat" href={href('docs', p.id, 't', 'flows')}><span className="k"><Workflow />{tr('Flujos que pasan')}</span><span className="v" style={row}>{ring([{ tone: 'ok', n: passing.length }, { tone: 'err', n: failing.length }, { tone: 'idle', n: idle.length }], flows?.length ?? 0)}<span>{passing.length}<span className="faint"> / {flows?.length ?? '…'}</span></span></span><span className="s">{failing.length ? `${plural(failing.length, tr('falla'), tr('fallan'))}` : idle.length ? `${plural(idle.length, tr('sin ejecutar'), tr('sin ejecutar'))}` : tr('sin fallos')}</span></a>
+        <a className="stat" href={href('envs')}><span className="k"><Container />{tr('Entornos listos')}</span><span className="v" style={row}>{ring([{ tone: 'ok', n: ready.length }], own.length)}<span>{ready.length}<span className="faint"> / {envs ? own.length : '…'}</span></span></span><span className="s">{ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado')}</span></a>
         <a className="stat" href={href('map')}><span className="k"><Server />{tr('Servicios')}</span><span className="v">{g?.map.nodes.filter((n) => n.type === 'service').length ?? '—'}</span><span className="s">{g ? plural(g.map.repos.length, tr('proyecto leído'), tr('proyectos leídos')) : tr('sin leer el código')}</span></a>
-        <a className="stat" href={href('repos')}><span className="k"><Gauge />{tr('Cobertura')}</span><span className="v">{reported.length ? `${pct(cov!.lines)} %` : '—'}</span><span className="s">{!cov ? '…' : reported.length ? tr('{n} de {m} proyectos con informe de cobertura', { n: reported.length, m: cov.repos.length }) : tr('sin informe: Proyectos › Medir la cobertura, o laru tests coverage <repo>')}</span></a>
+        <a className="stat" href={covRepo ? href('repos', covRepo, 't', 'coverage') : href('repos')}><span className="k"><Gauge />{tr('Cobertura')}</span><span className="v" style={row}>{ring([{ tone: 'ok', n: cov?.lines.covered ?? 0 }], cov?.lines.total ?? 0, covJob.state === 'running')}<span>{covJob.state === 'running' ? tr('Midiendo…') : reported.length ? `${pct(cov!.lines)} %` : '—'}</span></span><span className="s">{!cov ? '…' : reported.length ? tr('{n} de {m} proyectos con informe de cobertura', { n: reported.length, m: cov.repos.length }) : tr('sin informe: «Medir la cobertura» en su proyecto')}</span></a>
       </div>
       {attention.length > 0 && (
         <section className="panel" style={{ marginTop: 16 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('docs', p.id, 't', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>
@@ -81,20 +85,32 @@ function DoraStats({ app }: { app: string }) {
   if (!d) return <div className="stats"><div className="stat"><Skeleton lines={2} /></div></div>;
   const tags = d.repos.filter((r) => r.source === 'tags').length, pushes = d.repos.filter((r) => r.source === 'pushes').length;
   const none = d.repos.every((r) => r.source === 'none'), pipes = d.repos.flatMap((r) => r.pipelines);
+  const restore = (
+    <div className="stat"><span className="k" title={tr('Time to restore')}><LifeBuoy />{tr('Tiempo de recuperación')}</span>{d.restoreHours === undefined ? <Needs>{tr('sin postmortems')}</Needs> : <span className="v">{span(d.restoreHours)}</span>}
+      <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó: escribe un Postmortem con su inicio y su recuperación') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span>
+      {d.restoreHours === undefined && <a className="rowlink" href={href('docs', 'new', 'postmortem', app)} style={{ fontSize: 'var(--t-12)', marginTop: 4 }}>{tr('Crear el primero')}</a>}</div>
+  );
+  // nothing to count from git: one line that says why, and the one command that starts it, instead of three empty cards
+  if (none && d.leadTimeHours === undefined && d.changeFailureRate === undefined) return (
+    <div className="stats" style={{ gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 1fr)' }}>
+      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia, tiempo hasta producción y tasa de fallos')}</span>
+        <Needs>{pipes.length ? tr('{pipelines} despliega, pero Laru mide la entrega por las etiquetas de versión de git y no hay ninguna en los últimos {days} días', { pipelines: pipes.join(', '), days: d.days }) : tr('Laru mide la entrega por las etiquetas de versión de git y no hay ninguna en los últimos {days} días', { days: d.days })}</Needs>
+        <span className="s">{tr('Etiqueta cada versión que sale:')}</span><Tag /></div>
+      {restore}
+    </div>
+  );
   return (
     <div className="stats" title={tr('Los últimos {days} días, desde git y la documentación', { days: d.days })}>
-      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span>{none ? <Needs>{tr('sin etiquetas en la ventana')}</Needs> : <span className="v">{dec(d.perWeek)}<span className="faint"> {tr('a la semana')}</span></span>}
-        <span className="s">{none ? (pipes.length ? tr('{pipelines} despliega, pero no en cada push a su rama, y no hay etiquetas en {days} días: etiqueta cada versión (git tag v1.2.0)', { pipelines: pipes.join(', '), days: d.days }) : tr('ninguna etiqueta ni pipeline que despliegue en cada push en {days} días: etiqueta cada versión (git tag v1.2.0)', { days: d.days })) : <>{tr('{n} en {days} días', { n: d.deployments, days: d.days })} · {pushes && !tags ? tr('los pushes que despliega un pipeline') : tr('las etiquetas de cada proyecto')}</>}</span>
+      <div className="stat"><span className="k"><Rocket />{tr('Frecuencia de despliegue')}</span>{none ? <Needs>{tr('sin etiquetas en {days} días', { days: d.days })}</Needs> : <span className="v">{dec(d.perWeek)}<span className="faint"> {tr('a la semana')}</span></span>}
+        <span className="s">{none ? (pipes.length ? tr('{pipelines} despliega, pero no en cada push a su rama, y no hay etiquetas en {days} días: etiqueta cada versión', { pipelines: pipes.join(', '), days: d.days }) : tr('ninguna etiqueta ni pipeline que despliegue en cada push en {days} días: etiqueta cada versión', { days: d.days })) : <>{tr('{n} en {days} días', { n: d.deployments, days: d.days })} · {pushes && !tags ? tr('los pushes que despliega un pipeline') : tr('las etiquetas de cada proyecto')}</>}</span>
         {none && <Tag />}</div>
-      <div className="stat"><span className="k" title={tr('Lead time for changes')}><Timer />{tr('Tiempo hasta producción')}</span>{d.leadTimeHours === undefined ? <Needs>{tr('sin etiquetas en la ventana')}</Needs> : <span className="v">{span(d.leadTimeHours)}</span>}
+      <div className="stat"><span className="k" title={tr('Lead time for changes')}><Timer />{tr('Tiempo hasta producción')}</span>{d.leadTimeHours === undefined ? <Needs>{tr('sin etiquetas en {days} días', { days: d.days })}</Needs> : <span className="v">{span(d.leadTimeHours)}</span>}
         <span className="s">{tr('mediana, del commit a la primera etiqueta que lo contiene')}</span>
         {d.leadTimeHours === undefined && <Tag />}</div>
       <div className="stat"><span className="k" title={tr('Change failure rate')}><TriangleAlert />{tr('Tasa de fallos por cambio')}</span>{d.changeFailureRate === undefined ? <Needs>{d.failureSource === 'postmortems' ? tr('ningún despliegue') : tr('sin versiones etiquetadas')}</Needs> : <span className="v">{`${dec(d.changeFailureRate)} %`}</span>}
         {d.changeFailureRate !== undefined && <span className="s">{d.failureSource === 'postmortems' ? tr('{f} de {r} despliegues seguidos de un postmortem', { f: d.failed, r: d.releases }) : tr('{f} de {r} versiones seguidas de un fix o un revert', { f: d.failed, r: d.releases })}</span>}
         {d.changeFailureRate === undefined && d.failureSource !== 'postmortems' && <Tag />}</div>
-      <div className="stat"><span className="k" title={tr('Time to restore')}><LifeBuoy />{tr('Tiempo de recuperación')}</span>{d.restoreHours === undefined ? <Needs>{tr('sin postmortems')}</Needs> : <span className="v">{span(d.restoreHours)}</span>}
-        <span className="s">{d.restoreHours === undefined ? tr('sin postmortems que digan cuándo empezó y cuándo se recuperó: escribe un Postmortem con su inicio y su recuperación') : tr('mediana de {n} incidentes, según sus postmortems', { n: d.incidents })}</span>
-        {d.restoreHours === undefined && <a className="rowlink" href={href('docs', 'new', 'postmortem', app)} style={{ fontSize: 'var(--t-12)', marginTop: 4 }}>{tr('Crear el primero')}</a>}</div>
+      {restore}
     </div>
   );
 }
@@ -196,20 +212,28 @@ export function Traceability({ k }: { k: KnowledgeData }) {
             parts={(['proven', 'failing', 'not-run', 'no-spec', 'no-flow'] as const).map((s) => ({ tone: TRACE_TONE[s], n: n(s), label: s === 'proven' ? undefined : s === 'failing' ? (n(s) === 1 ? tr('falla') : tr('fallan')) : TRACE[s].label.toLowerCase() }))}
             headline={failing ? (failing === 1 ? tr('1 de {all} falla', { all: all.length }) : tr('{n} de {all} fallan', { n: failing, all: all.length })) : tr('{n} de {all} se cumplen', { n: n('proven'), all: all.length })} />
           {!tested && <p className="api-note">{tr('Ninguna prueba del código nombra estos criterios: llama a la prueba con las palabras del criterio (p. ej. test_ver_los_indicadores…) y aparecerá aquí.')}</p>}
-          <div className="body"><Segmented label={tr('Filtrar por estado')} value={show} onChange={setShow} options={[{ key: 'all' as const, label: tr('Todos ({n})', { n: all.length }) }, ...TRACE_ORDER.filter(n).map((s) => ({ key: s, label: `${TRACE[s].label} (${n(s)})` }))]} /></div>
-          <div className="scroll-x"><table className="t">
-            <thead><tr><th>{tr('Criterio')}</th><th>{tr('Pieza')}</th><th>{tr('Flujo')}</th><th>{tr('Estado')}</th>{tested && <th>{tr('Pruebas del código')}</th>}</tr></thead>
-            {/* the failing first: what to act on is never buried */}
-            <tbody>{all.filter((r) => show === 'all' || r.status === show).sort((a, b) => TRACE_ORDER.indexOf(a.status) - TRACE_ORDER.indexOf(b.status)).map((r, i) => (
-              <tr key={i}>
-                <td className="two"><Inline text={r.criterion} /><span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
-                <td className="two"><a className="rowlink" href={pageOf(r.piece)}>{title(r.piece)}</a></td>
-                <td className="two">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
-                <td className="two"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && <span className="sub nowrap"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
-                {tested && <td className="two">{r.tests?.length ? r.tests.map((t) => <span key={`${t.file}:${t.line}`} className="sub mono" title={t.name}><Dot state={t.status === 'passed' ? 'ok' : t.status === 'failed' ? 'err' : 'idle'} /> {t.file}:{t.line}</span>) : <span className="faint">—</span>}</td>}
-              </tr>
-            ))}</tbody>
-          </table></div>
+          {/* a filter with one state to pick filters nothing */}
+          {TRACE_ORDER.filter(n).length > 1 && <div className="body"><Segmented label={tr('Filtrar por estado')} value={show} onChange={setShow} options={[{ key: 'all' as const, label: tr('Todos ({n})', { n: all.length }) }, ...TRACE_ORDER.filter(n).map((s) => ({ key: s, label: `${TRACE[s].label} (${n(s)})` }))]} /></div>}
+          {/* by piece, as the tests by level: each with a ring of its rows, the failing first; a run every row shares is said once */}
+          {[...Map.groupBy(all.filter((r) => show === 'all' || r.status === show), (r) => r.piece)].sort(([, a], [, b]) => Math.min(...a.map((r) => TRACE_ORDER.indexOf(r.status))) - Math.min(...b.map((r) => TRACE_ORDER.indexOf(r.status)))).map(([piece, rs]) => {
+            const c = (st: TraceStatus) => rs.filter((r) => r.status === st).length, one = rs.every((r) => r.run === rs[0].run && r.at === rs[0].at) ? rs[0] : undefined;
+            return (
+              <section key={piece} className="link-group" aria-label={title(piece)}>
+                <h4><Donut size={16} parts={[{ tone: 'ok', n: c('proven') }, { tone: 'err', n: c('failing') }]} total={rs.length} /><a className="rowlink" href={pageOf(piece)}>{title(piece)}</a> <span className="faint">{plural(rs.length, tr('criterio'), tr('criterios'))}{one?.run ? <> · <a className="rowlink" href={href('runs', one.run)}>{tr('Run {run}', { run: one.run })}</a>{one.at ? ` · ${ago(one.at)}` : ''}</> : null}</span></h4>
+                <div className="scroll-x"><table className="t">
+                  <thead><tr><th>{tr('Criterio')}</th><th>{tr('Flujo')}</th><th>{tr('Estado')}</th>{tested && <th>{tr('Pruebas del código')}</th>}</tr></thead>
+                  <tbody>{[...rs].sort((a, b) => TRACE_ORDER.indexOf(a.status) - TRACE_ORDER.indexOf(b.status)).map((r, i) => (
+                    <tr key={i}>
+                      <td className="two"><Inline text={r.criterion} /><span className="sub">{r.from === 'usecases' ? tr('Caso de uso') : tr('Criterio de aceptación')}</span></td>
+                      <td className="two">{r.flow ? <a className="rowlink" href={pageOf(r.flow)} title={r.flow}>{title(r.flow)}</a> : <span className="pending">{tr('sin flujo')}</span>}</td>
+                      <td className="two"><Status state={TRACE[r.status].dot}>{TRACE[r.status].label}</Status>{r.run && !one && <span className="sub nowrap"><a className="rowlink" href={href('runs', r.run)}>{tr('Run {run}', { run: r.run })}</a>{r.at ? ` · ${ago(r.at)}` : ''}</span>}{r.reason && r.status !== 'proven' && <span className="sub">{reasonText(r.reason)}</span>}</td>
+                      {tested && <td className="two">{r.tests?.length ? r.tests.map((t) => <span key={`${t.file}:${t.line}`} className="sub mono" title={t.name}><Dot state={t.status === 'passed' ? 'ok' : t.status === 'failed' ? 'err' : 'idle'} /> {t.file}:{t.line}</span>) : <span className="faint">—</span>}</td>}
+                    </tr>
+                  ))}</tbody>
+                </table></div>
+              </section>
+            );
+          })}
         </>
       )}
     </section>

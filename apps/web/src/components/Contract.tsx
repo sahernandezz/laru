@@ -40,13 +40,17 @@ export const endpointOfOp = (g: Indexed | null, op: Op): MapNode | undefined =>
 const where = (n: MapNode) => (n.anchor ? `${n.anchor.path.split('/').pop()}${n.anchor.line ? `:${n.anchor.line}` : ''}` : '');
 
 /** «201 ×3 · 403 ×1» on an operation's line; a status the contract does not list is marked. */
-export function Statuses({ seen, errors }: { seen?: SeenEndpoint; errors?: Array<{ status: string }> }) {
+export function Statuses({ seen, errors }: { seen?: SeenEndpoint & { shared?: true }; errors?: Array<{ status: string }> }) {
   if (!seen) return null;
   const bad = errors ? unlisted(seen.statuses, errors) : [];
+  // an operation that shares its endpoint (POST /graphql) has its own samples, not its own counts: the statuses it was seen
+  // with, and no count of the whole endpoint's as if they were its own
+  const shared = Boolean(seen.shared), keys = shared ? Object.keys(seen.statuses).filter((s) => s in seen.samples) : Object.keys(seen.statuses);
+  if (!keys.length) return null;
   return (
-    <span className="statuses" title={seen.run ? tr('Visto {plural} en los runs; el último, el {run}', { plural: plural(seen.count, tr('vez'), tr('veces')), run: seen.run }) : tr('Visto {plural} en {env}', { plural: plural(seen.count, tr('vez'), tr('veces')), env: envOf(seen) })}>
+    <span className="statuses" title={shared ? tr('Visto en los runs; el recuento es del endpoint entero, que comparte con otras operaciones') : seen.run ? tr('Visto {plural} en los runs; el último, el {run}', { plural: plural(seen.count, tr('vez'), tr('veces')), run: seen.run }) : tr('Visto {plural} en {env}', { plural: plural(seen.count, tr('vez'), tr('veces')), env: envOf(seen) })}>
       <span className="sr-only">{seen.run ? tr('Visto en los runs:') : tr('Visto en {env}:', { env: envOf(seen) })}</span>
-      {order(Object.keys(seen.statuses)).map((s) => <span key={s} className={bad.includes(s) ? 'drift' : undefined}>{statusOf(s)}<span className="faint num">×{seen.statuses[s]}</span>{bad.includes(s) && <span className="sr-only">{' '}{tr('(no está en el contrato)')}</span>}</span>)}
+      {order(keys).map((s) => <span key={s} className={bad.includes(s) ? 'drift' : undefined}>{statusOf(s)}{!shared && <span className="faint num">×{seen.statuses[s]}</span>}{bad.includes(s) && <span className="sr-only">{' '}{tr('(no está en el contrato)')}</span>}</span>)}
     </span>
   );
 }

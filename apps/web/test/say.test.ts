@@ -362,3 +362,13 @@ test('a sentence in its parts: a name between «», a request by its method and 
   assert.deepEqual(saidParts('1/2 y/o GETS /x'), [{ text: '1/2 y/o GETS ' }, { text: '/x', kind: 'path' }], 'a fraction, «y/o» and a word that starts like a method are text');
   for (const t of [typed, 'antes del primer paso: POST /api/auth/login.', 'guarda 2 filas de «Usuario» y lee /api/files/{id}', '']) assert.equal(back(t), t);
 });
+
+test('a GraphQL endpoint\'s contract note is the operation its body asks for, never the first of the endpoint', () => {
+  const gql = piece('ctr:gql', 'contract', 'API GraphQL', { operations: [
+    { method: 'POST', path: '/graphql', service: 'svc:file-service', summary: 'query `getStats`: los indicadores' },
+    { method: 'POST', path: '/graphql', service: 'svc:file-service', summary: 'query `getProducts`: los productos activos' },
+  ] });
+  const G = ctxOf(limpio, { pieces: [gql] });
+  assert.equal(G.op('file-service', 'POST', '/graphql', JSON.stringify({ query: 'query Home { getProducts { id } }' }))?.summary, 'query `getProducts`: los productos activos');
+  assert.equal(G.op('file-service', 'POST', '/graphql', JSON.stringify({ query: '{ getHomepageConfig { id } }' })), undefined, 'an operation the contract does not name has no note');
+});

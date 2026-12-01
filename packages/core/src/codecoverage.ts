@@ -4,7 +4,7 @@
  * (coverage.py, coverlet for .NET, tarpaulin), Go's cover profile, Clover (PHPUnit) and SimpleCov (Ruby). Read, never
  * produced here: a project with no report says so, and `coveragePlan` measures it.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { coverageDir } from './codetests.ts';
 import { loadExtraction } from './extract.ts';
@@ -195,6 +195,15 @@ export function filesCovered(root: string, laru?: (project: string) => string): 
     for (const f of files) { const p = repoPath(f.file, dir, root, files.sources); if (p) out.set(p, f.hit); }
   }
   return out;
+}
+
+/**
+ * A build whose tests Laru just ran with coverage, and passed: its newest report says it was measured now, even when its
+ * tool left the file as it was (Gradle's test task UP-TO-DATE rewrites nothing), so it never reads as hours old.
+ */
+export function stampMeasured(ws: Pick<Workspace, 'root'>, repo: string, checkout: string, project: string, now = Date.now()): void {
+  const found = newestReport(project, coverageDir(ws, repo, relative(checkout, project).split('\\').join('/')));
+  if (found) utimesSync(found.abs, now / 1000, now / 1000);
 }
 
 /** The coverage reports of one checkout: one per build that has one, the newest of its tool's and the one Laru measured. */

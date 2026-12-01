@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { declaredOf, type Graph } from './graph.ts';
-import { exact, lockedOf, normName, OSV_ECOSYSTEM } from './vulns.ts';
+import { exact, lastAudit, lockedOf, normName, OSV_ECOSYSTEM } from './vulns.ts';
 import { WorkspaceError, type Workspace } from './workspace.ts';
 
 /** purl's type of each ecosystem Laru reads. */
@@ -45,9 +45,11 @@ export function sbom(ws: Workspace, g: Graph, target: string, opts: { tool?: str
   if (!node || (node.type !== 'service' && node.type !== 'repository')) throw new WorkspaceError(`"${target}" is not a service or a project of the map: give svc:<name> or repo:<name>`, 'sbom');
   const services = node.type === 'service' ? [node] : g.ofType('service').filter((s) => s.repo === node.name);
   const components = new Map<string, SbomComponent>(), direct = new Set<string>();
+  // the versions the last audit read of what a build does not write (a BOM's, a parent's): from its resolved tree, or Boot's
+  const audited = lastAudit(ws)?.services ?? {};
   for (const s of services) {
     // each library as this service declares it: the node is shared by every service that does
-    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).flatMap((f) => { const d = g.nodes.get(f.o); return d && PURL[d.kind ?? ''] ? [{ name: d.name, kind: d.kind!, how: declaredOf(g, f) }] : []; });
+    const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).flatMap((f) => { const d = g.nodes.get(f.o); return d && PURL[d.kind ?? ''] ? [{ id: f.o, name: d.name, kind: d.kind!, how: declaredOf(g, f) }] : []; });
     const checkout = s.repo ? ws.checkouts?.[s.repo] : undefined;
     for (const kind of new Set(deps.map((d) => d.kind))) {
       const eco = OSV_ECOSYSTEM[kind], mine = deps.filter((d) => d.kind === kind);
@@ -58,7 +60,7 @@ export function sbom(ws: Workspace, g: Graph, target: string, opts: { tool?: str
       for (const d of mine) {
         const k = normName(eco, d.name);
         if (scope.get(k) !== 'required') scope.set(k, /^(test|dev|provided)$/i.test(String(d.how.scope ?? '')) ? 'excluded' : 'required');
-        if (!locked.has(k) && !declared.get(k)?.version) declared.set(k, { name: d.name, version: exact(eco, String(d.how.version ?? '').trim()) });
+        if (!locked.has(k) && !declared.get(k)?.version) declared.set(k, { name: d.name, version: exact(eco, String(d.how.version ?? '').trim()) ?? audited[s.id]?.versions?.[d.id]?.version });
       }
       // what it does not declare is as its lockfile says: dev-only, or run with it when that lockfile tells them apart
       const tells = lock.some((p) => p.dev);

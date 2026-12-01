@@ -2,19 +2,19 @@
  * Projects: git repos by URL and branch, or plain folders. Where each one stands, where it lives on this machine, and
  * the sheet extracted from what the map read (a repo's reference branch, a folder's content now).
  */
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, Download, FileCode, Folder, FolderOpen, Gauge, GitBranch, Pencil, Plus, RefreshCw, ScanText, Server, TriangleAlert } from 'lucide-react';
-import { api, useApi, type AppCoverage, type AppDebt, type DiffCoverage, type DiskReport, type EnvSummary, type Gap, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
-import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
-import { COVERAGE_SKIPPED, KIND, kindOf, MUTATION_SKIPPED, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Bug, ChevronRight, CircleCheck, CircleDashed, CircleX, Download, FileCode, Folder, FolderOpen, Gauge, GitBranch, LoaderCircle, Pencil, Plus, RefreshCw, ScanText, Server, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { api, useApi, type AppCoverage, type AppDebt, type Audit, type DiffCoverage, type DiskReport, type EnvSummary, type Gap, type Indexed, type KnowledgeData, type MutationCounts, type RepoCoverage, type RepoMutation, type RepoStatus } from '../api.ts';
+import { ActionButton, CopyButton, Dialog, Origin, PathChip, Segmented, Skeleton, slashed, Status, Tabs, toast } from '../components/ui.tsx';
+import { KIND, kindOf, MUTATION_SKIPPED, pieceLabel, piecesLabel, plural, STATE_DOT } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, pageOf } from '../lib/route.ts';
 import { ago, dec, ENV_STATE, pct, size } from '../lib/es.ts';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
-import { Ring } from '../components/TestList.tsx';
-import { Donut, Gaps, jobSpec, LiveAction, Meter, SummaryHead, toolName, useJob, type LiveJob, type Part } from '../components/Live.tsx';
+import { Donut, Gaps, jobSpec, LiveAction, Meter, SeverityBar, SummaryHead, toolName, useJob, type LiveJob, type Part } from '../components/Live.tsx';
+import { Bar, Complexity, COMPLEX, DUPLICATED, over, percent, share as shareOf } from '../components/Quality.tsx';
 import { TechIcon } from '../components/TechIcon.tsx';
 import { download } from '../components/Viewer.tsx';
 
@@ -193,7 +193,7 @@ type CoverageSkip = { name: string; key: string; why: string };
 const share = (c: { covered: number; total: number }) => (c.total ? Math.round((c.covered / c.total) * 1000) / 10 : 0);
 const pctText = (n: number) => `${dec(n)} %`;
 /** A percent in a donut's middle: whole, its sign small. */
-const fig = (n: number) => <>{Math.round(n)}<small>%</small></>;
+const fig = (n: number) => <>{dec(Math.round(n * 10) / 10)}<small>%</small></>;
 /** A meter as wide as its place (it is only as wide as its words otherwise). */
 const WIDE = { display: 'inline-grid', minWidth: 240, maxWidth: '100%' } as const;
 /**
@@ -206,32 +206,39 @@ const RingFact = ({ parts, total, value, of, running }: { parts: Part[]; total: 
     <span style={{ display: 'grid', gap: 2, color: 'var(--ink-1)' }}><b className="num">{value}</b><span>{of}</span></span>
   </div>
 );
-/** A job's build in its panel's words: «Midiendo e-commerce:api con Gradle…». */
-const building = (say: (v: { name: string; tool: string }) => string) => (j: LiveJob) => (j.phase?.key === 'build' ? say({ name: j.phase.name, tool: toolName(j.phase.tool) }) : undefined);
+/** A job's build in its panel's words, without the project the page already is: «Midiendo api con Gradle…». */
+const building = (say: (v: { name: string; tool: string }) => string) => (j: LiveJob) => (j.phase?.key === 'build' ? say({ name: j.phase.name.replace(/^[^:]+:/, ''), tool: toolName(j.phase.tool) }) : undefined);
+/** The folder the files of a list all share, said once over them («com/acme/»); none for a single file. */
+const commonDir = (files: string[]) => {
+  if (files.length < 2) return '';
+  let c = files[0].slice(0, files[0].lastIndexOf('/') + 1);
+  for (const f of files) while (c && !f.startsWith(c)) c = c.slice(0, c.slice(0, -1).lastIndexOf('/') + 1);
+  return c;
+};
 
 /**
  * What its own tests run of its code, by the report each of its builds left: a ring of all its lines, measured again from
  * here as the job goes (each build a step, its output folded), then each build's lines and branches as rings and its least
  * covered files against the minimum; what it changed against the same minimum; the builds Laru cannot measure and why.
  */
-function CoveragePanel({ cov, known, repo, reload }: { cov?: RepoCoverage; known?: CoverageSkip[]; repo: string; reload: () => void }) {
-  const diffApi = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo)}`), diff = diffApi.data;
-  // when a measurement ends, read the reports and what changed again
-  const job = useJob(jobSpec('coverage', { repo }), () => { reload(); diffApi.reload(); });
+function CoveragePanel({ cov, repo, job }: { cov?: RepoCoverage; repo: string; job: LiveJob }) {
+  const diff = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo)}`).data;
   const on = job.phase?.key === 'build' ? job.phase.name : undefined, has = Boolean(cov?.reports.length);
-  // the builds Laru cannot measure are said from the start (the service reads their manifests), not only after «Medir»
-  const skipped = known ?? [];
+  // what it was when a measurement started: the result says whether it moved, and only a move counts up
+  const before = useRef<number | undefined>(undefined);
+  useEffect(() => { if (job.state === 'running') before.current = cov?.reports.length ? share(cov.lines) : undefined; }, [job.state]); // eslint-disable-line react-hooks/exhaustive-deps -- once per measurement, when it starts
+  const moved = before.current !== undefined && cov ? Math.round((share(cov.lines) - before.current) * 10) / 10 : undefined;
   return (
     <section className="panel" aria-labelledby="cov-h">
       <header><h3 id="cov-h">{tr('Cobertura de su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {cov && <SummaryHead parts={has ? [{ tone: 'ok', n: cov.lines.covered, label: tr('líneas ejecutadas') }, { tone: 'idle', n: cov.lines.total - cov.lines.covered, label: tr('sin ejecutar') }] : []} total={cov.lines.total}
-        figure={has ? fig(share(cov.lines)) : undefined} running={job.state === 'running'} fresh={job.fresh}
+        figure={has ? fig(share(cov.lines)) : undefined} running={job.state === 'running'} fresh={job.fresh && moved !== 0}
         headline={has ? tr('Sus pruebas ejecutan el {pct} % de sus líneas', { pct: pct(cov.lines) }) : tr('Sin medir')}
         sub={has && cov.branches && <span>{pct(cov.branches)} % {tr('de {n} ramas', { n: cov.branches.total })}</span>}
-        action={<LiveAction job={job} icon={Gauge} label={tr('Medir la cobertura')} phase={building((v) => tr('Midiendo {name} con {tool}…', v))}
-          result={(_r, fresh) => (fresh && has && cov ? <span>{pct(cov.lines)} % {tr('de {n} líneas', { n: cov.lines.total })}</span> : null)} />} />}
+        action={<LiveAction job={job} icon={Gauge} label={tr('Medir la cobertura')} again={tr('Medir de nuevo')} phase={building((v) => tr('Midiendo {name} con {tool}…', v))}
+          result={(_r, fresh) => (fresh && has && cov ? <span>{pct(cov.lines)} % {tr('de {n} líneas', { n: cov.lines.total })}{moved !== undefined && <span className="faint">{' · '}{moved ? tr('{d} puntos', { d: `${moved > 0 ? '+' : ''}${dec(moved)}` }) : tr('sin cambios')}</span>}</span> : null)} />} />}
       <p className="api-note">{tr('Lo que sus propias pruebas ejecutan de su código, según el informe que deja cada build en su formato: JaCoCo, lcov, Cobertura, go test, Clover o SimpleCov. «Medir la cobertura» corre todas sus pruebas con cobertura, con la herramienta de cada lenguaje.')}</p>
-      {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {COVERAGE_SKIPPED[s.key] ?? s.why}</div></div>)}
+      <Gaps subject={`repo:${repo}`} of={(x) => x.key === 'coverage-tool'} />
       {diff && (diff.lines.total > 0 || diff.unmeasured.length > 0) && (
         <section className="link-group" aria-label={tr('Lo que cambiaste')}>
           <h4>{tr('Lo que cambiaste')} <span className="faint">{tr('desde {base}', { base: diff.base.slice(0, 7) })}</span></h4>
@@ -246,18 +253,19 @@ function CoveragePanel({ cov, known, repo, reload }: { cov?: RepoCoverage; known
       {!cov ? <div className="body"><Skeleton lines={3} /></div>
         : !cov.reports.length ? <div className="empty">{tr('Ningún build de este proyecto ha dejado un informe de cobertura. «Medir la cobertura» corre sus pruebas con ella, o la de su propio build aparece aquí.')}</div>
         : cov.reports.map((r) => {
-          const ring = on === `${repo}:${r.project || '.'}`;
+          const ring = on === `${repo}:${r.project || '.'}`, common = commonDir(r.worst.map((f) => f.file));
           return (
             <section key={r.path} className="link-group" aria-label={r.project || '.'} aria-busy={ring || undefined}>
-              <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{TOOL[r.tool]} · {r.byLaru ? tr('medida por Laru') : r.path} · {ago(new Date(r.at).toISOString())}</span></h4>
+              <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{TOOL[r.tool]} · {r.byLaru ? tr('medida por Laru') : r.path} · {ago(new Date(r.at).toISOString())}</span>
+                {ring && <span className="tstat run"><LoaderCircle className="tc-spin" aria-hidden="true" />{tr('Midiendo…')}</span>}</h4>
               <div className="facts">
                 <RingFact parts={[{ tone: 'ok', n: r.lines.covered }]} total={r.lines.total} value={`${pct(r.lines)} %`} of={tr('de {n} líneas', { n: r.lines.total })} running={ring} />
                 {r.branches && <RingFact parts={[{ tone: 'ok', n: r.branches.covered }]} total={r.branches.total} value={`${pct(r.branches)} %`} of={tr('de {n} ramas', { n: r.branches.total })} running={ring} />}
                 <div><b className="num">{r.files}</b><span>{tr('ficheros')}</span></div>
               </div>
-              {r.worst.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Los ficheros menos cubiertos')}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
+              {r.worst.length > 0 && <div className="scroll-x"><table className="t"><thead><tr><th>{tr('Los ficheros menos cubiertos')}{common && <span className="faint mono" style={{ fontWeight: 400 }}>{' '}{tr('bajo {dir}', { dir: common })}</span>}</th><th>{tr('Líneas cubiertas')}</th></tr></thead>
                 <tbody>{r.worst.map((f) => (
-                  <tr key={f.file}><td className="mono" title={f.file}><span className="faint">{f.file.slice(0, f.file.lastIndexOf('/') + 1)}</span>{f.file.split('/').pop()}</td>
+                  <tr key={f.file}><td className="mono" title={f.file}><span className="faint">{slashed(f.file.slice(common.length, f.file.lastIndexOf('/') + 1))}</span><span style={{ whiteSpace: 'nowrap' }}>{f.file.split('/').pop()}</span></td>
                     {/* against the minimum the project holds what it changes to: how far each file is from it */}
                     <td>{diff ? <span style={WIDE}><Meter value={share(f)} target={diff.minimum} max={100} label={<span className="num">{f.covered} / {f.total}</span>} format={pctText} /></span> : <span className="num">{f.covered} / {f.total} · {pct(f)} %</span>}</td></tr>
                 ))}</tbody></table></div>}
@@ -290,20 +298,22 @@ function MutationPanel({ repo }: { repo: string }) {
   // a build the gaps already say (from the start) is not said twice
   const skipped = (asked?.skipped ?? []).filter((s) => !gaps?.some((x) => x.key === 'mutation-tool' && x.params.build === s.name));
   const has = m?.score !== undefined;
+  // nothing changed since the reference: no mutant to make (the coverage panel says it too)
+  const diff = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo)}`).data, still = Boolean(diff && !diff.lines.total && !diff.unmeasured.length);
   return (
     <section className="panel" aria-labelledby="mut-h">
       <header><h3 id="mut-h">{tr('Pruebas de mutación de lo cambiado')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {m && <SummaryHead parts={has ? mutants(m.counts) : []} total={killed(m.counts).total} figure={has ? fig(m.score!) : undefined} running={job.state === 'running'} fresh={job.fresh}
-        headline={has ? tr('{pct} % de los mutantes muertos', { pct: dec(m.score!) }) : tr('Sin medir')}
+        headline={has ? tr('{pct} % de los mutantes muertos', { pct: dec(m.score!) }) : still ? tr('Nada que mutar') : tr('Sin medir')}
         sub={m.minimum === undefined ? undefined : has ? <span style={WIDE}><Meter value={m.score!} target={m.minimum} max={100} label={tr('Mutantes muertos')} format={pctText} /></span> : <span>{tr('mínimo {m} %', { m: m.minimum })}</span>}
-        action={<LiveAction job={live} icon={Bug} label={tr('Mutar lo cambiado')} phase={building((v) => tr('Mutando {name} con {tool}…', v))}
+        action={<LiveAction job={live} icon={Bug} label={tr('Mutar lo cambiado')} disabled={still && job.state !== 'running'} title={still ? tr('Nada ha cambiado desde la referencia') : undefined} phase={building((v) => tr('Mutando {name} con {tool}…', v))}
           result={(_r, fresh) => (fresh && has ? <span>{tr('{pct} % de los mutantes muertos', { pct: dec(m.score!) })}</span> : null)} />} />}
       <p className="api-note">{tr('Cuántos de los mutantes que la herramienta de cada lenguaje hace del código que cambiaste desde la referencia matan sus pruebas: Stryker, Stryker.NET, PIT, mutmut, Infection, cargo-mutants, mutant y, en Go, gremlins o go-mutesting. Cada mutante que sobrevive es una prueba por escribir.')}</p>
       <Gaps subject={`repo:${repo}`} of={(x) => x.key === 'mutation-tool'} />
       {skipped.map((s) => <div key={s.name} className="notice warn"><TriangleAlert /><div><b>{s.name}</b>: {MUTATION_SKIPPED[s.key] ?? s.why}</div></div>)}
       {(asked?.unplanned.length ?? 0) > 0 && <div className="notice info"><TriangleAlert /><div>{tr('Sin mutar, porque ningún build de un lenguaje que Laru muta lo tiene:')}{' '}<span className="mono">{asked!.unplanned.join(', ')}</span></div></div>}
       {!m ? <div className="body"><Skeleton lines={2} /></div>
-        : !m.reports.length ? <div className="empty">{tr('Todavía no se ha mutado lo que cambió en este proyecto. «Mutar lo cambiado» lo hace con la herramienta de su lenguaje.')}</div>
+        : !m.reports.length ? <div className="empty">{still && diff ? tr('Nada ha cambiado desde {base}: no hay mutantes que hacer.', { base: diff.base.slice(0, 7) }) : tr('Todavía no se ha mutado lo que cambió en este proyecto. «Mutar lo cambiado» lo hace con la herramienta de su lenguaje.')}</div>
         : m.reports.map((r) => (
             <section key={r.project} className="link-group" aria-label={r.project || '.'}>
               <h4><span className="mono">{r.project || '.'}</span>{' '}<span className="faint">{toolName(r.tool)} · {tr('desde {base}', { base: r.base.slice(0, 7) })} · {ago(new Date(r.at).toISOString())}</span></h4>
@@ -326,6 +336,9 @@ const REPO_TABS = ['doc', 'features', 'coverage', 'code'];
 function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: Indexed; k?: KnowledgeData; repo: RepoStatus; snapshots: DiskReport['snapshots']; refresh: ReactNode; reread: () => void; tab?: string }) {
   const tree = useApi<{ dirs: string[]; commit: string }>(`/api/repo-tree?repo=${encodeURIComponent(repo.name)}`);
   const covApi = useApi<AppCoverage & { skipped?: CoverageSkip[] }>(`/api/coverage?repo=${encodeURIComponent(repo.name)}`), cov = covApi.data?.repos[0];
+  // a measurement goes on whichever tab is open: its tab and its fact say so; when it ends, its reports and what changed are read again
+  const diffApi = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo.name)}`);
+  const covJob = useJob(jobSpec('coverage', { repo: repo.name }), () => { covApi.reload(); diffApi.reload(); }), measuring = covJob.state === 'running';
   const tab = REPO_TABS.includes(asked ?? '') ? asked! : 'doc';
   const setTab = (t: string) => { location.hash = t === 'doc' ? href('repos', repo.name) : href('repos', repo.name, 't', t); };
   const node = g.nodes.get(`repo:${repo.name}`);
@@ -338,7 +351,8 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
   const sum = (p: string) => services.reduce((n, s) => n + g.out(s.id).filter((f) => f.p === p).length, 0);
   const tests = services.reduce((n, s) => n + Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0), 0);
   const roots = new Map(services.map((s) => [String(s.attrs?.dir), s]));
-  const facts: Array<[number | string, string]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')], [!covApi.data ? '…' : cov?.reports.length ? `${pct(cov.lines)} %${covApi.data.skipped?.length ? ` · ${cov.reports.map((r) => r.project.split('/').pop() || '.').join(', ')}` : ''}` : tr('Sin medir'), tr('Cobertura')]];
+  const facts: Array<[number | string, string, string?]> = [[services.length, tr('Servicios')], [features.length, tr('Features')], [sum('exposes'), 'Endpoints'], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'maps-table').map((f) => f.o))).size, tr('Tablas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'publishes' || f.p === 'consumes').map((f) => f.o))).size, tr('Temas')], [new Set(services.flatMap((s) => g.out(s.id).filter((f) => f.p === 'reads-var').map((f) => f.o))).size, tr('Variables leídas')], [tests, tr('Pruebas')], [measuring ? tr('Midiendo…') : !covApi.data ? '…' : cov?.reports.length ? `${pct(cov.lines)} %` : tr('Sin medir'),
+    tr('Cobertura'), cov?.reports.length && covApi.data?.skipped?.length ? tr('Cobertura de {builds}', { builds: cov.reports.map((r) => r.project.split('/').pop() || '.').join(', ') }) : undefined]];
   const anchor = `repo:${repo.name}@${String(node.attrs?.commit).slice(0, 7)}`;
   const kinds = [...new Set(facets.map((f) => f.type))];
   const write = href('docs', 'new', 'project', app?.id ?? '-', node.id);
@@ -360,12 +374,12 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
     </div>
     <section className="panel repo-sheet">
       {snapshots.length > 0 && <div className="faint" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center', padding: '6px 16px', fontSize: 12 }}>{tr('Instantáneas (lo que se construyó):')}{' '}{snapshots.map((s) => <span key={s.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><span className="mono">{s.id}</span> · {size(s.bytes)}<PathChip path={s.path} reveal={{ what: 'snapshot', id: s.id }} hide /></span>)}</div>}
-      <div className="facts">{facts.map(([n, l]) => <div key={l}><b className="num">{n}</b><span>{l}</span></div>)}</div>
+      <div className="facts">{facts.map(([n, l, t]) => <div key={l} title={t}><b className="num">{n}</b><span>{l}{t && <span className="sr-only"> ({t})</span>}</span></div>)}</div>
       {/* what the map of it lacks (read by an older Laru), with the reading that brings it */}
       <Gaps subject={node.id} of={(x) => x.key === 'old-map'} onEnd={reread} />
     </section>
 
-    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Features'), n: features.length }, { key: 'coverage', label: tr('Cobertura') }, { key: 'code', label: tr('Código') }]} />
+    <Tabs id="project" label={tr('Secciones de {name}', { name: repo.name })} value={tab} onChange={setTab} className="tabs piece-tabs" tabs={[{ key: 'doc', label: tr('Documentación') }, { key: 'features', label: tr('Features'), n: features.length }, { key: 'coverage', label: measuring ? <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Donut size={12} parts={[]} running label={tr('Midiendo la cobertura')} />{tr('Cobertura')}</span> : tr('Cobertura') }, { key: 'code', label: tr('Código') }]} />
     <div role="tabpanel" id="project-panel" aria-labelledby={`project-tab-${tab}`}>
       {tab === 'doc' && (!k ? <section className="panel"><div className="body"><Skeleton lines={4} /></div></section> : piece ? (
         <>
@@ -398,7 +412,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
           ) : <div className="empty">{tr('Ninguna feature documentada está anclada a su código: un módulo se ancla con')}{' '}<code>{repo.name}:ruta/**</code>.</div>}
         </section>
       )}
-      {tab === 'coverage' && <><CoveragePanel cov={cov} known={covApi.data?.skipped} repo={repo.name} reload={covApi.reload} /><div style={{ height: 16 }} /><MutationPanel repo={repo.name} /></>}
+      {tab === 'coverage' && <><CoveragePanel cov={cov} repo={repo.name} job={covJob} /><div style={{ height: 16 }} /><MutationPanel repo={repo.name} /></>}
       {tab === 'code' && <>
         <section className="panel" aria-labelledby="code-h">
           <header><h3 id="code-h">{tr('Su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
@@ -420,7 +434,8 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
                 <tbody>{services.map((s) => (
                   <tr key={s.id}>
                     <td><a className="rowlink" href={href('map', s.id)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Server />{s.name}</a></td>
-                    <td><span className="lib-name"><TechIcon g={g} node={s} size={14} fallback={Server} />{kindOf(s)}</span></td>
+                    {/* a container says what runs in it when its logo knows (Spring Boot), not «contenedor» */}
+                    <td><span className="lib-name">{s.kind === 'docker' && !s.attrs?.stack ? <TechIcon g={g} node={s} size={14} fallback={Server} named={kindOf(s)} /> : <><TechIcon g={g} node={s} size={14} fallback={Server} />{kindOf(s)}</>}</span></td>
                     <td className="r num">{g.out(s.id).filter((f) => f.p === 'exposes').length}</td>
                     <td className="r num">{Object.values((s.attrs?.tests ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0) || <span className="faint">0</span>}</td>
                   </tr>
@@ -431,7 +446,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
           </div>
         </section>
         <div style={{ height: 16 }} />
-        <SbomPanel id={node.id} name={repo.name} services={services.map((s) => s.id)} />
+        <SbomPanel id={node.id} name={repo.name} services={services.map((s) => s.id)} jvm={services.filter((s) => g.out(s.id).some((f) => f.o.startsWith('dep:maven:'))).map((s) => s.id)} />
         <div style={{ height: 16 }} />
         <DebtSummary repo={repo.name} features={features.map((f) => f.id)} app={app?.id} />
       </>}
@@ -441,24 +456,35 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
 }
 
 /** A component of a CycloneDX SBOM, as much of it as its summary reads. */
-type SbomComponent = { type: string; purl: string; version?: string };
+type SbomComponent = { type: string; name: string; purl: string; version?: string };
 
 /**
  * What its SBOM lists: a ring of its components with a version and those without one (no audit can read those), how many
  * of each kind of package (its libraries by ecosystem, its base images), the download, and what Laru could not work out of
  * those versions and why.
  */
-function SbomPanel({ id, name, services }: { id: string; name: string; services: string[] }) {
-  const all = useApi<{ components: SbomComponent[] }>(`/api/sbom?id=${encodeURIComponent(id)}`).data?.components;
-  const none = all?.filter((c) => !c.version).length ?? 0, eco = new Map<string, number>();
+function SbomPanel({ id, name, services, jvm }: { id: string; name: string; services: string[]; jvm: string[] }) {
+  const sbom = useApi<{ components: SbomComponent[] }>(`/api/sbom?id=${encodeURIComponent(id)}`), all = sbom.data?.components;
+  // its components against the last audit: the versions it resolved fill the SBOM, and those it found vulnerable are said
+  const job = useJob<unknown, { last: Audit | null }>(jobSpec('audit'), sbom.reload), last = job.data?.last;
+  const bad = new Map((last ? services.flatMap((s) => last.services[s]?.packages ?? []) : []).map((p) => [`${p.name}@${p.version}`, p]));
+  const hit = (all ?? []).flatMap((c) => { const p = c.version && bad.get(`${c.name}@${c.version}`); return p ? [p] : []; });
+  const none = all?.filter((c) => !c.version).length ?? 0, vulnerable = hit.length, eco = new Map<string, number>();
+  const severities: Partial<Record<string, number>> = {};
+  for (const v of hit.flatMap((p) => p.vulns)) severities[v.severity] = (severities[v.severity] ?? 0) + 1;
   for (const c of all ?? []) { const k = /^pkg:([^/]+)/.exec(c.purl)?.[1] ?? '?'; eco.set(k, (eco.get(k) ?? 0) + 1); }
   return (
     <section className="panel" aria-labelledby="sbom-h">
       <header><h3 id="sbom-h">{tr('Lista de materiales (SBOM)')}</h3><div className="meta"><Origin of="extracted" />{' '}<ActionButton sm icon={Download} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${name}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton></div></header>
       {!all ? <div className="body"><Skeleton lines={2} /></div> : (
-        <SummaryHead parts={[{ tone: 'ok', n: all.length - none, label: tr('con versión') }, { tone: 'warn', n: none, label: tr('sin versión') }]} total={all.length}
-          headline={plural(all.length, tr('componente'), tr('componentes'))} sub={[...eco].map(([k, n]) => <span key={k}>{n} {k}</span>)} />
+        <SummaryHead parts={[{ tone: 'err', n: vulnerable, label: tr('con vulnerabilidades') }, { tone: 'ok', n: all.length - none - vulnerable, label: last ? tr('sin vulnerabilidades conocidas') : tr('con versión') }, { tone: 'warn', n: none, label: tr('sin versión') }]} total={all.length}
+          running={job.state === 'running'} fresh={job.fresh}
+          headline={vulnerable ? tr('{n} de {all} componentes con vulnerabilidades conocidas', { n: vulnerable, all: all.length }) : plural(all.length, tr('componente'), tr('componentes'))}
+          sub={<>{[...eco].map(([k, n]) => <span key={k}>{n} {k}</span>)}{last && <span>{tr('revisadas {ago} con OSV', { ago: ago(last.at) })}</span>}</>}
+          action={<LiveAction job={job} icon={ShieldCheck} primary={!last} label={last ? tr('Revisar de nuevo') : tr('Revisar vulnerabilidades')} again={tr('Revisar de nuevo')} body={jvm.length ? { resolve: jvm } : undefined}
+            title={jvm.length ? tr('Su propio Maven o Gradle resuelve el árbol de sus dependencias y se cruzan todas con OSV') : undefined} result={(_r, fresh) => (fresh ? tr('Revisión terminada') : null)} />} />
       )}
+      {vulnerable > 0 && <div className="body" style={{ paddingTop: 0 }}><SeverityBar counts={severities} fresh={job.fresh} /></div>}
       <p className="api-note">{tr('CycloneDX 1.5: las librerías de sus servicios con la versión que resolvió su lockfile, en cada lenguaje, y sus imágenes base')}</p>
       <Gaps subject={services} of={(x) => x.key === 'versions' || x.key === 'lockfile' || x.key === 'tree-failed'} />
     </section>
@@ -480,16 +506,22 @@ function DebtSummary({ repo, features, app }: { repo: string; features: string[]
       <header><h3 id="debt-h">{tr('Deuda técnica')}</h3><div className="meta"><Origin of="extracted" />{app && <>{' · '}<a className="rowlink" href={pageOf(app)}>{tr('Del aplicativo')} ›</a></>}</div></header>
       {!d ? <div className="body"><Skeleton lines={2} /></div> : !d.files ? <div className="empty">{tr('Todavía no hay código leído que medir.')}</div> : <>
         <div className="body"><div className="stats">
-          {complex && <div className="stat"><span className="k">{tr('Lo más complejo')}</span><span className="v">{complex.complexity}</span><span className="s clip" title={`${at(complex.file)}:${complex.line}`}>{complex.name}</span></div>}
-          {longest && <div className="stat"><span className="k">{tr('La función más larga')}</span><span className="v">{longest.length}</span><span className="s clip" title={`${at(longest.file)}:${longest.line}`}>{longest.name}</span></div>}
-          {largest && <div className="stat"><span className="k">{tr('El fichero más grande')}</span><span className="v">{largest.code}</span><span className="s clip" title={at(largest.file)}>{largest.file.split('/').pop()}</span></div>}
-          {mods.length > 0 && <div className="stat"><span className="k">{tr('Duplicado')}</span><span className="v">{mods.reduce((n, m) => n + m.duplicated, 0)}</span><span className="s">{tr('líneas en bloques que se repiten')}</span></div>}
+          {complex && <div className="stat"><span className="k">{tr('Lo más complejo')}</span><span className="v" style={over(complex.complexity > COMPLEX)}>{complex.complexity}</span><span className="s clip" title={`${at(complex.file)}:${complex.line}`}>{tr('de complejidad, {name}', { name: complex.name })}</span><Complexity n={complex.complexity} top={complex.complexity} /></div>}
+          {longest && <div className="stat"><span className="k">{tr('La función más larga')}</span><span className="v">{tr('{n} líneas', { n: longest.length.toLocaleString(LOCALE) })}</span><span className="s clip" title={`${at(longest.file)}:${longest.line}`}>{longest.name}</span></div>}
+          {largest && <div className="stat"><span className="k">{tr('El fichero más grande')}</span><span className="v">{tr('{n} líneas', { n: largest.code.toLocaleString(LOCALE) })}</span><span className="s clip" title={at(largest.file)}>{largest.file.split('/').pop()}</span></div>}
+          {mods.length > 0 && (() => { const dup = mods.reduce((n, m) => n + m.duplicated, 0), code = mods.reduce((n, m) => n + m.code, 0); return (
+            <div className="stat"><span className="k">{tr('Duplicado')}</span><span className="v" style={over(shareOf(dup, code) > DUPLICATED)}>{tr('{n} líneas', { n: dup.toLocaleString(LOCALE) })}</span><span className="s">{tr('en bloques que se repiten')}</span><Bar value={shareOf(dup, code)} target={DUPLICATED} better="lower" format={percent} /></div>
+          ); })()}
         </div></div>
         {mods.length > 0 && (
           <section className="link-group" aria-label={tr('Por módulo')}><h4>{tr('Por módulo')}</h4>
             <div className="scroll-x"><table className="t">
-              <thead><tr><th>{tr('Módulo')}</th><th className="r">{tr('Líneas de código')}</th><th className="r">{tr('Duplicado')}</th><th className="r">{tr('Complejidad máxima')}</th><th className="r">{tr('Marcas de deuda')}</th></tr></thead>
-              <tbody>{mods.map((m) => <tr key={m.id}><td><a className="rowlink" href={href('docs', m.id, 't', 'code')}>{m.title}</a></td><td className="r num">{m.code.toLocaleString(LOCALE)}</td><td className="r num">{m.duplicated}</td><td className="r num">{m.worst}</td><td className="r num">{m.markers}</td></tr>)}</tbody>
+              <thead><tr><th>{tr('Módulo')}</th><th className="r">{tr('Líneas de código')}</th><th style={{ width: '15em' }}>{tr('Duplicado')}</th><th style={{ width: '14em' }}>{tr('Complejidad máxima')}</th><th className="r">{tr('Marcas de deuda')}</th></tr></thead>
+              <tbody>{mods.map((m) => (
+                <tr key={m.id}><td className="two"><a className="rowlink" href={href('docs', m.id, 't', 'code')}>{m.title}</a></td><td className="two r num">{m.code.toLocaleString(LOCALE)}</td>
+                  <td className="two"><Bar value={shareOf(m.duplicated, m.code)} target={DUPLICATED} better="lower" max={Math.max(DUPLICATED * 1.5, ...mods.map((x) => shareOf(x.duplicated, x.code)))} format={percent} /><span className="sub">{plural(m.duplicated, tr('línea'), tr('líneas'))}</span></td>
+                  <td className="two">{m.worst ? <Complexity n={m.worst} top={Math.max(...mods.map((x) => x.worst))} /> : '—'}</td><td className="two r num">{m.markers}</td></tr>
+              ))}</tbody>
             </table></div>
           </section>
         )}
@@ -519,7 +551,7 @@ function ReposSummary({ list, services }: { list: RepoStatus[]; services?: numbe
   const t = { passed: states.filter((x) => x === 'ok').length, failed: states.filter((x) => x === 'err').length, skipped: 0, none: states.filter((x) => x === 'new' || x === 'none').length };
   return (
     <div className="tsum">
-      <Ring t={t} size={34} />
+      <Donut parts={[{ tone: 'ok', n: t.passed }, { tone: 'warn', n: t.none }, { tone: 'err', n: t.failed }]} total={list.length} size={34} />
       <div className="tsum-text">
         <p className="tsum-h">{t.failed ? tr('{n} de {all} no están en esta máquina', { n: t.failed, all: list.length }) : t.none ? tr('{n} de {all} con código que Laru no ha leído', { n: t.none, all: list.length }) : tr('Laru está al día con su código')}</p>
         <p className="tsum-sub"><span>{plural(list.length, tr('proyecto'), tr('proyectos'))}</span>{services !== undefined && <span>{plural(services, tr('servicio'), tr('servicios'))}</span>}{dirty > 0 && <span>{tr('{n} con cambios sin commitear', { n: dirty })}</span>}</p>

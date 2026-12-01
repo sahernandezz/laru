@@ -88,12 +88,14 @@ test('a gate that could not measure is a gap of the application, once (the cover
     { name: 'carga', summary: 'not measured: no test plan has «Carga» rows', unmeasured: 'no-load-rows' },
     { name: 'contratos', summary: 'not measured: no contract has been tested against an env here (laru test contracts <env>)', unmeasured: 'no-contract-run' },
     { name: 'imagenes', summary: 'not measured: no image audit yet (laru images audit <env>)', unmeasured: 'no-image' },
+    { name: 'mutacion', summary: 'not measured: no mutation report', unmeasured: 'no-mutation' },
   ] });
-  assert.deepEqual(keys(gs), ['versions svc:api', 'no-coverage repo:shop', 'coverage-tool repo:shop', 'gate app:shop', 'gate app:shop']);
+  assert.deepEqual(keys(gs), ['versions svc:api', 'no-coverage repo:shop', 'coverage-tool repo:shop', 'gate app:shop', 'gate app:shop', 'gate app:shop']);
   assert.deepEqual(gs.slice(3).map((x) => [x.params.gate, x.why, x.command, x.auto]), [
     ['contratos', 'no contract has been tested against an env here (laru test contracts <env>)', 'laru test contracts <env>', undefined],
     ['imagenes', 'no image audit yet (laru images audit <env>)', 'laru images audit <env>', { job: 'images' }],
-  ]);
+    ['mutacion', 'no mutation report', 'laru tests mutation shop', { job: 'mutation', body: { repo: 'shop' } }],
+  ], 'with one project, its command names it and the page runs it');
 });
 
 test('laru check warns of each, with its command, and the context of the service and of the application lists them', async () => {

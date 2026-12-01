@@ -5,7 +5,7 @@
  * (e2e) and its coverage (the lines its tests run, from the newest coverage reports). A level declared and not found,
  * or a coverage under its minimum, is what the plan still owes.
  */
-import { filesCovered, laruCoverage, pct, type Counted } from '../codecoverage.ts';
+import { filesCovered, isCode, laruCoverage, pct, type Counted } from '../codecoverage.ts';
 import { contractReports } from '../contracttests.ts';
 import { loadExtraction } from '../extract.ts';
 import type { Graph } from '../graph.ts';
@@ -41,16 +41,25 @@ export const levelsOf = (text = '') => WORDS.filter(([, re]) => re.test(text)).m
 
 /** The lines a piece's code has and its tests run, from the newest coverage reports of its projects. */
 export function pieceCoverage(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded): Counted | undefined {
+  return pieceCoverageIn(ws, k, g, p).counted;
+}
+/**
+ * A piece's coverage, and where it comes from: the top folders of its code some report counts (`measured`) and those no
+ * report counts at all (`unmeasured`: a front its build cannot measure), so «175 líneas» is not read as all of it.
+ */
+export function pieceCoverageIn(ws: Workspace, k: Knowledge, g: Graph | null, p: Loaded): { counted?: Counted; measured: string[]; unmeasured: string[] } {
   const files = p.type === 'service' && g ? serviceFiles(ws, g, p.id) : scopeFiles(ws, k, p);
   const byRepo = new Map<string, Set<string>>();
   for (const f of files) (byRepo.get(f.repo) ?? byRepo.set(f.repo, new Set()).get(f.repo)!).add(f.file);
-  const c: Counted = { covered: 0, total: 0 };
+  const c: Counted = { covered: 0, total: 0 }, measured = new Set<string>(), seen = new Set<string>();
+  const top = (f: string) => (f.includes('/') ? f.slice(0, f.indexOf('/')) : '.');
   for (const [repo, mine] of byRepo) {
     const root = ws.checkouts?.[repo];
     if (!root) continue;
-    for (const [file, hit] of filesCovered(root, laruCoverage(ws, repo))) if (mine.has(file)) for (const ran of hit.values()) { c.total++; if (ran) c.covered++; }
+    for (const [file, hit] of filesCovered(root, laruCoverage(ws, repo))) if (mine.has(file)) { measured.add(top(file)); for (const ran of hit.values()) { c.total++; if (ran) c.covered++; } }
+    for (const f of mine) if (isCode(f)) seen.add(top(f));
   }
-  return c.total ? c : undefined;
+  return { ...(c.total ? { counted: c } : {}), measured: [...measured].sort(), unmeasured: [...seen].filter((d) => !measured.has(d)).sort() };
 }
 /** A service's files: those under its folder, as the map read them. */
 export function serviceFiles(ws: Workspace, g: Graph, id: string): Array<{ repo: string; file: string }> {

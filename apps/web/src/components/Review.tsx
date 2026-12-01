@@ -6,7 +6,7 @@
 import { Check, ChevronDown, ChevronRight, FileDiff as Changed, FileMinus, FilePlus, RefreshCw } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useApi, type CodeReview, type DiffLine, type DocPiece, type FileDiff } from '../api.ts';
-import { plural } from '../lib/es.ts';
+import { date, plural } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { highlight, langOfPath, toLines, type Lang, type Token } from '../lib/syntax.ts';
 import { copy, CopyButton, Skeleton, slashed, tokenClass } from './ui.tsx';
@@ -110,7 +110,7 @@ function Ends({ r, p }: { r: CodeReview; p: DocPiece }) {
   return (
     <ul className="review-ends">{r.sides.map((s) => (
       <li key={s.repo}><code>{s.repo}</code> <span className="mono">{s.base} → {s.to === 'map' ? s.head : s.laru ? tr('el clon de Laru') : tr('tu copia de trabajo')}</span>{' · '}
-        {s.since === 'verified' ? tr('Desde el código contra el que se verificó la pieza, el {at}.', { at: p.verified?.at ?? '' })
+        {s.since === 'verified' ? tr('Desde el código contra el que se verificó la pieza, el {at}.', { at: p.verified ? date(p.verified.at) : '' })
           : p.verified ? tr('Desde lo que leyó el mapa: esta copia no tiene el código de la verificación ({sha}).', { sha: p.verified.commits[s.repo] ?? '' })
           : tr('Desde lo que leyó el mapa: la pieza no está verificada.')}
         {s.from && <>{' '}{tr('Tu rama se separó de él antes, en {base}.', { base: s.base })}</>}

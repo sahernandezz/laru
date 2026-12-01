@@ -4,15 +4,15 @@
  * application's. All of it is read from the code (any language, tests aside); none of it is typed by hand. And the
  * workspace's quality gates, as laru gate measures them.
  */
-import { CircleDashed } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { CircleDashed, ShieldCheck } from 'lucide-react';
+import { type ReactNode } from 'react';
 import { useApi, type AppDebt, type ArchitectureCheck, type Debt, type DebtFunction, type Gap, type Gate, type GatesData, type KnowledgeData, type LoadRowContrast, type SloResult } from '../api.ts';
 import { dec, gateFailureText, plural, unmeasuredText } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { pathBase, titles } from '../lib/titles.ts';
 import { LOCALE, tr } from '../lib/i18n.ts';
 import { pageOf } from '../lib/route.ts';
-import { jobSpec, LiveAction, Meter, SEVERITIES, SeverityBar, SummaryHead, useJob, type Severity } from './Live.tsx';
+import { Count, GapButton, jobSpec, LiveAction, Meter, SEVERITIES, SeverityBar, SummaryHead, useJob, type Severity } from './Live.tsx';
 import { CopyButton, Origin, Skeleton, slashed, Status } from './ui.tsx';
 
 export const RULE: Record<string, string> = { forbidden: tr('Prohibida'), allowed: tr('Permitida') };
@@ -32,12 +32,10 @@ export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
   // the broken first, the most broken first; then those that name no file; then those the code keeps
   const rules = [...(a?.rules ?? [])].sort((x, y) => Number(!n(x.index)) - Number(!n(y.index)) || n(y.index) - n(x.index) || Number(filed(x)) - Number(filed(y)));
   const broken = rules.filter((r) => n(r.index)).length, unnamed = rules.filter((r) => !filed(r)).length;
-  const shown = rules.flatMap((r) => breaks.get(r.index) ?? []).slice(0, 100);
   const { base, rel } = rulePaths(a);
-  // a side that is a module's anchor is that module
+  // a side that is a module's anchor is that module: its path as code, its name in words
   const moduleOf = (side: string) => k.pieces.find((m) => m.type === 'module' && m.anchors?.includes(side));
-  const side = (x: string) => { const m = moduleOf(x); return <td className="two mono" title={x}>{slashed(rel(x))}{m && <a className="sub rowlink" href={pageOf(m.id)}>{m.title}</a>}</td>; };
-  const broke = (from: string, to: string, kind: string) => (kind === 'forbidden' ? tr('{from} no puede depender de {to}', { from: rel(from), to: rel(to) }) : tr('{from} solo puede depender de {to}', { from: rel(from), to: rel(to) }));
+  const side = (x: string) => { const m = moduleOf(x), p = rel(x); return <td className="two" title={x}><span className="mono" style={p.length < 30 ? { whiteSpace: 'nowrap' } : undefined}>{slashed(p)}</span>{m && <a className="sub rowlink" href={pageOf(m.id)}>{m.title}</a>}</td>; };
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="arch-rules-h">
       <header><h3 id="arch-rules-h">{tr('Reglas de dependencias, contra el código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
@@ -54,32 +52,26 @@ export function ArchitectureRules({ k, id }: { k: KnowledgeData; id: string }) {
               <tr key={r.index}>
                 {side(r.from)}
                 {side(r.to)}
-                <td className="two">{RULE[r.rule] ?? r.rule}{r.reason && <span className="sub"><Inline text={r.reason} /></span>}</td>
-                <td className="two">{!filed(r) ? <span className="chip warn">{tr('No nombra ningún fichero')}</span> : n(r.index) ? <span className="chip err">{plural(n(r.index), tr('importación la rompe'), tr('importaciones la rompen'))}</span> : <span className="chip ok">{tr('Se cumple')}</span>}</td>
+                <td className="two">{RULE[r.rule] ?? r.rule}{r.reason && <span className="sub clamp2" title={r.reason}><Inline text={r.reason} /></span>}</td>
+                {/* the imports that break it under its own chip, as a suite's cases under it */}
+                <td className="two">{!filed(r) ? <span className="chip warn">{tr('No nombra ningún fichero')}</span> : n(r.index) ? <Imports vs={breaks.get(r.index)!} rel={rel} /> : <span className="chip ok">{tr('Se cumple')}</span>}</td>
               </tr>
             ))}</tbody>
           </table></div>
-          {shown.length > 0 && (
-            <div className="scroll-x"><table className="t arch-v">
-              <thead><tr><th>{tr('Fichero')}</th><th>{tr('Importa')}</th></tr></thead>
-              {/* the imports come by rule, the most broken first: each rule's once, over its own */}
-              <tbody>{[...Map.groupBy(shown, (v) => v.index)].map(([index, vs]) => (
-                <Fragment key={index}>
-                  <tr className="grp"><th colSpan={2} scope="colgroup">{broke(vs[0].from, vs[0].to, vs[0].kind)}<span className="faint"> · {plural(n(index), tr('importación'), tr('importaciones'))}</span></th></tr>
-                  {vs.map((v) => (
-                    <tr key={`${v.index}|${v.file}|${v.line}|${v.target}`}>
-                      <td className="two mono" title={`${v.file}:${v.line}`}>{slashed(rel(v.file))}:{v.line}</td>
-                      <td className="two mono" title={v.spec}>{slashed(rel(v.target))}</td>
-                    </tr>
-                  ))}
-                </Fragment>
-              ))}</tbody>
-            </table></div>
-          )}
-          {a.violations.length > shown.length && <p className="api-note">{tr('Y {n} más: laru check las lista todas.', { n: a.violations.length - shown.length })}</p>}
         </>
       )}
     </section>
+  );
+}
+
+/** The imports that break a rule: its chip, opening into each file and what it imports (the first hundred). */
+export function Imports({ vs, rel }: { vs: ArchitectureCheck['violations']; rel: (x: string) => string }) {
+  return (
+    <details className="arch-imports"><summary><span className="chip err">{plural(vs.length, tr('importación la rompe'), tr('importaciones la rompen'))}</span></summary>
+      <ul className="plain">{vs.slice(0, 100).map((v) => (
+        <li key={`${v.file}|${v.line}|${v.target}`} title={v.spec}><span className="mono">{slashed(rel(v.file))}:{v.line}</span> <span className="faint">→ <span className="mono">{slashed(rel(v.target))}</span></span></li>
+      ))}{vs.length > 100 && <li className="faint">{tr('Y {n} más: laru check las lista todas.', { n: vs.length - 100 })}</li>}</ul>
+    </details>
   );
 }
 
@@ -90,18 +82,17 @@ const shortener = (files: string[]) => {
 };
 const NUM = { width: '7em' };
 /** A function's decisions past which it is hard to follow and to test (McCabe's 10): the mark of every complexity bar. */
-const COMPLEX = 10;
+export const COMPLEX = 10;
 /** The share of code in repeated blocks a quality gate usually lets through: the mark of every duplication bar. */
-const DUPLICATED = 3;
-const share = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : 0);
-const percent = (n: number) => `${dec(n)} %`;
-/**
- * A bar in a column whose header names it. Its label is empty, not absent: without one, Meter lays its track in the
- * label's column and the track has no width.
- */
-const Bar = (p: Omit<Parameters<typeof Meter>[0], 'label'>) => <Meter {...p} label={<></>} />;
+export const DUPLICATED = 3;
+export const share = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : 0);
+export const percent = (n: number) => `${dec(n)} %`;
+/** A bar in a column whose header names it: no label of its own. */
+export const Bar = (p: Omit<Parameters<typeof Meter>[0], 'label'>) => <Meter {...p} />;
 /** A complexity against its mark, on a bar as long as the worst beside it. */
-const Complexity = ({ n, top }: { n: number; top: number }) => <Bar value={n} target={COMPLEX} better="lower" max={Math.max(top, COMPLEX * 1.5)} />;
+export const Complexity = ({ n, top }: { n: number; top: number }) => <Bar value={n} target={COMPLEX} better="lower" max={Math.max(top, COMPLEX * 1.5)} />;
+/** A number past its mark, in red. */
+export const over = (bad: boolean) => (bad ? { color: 'var(--err-ink)' } : undefined);
 
 function Functions({ title, fns, at }: { title: string; fns: DebtFunction[]; at: (file: string) => string }) {
   if (!fns.length) return null;
@@ -170,8 +161,8 @@ function Stats({ d, dup }: { d: Debt; dup?: number }) {
   return (
     <div className="stats">
       <div className="stat"><span className="k">{tr('Líneas de código')}</span><span className="v">{d.code.toLocaleString(LOCALE)}</span><span className="s">{tr('{n} ficheros · {f} funciones', { n: d.files, f: d.functions })}</span></div>
-      <div className="stat"><span className="k">{tr('Lo más complejo')}</span><span className="v" style={(d.complex[0]?.complexity ?? 0) > COMPLEX ? { color: 'var(--err-ink)' } : undefined}>{d.complex[0]?.complexity ?? '—'}</span><span className="s clip" title={d.complex[0] ? `${d.complex[0].name} · ${d.complex[0].file}` : undefined}>{d.complex[0]?.name ?? tr('ninguna función con decisiones')}</span></div>
-      <div className="stat"><span className="k">{tr('Duplicado')}</span><span className="v">{dup ?? 0}</span><span className="s">{tr('líneas en bloques que se repiten')}</span>
+      <div className="stat"><span className="k">{tr('Lo más complejo')}</span><span className="v" style={over((d.complex[0]?.complexity ?? 0) > COMPLEX)}>{d.complex[0]?.complexity ?? '—'}</span><span className="s clip" title={d.complex[0] ? `${d.complex[0].name} · ${d.complex[0].file}` : undefined}>{d.complex[0]?.name ?? tr('ninguna función con decisiones')}</span></div>
+      <div className="stat"><span className="k">{tr('Duplicado')}</span><span className="v" style={over(share(dup ?? 0, d.code) > DUPLICATED)}>{(dup ?? 0).toLocaleString(LOCALE)}</span><span className="s">{tr('líneas en bloques que se repiten')}</span>
         <Bar value={share(dup ?? 0, d.code)} target={DUPLICATED} better="lower" format={percent} /></div>
       <div className="stat"><span className="k">{tr('Marcas de deuda')}</span><span className="v">{markerCount(d)}</span><span className="s">{markerText(d) || tr('ninguna en sus comentarios')}</span></div>
     </div>
@@ -262,8 +253,8 @@ const FAILS: Record<string, [string, string]> = {
   lcp: [tr('flujo'), tr('flujos')], cls: [tr('flujo'), tr('flujos')], inp: [tr('flujo'), tr('flujos')],
 };
 const failsText = (gate: string, n: number) => { const [one, many] = FAILS[gate] ?? [tr('cosa'), tr('cosas')]; return n === 1 ? tr('{what} lo incumple', { what: plural(n, one, many) }) : tr('{what} lo incumplen', { what: plural(n, one, many) }); };
-/** The failing first, then what was not measured, then what passes: what to act on is never buried. */
-const rank = (g: Gate) => (g.skipped ? 1 : g.ok ? 2 : 0);
+/** A gate «not measured» because there is nothing to measure (no line changed, no row declared): nothing to act on. */
+const NOTHING = new Set(['no-changed-lines', 'no-load-rows', 'no-slo-rows', 'no-contract']);
 /** What fails a gate shown at once; the rest open with a click. */
 const FEW = 3;
 /** The gates whose failures are libraries or images with vulnerabilities, each said at its gravest. */
@@ -275,35 +266,83 @@ const gravest = (lines: string[]) => {
 };
 /** A gate's gaps: its own (`gate`), or a coverage gate's report never written, said by each project's own gap. */
 const gapsOf = (g: Gate, all: Gap[]) => all.filter((x) => (x.key === 'gate' && x.params.gate === g.name) || (g.unmeasured === 'no-report' && x.key === 'no-coverage'));
+/** Each gate in a word or two, for a chip. */
+const GATE_WORD: Record<string, string> = {
+  check: tr('documentación'), documento: tr('documentos'), hoja: tr('hojas'), cobertura: tr('cobertura'), mutacion: tr('mutación'), vulnerabilidades: tr('vulnerabilidades'), imagenes: tr('imágenes'),
+  secretos: tr('secretos'), inestables: tr('inestables'), visual: tr('visual'), a11y: tr('accesibilidad'), lcp: 'LCP', cls: 'CLS', inp: 'INP', incompatibles: tr('incompatibles'),
+  carga: tr('carga'), slo: 'SLO', contratos: tr('contratos'), dast: 'DAST',
+};
 
-/** The quality gates a change is held to (laru gate, and the pipeline): each passed, failed with what fails it, or not measured here and why. */
+/**
+ * The quality gates a change is held to (laru gate, and the pipeline), as the tests' levels: those that fail, open, each
+ * with what fails it (and, for the libraries, their audit as it goes); those not measured here, one row per command that
+ * measures them; and those that pass, folded. The head turns while an audit or a scan of images works.
+ */
 export function GatesPanel({ k }: { k?: KnowledgeData }) {
   const r = useApi<GatesData>('/api/gates'), d = r.data, gaps = useApi<Gap[]>('/api/gaps');
-  const count = (f: (g: Gate) => boolean) => d?.gates.filter(f).length ?? 0;
-  const failed = count((g) => !g.ok && !g.skipped), skipped = count((g) => Boolean(g.skipped)), passed = (d?.gates.length ?? 0) - failed - skipped, all = d?.gates.length ?? 0;
   // a measure that ended here changes what the gates say
   const again = () => { r.reload(); gaps.reload(); };
+  const audit = useJob<{ checked: number; services: number }>(jobSpec('audit'), again), images = useJob(jobSpec('images'), again);
+  const gates = d?.gates ?? [], all = gates.length;
+  const failing = gates.filter((g) => !g.ok && !g.skipped), nothing = gates.filter((g) => g.skipped && NOTHING.has(g.unmeasured ?? '')), unmeasured = gates.filter((g) => g.skipped && !NOTHING.has(g.unmeasured ?? ''));
+  const passing = gates.filter((g) => g.ok && !g.skipped);
+  const failed = failing.length, skipped = unmeasured.length + nothing.length, passed = passing.length;
+  // what is not measured, by the command that measures it: «laru test» measures five of them at once
+  const byCommand = [...Map.groupBy(unmeasured, (g) => gapsOf(g, gaps.data ?? [])[0]?.command ?? g.unmeasured ?? g.name)];
+  const chip = (g: Gate, tone: string) => <span key={g.name} className={`chip ${tone}`} title={d ? gateLabel(g.name, d.policies) : undefined}>{GATE_WORD[g.name] ?? g.name}</span>;
   return (
     <section className="panel" aria-labelledby="gates-h">
       <header><h3 id="gates-h">{tr('Quality gates')}</h3><div className="meta"><Origin of="derived" /></div></header>
       {r.error ? <div className="empty">{r.error}</div> : !d ? <div className="body"><Skeleton lines={3} /></div> : (
         <>
-          <SummaryHead total={all}
+          <SummaryHead total={all} running={audit.state === 'running' || images.state === 'running'}
             parts={[{ tone: 'err', n: failed, label: failed === 1 ? tr('falla') : tr('fallan') }, { tone: 'ok', n: passed, label: passed === 1 ? tr('pasa') : tr('pasan') }, { tone: 'idle', n: skipped, label: tr('sin medir') }]}
             headline={failed ? (failed === 1 ? tr('1 de {all} falla', { all }) : tr('{n} de {all} fallan', { n: failed, all })) : passed ? tr('{n} de {all} pasan', { n: passed, all }) : tr('Sin medir')}
             sub={!failed && passed > 0 && tr('ninguna falla')} />
           <p className="api-note">{tr('Las que dice laru gate y a las que el pipeline somete cada cambio: los errores de la documentación y cada política de laru.yaml (policies), con lo último que se midió en esta máquina.')}</p>
-          <ul className="feed">{[...d.gates].sort((a, b) => rank(a) - rank(b)).map((g) => (
-            <li key={g.name} className="feed-2 piece-row">
-              <span className="piece-row-h"><Status state={g.skipped ? 'idle' : g.ok ? 'ok' : 'err'}>{g.skipped ? tr('Sin medir') : g.ok ? tr('Pasa') : tr('Falla')}</Status><span className="main">{gateLabel(g.name, d.policies)}</span></span>
-              {g.skipped ? <>
-                <span className="piece-row-d faint">{unmeasuredText(g.unmeasured)}</span>
-                {gapsOf(g, gaps.data ?? []).map((x) => <GapAction key={`${x.key} ${x.subject}`} gap={x} onEnd={again} />)}
-              </> : g.ok ? <span className="piece-row-d faint">{tr('Lo medido lo cumple.')}</span> : <Failures g={g} />}
-              {!g.skipped && g.name === 'slo' && k?.pieces.filter((x) => x.type === 'infrastructure').map((x) => <SloMeters key={x.id} id={x.id} />)}
-              {!g.skipped && g.name === 'carga' && k?.pieces.filter((x) => x.type === 'test-plan').map((x) => <LoadMeters key={x.id} id={x.id} />)}
-            </li>
-          ))}</ul>
+          {failing.length > 0 && (
+            <section className="link-group" aria-label={tr('Fallan')}>
+              <h4>{tr('Fallan')} <span className="faint">{failing.length}</span></h4>
+              <ul className="feed">{failing.map((g) => (
+                <li key={g.name} className="feed-2 piece-row">
+                  <span className="piece-row-h"><Status state="err">{tr('Falla')}</Status><span className="main">{gateLabel(g.name, d.policies)}</span></span>
+                  <Failures g={g} />
+                  {/* the worst finding of all, acted on here: its audit as it goes */}
+                  {g.name === 'vulnerabilidades' && <LiveAction job={audit} icon={ShieldCheck} label={tr('Revisar de nuevo')}
+                    result={(x, fresh) => (fresh ? <>{tr('Revisadas')} <Count n={x.checked} from={0} /> {tr('librerías')}</> : null)} />}
+                  {g.name === 'slo' && k?.pieces.filter((x) => x.type === 'infrastructure').map((x) => <SloMeters key={x.id} id={x.id} />)}
+                  {g.name === 'carga' && k?.pieces.filter((x) => x.type === 'test-plan').map((x) => <LoadMeters key={x.id} id={x.id} />)}
+                </li>
+              ))}</ul>
+            </section>
+          )}
+          {byCommand.length > 0 && (
+            <section className="link-group" aria-label={tr('Sin medir')}>
+              <h4>{tr('Sin medir')} <span className="faint">{unmeasured.length}</span></h4>
+              <ul className="feed">{byCommand.map(([cmd, gs]) => {
+                const reasons = [...new Set(gs.map((g) => unmeasuredText(g.unmeasured)))], gap = gs.flatMap((g) => gapsOf(g, gaps.data ?? [])).find((x) => x.auto) ?? gapsOf(gs[0], gaps.data ?? [])[0];
+                return (
+                  <li key={cmd} className="feed-2 piece-row">
+                    <span className="piece-row-h"><CircleDashed className="lv-gap-i" aria-hidden="true" style={{ width: 14, height: 14 }} /><span className="chips-inline">{gs.map((g) => chip(g, ''))}</span></span>
+                    <span className="piece-row-d faint">{reasons.length > 1 && cmd === 'laru test' ? tr('Se miden al ejecutar los flujos.') : reasons.join(' ')}</span>
+                    {gap && <GapAction gap={gap} onEnd={again} />}
+                  </li>
+                );
+              })}</ul>
+            </section>
+          )}
+          {(passing.length > 0 || nothing.length > 0) && (
+            <section className="link-group" aria-label={tr('Pasan')}>
+              <details><summary className="linkish">{[passing.length ? plural(passing.length, tr('pasa'), tr('pasan')) : '', nothing.length ? tr('{n} sin nada que medir', { n: nothing.length }) : ''].filter(Boolean).join(' · ')}</summary>
+                <p className="chips-inline" style={{ marginTop: 8 }}>{passing.map((g) => chip(g, 'ok'))}{nothing.map((g) => <span key={g.name} className="chip" title={unmeasuredText(g.unmeasured)}>{GATE_WORD[g.name] ?? g.name}</span>)}</p>
+                {passing.some((g) => g.name === 'slo' || g.name === 'carga') && <ul className="feed">{passing.filter((g) => g.name === 'slo' || g.name === 'carga').map((g) => (
+                  <li key={g.name} className="feed-2 piece-row"><span className="piece-row-h"><Status state="ok">{tr('Pasa')}</Status><span className="main">{gateLabel(g.name, d.policies)}</span></span>
+                    {g.name === 'slo' && k?.pieces.filter((x) => x.type === 'infrastructure').map((x) => <SloMeters key={x.id} id={x.id} />)}
+                    {g.name === 'carga' && k?.pieces.filter((x) => x.type === 'test-plan').map((x) => <LoadMeters key={x.id} id={x.id} />)}</li>
+                ))}</ul>}
+              </details>
+            </section>
+          )}
           {!Object.keys(d.policies).length && <div className="empty">{tr('laru.yaml no fija ninguna política: añade policies (por ejemplo cobertura: 80, vulnerabilidades: medium, dast: true) para que el pipeline exija más que una documentación sin errores.')}</div>}
         </>
       )}
@@ -328,11 +367,10 @@ function Failures({ g }: { g: Gate }) {
 
 /** What measures an unmeasured gate: its command to copy, and the button that runs it here when Laru can, as it goes. */
 function GapAction({ gap, onEnd }: { gap: Gap; onEnd: () => void }) {
-  const job = useJob(gap.auto ? jobSpec(gap.auto.job, gap.auto.body) : null, onEnd);
   return (
     <>
       {gap.command && <span className="chips-inline"><code>{gap.command}</code><CopyButton value={gap.command} label={tr('Copiar el comando')} /></span>}
-      {gap.auto && <LiveAction job={job} icon={CircleDashed} label={tr('Medirlo ahora')} again={tr('Medirlo de nuevo')} title={gap.command} />}
+      {gap.auto && <GapButton g={{ ...gap, auto: gap.auto }} onEnd={onEnd} />}
     </>
   );
 }
@@ -341,7 +379,7 @@ function GapAction({ gap, onEnd }: { gap: Gap; onEnd: () => void }) {
 const num = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
 const ms = (n: number) => `${num(n)} ms`, rate = (n: number) => `${num(n)} %`;
 /** An objective by what it is: a piece or a node of the map by its name, linked; an operation (`POST /refunds`) as written. */
-const named = (t: string) => (/^[a-z]+:\S+$/.test(t) ? <a className="rowlink" href={pageOf(t)} title={t}>{titles.get(t) ?? t.replace(/^\w+:/, '')}</a> : <span className="mono">{t}</span>);
+const named = (t: string) => (/^[a-z]+:\S+$/.test(t) ? <a className="rowlink" href={pageOf(t)} title={t}>{titles.get(t) ?? t.replace(/^\w+:/, '')}</a> : <span className="mono" style={{ whiteSpace: 'nowrap' }}>{t}</span>);
 const SLO_ASPECTS = [['p95', 'p95', ms], ['p99', 'p99', ms], ['errors', tr('Errores'), rate], ['availability', tr('Disponibilidad'), rate]] as const;
 /** Some meters side by side, wrapping when the row is narrow. */
 const Meters = ({ children }: { children: ReactNode }) => <span className="chips-inline" style={{ gap: '6px 20px' }}>{children}</span>;

@@ -65,7 +65,7 @@ export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';
 export { appDebt, architectureOf, debtOf, importEdges, type AppDebt, type ArchitectureCheck, type ArchRule, type ArchViolation, type CodeFile, type Debt, type DebtFunction, type ImportEdge } from './quality.ts';
 export { commitKind, nextVersion, releaseNotes, releaseNotesMd, type CommitKind, type ReleaseNotes } from './releasenotes.ts';
 export { changeText, contractChanges, openApiChanges, pieceChanges, type ChangeKind, type ContractChange, type ContractDiff } from './breaking.ts';
-export { levelsOf, pieceCoverage, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
+export { levelsOf, pieceCoverage, pieceCoverageIn, testPlanContrast, type PlanRowContrast, type TestLevel } from './knowledge/testplan.ts';
 export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, type ContractCase, type ContractProgress, type ContractRun, type EnvView, type Shape } from './contracttests.ts';
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
 export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus, type TraceTest } from './knowledge/traceability.ts';
@@ -73,7 +73,7 @@ export { authCell, authMismatches, authText, threatsToConsider, type AuthMismatc
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
 export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
-export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
+export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, stampMeasured, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
 export { CI_TOOLS, ciFlows, ciJunit, ciPassed, ciPipeline, ciPipelineFile, ciSteps, ciSummary, gates, planEnv, type CiReport, type CiStep, type CiTool, type Gate } from './gates.ts';
 export { exportEvidence } from './evidence.ts';
 export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type CiRun, type CiSkip, type CiState, type CiExec, type Forge, type RepoCi } from './ci.ts';

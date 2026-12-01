@@ -10,8 +10,8 @@
  */
 import { CircleDashed, CircleX, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, useApi, type ApiError, type Gap, type Job, type JobName, type JobPhase } from '../api.ts';
-import { gapText, plural, secs } from '../lib/es.ts';
+import { api, useApi, type ApiError, type EnvSummary, type Gap, type Job, type JobName, type JobPhase } from '../api.ts';
+import { dec, gapText, plural, secs } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { ActionButton, CopyButton } from './ui.tsx';
@@ -61,7 +61,7 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
  * A number that says it just changed by counting to its new value (once: from `from` when it first shows, given one;
  * from the value it had, when it changes). Still when the person asks for less motion.
  */
-export function Count({ n, from, format = String }: { n: number; from?: number; format?: (n: number) => string }) {
+export function Count({ n, from, format = dec }: { n: number; from?: number; format?: (n: number) => string }) {
   const [shown, setShown] = useState(from ?? n), was = useRef(from ?? n);
   useEffect(() => {
     const start = was.current;
@@ -113,6 +113,8 @@ export interface LiveJob<R = unknown, D = Record<string, unknown>> {
   error?: string;
   /** the status route's whole answer (the audit's `last`, the videos' bytes) */
   data?: Job<R> & D;
+  /** its status has not answered yet: the panel cannot tell «never done» from «not read yet» */
+  loading: boolean;
   /** it ended while this page watched it: its result shows with a highlight and its numbers count */
   fresh: boolean;
   /** starts it (or finds the one going): `body` adds to the spec's */
@@ -126,7 +128,7 @@ export interface LiveJob<R = unknown, D = Record<string, unknown>> {
  * saw working ends (to read again what it changed).
  */
 export function useJob<R = unknown, D = Record<string, unknown>>(spec: JobSpec | null, onEnd?: (j: LiveJob<R, D>) => void): LiveJob<R, D> {
-  const { data, reload } = useApi<Job<R> & D>(spec?.status ?? null);
+  const { data, error: unread, reload } = useApi<Job<R> & D>(spec?.status ?? null);
   const [asked, setAsked] = useState<number>(), [refused, setRefused] = useState<string>(), [fresh, setFresh] = useState(false), [, tick] = useState(0);
   // asked, until the service says it works on it (or ended after the ask)
   const pending = asked !== undefined && !data?.running && !(data?.endedAt && Date.parse(data.endedAt) >= asked - 1000);
@@ -137,17 +139,23 @@ export function useJob<R = unknown, D = Record<string, unknown>>(spec: JobSpec |
     return () => clearInterval(t);
   }, [running, reload]);
   const state: JobState = refused ? 'failed' : running ? 'running' : data?.error ? 'failed' : data?.endedAt ? 'done' : 'idle';
-  const started = data?.startedAt ? Date.parse(data.startedAt) : asked;
-  const elapsed = started ? (running || !data?.endedAt ? Date.now() : Date.parse(data.endedAt)) - started : 0;
+  // asked, and the status still speaks of the job before: its count, its clock and its output are not this one's
+  const cur = data?.running ? data : pending ? undefined : data;
+  const started = cur?.startedAt ? Date.parse(cur.startedAt) : asked;
+  const elapsed = started ? (running || !cur?.endedAt ? Date.now() : Date.parse(cur.endedAt)) - started : 0;
   const start = async (body?: Record<string, unknown>) => {
     if (!spec) return;
     setRefused(undefined); setFresh(false); setAsked(Date.now());
-    try { await api(spec.start, { method: 'POST', body: { ...spec.body, ...body, detach: true } }); } catch (e) { setAsked(undefined); setRefused((e as ApiError).message); }
+    try {
+      const r = await api<Record<string, unknown> | null>(spec.start, { method: 'POST', body: { ...spec.body, ...body, detach: true } });
+      // an answer that only says what it skipped (a pipeline with nothing to run) started nothing: no job to wait for
+      if (r && typeof r === 'object' && Object.keys(r).join() === 'skipped') setAsked(undefined);
+    } catch (e) { setAsked(undefined); setRefused((e as ApiError).message); }
     reload();
   };
   const job: LiveJob<R, D> = {
-    state, phase: running ? data?.phase : undefined, done: data?.done, total: data?.total, elapsed, tail: data?.tail ?? [], result: data?.result,
-    error: refused ?? (data?.error ? fromService(data.error) : undefined), data, fresh, start, reload,
+    state, phase: running ? cur?.phase : undefined, done: cur?.done, total: cur?.total, elapsed, tail: cur?.tail ?? [], result: cur?.result,
+    error: refused ?? (data?.error ? fromService(data.error) : undefined), data, loading: Boolean(spec) && data === undefined && !unread, fresh, start, reload,
   };
   // one this page saw working ended: say it fresh, and let the panel read again what it changed
   const was = useRef(running), last = useRef({ job, onEnd });
@@ -181,7 +189,7 @@ export function phaseText(p?: JobPhase): string {
 }
 
 /** A running time as a person reads it: «12 s», «1 min 5 s». */
-const clock = (ms: number) => secs(Math.floor(ms / 1000) * 1000 || 0);
+const clock = (ms: number) => (ms < 1000 ? '0 s' : secs(Math.floor(ms / 1000) * 1000));
 
 /**
  * An action of the service as it goes. Before: its button. While it works: a turning ring (filling as it counts), what it
@@ -199,25 +207,29 @@ export function LiveAction<R = unknown, D = Record<string, unknown>>({ job, icon
 }) {
   const button = <ActionButton sm primary={primary} icon={icon} disabled={disabled} title={title} run={() => job.start(body)}>{job.state === 'idle' ? label : again ?? label}</ActionButton>;
   if (job.state === 'running') {
-    const counts = job.total !== undefined && job.total > 0, done = Math.min(job.done ?? 0, job.total ?? 0);
+    // one step only («0 de 1» for minutes) says nothing: its bar goes back and forth instead
+    const counts = job.total !== undefined && job.total > 1, done = Math.min(job.done ?? 0, job.total ?? 0);
     return (
       <div className="lv lv-run" role="status">
         <Donut size={18} parts={counts ? [{ tone: 'ok', n: done }] : []} total={job.total} running />
         <div className="lv-body">
           <p className="lv-line"><span className="lv-phase">{phase?.(job) ?? phaseText(job.phase)}</span>
-            {counts && <span className="lv-count num">{tr('{done} de {total}', { done, total: job.total })}</span>}
+            {counts && <span className="lv-count num">{tr('{done} de {total}', { done: dec(done), total: dec(job.total!) })}</span>}
             <span className="lv-time num">{clock(job.elapsed)}</span></p>
-          {counts && <span className="tbar" aria-hidden="true"><i style={{ width: `${Math.max(4, (done / job.total!) * 100)}%` }} /></span>}
+          {counts ? <span className="tbar" aria-hidden="true"><i style={{ width: `${Math.max(4, (done / job.total!) * 100)}%` }} /></span> : <span className="tbar indet" aria-hidden="true"><i /></span>}
           {job.tail.length > 0 && <details className="tout"><summary className="linkish">{tr('Ver la salida')}</summary><pre className="trun-tail">{job.tail.slice(-14).join('\n')}</pre></details>}
         </div>
       </div>
     );
   }
   if (job.state === 'failed') {
+    // its first line in the sentence, the rest (a build's first errors) as they were written
+    const [head, ...rest] = (job.error ?? '').split('\n');
     return (
       <div className="lv lv-end">
         <div className="lv-fail" role="alert">
-          <p><CircleX className="tc-i tc-failed" aria-hidden="true" />{tr('No terminó:')} <span>{job.error}</span></p>
+          <p><CircleX className="tc-i tc-failed" aria-hidden="true" />{tr('No terminó:')} <span>{head}</span></p>
+          {rest.length > 0 && <pre className="trun-tail">{rest.join('\n')}</pre>}
           {job.tail.length > 0 && <details><summary className="linkish">{tr('Ver sus últimas líneas')}</summary><pre className="trun-tail">{job.tail.join('\n')}</pre></details>}
         </div>
         {button}
@@ -248,7 +260,7 @@ export function SummaryHead({ parts, total, headline, sub, running, figure, acti
       <Donut parts={parts} total={total} size={figure !== undefined ? 44 : 34} running={running} figure={figure} />
       <div className="tsum-text" role="status">
         <p className="tsum-h">{headline}</p>
-        {(chips.length > 0 || sub) && <p className="lv-chips">{chips.map((p, i) => <span key={i} className={CHIP[p.tone]}><Count n={p.n} from={fresh ? 0 : undefined} /> {p.label}</span>)}{sub && <span className="tsum-sub">{sub}</span>}</p>}
+        {(chips.length > 0 || sub) && <p className="lv-chips">{chips.map((p, i) => <span key={`${i}${fresh ? 'f' : ''}`} className={CHIP[p.tone]}><Count n={p.n} from={fresh ? 0 : undefined} /> {p.label}</span>)}{sub && <span className="tsum-sub">{sub}</span>}</p>}
       </div>
       {action}
     </div>
@@ -277,7 +289,7 @@ export function SeverityBar({ counts, legend = true, fresh }: { counts: Partial<
   return (
     <span className="lv-sev">
       <span className="lv-sev-bar" role="img" aria-label={words}>{shown.map((s) => <i key={s} className={`sev-${s.toLowerCase()}`} style={{ flexGrow: counts[s] }} />)}</span>
-      {legend && <span className="lv-sev-legend" aria-hidden="true">{shown.map((s) => <span key={s}><i className={`sev-${s.toLowerCase()}`} /><Count n={counts[s]!} from={fresh ? 0 : undefined} /> {SEVERITY_WORDS[s][counts[s] === 1 ? 0 : 1]}</span>)}</span>}
+      {legend && <span className="lv-sev-legend" aria-hidden="true">{shown.map((s) => <span key={s + (fresh ? 'f' : '')}><i className={`sev-${s.toLowerCase()}`} /><Count n={counts[s]!} from={fresh ? 0 : undefined} /> {SEVERITY_WORDS[s][counts[s] === 1 ? 0 : 1]}</span>)}</span>}
     </span>
   );
 }
@@ -319,16 +331,28 @@ export function Gaps({ subject, of, onEnd }: { subject?: string | string[]; of?:
   );
 }
 
+/** What a gap's button does, by the job it starts: a map is read, an audit checks, the rest measure. */
+const GAP_ACTION: Partial<Record<JobName, [string, string]>> = { map: [tr('Leerlo ahora'), tr('Leerlo de nuevo')], audit: [tr('Revisarlo ahora'), tr('Revisarlo de nuevo')], images: [tr('Revisarlo ahora'), tr('Revisarlo de nuevo')] };
+
+/** The button that measures a gap here, as it goes; named by what its job does, and off while it could only fail. */
+export function GapButton({ g, onEnd }: { g: Gap & { auto: NonNullable<Gap['auto']> }; onEnd: () => void }) {
+  const job = useJob(jobSpec(g.auto.job, g.auto.body), onEnd);
+  // Trivy reads the images of an env that runs: with none up, its button could only fail
+  const envs = useApi<EnvSummary[]>(g.auto.job === 'images' ? '/api/envs' : null).data, noEnv = g.auto.job === 'images' && !envs?.some((e) => e.state === 'ready');
+  return <LiveAction job={job} icon={CircleDashed} label={GAP_ACTION[g.auto.job]?.[0] ?? tr('Medirlo ahora')} again={GAP_ACTION[g.auto.job]?.[1] ?? tr('Medirlo de nuevo')} disabled={noEnv && job.state !== 'running'} title={noEnv ? tr('Levanta un entorno para revisar sus imágenes') : g.command} />;
+}
+
 function GapLine({ g, onEnd }: { g: Gap; onEnd: () => void }) {
-  const said = gapText(g), job = useJob(g.auto ? jobSpec(g.auto.job, g.auto.body) : null, onEnd);
+  const said = gapText(g);
   return (
     <li className="lv-gap">
       <CircleDashed className="lv-gap-i" aria-hidden="true" />
       <div className="lv-gap-t">
-        <p><b>{said.what}</b>{said.why ? <> <span className="faint">{said.why}</span></> : null}</p>
+        <p><b>{said.what}</b></p>
+        {said.why && <p className="faint">{said.why}</p>}
         {g.command && <p className="lv-gap-cmd"><code>{g.command}</code><CopyButton value={g.command} label={tr('Copiar el comando')} /></p>}
       </div>
-      {g.auto && <LiveAction job={job} icon={CircleDashed} label={tr('Medirlo ahora')} again={tr('Medirlo de nuevo')} title={g.command} />}
+      {g.auto && <GapButton g={{ ...g, auto: g.auto }} onEnd={onEnd} />}
     </li>
   );
 }

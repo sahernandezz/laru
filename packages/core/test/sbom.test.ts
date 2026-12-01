@@ -78,6 +78,10 @@ test('a service\'s SBOM: its lockfile\'s versions (a dependency\'s dependency to
   ], 'Maven\'s as its pom says them, a property unresolved here without a version, and the image it builds from');
   assert.ok(api.dependencies[0].dependsOn.includes('pkg:docker/eclipse-temurin@21-jre-alpine'));
   assert.deepEqual(api.metadata.tools.components, [{ type: 'application', name: 'Laru' }]);
+  // a version its pom does not write, once an audit resolved its tree: the SBOM says it too
+  mkdirSync(join(root, 'ws', '.laru'), { recursive: true });
+  writeFileSync(join(root, 'ws', '.laru', 'vulnerabilities.json'), JSON.stringify({ at: '2026-11-29T10:00:00Z', db: {}, services: { 'svc:api': { packages: [], checked: 3, unresolved: [], versions: { 'dep:maven:org.acme:internal': { version: '1.2.3', from: 'tree' } } } } }));
+  assert.ok(sbom(ws, g, 'svc:api').components.some((c) => c.purl === 'pkg:maven/org.acme/internal@1.2.3'), 'the version the audit read of its tree');
 
   // a project's: every service in it, each library once
   const all = sbom(ws, g, 'repo:shop');

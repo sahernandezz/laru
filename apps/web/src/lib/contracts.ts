@@ -234,9 +234,11 @@ export function diffsOf(r: ApiRow, seen?: SeenEndpoint, said?: string): Diff[] {
   const samples = Object.values(seen?.samples ?? {});
   const query = names(samples.flatMap((x) => [...new URLSearchParams(x.query ?? '').keys()]));
   if (query.length) out.push({ key: 'unnamed', side: 'query', names: query });
-  const req = names(samples.flatMap((x) => fieldsOf(x.req?.text)));
+  // a GraphQL request and answer carry their envelope (query, variables, operationName; data, errors), which no contract names
+  const gql = Boolean(graphqlName(op.summary)), REQ_ENV = new Set(['query', 'variables', 'operationName', 'extensions']), RES_ENV = new Set(['data', 'errors', 'extensions']);
+  const req = names(samples.flatMap((x) => fieldsOf(x.req?.text))).filter((n) => !(gql && REQ_ENV.has(n)));
   if (req.length) out.push({ key: 'unnamed', side: 'request', names: req });
-  const res = names(samples.filter((x) => (x.status ?? 0) < 300).flatMap((x) => fieldsOf(x.res?.text)));
+  const res = names(samples.filter((x) => (x.status ?? 0) < 300).flatMap((x) => fieldsOf(x.res?.text))).filter((n) => !(gql && RES_ENV.has(n)));
   if (res.length) out.push({ key: 'unnamed', side: 'response', names: res });
   const params = names(((r.ep.attrs?.params ?? []) as Array<{ in: string; name: string; type?: string }>).filter((x) => !(x.in === 'body' && x.type)).map((x) => x.name));
   if (params.length) out.push({ key: 'unnamed', side: 'code', names: params });
@@ -267,6 +269,7 @@ export function graphqlOf(text?: string): { query: string; rest?: string; name?:
 export function seenOfOp(seen: SeenEndpoint | undefined, summary?: string): (SeenEndpoint & { shared?: true }) | undefined {
   const name = graphqlName(summary);
   if (!seen || !name) return seen;
-  const its = (text?: string) => { const g = graphqlOf(text); return Boolean(g && (g.name === name || new RegExp(`\\b${name}\\s*[({]`).test(g.query))); };
-  return { ...seen, samples: Object.fromEntries(Object.entries(seen.samples).filter(([, x]) => its(x.req?.text))), shared: true };
+  return { ...seen, samples: Object.fromEntries(Object.entries(seen.samples).filter(([, x]) => askedFor(name, x.req?.text))), shared: true };
 }
+/** Whether a GraphQL request asks for this operation: its operationName, or its query calling it. */
+export const askedFor = (name: string, text?: string) => { const g = graphqlOf(text); return Boolean(g && (g.name === name || new RegExp(`\\b${name}\\s*[({]`).test(g.query))); };

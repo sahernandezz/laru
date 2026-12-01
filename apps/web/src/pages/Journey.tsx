@@ -14,6 +14,7 @@ import { brief, say, type SayCtx } from '../lib/say.ts';
 import { ends, route } from '../lib/seq.ts';
 import { langOf } from '../lib/syntax.ts';
 import { tr } from '../lib/i18n.ts';
+import { Inline } from '../lib/md.tsx';
 
 const header = (h: Record<string, string> | undefined, name: string) => Object.entries(h ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
 const WHAT: Partial<Record<Exchange['kind'], string>> = { sql: tr('Sentencia'), kafka: tr('Mensaje'), sse: tr('Flujo') };
@@ -241,7 +242,7 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
                       {xs.map((x, i) => <circle key={i} className={i === 0 ? 'jr-from' : i === xs.length - 1 ? 'jr-to' : 'jr-via'} cx={x} cy={15} r={i === 0 || i === xs.length - 1 ? 3.5 : 2.5} />)}
                     </svg>
                     <span className="jr-text">
-                      <span className="jr-what"><span>{b.what}</span>{b.note && <span className="faint jr-note">{b.note}</span>}</span>
+                      <span className="jr-what"><span>{b.what}</span>{b.note && <span className="faint jr-note"><Inline text={b.note} /></span>}</span>
                       {(p.up || p.down) && <span className="jr-peek mono">{p.up && <span><ArrowUpRight aria-label={tr('llevó')} />{p.up}</span>}{p.down && <span className={ok ? undefined : 'err-ink'}><ArrowDownLeft aria-label={tr('recibió')} />{p.down}</span>}</span>}
                     </span>
                     <span className="jr-end">

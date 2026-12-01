@@ -4,7 +4,7 @@
  * still going is followed through its event stream: phases, tests and steps appear as they happen.
  */
 import {
-  AppWindow, ArrowDownLeft, ArrowUpRight, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, CircleX, Crosshair, Radio, Download, FileCode, FileText, Film, Footprints, GitCompare, Image, Info,
+  AppWindow, ArrowDownLeft, ArrowUpRight, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, CircleDashed, CircleX, Crosshair, Radio, Download, FileCode, FileText, Film, Footprints, GitCompare, Image, Info,
   FlaskConical, Layers, Maximize2, Minimize2, Monitor, Pause, Play, RotateCw, ScrollText, Search, Smartphone, Terminal, X, Zap,
 } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
@@ -13,10 +13,10 @@ import { chain as chainOf, type Cause } from '@laru/trace/chain';
 import { hopWhat } from '@laru/trace/summarize';
 import { api, apiUrl, useApi, type Gap, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Span, type Step, type Trace } from '../api.ts';
 import { ExchangeContract } from '../components/Contract.tsx';
-import { Gaps, Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
+import { Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
-import { ActionButton, PathChip, Code, CodeBlock, copy, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
 import { ago, KIND, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
@@ -1323,7 +1323,8 @@ function WebSummary({ steps, budget, going }: { steps: Step[]; budget?: WebBudge
       <SummaryHead parts={parts} total={steps.length} headline={headline} sub={sub} running={going} />
       {shown.length > 0 && <p className="lv-chips" style={{ margin: 0, padding: '0 16px 12px', columnGap: 18 }}><span className="faint">{tr('Lo peor de sus páginas:')}</span>
         {shown.map((k) => <Meter key={k} label={k.toUpperCase()} value={worst(k)} target={budget![k]} better="lower" format={(x) => vital(k, x)} />)}</p>}
-      {gaps && <div style={{ padding: '0 16px 12px' }}><Gaps of={unmeasuredWeb} /></div>}
+      {/* one line, not a card per metric: they are all measured by running the flow again */}
+      {gaps && <AgainLine what={tr('Accesibilidad y Web Vitals se miden al ejecutar de nuevo el flujo')} />}
     </div>
   );
 }
@@ -1496,7 +1497,8 @@ const DRIFT = { new: ['+', tr('ahora lo hace')], missing: ['−', tr('ya no lo h
  * which goes in the workspace's PR with the change.
  */
 /** A hop as behavior.yaml keeps it (`browser → backend POST /graphql 2xx`), in the words of the rest of the page. */
-const hopWords = (h: string) => h.replace(/^browser\b/, tr('Navegador')).replace(/ ok$/, ` ${tr('correcto')}`);
+/** A hop as a person reads it: «Navegador de ana → backend POST /graphql 2xx», never the trace's `browser:ana`. */
+const hopWords = (h: string) => h.replace(/^browser(?::(\S+))?/, (_, who?: string) => (who ? tr('Navegador de {who}', { who }) : tr('Navegador'))).replace(/ ok$/, ` ${tr('correcto')}`);
 
 function BehaviorTab({ run, flow, complete }: { run: string; flow: string; complete: boolean }) {
   const d = useApi<BehaviorData>(`/api/behavior?run=${encodeURIComponent(run)}&flow=${encodeURIComponent(flow)}`);
@@ -1519,7 +1521,7 @@ function BehaviorTab({ run, flow, complete }: { run: string; flow: string; compl
           <section key={i} className="behavior-step">
             <h4>{i + 1}. {s.step}</h4>
             <ul>
-              {s.hops.map((h) => { const x = mine.find((y) => y.hop === h && y.kind !== 'missing'); return <li key={h} className={x ? `drift ${x.kind}` : ''}><span className="mark">{x ? DRIFT[x.kind][0] : ''}</span><code title={h}>{hopWords(h)}</code>{s.causes[h] && <span className="faint"> ⟵ {s.causes[h]}</span>}{x && <span className="why">{DRIFT[x.kind][1]}{x.kind === 'cause' ? tr(': antes ⟵ {was}', { was: x.was }) : ''}</span>}</li>; })}
+              {s.hops.map((h) => { const x = mine.find((y) => y.hop === h && y.kind !== 'missing'); return <li key={h} className={x ? `drift ${x.kind}` : ''}><span className="mark">{x ? DRIFT[x.kind][0] : ''}</span><code title={h}>{hopWords(h)}</code>{s.causes[h] && <span className="faint"> ⟵ {hopWords(s.causes[h])}</span>}{x && <span className="why">{DRIFT[x.kind][1]}{x.kind === 'cause' ? tr(': antes ⟵ {was}', { was: hopWords(x.was ?? '') }) : ''}</span>}</li>; })}
               {gone.map((x) => <li key={`-${x.hop}`} className="drift missing"><span className="mark">−</span><code title={x.hop}>{hopWords(x.hop)}</code><span className="why">{DRIFT.missing[1]}</span></li>)}
             </ul>
           </section>
@@ -1536,6 +1538,17 @@ const lookOf = (v?: VisualStep): Look => (!v ? 'none' : v.drift ? 'off' : v.skip
 const SKIPPED: Record<NonNullable<VisualStep['skip']>, string> = { failed: tr('no se compara: falló'), 'no-shot': tr('no se compara: no dejó captura'), unreadable: tr('no se compara: su captura no se pudo leer') };
 const pctOf = (n: number) => `${n.toLocaleString(LOCALE, { maximumFractionDigits: 2 })} %`;
 const noVisual = (g: Gap) => g.key === 'gate' && g.params.unmeasured === 'no-visual';
+
+/** What only running a flow again measures, in one line with its command. */
+const AgainLine = ({ what }: { what: string }) => (
+  <p className="lv-gap-t faint" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: 0, padding: '0 16px 12px', fontSize: 'var(--t-12)' }}>
+    <CircleDashed className="lv-gap-i" size={14} aria-hidden="true" /> {what} <code>laru test</code><CopyButton value="laru test" label={tr('Copiar el comando')} />
+  </p>
+);
+/** No approved screens to compare with, said once when the gate asks for them. */
+function VisualGap() {
+  return useApi<Gap[]>('/api/gaps').data?.some(noVisual) ? <AgainLine what={tr('La regresión visual se mide al ejecutar de nuevo el flujo, una vez aprobadas sus capturas')} /> : null;
+}
 
 /**
  * «Regresión visual»: each step's screen at its end against the one approved with the flow's behavior (visual/ beside
@@ -1563,16 +1576,16 @@ function VisualTab({ run, flow, steps, complete }: { run: string; flow: string; 
     { tone: 'idle', n: n('skip'), label: tr('sin comparar') }, { tone: 'idle', n: n('none'), label: tr('sin referencia') },
   ];
   const headline = diff ? (off.length ? tr('{plural} de las capturas aprobadas en el run {run}: más del {threshold} % de sus píxeles', { plural: plural(off.length, tr('paso se ve distinto'), tr('pasos se ven distintos')), run: diff.approvedRun, threshold: diff.threshold.toLocaleString(LOCALE) }) : tr('Se ve como las capturas aprobadas en el run {run}', { run: diff.approvedRun }))
-    : approvedRun ? tr('Este run no se comparó con las capturas aprobadas en el run {run}.', { run: approvedRun })
-    : partial ? tr('Este flujo no tiene capturas aprobadas.') : tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia.');
+    : approvedRun ? tr('Este run no se comparó con las capturas aprobadas en el run {run}', { run: approvedRun })
+    : partial ? tr('Este flujo no tiene capturas aprobadas') : tr('Este flujo no tiene capturas aprobadas: al aprobar su comportamiento, las de este run son la referencia');
   return (
     <>
       <SummaryHead parts={parts} total={steps.length} headline={headline}
-        action={approvedRun !== run && !partial && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>} />
+        action={partial ? <a className="btn sm" href={href('runs', run)}><RotateCw />{tr('Volver a ejecutar')}</a> : approvedRun !== run && <ActionButton icon={Check} disabled={!complete} title={complete ? tr('Aprueba el comportamiento de este run y guarda sus capturas en visual/, junto a behavior.yaml') : tr('La historia no recorrió todos sus pasos')} run={approve} done={() => tr('Capturas aprobadas: behavior.yaml y visual/ escritos')}>{tr('Aprobar estas capturas')}</ActionButton>} />
       <div className="behavior" style={{ borderTop: '1px solid var(--line-1)' }}>
         {partial && <p className="faint" style={{ margin: 0 }}>{shot ? tr('Solo {shot} de {n} pasos dejaron captura (un run de antes de las capturas por paso, o uno que falló): vuelve a ejecutar el flujo para tener una referencia completa.', { shot, n: steps.length })
           : tr('Este run no dejó capturas de sus pasos: es de antes de las capturas por paso, o falló antes de la primera. Vuelve a ejecutar el flujo y las del nuevo run se podrán aprobar.')}</p>}
-        {!diff && <Gaps of={noVisual} />}
+        {!diff && <VisualGap />}
         {steps.filter((s) => s.screenshot || vOf(s)).map((s) => {
           const v = vOf(s);
           return (
