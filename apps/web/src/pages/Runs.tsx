@@ -1891,11 +1891,14 @@ function useBlank(v: HTMLVideoElement | null) {
 
 function PeerScreen({ who, closed, src, label, register, onOpen }: { who: string; closed: boolean; src: string; label: string; register: (el: HTMLVideoElement | null) => void; onOpen?: () => void }) {
   const [el, setEl] = useState<HTMLVideoElement | null>(null);
+  const [ratio, setRatio] = useState<number>();
   const blank = useBlank(el);
+  // the same frame as the main screen's: its own video's shape, no bars, a phone narrow and tall, a pc as wide as the main one
   return (
     <figure>
-      <div className="peer">
-        <video ref={(v) => { setEl(v); register(v); }} src={src} muted playsInline preload="auto" aria-label={label} />
+      <div className="player peer" style={ratio ? ({ '--ar': ratio } as React.CSSProperties) : undefined}>
+        <video ref={(v) => { setEl(v); register(v); }} src={src} muted playsInline preload="auto" aria-label={label}
+          onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); }} />
         {(closed || blank) && <div className="novideo">{who}{' '}{tr('aún no ha abierto su pantalla')}</div>}
       </div>
       <figcaption>{tr('Pantalla de')}{' '}{who}{onOpen && <button type="button" className="icon-btn labeled" onClick={onOpen} aria-label={tr('Ventana con la pantalla de {who}', { who })} title={tr('Abrir en una ventana flotante que se mueve y cambia de tamaño')}><ArrowUpRight /><span>{tr('Ventana')}</span></button>}</figcaption>
