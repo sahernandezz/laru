@@ -1,6 +1,6 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
-  AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
+  AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, Eraser, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
@@ -34,48 +34,41 @@ export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
   [TRY, [APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
   [BUILD, [APP]],
   [RUN, [{ route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
-  [tr('Manual'), [{ route: 'standard', icon: ScrollText, label: tr('Manual'), hub: true }]],
   // one entry: its screens are the panes of «Ajustes», each in the list of its own page (SettingsLayout)
   [tr('Ajustes'), [{ route: 'settings', icon: Settings2, label: tr('Ajustes'), hub: true }]],
 ];
-type Panes = Array<{ group: string; items: Array<NavItem & { tint: string }> }>;
-/** The panes of «Manual»: how Laru documents and how it draws. */
-export const MANUAL: Panes = [
-  { group: tr('Cómo trabaja Laru'), items: [
-    { route: 'standard', icon: ScrollText, label: tr('Cómo se documenta'), tint: '#30d158' },
-    { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja'), tint: '#ff375f' },
-  ] },
-];
-/** The panes of «Ajustes», in the order and groups of its list, each with the colour of its tile. */
+type Panes = Array<{ group: string; items: NavItem[] }>;
+/** The panes of «Ajustes», in the order and groups of its list: this machine, the manual of how Laru works, the look. */
 export const SETTINGS: Panes = [
   { group: tr('Esta máquina'), items: [
-    { route: 'settings', icon: Settings2, label: tr('Información del sistema'), tint: '#8e8e93' },
-    { route: 'files', icon: FolderOpen, label: tr('Archivos locales'), tint: '#0a84ff' },
+    { route: 'settings', icon: Settings2, label: tr('Información del sistema') },
+    { route: 'files', icon: FolderOpen, label: tr('Archivos locales') },
+    { route: 'gc', icon: Eraser, label: tr('Recolector de basura') },
+  ] },
+  { group: tr('Manual'), items: [
+    { route: 'standard', icon: ScrollText, label: tr('Cómo se documenta') },
+    { route: 'diagrams', icon: Shapes, label: tr('Cómo se dibuja') },
   ] },
   { group: tr('Apariencia'), items: [
-    { route: 'theme', icon: Palette, label: tr('Tema'), tint: '#bf5af2' },
-    { route: 'language', icon: Languages, label: tr('Idioma'), tint: '#ff9f0a' },
+    { route: 'theme', icon: Palette, label: tr('Tema') },
+    { route: 'language', icon: Languages, label: tr('Idioma') },
   ] },
 ];
 
 /**
- * «Ajustes» as the Mac's: a list of its panes on the left, each with its icon on a tile of its colour, grouped; the
- * pane chosen on the right. The rail keeps one entry for all of them.
+ * «Ajustes»: a list of its panes on the left, grouped, in the menus' own look (as «Documentación»'s); the pane chosen on
+ * the right. The rail keeps one entry for all of them.
  */
-export function SettingsLayout({ active, children, title = tr('Ajustes'), panes = SETTINGS }: { active: string; children: ReactNode; title?: string; panes?: Panes }) {
+export function SettingsLayout({ active, children }: { active: string; children: ReactNode }) {
   return (
     <div className="settings-shell">
-      <nav className="settings-nav" aria-label={title}>
-        <h1>{title}</h1>
-        {panes.map(({ group, items }) => (
-          <section key={group} aria-label={group}>
-            <h2>{group}</h2>
-            <ul>{items.map((i) => (
-              <li key={i.route}><a href={href(i.route)} aria-current={i.route === active ? 'page' : undefined}>
-                <span className="tile" style={{ background: i.tint }} aria-hidden="true"><i.icon /></span>{i.label}
-              </a></li>
-            ))}</ul>
-          </section>
+      <nav className="docs-menu" aria-label={tr('Ajustes')}>
+        <p className="docs-menu-t"><Settings2 aria-hidden="true" /><span><small>{tr('Laru')}</small>{tr('Ajustes')}</span></p>
+        {SETTINGS.map(({ group, items }) => (
+          <Fragment key={group}>
+            <h4>{group}</h4>
+            {items.map((i) => <a key={i.route} href={href(i.route)} aria-current={i.route === active ? 'page' : undefined}><i.icon aria-hidden="true" /><span className="ellipsis">{i.label}</span></a>)}
+          </Fragment>
         ))}
       </nav>
       <div className="settings-pane">{children}</div>
@@ -83,9 +76,9 @@ export function SettingsLayout({ active, children, title = tr('Ajustes'), panes 
   );
 }
 /** Every screen the menu lists, with its group. */
-export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree || x.hub ? [] : [{ ...x, group }]))), ...[...MANUAL.map((p) => [tr('Manual'), p] as const), ...SETTINGS.map((p) => [tr('Ajustes'), p] as const)].flatMap(([hub, { items }]) => items.map(({ tint: _tint, ...x }) => ({ ...x, group: hub }))), { ...DOCS, group: BUILD }];
+export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree || x.hub ? [] : [{ ...x, group }]))), ...SETTINGS.flatMap(({ items }) => items.map((x) => ({ ...x, group: tr('Ajustes') }))), { ...DOCS, group: BUILD }];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
-const PARENT: Record<string, string> = { diagrams: 'standard', files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
+const PARENT: Record<string, string> = { standard: 'settings', diagrams: 'settings', gc: 'settings', files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
 export interface Jump { label: string; hint?: string; icon: LucideIcon; to: string }
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */
