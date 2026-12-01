@@ -111,7 +111,8 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   }
   // «Documentación» (the application's modules, clients and pieces, and a module open) has its menu inside the page
   const scoped = menuOf(['docs', ...parts], { k, g, fronts: g ? frontNodes(g).length : 0 });
-  const inner = scoped.kind === 'scope' && scoped.app === DOCS_SECTION.key ? scoped : undefined;
+  // inside «Aplicación» the tree leads and what is open unfolds in the rail, under its entry
+  const inner = scoped.kind === 'scope' && scoped.app === DOCS_SECTION.key && !section ? scoped : undefined;
   return (
     <div className={`docs${showTree ? '' : ' no-tree'}`}>
       {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => setTreeSection(false)} />}

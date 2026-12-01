@@ -192,7 +192,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   // what is open has its menu beside the rail, in «Aplicación» too: a flow's data of its last run (databases, mail, secrets) live only there
   const scope = nav.kind === 'scope' ? nav : undefined, active = nav.kind === 'main' ? nav.active : screen, appOn = nav.app;
   // «Documentación» holds a dozen kinds: its menu is the page's own (pages/Docs.tsx), the rail only lights its entry
-  const inPage = scope?.app === DOCS_SECTION.key;
+  // inside «Aplicación» (its tree) what is opened from it stays there: under its entry, lit alone, whatever kind it is
+  const inPage = scope?.app === DOCS_SECTION.key && !tree, here = tree && (active === 'docs' || Boolean(scope?.app));
   const others = (workspaces.data ?? []).filter((w) => w.exists && w.id && w.id !== WS);
   const phone = () => matchMedia('(max-width: 860px)').matches;
   const toggle = () => (phone() ? setDrawer((d) => !d) : setCollapsed((c) => !c));
@@ -245,7 +246,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           const link = (i: NavItem): [boolean, ReactNode, string] => {
             const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
             // what belongs to a section of the application (a flow's data, a module) lights that section, not the screen it is on
-            const on = i.tree ? tree && active === 'docs' : !scope?.app && (PARENT[active] ?? active) === i.route && !(tree && active === 'docs');
+            const on = i.tree ? here : !scope?.app && !here && (PARENT[active] ?? active) === i.route;
             return [on, (
               <a key={i.tree ? 'tree' : i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={on ? 'page' : undefined} onClick={() => setTreeSection(Boolean(i.tree))}>
                 <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />
@@ -254,8 +255,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           };
           const entries = slots.flatMap((x) => (x !== APP ? [link(x)] : !menu ? (group === BUILD ? [link(DOCS)] : [])
             // a kind of piece with none yet stays out (⌘K and «Nuevo documento» reach it), unless it is the one open
-            : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode, string] => [s.key === appOn, (
-              <a key={s.key} href={s.to} aria-current={s.key === appOn && (!tree || Boolean(scope)) ? 'page' : undefined} onClick={() => setTreeSection(false)}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
+            : menu.sections.filter((s) => s.group === group && (s.n || !s.key.startsWith('p-') || s.key === appOn)).map((s): [boolean, ReactNode, string] => [s.key === appOn && !here, (
+              <a key={s.key} href={s.to} aria-current={s.key === appOn && !here ? 'page' : undefined} onClick={() => setTreeSection(false)}><Entry icon={s.icon} label={s.label} n={s.n} /></a>
             ), s.key])));
           return [group, entries];
         }).map(([group, entries], _gi, all) => {
@@ -263,7 +264,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           // no panel of its own beside it, so the page keeps its width. Its place is fixed: the application's section it
           // belongs to (a flow and every screen of its data stay under «Escenarios y flujos»), else the entry lit, else the top
           const spots = all.flatMap(([g, es]) => es.map(([on, , key], i) => ({ on, key, at: `${g}:${i}` })));
-          const at = !scope ? '' : (scope.app ? spots.find((x) => x.key === scope.app) : undefined)?.at ?? spots.find((x) => x.on)?.at ?? `${all[0][0]}:0`;
+          const at = !scope ? '' : (here ? spots.find((x) => x.key === 'tree') : scope.app ? spots.find((x) => x.key === scope.app) : undefined)?.at ?? spots.find((x) => x.on)?.at ?? `${all[0][0]}:0`;
           return entries.length > 0 && (
             <div className="nav-group" key={group}>
               <Fold name={group} count={entries.length} here={entries.some(([on]) => on) || at.startsWith(`${group}:`)} at={location.hash}>{entries.map(([, a], i) => (
