@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, Radio, ScrollText, Search, Server, Settings2, Palette, Languages, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useEffect, useId, useReducer, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { api, useApi, WS, type RunInfo, type WorkspaceRow } from '../api.ts';
 import { HOME, href, liveHref, pageHistory, screenOnly, wsPage } from '../lib/route.ts';
 import { ago, plural, RUN_PHASE } from '../lib/es.ts';
@@ -227,7 +227,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
         <button className="search" onClick={() => setCmdk(true)} aria-label={tr('Buscar (⌘K)')}><Search /><span>{tr('Buscar…')}</span><kbd>⌘K</kbd></button>
         <Notices docker={docker} />
       </header>
-      <nav className="side" aria-label={tr('Secciones')}>
+      <nav className="side" aria-label={tr('Secciones')} onPointerOver={tipAt} onFocus={tipAt}>
         {scope ? <ScopeMenu scope={scope} hide={hide} /> : <div className="side-top">{hide}</div>}
         {scope ? null : NAV.map(([group, items]) => {
           const link = (i: NavItem) => {
@@ -275,6 +275,11 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   );
 }
 
+/** the rail's tooltip is fixed (the rail's scroll would cut it), so it takes its height from its entry's real place */
+const tipAt = (e: SyntheticEvent) => {
+  const a = (e.target as Element).closest<HTMLElement>('a, .scope-card');
+  if (a) a.style.setProperty('--tip-y', `${a.getBoundingClientRect().top + a.offsetHeight / 2}px`);
+};
 const FOLDED = 'laru.menu.closed';
 const HIDDEN = 'laru.menu.hidden';
 const folded = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDED) ?? '[]') as string[]; } catch { return []; } };

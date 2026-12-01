@@ -301,7 +301,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
 .side-foot a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 2px; }
 .side-foot a:hover, .side-foot a:focus-visible { color: var(--ink-1); text-decoration-color: currentColor; }
 .side-foot a.mono { text-decoration: none; }
-.side a > .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* one line each, so nothing rewraps while the rail widens back into the menu */
+:is(.side a > .lbl, .fold > summary h2, .side-foot > *) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monogram, .count .cap { display: none; }
 /*
  * Folded (⌘B or its own button), the menu is a rail of icons: each count a badge on its icon's corner, each group's head
@@ -310,6 +311,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
 @media (width > 860px) {
   .app { transition: grid-template-columns .2s cubic-bezier(.25, 1, .5, 1); }
   .side { overflow-x: hidden; }
+  /* no scrollbar in the rail (wheel, trackpad and focus still scroll it): a classic one would eat its width */
+  .app.collapsed .side { scrollbar-width: none; }
   .app.collapsed { grid-template-columns: var(--rail) 1fr; }
   .app.collapsed :is(.side, .scope) { gap: 6px; }
   .app.collapsed :is(.side-foot, .fold > summary) { display: none; }
@@ -320,12 +323,14 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   .app.collapsed .nav-group h2 { height: 1px; margin: 6px 0; overflow: hidden; color: transparent; background: var(--line-1); }
   .app.collapsed .side-top { justify-content: center; margin: 0; }
   .app.collapsed .scope-top { flex-direction: column-reverse; align-items: stretch; }
+  .app.collapsed .scope-top > .side-hide { align-self: center; }
+  .app.collapsed .scope-back { flex: none; height: 32px; }
   /* the icon stays where it was while the rail narrows: never centred by the shrinking width */
   .app.collapsed :is(.side a, .scope-card) { position: relative; display: flex; align-items: center; justify-content: flex-start; padding: 0 0 0 12px; }
   .app.collapsed .side .lbl { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  /* the tooltip: fixed, so the rail's scroll does not cut it; with no top it stays at its static place, centred on its entry */
+  /* the tooltip: fixed, so the rail's scroll does not cut it; centred on its entry's real place (--tip-y, set on hover and focus) */
   .app.collapsed :is(.side a:is(:hover, :focus-visible) > .lbl, .scope-card:hover b > .lbl) {
-    position: fixed; top: auto; left: calc(var(--rail) + 6px); z-index: 45; width: auto; height: auto; overflow: visible; clip-path: none;
+    position: fixed; top: var(--tip-y); transform: translateY(-50%); left: calc(var(--rail) + 6px); z-index: 45; width: auto; height: auto; overflow: visible; clip-path: none;
     padding: 4px 8px; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-float);
     color: var(--ink-1); font-size: var(--t-13); font-weight: 400; pointer-events: none;
   }
@@ -340,6 +345,8 @@ button.nt-card-main, button.nt-item { background: none; border: 0; font: inherit
   .app.collapsed .side .count.live { background: linear-gradient(var(--run-soft), var(--run-soft)), var(--bg-200); color: var(--run-ink); }
   .app.collapsed :is(.side .count.zero, .count .all) { display: none; }
   .app.collapsed .count .cap { display: inline; }
+  /* 99+ narrower, so its ring ends inside the rail */
+  .app.collapsed .side .count:has(.cap) { padding: 0 2px; letter-spacing: -.03em; }
   .app.collapsed .scope-card { height: 36px; padding-left: 11px; }
   .app.collapsed :is(.scope-kind, .scope-card b) { display: contents; }
   .app.collapsed .scope-kind svg { width: 16px; height: 16px; }

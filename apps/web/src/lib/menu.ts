@@ -7,11 +7,11 @@
  * Two shapes: the main menu (the general sections and the application's own, with the one open lit up), or the menu of
  * one thing — a flow, a module, an environment, a service, a kind of piece — with a way back, its card and its sections.
  */
-import { ArrowLeftRight, BookText, Container, Database, FileText, Globe, HardDrive, KeyRound, Mail, Radio, ScrollText, Server, Workflow, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BookText, Cable, Container, Database, FileCode, FileText, Flag, FlaskConical, Globe, HardDrive, KeyRound, Mail, Package, Radio, ScrollText, Server, Table2, Workflow, type LucideIcon } from 'lucide-react';
 import type { DocPiece, EnvSummary, FlowInfo, Indexed, KnowledgeData, MapNode, RunInfo, StandardData } from '../api.ts';
 import type { DotState } from '../components/ui.tsx';
 import { ENV_STATE, KIND, lastWord, flowDot, pieceLabel } from './es.ts';
-import { nodeParts, nodeTab } from './nodeTabs.ts';
+import { nodeParts, nodeTab, type NodeTab } from './nodeTabs.ts';
 import { CONTAINERS, FLOW_TABS, iconOf, sectionsOf, TABS_OF } from './pieceMenu.ts';
 import { href, pageOf, splitStop } from './route.ts';
 import { inProgress } from './service.ts';
@@ -39,6 +39,7 @@ export interface MenuData {
 
 export const EXPLORERS = ['data', 'queues', 'storage', 'mail', 'vars'];
 const NODE_ICON: Record<string, LucideIcon> = { service: Server, datastore: Database, external: Globe };
+const TAB_ICON: Record<NodeTab, LucideIcon> = { contracts: FileCode, contract: FileText, content: Database, links: Cable, data: Table2, vars: KeyRound, flags: Flag, libs: Package, tests: FlaskConical, flows: Workflow, docs: BookText };
 
 /** The env each live session ran on, as last seen: a saved session no longer in the runs list keeps its env's menu. */
 const sessionEnv = new Map<string, string>();
@@ -115,7 +116,7 @@ function nodeMenu(g: Indexed, node: MapNode, asked: string | undefined, d: MenuD
     kind: 'scope',
     back: { label: tr('Mapa y estado'), to: href('overview') },
     card: { icon: NODE_ICON[node.type] ?? Server, kind: pieceLabel(node.type), title: node.name, sub: (KIND[node.kind ?? ''] ?? node.kind) || node.repo },
-    sections: parts.tabs.map((t) => ({ key: t.key, label: t.label, n: t.n, to: href('map', node.id, 't', t.key) })),
+    sections: parts.tabs.map((t) => ({ key: t.key, label: t.label, icon: TAB_ICON[t.key], n: t.n, to: href('map', node.id, 't', t.key) })),
     active: nodeTab(parts, asked),
   };
 }
