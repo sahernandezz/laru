@@ -7,14 +7,17 @@
  */
 import type { Graph } from './graph.ts';
 import type { Finding } from './findings.ts';
-import { authzMatrix, classifyColumns, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AuthzOp, type ClassifiedColumn, type Crossing, type Stride, type ZoneOf } from './knowledge/security.ts';
+import { authzMatrix, classifyColumns, openEndpoints, proofOf, securityDecisions, threatProof, threatsToConsider, trustZones, zoneCrossings, type AuthzOp, type ClassifiedColumn, type Crossing, type Proof, type ProofData, type SecurityDecision, type Stride, type ZoneOf } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { SEVERITIES, type Audit } from './vulns.ts';
-import type { DdlTable } from './knowledge/ddl.ts';
+import { readDdl, type DdlTable } from './knowledge/ddl.ts';
+import { evaluateConventions } from './knowledge/coverage.ts';
+import { runIndex } from './findings.ts';
+import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-');
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -30,7 +33,11 @@ export interface SecurityContext {
   /** who may call each contract operation, as the contracts say it, against what the code asks */
   authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number };
   /** the threat model, and what the map suggests it consider */
-  threats: { open: Array<{ element: string; stride: Stride; threat: string; mitigation?: string }>; mitigated: number; accepted: number; suggested: Array<{ element: string; stride: Stride; text: string }> };
+  threats: { open: Array<{ element: string; stride: Stride; threat: string; mitigation?: string }>; mitigated: number; accepted: number; suggested: Array<{ element: string; stride: Stride; text: string }>;
+    /** every row with how its evidence stands */
+    rows: Array<{ architecture: string; index: number; element: string; stride: Stride; threat: string; mitigation?: string; status: string; proof: Proof[]; proven: 'proven' | 'failing' | 'unproven' }> };
+  /** the decisions about security, and whether a convention with a rule keeps each */
+  decisions: SecurityDecision[];
   audit: { at: string } | null;
   /** what is missing to know the rest, each with the command that fills it in */
   missing: string[];
@@ -43,7 +50,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable> } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'> } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -80,7 +87,12 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
       mitigated: rows.filter((r) => status(r) === 'mitigated').length,
       accepted: rows.filter((r) => status(r) === 'accepted').length,
       suggested: threatsToConsider(k, g).filter((h) => !h.modeled && mine(h.element)).map(({ element, stride, text }) => ({ element, stride, text })),
+      rows: k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ p, r, index }))).filter(({ r }) => mine(String(r.element ?? '').trim())).map(({ p, r, index }) => {
+        const proof = threatProof(r, { flows: o.proof?.flows ?? new Map(), conventions: o.proof?.conventions ?? new Map(), findings });
+        return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof) };
+      }),
     },
+    decisions: securityDecisions(k),
     audit: audit ? { at: audit.at } : null,
     missing,
   };
@@ -96,6 +108,13 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
   }
   const mine = (t: string) => !service || tables[t].reads.includes(service) || tables[t].writes.includes(service);
   return { columns: all.filter((c) => mine(c.table)), tables: Object.fromEntries(Object.entries(tables).filter(([t]) => mine(t))) };
+}
+
+/** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result, each convention's evaluation. */
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'> }> {
+  const flows = new Map<string, string>();
+  for (const r of runIndex(ws)) flows.set(`flow:${r.flow}`, r.status);
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) } };
 }
 
 /** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
@@ -138,6 +157,12 @@ export function securityText(c: SecurityContext): string {
   if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');
   out.push('', `## Threats (the design): ${c.threats.open.length} open, ${c.threats.mitigated} mitigated, ${c.threats.accepted} accepted`);
   for (const t of c.threats.open) out.push(`- ${t.stride} on ${t.element}: ${t.threat}${t.mitigation ? ` (mitigation written: ${t.mitigation})` : ' (no mitigation)'}`);
+  const mit = c.threats.rows.filter((r) => r.status === 'mitigated');
+  if (mit.length) out.push(`- mitigated: ${mit.filter((r) => r.proven === 'proven').length} proven by their evidence, ${mit.filter((r) => r.proven === 'failing').length} whose evidence fails, ${mit.filter((r) => r.proven === 'unproven').length} with none (write «evidence»: flow:x, conv:x or a finding type)`);
+  if (c.decisions.length) {
+    out.push('', `## Security decisions: ${c.decisions.length}, ${c.decisions.filter((d) => !d.checked).length} no convention with a check keeps`);
+    for (const d of c.decisions) out.push(`- ${d.id} (${d.status}): ${d.checked ? `kept by ${d.conventions.join(', ')}` : d.conventions.length ? `named by ${d.conventions.join(', ')}, none with a check` : 'no convention names it'}`);
+  }
   if (c.threats.suggested.length) {
     out.push('', '## Suggested by the map, not modeled');
     for (const t of c.threats.suggested) out.push(`- ${t.stride} on ${t.element}: ${t.text}`);

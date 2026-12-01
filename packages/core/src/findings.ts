@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Graph } from './graph.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
-import { trustZones, zoneCrossings } from './knowledge/security.ts';
+import { securityDecisions, threatProof, trustZones, zoneCrossings } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import { freshness, type Knowledge } from './knowledge/store.ts';
 import { scanSecrets } from './secretscan.ts';
@@ -20,7 +20,7 @@ import { ownService, passiveDast, type DastTrace, type DastType } from './dast.t
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked';
 
 export interface Finding {
   key: string;
@@ -202,7 +202,8 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
 
   // Documentation whose anchored code moved, and conventions the code breaks.
   for (const p of k.pieces) if (freshness(ws, p) === 'stale') add({ type: 'stale-fact', subject: p.id, severity: 'warning', message: `${p.id}: its anchored code changed since it was verified` });
-  for (const [id, r] of await evaluateConventions(ws, k)) for (const v of r.violations) add({ type: 'convention-violated', subject: id, detail: `${v.file}${v.line ? `:${v.line}` : ''}`, severity: 'warning', message: `${v.file}${v.line ? `:${v.line}` : ''} breaks ${id} (${v.rule})` });
+  const conventions = await evaluateConventions(ws, k);
+  for (const [id, r] of conventions) for (const v of r.violations) add({ type: 'convention-violated', subject: id, detail: `${v.file}${v.line ? `:${v.line}` : ''}`, severity: 'warning', message: `${v.file}${v.line ? `:${v.line}` : ''} breaks ${id} (${v.rule})` });
 
   // Variables, from the runtime's checks.
   for (const i of o.vaultIssues ?? []) {
@@ -311,6 +312,21 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
 
   // Where an env differs from what the repos (or a piece) say production runs: informative, accepted with a reason.
   for (const d of o.fidelityGaps ?? []) add({ type: 'fidelity-gap', subject: `env:${d.env}`, detail: `${d.kind}:${d.name}${d.aspect ? `:${d.aspect}` : ''}`, severity: 'info', evidence: d.source ?? undefined, message: `${d.env}: ${d.name} (${d.kind}) runs ${d.local}; production: ${d.prod} (${d.source})` });
+
+  // A threat the model says is mitigated whose evidence fails: the abuse case passes the attack, the rule is broken, the
+  // finding that proved it closed is open again. Read after every other finding, against them.
+  const lastOf = new Map<string, string>();
+  for (const r of idx) lastOf.set(`flow:${r.flow}`, r.status);
+  for (const p of k.pieces.filter((x) => x.type === 'architecture'))
+    ((p.fields.threats ?? []) as Row[]).forEach((r, i) => {
+      if (r.status !== 'mitigated' || !r.evidence) return;
+      const failing = threatProof(r, { flows: lastOf, conventions, findings: out }).filter((x) => x.state === 'failing');
+      if (failing.length) add({ type: 'threat-evidence-failing', subject: p.id, detail: `threats[${i}]`, severity: 'error', message: `the threat on ${r.element} (${r.stride}) is marked mitigated but its evidence fails: ${failing.map((x) => `${x.ref} (${x.why})`).join(', ')}` });
+    });
+
+  // An accepted decision about security that no convention with a rule keeps: it holds only while people remember it.
+  for (const d of securityDecisions(k).filter((x) => x.status === 'accepted' && !x.checked))
+    add({ type: 'security-adr-unchecked', subject: d.id, severity: 'warning', message: `${d.title} decides something about security${d.conventions.length ? `, and ${d.conventions.join(', ')} name it` : ''}, but no convention with a check keeps it: write one (its «check»: forbid:, require: or semgrep:) so the code cannot drift from it` });
 
   // Acceptances: a valid one silences its finding until it expires.
   const accepted = loadAccepted(ws);

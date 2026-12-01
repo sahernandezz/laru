@@ -11,6 +11,7 @@ import type { Row } from './piece.ts';
 import type { Knowledge, Loaded } from './store.ts';
 import { DATA_CLASSES, ZONES, type STRIDE } from './standard.ts';
 import type { DdlTable } from './ddl.ts';
+import type { ConventionResult } from './coverage.ts';
 
 export type Stride = (typeof STRIDE)[number];
 type Need = Omit<Auth, 'via'>;
@@ -338,4 +339,54 @@ export function classifyColumns(ddl: Map<string, DdlTable>, k: Pick<Knowledge, '
       if (hit) out.push({ table, column, class: hit, declared: false });
     }
   return out;
+}
+
+/** How a piece of a threat's evidence stands: it holds, it fails, or nothing says yet. */
+export type ProofState = 'ok' | 'failing' | 'unknown';
+export interface Proof { ref: string; state: ProofState; why: 'flow-passed' | 'flow-failed' | 'flow-not-run' | 'conv-kept' | 'conv-broken' | 'conv-unchecked' | 'finding-open' | 'finding-none' | 'unknown-ref' }
+/** What a threat's evidence is read against: each flow's last result, each convention's evaluation, the open findings. */
+export interface ProofData { flows: Map<string, string>; conventions: Map<string, Pick<ConventionResult, 'violations' | 'unchecked' | 'checked'>>; findings: Array<{ type: string; subject: string; accepted?: unknown }> }
+/**
+ * A threat row's «Evidencia», each reference with how it stands: a flow (`flow:x`, an abuse case that the attack fails)
+ * by its last run, a convention (`conv:x`, a rule the code keeps) by its evaluation, a finding type (`dast-csp`) by
+ * whether one is open on the threat's element or one of its endpoints. Separated by commas or spaces.
+ */
+export function threatProof(row: Row, d: ProofData): Proof[] {
+  const element = arrow(String(row.element ?? ''));
+  return String(row.evidence ?? '').split(/[\s,;]+/).map((x) => x.replace(/^\[\[|\]\]$/g, '').trim()).filter(Boolean).map((ref): Proof => {
+    if (ref.startsWith('flow:')) {
+      const st = d.flows.get(ref);
+      return { ref, state: st === 'passed' ? 'ok' : st ? 'failing' : 'unknown', why: st === 'passed' ? 'flow-passed' : st ? 'flow-failed' : 'flow-not-run' };
+    }
+    if (ref.startsWith('conv:')) {
+      const c = d.conventions.get(ref);
+      if (!c) return { ref, state: 'unknown', why: 'unknown-ref' };
+      return c.violations.length ? { ref, state: 'failing', why: 'conv-broken' } : c.unchecked?.length || !c.checked ? { ref, state: 'unknown', why: 'conv-unchecked' } : { ref, state: 'ok', why: 'conv-kept' };
+    }
+    const type = ref.replace(/^finding:/, '');
+    if (!/^[a-z]+(?:-[a-z0-9]+)+$/.test(type)) return { ref, state: 'unknown', why: 'unknown-ref' };
+    const ends = element.split(' -> ');
+    const open = d.findings.some((f) => f.type === type && !f.accepted && ends.some((e) => { const name = e.replace(/^\w+:/, ''); return f.subject === e || f.subject.startsWith(`${e}:`) || f.subject.startsWith(`ep:${name}:`) || f.subject.endsWith(`:${name}`); }));
+    return { ref, state: open ? 'failing' : 'ok', why: open ? 'finding-open' : 'finding-none' };
+  });
+}
+/** A threat by its evidence: proven when every piece holds, failing when one fails, unproven when it has none or none says yet. */
+export const proofOf = (ps: Proof[]): 'proven' | 'failing' | 'unproven' => (ps.some((p) => p.state === 'failing') ? 'failing' : ps.length && ps.every((p) => p.state === 'ok') ? 'proven' : 'unproven');
+
+// ponytail: a decision is about security by its words (English and Spanish); one that says it otherwise is not seen
+const SECURITY_WORDS = /\b(?:auth\w*|autentica\w*|autoriza\w*|jwt|tokens?|sesi(?:o|ó)n(?:es)?|sessions?|contrase(?:n|ñ)as?|passwords?|cifr\w*|encrypt\w*|hash\w*|tls|https|cors|csrf|secret\w*|secretos?|permis\w*|roles?|vault|xss|inyecci\w*|injection|ataques?|attacks?|vulnerab\w*)\b/i;
+export interface SecurityDecision { id: string; title: string; status: string; parent?: string; conventions: string[]; checked: boolean }
+/**
+ * The decisions that decide something about security (by their title and what they decide: a context that only mentions
+ * it is not one, nor a word in code: the schema `auth`), each with the conventions that
+ * name it (a relation or a link in their text) and whether one of them has a rule Laru checks (`check`): a security
+ * decision nothing checks is kept only by memory.
+ */
+export function securityDecisions(k: Pick<Knowledge, 'pieces'>): SecurityDecision[] {
+  const convs = k.pieces.filter((p) => p.type === 'convention' && p.status !== 'deprecated');
+  return k.pieces.filter((p) => p.type === 'decision' && (p.status === 'accepted' || p.status === 'proposed') && SECURITY_WORDS.test(`${p.title} ${String(p.fields.decision ?? '')}`.replace(/`[^`]*`/g, ' ')))
+    .map((d) => {
+      const naming = convs.filter((c) => Object.values(c.relations ?? {}).some((xs) => xs?.includes(d.id)) || Object.values(c.meta ?? {}).some((v) => ([] as string[]).concat(v).includes(d.id)) || JSON.stringify(c.fields).includes(d.id));
+      return { id: d.id, title: d.title, status: d.status, ...(d.parent ? { parent: d.parent } : {}), conventions: naming.map((c) => c.id), checked: naming.some((c) => ((c.fields.check ?? []) as unknown[]).length > 0) };
+    });
 }

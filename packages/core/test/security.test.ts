@@ -1,6 +1,6 @@
 /** Auth per endpoint against its contract, and the threat model against the threats the map suggests. */
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,14 +14,18 @@ import {
   authzMatrix,
   checkWorkspace,
   classifyColumns,
+  computeFindings,
   context,
   Graph,
   initWorkspace,
   knowledgeWrite,
   loadKnowledge,
   openEndpoints,
+  proofOf,
   securityContext,
+  securityDecisions,
   securityText,
+  threatProof,
   threatsToConsider,
   trustZones,
   zoneCrossings,
@@ -544,4 +548,44 @@ test("data classification: each column by its Data model's row, else by its name
   assert.deepEqual(c.data.tables['auth.customer'], { reads: ['svc:api'], writes: ['svc:api'] });
   assert.match(securityText(c), /- secret: auth\.customer\.password \(proposed\), auth\.customer\.recoveryCode \(proposed\)[\s\S]*auth\.customer: read by svc:api, written by svc:api/);
   assert.equal(securityContext({ pieces: [] }, g, null, [], 'svc:other', { ddl }).data.columns.length, 0, 'another service: none of its tables');
+});
+
+test("a threat's evidence: a flow by its last run, a convention by its rule, a finding type by whether it is open on the element", () => {
+  const d = {
+    flows: new Map([['flow:abuse-price', 'passed'], ['flow:abuse-qty', 'failed']]),
+    conventions: new Map([['conv:hash', { violations: [], checked: 3 }], ['conv:broken', { violations: [{ file: 'a', rule: 'x' }], checked: 3 }], ['conv:semgrep', { violations: [], checked: 0, unchecked: [{ rule: 'p/owasp', reason: 'no semgrep' }] }]]),
+    findings: [{ type: 'untested-endpoint', subject: 'ep:api:GET /orders' }, { type: 'dast-csp', subject: 'svc:web' }, { type: 'dast-hsts', subject: 'svc:web', accepted: { reason: 'x' } }],
+  };
+  const row = (element: string, evidence: string) => ({ element, stride: 'tampering', threat: 't', evidence });
+  assert.deepEqual(threatProof(row('svc:api', 'flow:abuse-price, [[conv:hash]]'), d).map((p) => [p.ref, p.state, p.why]), [['flow:abuse-price', 'ok', 'flow-passed'], ['conv:hash', 'ok', 'conv-kept']]);
+  assert.deepEqual(threatProof(row('svc:api', 'flow:abuse-qty conv:broken conv:semgrep flow:none conv:none'), d).map((p) => p.why), ['flow-failed', 'conv-broken', 'conv-unchecked', 'flow-not-run', 'unknown-ref']);
+  assert.deepEqual(threatProof(row('svc:web -> ext:cdn', 'dast-csp, finding:dast-hsts, dast-cors, nonsense'), d).map((p) => p.state), ['failing', 'ok', 'ok', 'unknown'], 'an accepted finding does not fail it; a word that is no reference says nothing');
+  assert.equal(threatProof(row('svc:api', 'untested-endpoint'), d)[0].why, 'finding-open', "a finding on one of the element's endpoints is on it");
+  assert.deepEqual([proofOf([]), proofOf(threatProof(row('svc:api', 'flow:abuse-price'), d)), proofOf(threatProof(row('svc:api', 'flow:abuse-price flow:abuse-qty'), d)), proofOf(threatProof(row('svc:api', 'flow:none'), d))], ['unproven', 'proven', 'failing', 'unproven']);
+});
+
+test('security decisions: by their title and what they decide (not a word in code), with the conventions that keep them; findings for an unkept one and for failing evidence', async () => {
+  const dec = (id: string, title: string, decision: string, status = 'accepted') => ({ id, type: 'decision', title, status, fields: { context: 'Sessions are mentioned here only.', decision } });
+  const k = { pieces: [
+    dec('dec:jwt', 'Sesiones con JWT sin estado', 'El backend firma un token.'),
+    dec('dec:modules', 'Monolito modular', 'Cada módulo en su esquema: `auth`, `orders`.'),
+    dec('dec:old', 'Tokens viejos', 'Rechazado.', 'rejected'),
+    dec('dec:hash', 'Contraseñas con BCrypt', 'Se guardan con hash.'),
+    { id: 'conv:bcrypt', type: 'convention', title: 'BCrypt', status: 'active', relations: { relates_to: ['dec:hash'] }, fields: { rule: 'r', check: ['forbid: MessageDigest'] } },
+    { id: 'conv:mention', type: 'convention', title: 'Mention', status: 'active', fields: { rule: 'Sigue [[dec:jwt]].' } },
+    { id: 'arch:a', type: 'architecture', title: 'A', status: 'active', fields: { threats: [
+      { element: 'svc:api', stride: 'tampering', threat: 'Cambiar el precio', mitigation: 'El backend lo recalcula', status: 'mitigated', evidence: 'flow:abuse-price' },
+      { element: 'svc:api', stride: 'spoofing', threat: 'Otra', mitigation: 'm', status: 'mitigated', evidence: 'flow:abuse-ok' },
+    ] } },
+  ] } as never;
+  assert.deepEqual(securityDecisions(k).map((d) => [d.id, d.conventions, d.checked]), [['dec:jwt', ['conv:mention'], false], ['dec:hash', ['conv:bcrypt'], true]]);
+  const ws = initWorkspace(mkdtempSync(join(tmpdir(), 'laru-secf-')), { app: 'tienda', title: 'Tienda' });
+  mkdirSync(join(ws.root, '.laru', 'runs'), { recursive: true });
+  writeFileSync(join(ws.root, '.laru', 'runs', 'index.jsonl'), [{ run: '1', flow: 'abuse-price', status: 'failed', at: '2026-11-30T10:00:00Z' }, { run: '1', flow: 'abuse-ok', status: 'passed', at: '2026-11-30T10:00:00Z' }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const pieces = (k as { pieces: unknown[] }).pieces;
+  const f = await computeFindings(ws, null, { pieces, byId: new Map(), issues: [] } as never);
+  assert.deepEqual(f.filter((x) => x.type === 'threat-evidence-failing' || x.type === 'security-adr-unchecked').map((x) => `${x.type} ${x.subject}`), ['threat-evidence-failing arch:a', 'security-adr-unchecked dec:jwt']);
+  const c = securityContext(k, null, null, f, undefined, { proof: { flows: new Map([['flow:abuse-price', 'failed'], ['flow:abuse-ok', 'passed']]), conventions: new Map() } });
+  assert.deepEqual(c.threats.rows.map((r) => r.proven), ['failing', 'proven']);
+  assert.match(securityText(c), /mitigated: 1 proven by their evidence, 1 whose evidence fails, 0 with none[\s\S]*## Security decisions: 2, 1 no convention with a check keeps[\s\S]*dec:jwt \(accepted\): named by conv:mention, none with a check/);
 });

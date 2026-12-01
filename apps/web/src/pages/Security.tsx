@@ -47,7 +47,7 @@ type Sec = ReturnType<typeof useSecurity>;
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
-  threats: (x) => x.open.length,
+  threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing').length + x.ctx.decisions.filter((d) => !d.checked).length : 0),
   data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched : 0),
@@ -164,20 +164,70 @@ function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
 }
 
 /** Amenazas: the threat model's open rows, then what the map suggests it consider. */
+/** How each piece of a threat's evidence stands, in words. */
+const PROOF_WHY: Record<string, string> = {
+  'flow-passed': tr('el flujo pasa'), 'flow-failed': tr('el flujo falla'), 'flow-not-run': tr('el flujo no se ha ejecutado'),
+  'conv-kept': tr('la convención se cumple'), 'conv-broken': tr('la convención se incumple'), 'conv-unchecked': tr('la convención no se pudo comprobar'),
+  'finding-open': tr('hay uno abierto'), 'finding-none': tr('ninguno abierto'), 'unknown-ref': tr('no es un flujo, una convención ni un tipo de hallazgo'),
+};
+const PROOF_TONE: Record<string, string> = { ok: 't-ok', failing: 't-err', unknown: 't-idle' };
+const refHref = (ref: string) => (/^(flow|conv):/.test(ref) ? pageOf(ref) : undefined);
+
+/**
+ * Amenazas: the Architecture's threat model (STRIDE). The open ones; the mitigated ones by their evidence (an abuse
+ * flow that must fail the attack, a convention the code keeps, a finding type that must not be open): proven, failing
+ * (it counts as open again) or only said; and the decisions about security with whether a convention with a rule keeps them.
+ */
 function Threats({ x }: { x: Sec }) {
-  const s = x.s!;
+  const s = x.s!, c = x.ctx;
+  if (!c) return <Skeleton lines={8} />;
+  const rows = c.threats.rows, mit = rows.filter((r) => r.status === 'mitigated');
+  const failing = mit.filter((r) => r.proven === 'failing'), proven = mit.filter((r) => r.proven === 'proven'), said = mit.filter((r) => r.proven === 'unproven');
+  const unkept = c.decisions.filter((d) => !d.checked);
+  const model = s.architecture;
   return (
     <>
-      <div className="head"><div><h1>{tr('Amenazas')}</h1><Lead short={tr('Se arregla en tu diseño')}>{tr('El modelo de amenazas de la Arquitectura (STRIDE): cada amenaza con su estado y su mitigación. Laru sugiere las que el mapa deja ver y todavía no están modeladas.')}</Lead></div>
-        {s.architecture && <div className="actions"><a className="btn" href={pageOf(s.architecture)}>{tr('Abrir el modelo')}</a></div>}</div>
-      {!x.threats.length ? <section className="panel"><div className="empty">{tr('Sin modelo de amenazas escrito todavía.')}{s.architecture ? <> <a className="rowlink" href={pageOf(s.architecture)}>{tr('Escribirlo')}</a></> : null}</div></section> : (
+      <div className="head"><div><h1>{tr('Amenazas')}</h1><Lead short={tr('Se arregla en tu diseño')}>{tr('El modelo de amenazas de la Arquitectura (STRIDE). Una amenaza mitigada cuenta solo con evidencia: un flujo de abuso que la app rechaza, una convención que el código cumple o un tipo de hallazgo que no está abierto (su columna «Evidencia»). Si la evidencia falla, vuelve a contar como abierta.')}</Lead></div>
+        {model && <div className="actions"><a className="btn" href={pageOf(model)}>{tr('Abrir el modelo')}</a></div>}</div>
+      {!rows.length ? <section className="panel"><div className="empty">{tr('Sin modelo de amenazas escrito todavía.')}{model ? <> <a className="rowlink" href={pageOf(model)}>{tr('Escribirlo')}</a></> : null}</div></section> : <>
+        <div className="fh-band sec-band">
+          <div className={`fh-card sec-card${x.open.length ? ' warn' : ''}`}><span className="k">{tr('Abiertas')}</span><span className="v"><b className="num">{x.open.length}</b><span className="faint">{tr('de {n}', { n: rows.length })}</span></span><span className="s">{x.open.length ? tr('sin mitigar todavía') : tr('ninguna sin mitigar')}</span></div>
+          <div className={`fh-card sec-card${failing.length ? ' bad' : ''}`}><span className="k">{tr('Mitigadas, con evidencia')}</span><span className="v"><b className="num">{proven.length}</b><span className="faint">{tr('de {n} mitigadas', { n: mit.length })}</span></span><span className="s">{failing.length ? tr('{n} con la evidencia en rojo', { n: failing.length }) : said.length ? tr('{n} solo dichas, sin evidencia', { n: said.length }) : mit.length ? tr('todas probadas') : tr('ninguna mitigada')}</span></div>
+          <div className={`fh-card sec-card${unkept.length ? ' warn' : ''}`}><span className="k">{tr('Decisiones de seguridad')}</span><span className="v"><b className="num">{c.decisions.length - unkept.length}</b><span className="faint">{tr('de {n} con regla', { n: c.decisions.length })}</span></span><span className="s">{unkept.length ? tr('{n} solo se cumplen de memoria', { n: unkept.length }) : c.decisions.length ? tr('una convención comprueba cada una') : tr('ninguna escrita')}</span></div>
+        </div>
+        {[
+          { key: 'failing', title: tr('Su evidencia falla'), list: failing, tone: 't-err' },
+          { key: 'open', title: tr('Abiertas'), list: rows.filter((r) => r.status === 'open'), tone: 't-warn' },
+          { key: 'said', title: tr('Mitigadas sin evidencia'), list: said, tone: 't-warn' },
+          { key: 'proven', title: tr('Mitigadas con evidencia'), list: proven, tone: 't-ok' },
+        ].filter((g) => g.list.length).map((g) => (
+          <section key={g.key} className="panel sec-block">
+            <header><h3>{g.title}</h3><div className="meta faint">{g.list.length}</div></header>
+            <div className="body"><ul className="sec-items">{g.list.map((t) => (
+              <li key={`${t.architecture}${t.index}`} className={g.tone}>
+                <span className="sec-sev">{STRIDE_NAME[t.stride] ?? t.stride}</span><code>{t.element}</code><span className="grow" />
+                <a className="rowlink faint" href={pageOf(t.architecture)}>{t.status === 'open' ? (t.mitigation ? tr('con mitigación escrita') : tr('sin mitigación')) : tr('ver en el modelo')}</a>
+                <span className="sec-text"><Inline text={t.threat} />{t.mitigation && <span className="faint"> — <Inline text={t.mitigation} /></span>}</span>
+                {t.status === 'mitigated' && (t.proof.length ? <span className="sec-proof">{t.proof.map((p) => { const to = refHref(p.ref), label = FINDING[p.ref] ?? p.ref; return <span key={p.ref} className={PROOF_TONE[p.state]}>{to ? <a className="rowlink" href={to}>{label}</a> : label}<span className="faint">{PROOF_WHY[p.why]}</span></span>; })}</span>
+                  : <span className="sec-proof"><span className="t-idle faint">{tr('Escribe en su «Evidencia» un flujo de abuso, una convención o un tipo de hallazgo que la pruebe.')}</span></span>)}
+              </li>
+            ))}</ul></div>
+          </section>
+        ))}
+      </>}
+      {c.decisions.length > 0 && (
         <section className="panel sec-block">
-          <header><h3>{tr('Abiertas')}</h3><div className="meta faint">{tr('{n} de {all}', { n: x.open.length, all: x.threats.length })}</div></header>
-          <div className="body">{x.open.length ? <ul className="sec-items">{x.open.map((t, i) => <li key={i} className={t.mitigation ? 't-warn' : 't-err'}><span className="sec-sev">{STRIDE_NAME[t.stride] ?? t.stride}</span><span className="grow" /><span className="faint">{t.mitigation ? tr('con mitigación escrita') : tr('sin mitigación')}</span><span className="sec-text"><Inline text={t.threat} /></span></li>)}</ul>
-            : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Las {n} amenazas del modelo están mitigadas o aceptadas.', { n: x.threats.length })}</p>}</div>
+          <header><h3>{tr('Decisiones de seguridad')}</h3><div className="meta faint">{tr('una convención con regla las mantiene')}</div></header>
+          <div className="body"><ul className="sec-items">{c.decisions.map((d) => (
+            <li key={d.id} className={d.checked ? 't-ok' : 't-warn'}>
+              <a className="rowlink" href={pageOf(d.id)}>{d.title}</a><span className="grow" />
+              {d.checked ? <span className="faint">{tr('la cumple {c}', { c: d.conventions.join(', ') })}</span>
+                : <><span className="faint">{d.conventions.length ? tr('la nombra {c}, sin regla', { c: d.conventions.join(', ') }) : tr('ninguna convención la mantiene')}</span><a className="btn sm" href={href('docs', 'new', 'convention', d.parent ?? '-')}>{tr('Escribir la convención')}</a></>}
+            </li>
+          ))}</ul></div>
         </section>
       )}
-      {x.suggested.length > 0 && <p className="faint">{plural(x.suggested.length, tr('amenaza sugerida por el mapa sin modelar'), tr('amenazas sugeridas por el mapa sin modelar'))}{s.architecture ? <> · <a className="rowlink" href={pageOf(s.architecture)}>{tr('verlas en la Arquitectura')}</a></> : null}</p>}
+      {x.suggested.length > 0 && <p className="faint">{plural(x.suggested.length, tr('amenaza sugerida por el mapa sin modelar'), tr('amenazas sugeridas por el mapa sin modelar'))}{model ? <> · <a className="rowlink" href={pageOf(model)}>{tr('verlas en la Arquitectura')}</a></> : null}</p>}
     </>
   );
 }
