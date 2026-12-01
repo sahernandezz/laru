@@ -173,8 +173,8 @@ function HistoryButtons() {
 }
 
 export function Shell({ app, nav, counts, jumps, menu, children }: { app: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { title: string; sections: Section[] }; children: ReactNode }) {
-  // the menu folded to its rail stays folded after a reload, in this browser (the «1» kept when folding hid it opens the rail)
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(HIDDEN) === '1'; } catch { return false; } });
+  // folded to its rail by default; unfolded or folded, it stays so after a reload, in this browser
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(HIDDEN) !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem(HIDDEN, collapsed ? '1' : '0'); } catch { /* not kept */ } }, [collapsed]);
   const [drawer, setDrawer] = useState(false);
   const [cmdk, setCmdk] = useState(false);
