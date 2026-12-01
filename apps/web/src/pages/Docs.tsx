@@ -1143,13 +1143,23 @@ function EstadoBody({ k, g, p, all, envs, toCode }: { k: KnowledgeData; g: Index
   );
 }
 
+/** About a screen of text: a piece longer than this is read by its sections as tabs. */
+const LONG = 45;
+/** How many lines a field takes on screen, roughly: its text at ~100 characters a line, a table's rows, a diagram ~14. */
+export function linesOf(v: unknown): number {
+  if (Array.isArray(v)) return 2 + v.reduce<number>((n, x) => n + 1 + Math.floor(JSON.stringify(x).length / 120), 0);
+  const t = String(v ?? '');
+  const drawn = (t.match(/```mermaid/g) ?? []).length * 14;
+  return drawn + t.replace(/```mermaid[\s\S]*?```/g, '').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 100)), 0);
+}
+
 /** A piece's own fields and its links, as written. */
 export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: DocPiece; skip?: string[]; only?: string[]; empty?: string }) {
   // A link reads as what it points at: a piece by its title, a map node by its name (its id is the title attribute).
   const named = (id: string) => k.pieces.find((x) => x.id === id)?.title ?? id.replace(/^\w+:/, '');
   const shown = k.shapes[p.type].fields.filter((f) => hasValue(p.fields[f.name]) && !skip?.includes(f.name) && (!only || only.includes(f.name)));
-  // a piece of three sections or more reads by tabs, one row of them: one section at a time, none folded under another
-  const tabbed = shown.length >= 3, names = shown.map((f) => f.name).join(' ');
+  // a long piece of three sections or more reads by tabs, one row of them, one section at a time; a short one reads whole
+  const tabbed = shown.length >= 3 && shown.reduce((n, f) => n + linesOf(p.fields[f.name]), 0) > LONG, names = shown.map((f) => f.name).join(' ');
   const [open, setOpen] = useState(() => { const at = location.hash.match(/(?:^#|\/)f-([\w-]+)$/)?.[1]; return shown.some((f) => f.name === at) ? at : shown[0]?.name; });
   useEffect(() => {
     const on = (e: Event) => { const n = (e as CustomEvent<string>).detail.replace(/^f-/, ''); if (names.split(' ').includes(n)) setOpen(n); };
