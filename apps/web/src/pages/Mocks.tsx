@@ -151,7 +151,7 @@ function Dependency({ env, route, data, peers, reload, g }: { env: string; route
       {node && g && (
         <div className="block">
           <ServiceContracts g={g} node={node} k={k.data} seen={seen} flows={flows.data} env={env} title={tr('Contratos que expone')}
-            lead={tr('Lo que {svc} expone, contrato a contrato, con los estados que vio el interceptor de {env}: cuántas veces respondió cada uno, un ejemplo y lo que se sale de su contrato. Solo de este entorno; lo de los runs de todos está en Mapa y servicios.', { svc, env })} />
+            lead={tr('Lo que {svc} expone, contrato a contrato, con los estados que vio el interceptor de {env}: cuántas veces respondió cada uno, un ejemplo y lo que se sale de su contrato. Solo de este entorno; lo de los runs de todos está en Mapa y estado.', { svc, env })} />
         </div>
       )}
       {contract && (contract.operations || contract.sources?.length || contract.error) && (

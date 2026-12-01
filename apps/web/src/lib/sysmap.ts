@@ -13,14 +13,17 @@ export type EdgeKind = 'call' | 'event' | 'store';
 export interface MapEdge { id: string; from: string; to: string; kind: EdgeKind; label: string; origin: Fact['origin']; facts: Fact[] }
 export interface Placed { node: MapNode; x: number; y: number; col: number }
 /** An edge comes with its path and its label's box: centred on `lx`, `lw` wide, from 11px above its baseline `ly`, LABEL_H tall. */
+/** `end`: the point where an edge meets its target (its last stretch is horizontal); `nw` and `nh`: a node's size. */
 export interface Layout<E extends MapEdge = MapEdge> {
-  nodes: Placed[]; edges: Array<E & { d: string; lx: number; ly: number; lw: number }>; width: number; height: number; columns: Array<{ x: number; title: string }>;
+  nodes: Placed[]; edges: Array<E & { d: string; lx: number; ly: number; lw: number; end: [number, number] }>; width: number; height: number; columns: Array<{ x: number; title: string }>;
+  nw: number; nh: number;
   /** a band per application, top to bottom, when the map holds more than one; none otherwise */
   bands: Array<{ y: number; h: number; title: string }>;
 }
 
 export const NODE_W = 200, NODE_H = 56;
-const COL_GAP = 120, ROW_GAP = 26, TOP = 44, LEFT = 24, UNDER = 18, BAND_HEAD = 26, BAND_GAP = 14;
+const NODE_BOX = { w: NODE_W, h: NODE_H }, GAP = 120, EDGE = 24;
+const ROW_GAP = 26, TOP = 44, UNDER = 18, BAND_HEAD = 26, BAND_GAP = 14;
 /** An edge's label: 10.5px of a monospace font is 0.6em a character and 13.5px tall; its box keeps 3px each side. */
 const LABEL_CH = 6.3;
 export const LABEL_H = 14;
@@ -63,7 +66,8 @@ export function edgesOf(g: Indexed): MapEdge[] {
       const to = g.nodes.get(f.o);
       if (to && (to.type === 'service' || to.type === 'endpoint')) add(serviceOf(g, f.s), serviceOf(g, f.o), 'call', f, '');
     }
-    if (f.p === 'uses' && g.nodes.get(f.s)?.type === 'service') add(f.s, f.o, 'store', f, '');
+    // a call to a system outside (the mail server the code sends through) is drawn as what the service uses
+    if ((f.p === 'uses' || (f.p === 'calls' && g.nodes.get(f.o)?.type === 'external')) && g.nodes.get(f.s)?.type === 'service') add(f.s, f.o, 'store', f, '');
   }
   for (const t of g.map.nodes.filter((n) => n.type === 'topic')) {
     const pubs = g.in(t.id).filter((f) => f.p === 'publishes'), subs = g.in(t.id).filter((f) => f.p === 'consumes');
@@ -102,14 +106,18 @@ export function appsOf(g: Indexed): Map<string, string> | undefined {
 }
 
 /**
- * `keep`: every store and external has its place, edges or not (the full map); else only the ones an edge reaches, and
- * those only the Terraform declares: infrastructure no code uses yet.
+ * `keep`: every store and external has its place, edges or not (the full map), or those it says yes to; else only the
+ * ones an edge reaches, and those only the Terraform declares: infrastructure no code uses yet.
  * `bands`: a horizontal band per application when the map holds more than one; the columns stay, each split by band.
+ * `size`, `gap` and `left`: a node's box, the least room between two columns and before the first (cards that say more
+ * than a name, and room on the left for what comes in from outside).
  */
-export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean; bands?: boolean; sel?: string } = {}): Layout<E> {
+export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean | ((n: MapNode) => boolean); bands?: boolean; sel?: string; size?: { w: number; h: number }; gap?: number; left?: number } = {}): Layout<E> {
+  const NODE_W = o.size?.w ?? NODE_BOX.w, NODE_H = o.size?.h ?? NODE_BOX.h, COL_GAP = o.gap ?? GAP, LEFT = o.left ?? EDGE;
+  const kept = (n: MapNode) => (typeof o.keep === 'function' ? o.keep(n) : Boolean(o.keep));
   const services = g.map.nodes.filter((n) => n.type === 'service');
   // the selected one stays even with no edge: a map that dims everything and shows nothing selected says nothing
-  const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (o.keep || n.id === o.sel || n.attrs?.source === 'terraform' || edges.some((e) => e.to === n.id || e.from === n.id)));
+  const stores = g.map.nodes.filter((n) => (n.type === 'datastore' || n.type === 'external') && (kept(n) || n.id === o.sel || n.attrs?.source === 'terraform' || edges.some((e) => e.to === n.id || e.from === n.id)));
   const calls = edges.filter((e) => e.kind === 'call');
 
   // Rank: longest chain of calls reaching the service. A cycle is cut where a walk from the entrances closes it (the
@@ -241,7 +249,7 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
   }
   const colX = cols.map((_, ci) => LEFT + gap.slice(0, ci).reduce((s, x) => s + NODE_W + x, 0));
   // after the last column, only the room its own lanes need (an edge back or within it), never an empty gap
-  const width = (colX.at(-1) ?? LEFT) + NODE_W + (laneCount.get(`gap${cols.length - 1}`) ? gap.at(-1) ?? COL_GAP : 0) + LEFT;
+  const width = (colX.at(-1) ?? LEFT) + NODE_W + (laneCount.get(`gap${cols.length - 1}`) ? gap.at(-1) ?? COL_GAP : 0) + EDGE;
 
   const placed = new Map<string, Placed>();
   cols.forEach((c, ci) => (c ?? []).forEach((node) => placed.set(node.id, { node, col: ci, x: colX[ci], y: rowY.get(node.id)! })));
@@ -328,7 +336,7 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
     label[i] = all[k] ?? all[0];
   }
   const routed = plan.map(({ e, w, pts }, i) => ({
-    ...e, d: pts.map(([x, y], k) => (!k ? `M${x} ${y}` : y === pts[k - 1][1] ? `H${x}` : `V${y}`)).join(' '), lx: label[i].x + w / 2, ly: label[i].y + 11, lw: w,
+    ...e, d: pts.map(([x, y], k) => (!k ? `M${x} ${y}` : y === pts[k - 1][1] ? `H${x}` : `V${y}`)).join(' '), lx: label[i].x + w / 2, ly: label[i].y + 11, lw: w, end: pts.at(-1) as [number, number],
   }));
 
   // titled by the rank each column stands for, not by its place once the empty ones are gone; a column split in parts
@@ -338,7 +346,7 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
     const r = titleOf[ci] < 0 ? undefined : taken[titleOf[ci]];
     return { x: colX[ci], title: r === undefined ? '' : TITLE[r] ?? (r === 0 ? tr('Entrada') : tr('Servicios, nivel {r}', { r })) };
   }).filter((_, ci) => cols[ci]?.length);
-  return { nodes: [...placed.values()], edges: routed, width, height: bottom + 24 + under * UNDER, columns, bands };
+  return { nodes: [...placed.values()], edges: routed, width, height: bottom + 24 + under * UNDER, columns, bands, nw: NODE_W, nh: NODE_H };
 }
 
 /** An edge of a flow's map: the exchanges it folds, how many went wrong, and whether the code knows it. */

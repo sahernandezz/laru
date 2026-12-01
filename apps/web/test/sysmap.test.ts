@@ -551,3 +551,30 @@ test('a cycle is cut where the walk from the people closes it: the backend a fro
     assert.equal(l.columns[0].title, 'Entrada');
   }
 });
+
+test('the architecture home: cards of their own size, room on the left, a store kept by a rule, and where each edge meets its target', () => {
+  const ns: MapNode[] = [
+    { id: 'svc:web', type: 'service', name: 'web', kind: 'web' }, { id: 'svc:api', type: 'service', name: 'api' },
+    { id: 'ds:pg', type: 'datastore', name: 'pg', kind: 'relational' }, { id: 'ext:mail', type: 'external', name: 'mail' },
+    { id: 'ext:ci', type: 'external', name: 'ci', kind: 'infra' }, { id: 'ext:quiet', type: 'external', name: 'quiet' },
+  ];
+  const es: MapEdge[] = [['call', 'svc:web', 'svc:api', 'GraphQL'], ['store', 'svc:api', 'ds:pg', 'SQL · escribe'], ['store', 'svc:api', 'ext:mail', 'SMTP']]
+    .map(([kind, from, to, label]) => ({ id: `${kind}|${from}|${to}`, kind: kind as MapEdge['kind'], from, to, label, origin: 'extracted', facts: [] }));
+  const lay = layout(index(ns, []), es, { bands: true, keep: (n) => n.id === 'ext:ci', size: { w: 200, h: 116 }, gap: 88, left: 64 });
+  assert.deepEqual([lay.nw, lay.nh], [200, 116]);
+  assert.deepEqual(lay.nodes.map((n) => n.node.id).sort(), ['ds:pg', 'ext:ci', 'ext:mail', 'svc:api', 'svc:web'], 'a store with no edge only when the rule keeps it');
+  assert.equal(Math.min(...lay.nodes.map((n) => n.x)), 64);
+  const at = new Map(lay.nodes.map((n) => [n.node.id, n]));
+  assert.ok(at.get('svc:api')!.x - (at.get('svc:web')!.x + 200) >= 88, 'at least the gap asked between two columns');
+  for (const e of lay.edges) {
+    const to = at.get(e.to)!;
+    assert.equal(e.end[0], to.x, `${e.id} ends on its target's left side`);
+    assert.ok(e.end[1] > to.y && e.end[1] < to.y + 116, `${e.id} ends within its target's height`);
+    assert.match(e.d, new RegExp(`H${e.end[0]}$`), `${e.id}: its last stretch is horizontal`);
+    // the corners as drawn: the one before the end is where the last, horizontal stretch starts
+    const xs = [...e.d.matchAll(/([MH])(-?[\d.]+)|V(-?[\d.]+)/g)].reduce<number[]>((all, m) => [...all, m[2] !== undefined ? Number(m[2]) : all.at(-1)!], []);
+    assert.ok(e.end[0] - xs.at(-2)! >= 22, `${e.id}: room for a gate before its arrowhead`);
+  }
+  const plain = layout(index(ns, []), es);
+  assert.deepEqual([plain.nw, plain.nh, Math.min(...plain.nodes.map((n) => n.x))], [NODE_W, NODE_H, 24], 'what is not asked stays as it was');
+});

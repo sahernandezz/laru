@@ -12,11 +12,13 @@ import { Dot, Skeleton, type DotState } from './ui.tsx';
 import { KIND } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 
-const HEALTH: Record<string, [DotState, string]> = {
+/** A service's health in an env: its dot and its word. */
+export const HEALTH: Record<string, [DotState, string]> = {
   healthy: ['ok', tr('sano')], running: ['ok', tr('corriendo')], host: ['ok', tr('en tu máquina')], done: ['ok', tr('terminó')],
   starting: ['run', tr('arrancando')], waiting: ['run', tr('esperando')], unhealthy: ['err', tr('enfermo')], exited: ['err', tr('caído')], oom: ['err', tr('sin memoria')], absent: ['idle', tr('sin levantar')],
 };
-const norm = (x: string) => x.toLowerCase().replace(/^(svc|ds|ext):/, '').replace(/-real$/, '');
+/** A service's name as an env and the map both say it. */
+export const norm = (x: string) => x.toLowerCase().replace(/^(svc|ds|ext):/, '').replace(/-real$/, '');
 
 export function ServiceEnvMap({ g, envs, limit }: { g: Indexed | null; envs?: EnvSummary[]; limit?: number }) {
   if (!g) return <div className="empty">{tr('Sin mapa todavía: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</div>;
@@ -52,7 +54,7 @@ export function ServiceEnvMap({ g, envs, limit }: { g: Indexed | null; envs?: En
           );
         })}</tbody>
       </table>
-      {limit && rows.length > limit && <p className="faint" style={{ padding: '8px 16px' }}>{tr('y')}{' '}{rows.length - limit}{' '}{tr('más en')}{' '}<a className="rowlink" href={href('map')}>{tr('Mapa y servicios')}</a></p>}
+      {limit && rows.length > limit && <p className="faint" style={{ padding: '8px 16px' }}>{tr('y')}{' '}{rows.length - limit}{' '}{tr('más en')}{' '}<a className="rowlink" href={href('map')}>{tr('Mapa y estado')}</a></p>}
     </div>
   );
 }

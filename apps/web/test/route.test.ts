@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { findingHome, href, idOf, keyAddress, keyMasked, keyOf, leaveFor, moved, partsOf, SCREENS, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
+import { addRouteFix, findingHome, href, idOf, keyAddress, keyMasked, keyOf, leaveFor, moved, partsOf, SCREENS, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
 
 test('the route map: every address written in the web opens a screen App draws, and App draws every screen SCREENS lists', () => {
   const src = new URL('../src/', import.meta.url).pathname;
@@ -43,7 +43,8 @@ test('closing goes back when it was opened from the step before, so Back does no
 });
 
 test('old addresses land on their new home; the rest stay', () => {
-  assert.equal(moved(['services']), '#/map');
+  assert.equal(moved(['services']), '#/map', 'and from there, the home');
+  assert.equal(moved(['map']), '#/overview', 'the map and the state are one view: the map with nothing selected is the home');
   assert.equal(moved(['services', 'file-service']), '#/map/svc%3Afile-service');
   assert.equal(moved(['flows']), null, 'the flows have their own screen');
   assert.equal(moved(['flows', 'x']), '#/docs');
@@ -135,4 +136,17 @@ test('a chip of findings opens the sheet that lists them: one service\'s DAST pa
   assert.equal(findingHome('dast-hsts', ['env:qa'], has), href('map'));
   assert.equal(findingHome('fidelity-gap', ['env:local'], has), href('envs'));
   assert.equal(findingHome('stale-fact', ['mod:x'], has), href('docs'));
+});
+
+test('an address that moved keeps its way of showing: the map in its security layer is the home in it', () => {
+  const g = globalThis as Record<string, unknown>, page = { pathname: '/w/x/', search: '', hash: '#/map?capa=seguridad' };
+  const wrote: string[] = [];
+  try {
+    Object.assign(g, { location: page, history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => { wrote.push(url); page.hash = url.slice(url.indexOf('#')); } } });
+    addRouteFix(() => null)();
+    assert.deepEqual(wrote, ['/w/x/#/overview?capa=seguridad']);
+    page.hash = '#/services';
+    addRouteFix(() => null)();
+    assert.equal(page.hash, '#/overview', 'services → map → home, inside the passes of one fix');
+  } finally { for (const k of ['location', 'history']) delete g[k]; }
 });

@@ -20,10 +20,9 @@ const AddWorkspace = lazy(() => import('../pages/Home.tsx').then((m) => ({ defau
 
 interface NavItem { route: string; icon: LucideIcon; label: string }
 export const NAV: Array<[string, NavItem[]]> = [
-  ['', [{ route: 'overview', icon: LayoutDashboard, label: tr('Estado') }]],
+  ['', [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }]],
   [tr('La aplicación'), [
     { route: 'docs', icon: Library, label: tr('Documentación y flujos') },
-    { route: 'map', icon: Network, label: tr('Mapa y servicios') },
     { route: 'envs', icon: Container, label: tr('Entornos') },
     { route: 'runs', icon: PlayCircle, label: 'Runs' },
     { route: 'live', icon: Radio, label: tr('En vivo') },
@@ -42,13 +41,16 @@ export const NAV: Array<[string, NavItem[]]> = [
   ]],
 ];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
-const PARENT: Record<string, string> = { data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
+const PARENT: Record<string, string> = { map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
 
 export interface Jump { label: string; hint?: string; icon: LucideIcon; to: string }
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */
 type Item = Jump & { run?: () => void };
 const SCREENS: Jump[] = [
   ...NAV.flatMap(([group, items]) => items.map((i) => ({ label: i.label, hint: group || undefined, icon: i.icon, to: href(i.route) }))),
+  // the two screens it replaced, by the names people still look for
+  { label: tr('Estado'), hint: tr('Mapa y estado'), icon: LayoutDashboard, to: href('overview') },
+  { label: tr('Mapa y servicios'), hint: tr('Mapa y estado'), icon: Network, to: href('overview') },
   { label: tr('Variables y secretos'), hint: tr('Secretos'), icon: KeyRound, to: href('vars') },
   { label: tr('Bases de datos'), hint: tr('Datos'), icon: Database, to: href('data') },
   { label: tr('Colas'), hint: tr('Datos'), icon: ArrowLeftRight, to: href('queues') },
@@ -117,7 +119,11 @@ function useService() {
       const p = await api<Pulse>('/api/pulse').catch(() => undefined);
       if (!p || stop) return;
       setDocker(p.docker);
-      if (p.running) setRunning(inProgress(p.running));
+      if (p.running) {
+        setRunning(inProgress(p.running));
+        // the home's drawing runs its points faster along what a live run touches
+        dispatchEvent(new CustomEvent('laru:running', { detail: inProgress(p.running) }));
+      }
       if (last) {
         const was = last.docker.ok;
         if (was !== null && p.docker.ok === false && was !== false) { notify({ kind: 'docker', title: tr('Docker dejó de responder'), detail: p.docker.error, state: 'err' }); }

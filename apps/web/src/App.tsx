@@ -35,9 +35,8 @@ const Theme = page(() => import('./pages/Theme.tsx'), 'Theme');
 const Language = page(() => import('./pages/Language.tsx'), 'Language');
 const Live = page(() => import('./pages/Live.tsx'), 'Live');
 const Scenarios = page(() => import('./pages/Scenarios.tsx'), 'Scenarios');
-const MapView = page(() => import('./pages/MapView.tsx'), 'MapView');
 const Mocks = page(() => import('./pages/Mocks.tsx'), 'Mocks');
-const Overview = page(() => import('./pages/Overview.tsx'), 'Overview');
+const System = page(() => import('./pages/System.tsx'), 'System');
 const Queues = page(() => import('./pages/Queues.tsx'), 'Queues');
 const Mail = page(() => import('./pages/Mail.tsx'), 'Mail');
 const Repos = page(() => import('./pages/Repos.tsx'), 'Repos');
@@ -69,7 +68,7 @@ export function App() {
   const fronts = g ? frontNodes(g).length : 0;
   const nav = useMenu(route, g, pieces.data, fronts);
   // The browser tab, from the specific to the general: «invoices · public · postgres · local · Bases · Comercio — Laru».
-  const screenName = NAV.flatMap(([, items]) => items).find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run') } as Record<string, string>)[screen] ?? screen;
+  const screenName = NAV.flatMap(([, items]) => items).find((i) => i.route === screen)?.label ?? ({ flows: tr('Flujos'), scenarios: tr('Escenarios'), envs: tr('Entornos'), data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), live: tr('En vivo'), studio: tr('Estudio'), flowdata: tr('Datos del último run'), map: tr('Mapa y estado') } as Record<string, string>)[screen] ?? screen;
   // Parts that are words rather than names read in Spanish: «Variable sin uso», «Plan de pruebas · Nueva pieza», «Editar».
   // «Paso a paso»'s stop moves, and goes, without a hashchange: the tab names the screen, not the stop it opened on
   const parts = splitStop(route.slice(1))[0];
@@ -109,10 +108,11 @@ export function App() {
     { label: p.title, hint: pieceLabel(p.type), icon: iconOf(p), to: pageOf(p.id) },
     ...(TABS_OF[p.type] ?? []).filter(([key]) => key !== 'summary').map(([key, label]): Jump => ({ label: `${p.title} › ${label}`, hint: pieceLabel(p.type), icon: iconOf(p), to: href('docs', p.id, 't', key) })),
   ]);
-  const counts: Record<string, number> = g ? { repos: g.map.repos.length, map: g.map.nodes.filter((n) => n.type === 'service').length } : {};
+  const counts: Record<string, number> = g ? { repos: g.map.repos.length, overview: g.map.nodes.filter((n) => n.type === 'service').length } : {};
 
   let body;
-  if (screen === 'overview') body = <Overview title={ws.data?.title} g={g} />;
+  // the home and a piece's sheet are one view: one element in one slot, so its layer, zoom and scroll survive a sheet
+  if (screen === 'overview' || screen === 'map') body = <System title={ws.data?.title} g={g} mapLoading={map.loading && !map.data} selected={screen === 'map' ? arg : undefined} tabArg={screen === 'map' && route[2] === 't' ? route[3] : undefined} reloadMap={map.reload} />;
   else if (screen === 'mocks') body = <Mocks parts={route.slice(1)} g={g} />;
   else if (screen === 'queues') body = <Queues parts={route.slice(1)} />;
   else if (screen === 'mail') body = <Mail parts={route.slice(1)} />;
@@ -134,9 +134,6 @@ export function App() {
   else if (screen === 'theme') body = <Theme />;
   else if (screen === 'language') body = <Language />;
   else if (!(SCREENS as readonly string[]).includes(screen)) body = <div className="page"><div className="notice">{tr('No existe la pantalla «')}{screen}». <a className="rowlink" href="#/overview">{tr('Ir al resumen')}</a></div></div>;
-  else if (map.loading && !map.data) body = <div className="page"><Skeleton lines={6} /></div>;
-  else if (!g) body = <NoMap />;
-  else if (screen === 'map') body = <MapView g={g} selected={arg} tabArg={route[2] === 't' ? route[3] : undefined} />;
 
   // The studio is a screen of its own, on the whole window: no shell, no menu, nothing of the page it came from.
   if (screen === 'studio') return <div className="studio-page"><Guard at={route.join('/')}><Suspense fallback={<div className="page"><Skeleton lines={10} /></div>}><Studio parts={route.slice(1)} g={g} /></Suspense></Guard></div>;
@@ -154,10 +151,6 @@ class Guard extends Component<{ at: string; children: ReactNode }, { error?: Err
     return <div className="page"><div className="notice" role="alert"><div><b>{tr('Esta pantalla falló al dibujarse.')}</b> <span className="mono">{this.state.error.message}</span><div className="faint notice-sub">{tr('El resto de Laru sigue funcionando. Vuelve a cargar la página para intentarlo otra vez.')}</div></div></div></div>;
   }
 }
-
-const NoMap = () => (
-  <div className="page"><section className="panel"><div className="empty">{tr('Todavía no se ha leído el código. Pulsa «Releer el código» en')}{' '}<a className="rowlink" href="#/repos">{tr('Proyectos')}</a>{tr(', o ejecuta')}{' '}<code>laru map</code>.</div></section></div>
-);
 
 /** The menu of the address, from what the page has loaded: the reads are the shared cache's, so they cost nothing twice. */
 function useMenu(route: string[], g: Indexed | null, k: KnowledgeData | undefined, fronts: number): Menu {

@@ -836,15 +836,15 @@ html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top:
 
 .map-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .map-top .crumbs { margin: 0; flex: 1; min-width: 0; }
-.head .map-sum { align-self: flex-end; font-size: var(--t-12); }
-.map-panel { margin-bottom: 16px; }
 .mapcanvas { overflow: auto; max-height: 460px; background-color: var(--bg-100); overscroll-behavior: contain; }
 /* depth: the grid under a map moves at half the speed of what is drawn on it (the box sets --gx and --gy as it scrolls) */
 .mapcanvas { background-image: linear-gradient(var(--line-1) 1px, transparent 1px), linear-gradient(90deg, var(--line-1) 1px, transparent 1px); background-size: 40px 40px; background-position: var(--gx, 0) var(--gy, 0); }
 .mapcanvas.with-sheet { max-height: 360px; }
 .mapcanvas { display: flex; }
 /* margin: auto centres a drawing smaller than its box and, unlike centring the flex line, never cuts off one that is larger */
-.mapcanvas > svg { display: block; flex: none; margin: auto; }
+.mapcanvas > .mapstage { position: relative; flex: none; margin: auto; }
+.mapstage > svg { display: block; }
+.mapnodes { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .mapwrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .flow-map > .mapwrap { flex: 1; }
 .expected .flow-map > .mapwrap { flex: none; }
@@ -2441,11 +2441,6 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 /* the buttons of a sheet's section sit in a row of their own, not in the label column of .estado-row */
 .estado-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line-1); }
 /* «Entornos en marcha»: one block per environment up, its front to open and every port a link */
-.running { margin-bottom: 16px; }
-.running-list { display: grid; gap: 0; }
-.running-env { padding: 12px 16px; border-top: 1px solid var(--line-1); display: grid; gap: 8px; }
-.running-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.running-head .btn { margin-left: auto; }
 .ports { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .ports li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--line-2); border-radius: 999px; font-size: var(--t-12); }
 .ports li:not(:has(button)) { padding-right: 10px; }
@@ -2827,17 +2822,7 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .pg-rows th { color: var(--ink-3); font-weight: 500; white-space: nowrap; }
 .pg-rows td { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 
-/* ---------- Estado: a pulse line, the envs as cards, the flows as a mosaic ---------- */
-.ov-hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
-.ov-hero h1 { margin: 0; }
-.ov-pulse { margin: 6px 0 0; color: var(--ink-2); font-size: var(--t-14); max-width: 80ch; }
-.ov-hero .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ov-block { margin-bottom: 20px; }
-.ov-h { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: var(--t-14); font-weight: 600; }
-.ov-h svg { width: 15px; height: 15px; color: var(--ink-3); }
-.ov-h .faint { font-weight: 400; font-size: var(--t-12); }
-.ov-h .more { margin-left: auto; font-weight: 400; font-size: var(--t-12); }
-.ov-envs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+/* ---------- Mapa y estado: the envs as cards, each with how many of its services are up ---------- */
 .ov-env { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line-1); border-radius: var(--r-lg); background: var(--bg-100); }
 .ov-env.on { border-color: color-mix(in srgb, var(--ok-ink) 35%, var(--line-1)); }
 .ov-env-h { display: flex; align-items: center; gap: 8px; font-size: var(--t-14); }
@@ -2848,15 +2833,6 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .ov-health i.bad { background: var(--err-ink); }
 .ov-env-f { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-12); flex-wrap: wrap; }
 .ov-env .btn { justify-self: start; }
-.ov-flows { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-.ov-flow { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-1); border-left: 3px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-100); color: var(--ink-1); text-decoration: none; transition: border-color .15s, background .15s; }
-.ov-flow:hover { background: var(--fill-1); }
-.ov-flow.ok { border-left-color: var(--ok-ink); }
-.ov-flow.err { border-left-color: var(--err-ink); background: color-mix(in srgb, var(--err-soft) 40%, var(--bg-100)); }
-.ov-flow.touched { box-shadow: inset 0 0 0 1px var(--run-soft); }
-.ov-flow-t { display: flex; align-items: center; gap: 8px; font-size: var(--t-13); overflow: hidden; }
-.ov-flow-t > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-flow-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 16px; }
 .ov-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ov-chips .chip b { margin-left: 6px; font-weight: 600; }
 
@@ -3263,3 +3239,240 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .module-cov { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .module-cov > .lv-meter { min-width: 300px; }
 /* ================================================================ /live */
+
+/* ==================================================================== mapa y estado
+   «Mapa y estado», Laru's home (pages/System.tsx, components/SystemMap.tsx, NodeCard.tsx, KpiBand.tsx): a pulse line and
+   today's actions; six numbers per layer; the architecture full-bleed, its cards an HTML layer over the drawing in map
+   units; the day under it. The layer (data-capa on .mc) only recolours and crossfades: nothing is laid out again. Motion
+   says «tráfico», «en vivo», «crítico», «acaba de cambiar» or «aquí empieza»; only opacity, transform, stroke-dashoffset
+   and clip-path move, and every animation lives under prefers-reduced-motion: no-preference, so with less motion
+   everything shows at once in its final state. */
+.mc-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; min-height: 56px; }
+.mc-title { flex: 1 1 360px; min-width: 0; }
+.mc-title h1 { margin: 0; font-size: var(--t-24); line-height: 30px; font-weight: 600; letter-spacing: -.022em; }
+.mc-pulse { margin: 4px 0 0; font-size: var(--t-14); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-head .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mc-h-i { vertical-align: -2px; margin-right: 6px; color: var(--ink-3); }
+
+/* six numbers: a label, a figure, a picture of it, a line of words; a link to where it lives, over the whole tile */
+.mc-band { margin-top: 12px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.mc-tile { position: relative; display: grid; grid-template-rows: auto auto 34px auto; align-content: start; gap: 4px; min-width: 0; min-height: 104px; padding: 10px 12px; border: 1px solid var(--line-1); border-radius: var(--r-lg); background: var(--bg-200); transition: border-color .16s ease; }
+.mc-tile:hover { border-color: var(--line-3); }
+.mc-tile:has(.mc-tile-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mc-tile.blank { grid-template-rows: auto auto auto; border-style: dashed; border-color: var(--line-2); background: transparent; }
+.mc-tile-link { display: block; min-width: 0; color: inherit; }
+.mc-tile-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.mc-tile-link:focus-visible { outline: none; }
+.mc-tile-k { display: flex; align-items: center; gap: 6px; font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; }
+.mc-tile-k .origin { margin-left: auto; }
+.mc-tile-fig { font-family: var(--mono); font-size: var(--t-24); line-height: 28px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-tile-fig small { font-family: var(--sans); font-size: var(--t-12); font-weight: 400; color: var(--ink-3); }
+.mc-tile-viz { display: flex; align-items: center; height: 34px; min-width: 0; }
+.mc-tile-viz .lv-sev, .mc-tile-viz .lv-meter { width: 100%; min-width: 0; }
+.mc-tile-sub { margin: 0; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--t-12); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-tile-sub .origin { flex: none; }
+.mc-tile-i { width: 13px; height: 13px; flex: none; color: var(--run-ink); }
+.mc-tile-act { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
+.mc-cmd { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
+.mc-cmd code { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-pips { display: flex; align-items: center; gap: 8px; }
+
+/* the drawing, full-bleed: its layer and filters, the canvas, its legend and zoom, and where it was read from */
+.mc-diagram { position: relative; margin: 16px -32px 0; background: var(--bg-100); border-block: 1px solid var(--line-1); }
+.mc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 44px; padding: 6px 32px; border-bottom: 1px solid var(--line-1); }
+.mc-capa button { display: inline-flex; align-items: center; gap: 6px; }
+.mc-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.mc-filters .btn[aria-pressed="false"] { opacity: .5; }
+.mc .mapcanvas { min-height: 320px; max-height: min(680px, calc(100dvh - 300px)); }
+.mc .mapcanvas.with-sheet { min-height: 0; max-height: 320px; }
+.mc .map-foot { padding: 6px 32px; }
+.mc .map-foot .ly { display: none; }
+.mc[data-capa="todo"] .map-foot .ly-a, .mc[data-capa="calidad"] .map-foot .ly-q, .mc[data-capa="seguridad"] .map-foot .ly-s { display: inline; }
+.mc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 32px 8px; border-top: 1px solid var(--line-1); font-size: var(--t-12); }
+.mc-old { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 32px; text-align: center; }
+.mc-empty > svg { width: 28px; height: 28px; color: var(--ink-3); }
+.mc-empty p { margin: 0; }
+
+/* a card: 200 × 116 map units, positioned over the drawing; the name is the one link, stretched over it */
+.mc-cards { list-style: none; margin: 0; padding: 0; }
+.mc-card { position: absolute; display: grid; grid-template-rows: 20px 14px 42px 16px; gap: 2px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-200); color: var(--ink-1); box-shadow: inset 0 1px 0 var(--lit); transition: opacity .16s ease, border-color .16s ease; }
+.mc-card:hover { border-color: var(--line-3); }
+.mc-card:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mc-card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mc-card.dim { opacity: .3; }
+.mc-card.blank { border-style: dashed; }
+.mc-r1 { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mc-r1 > svg { flex: none; }
+.mc-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.mc-name:focus-visible { outline: none; }
+.mc-glyphs { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.mc-r2 { font-size: 11px; line-height: 14px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-r3 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mc-r3.big { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; font-size: 13px; }
+.mc-r3.big .err { color: var(--err-ink); }
+.mc-extra { font-size: 11px; color: var(--ink-3); }
+.mc-short { position: relative; z-index: 1; color: inherit; transition: opacity .22s ease, transform .22s ease; }
+.mc-ring { flex: none; display: grid; place-items: center; width: 40px; height: 40px; }
+.mc-ring .donut-fig { font-size: 10.5px; font-weight: 600; }
+.mc-ring-none { display: grid; place-items: center; width: 40px; height: 40px; border: 2px dashed var(--line-3); border-radius: 50%; font-size: 12px; color: var(--ink-3); }
+.mc-metrics { flex: 1; display: grid; gap: 3px; min-width: 0; }
+.mc-libs { display: grid; gap: 3px; min-width: 0; }
+.mc-libs .lv-sev { width: 100%; min-width: 0; }
+.mc-sev-none { display: block; height: 6px; border: 1px dashed var(--line-3); border-radius: 3px; }
+.mc-line { display: block; min-width: 0; font-size: 11px; line-height: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-line.warn { color: var(--run-ink); }
+.mc-line .err { color: var(--err-ink); }
+.mc-r4 { display: grid; align-items: center; min-width: 0; }
+.mc-r4 > .ly { grid-area: 1 / 1; display: flex; align-items: center; gap: 4px; min-width: 0; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility .22s; }
+.mc[data-capa="todo"] .mc-r4 > .ly-a, .mc[data-capa="calidad"] .mc-r4 > .ly-q, .mc[data-capa="seguridad"] .mc-r4 > .ly-s { opacity: 1; visibility: visible; }
+.mc-chip { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: 10.5px; white-space: nowrap; }
+.mc-chip.err { background: var(--err-soft); color: var(--err-ink); }
+.mc-chip.warn { background: var(--run-soft); color: var(--run-ink); }
+.mc-chip.dashed { background: none; border: 1px dashed var(--err); color: var(--err-ink); }
+.mc-flag { position: absolute; top: -1px; right: -1px; width: 16px; height: 16px; border-top-right-radius: 12px; background: linear-gradient(225deg, var(--err) 50%, transparent 50%); }
+.mc[data-capa="calidad"] .mc-flag { display: none; }
+.mc-shield { display: none; align-items: center; }
+.mc[data-capa="seguridad"] .mc-shield { display: inline-flex; }
+.mc-shield.ok { color: var(--ok-ink); }
+.mc-shield.run { color: var(--run-ink); }
+.mc-shield.err { color: var(--err-ink); }
+.mc-shield.idle { color: var(--ink-3); }
+.mc-key { display: inline-flex; color: var(--ink-3); }
+.mc-key.err { color: var(--err-ink); }
+.mc-env .dot { width: 8px; height: 8px; }
+/* STRIDE as six bars, each lettered: open red, accepted blue, mitigated green, nothing written empty */
+.mc-stride { display: inline-flex; gap: 2px; }
+.mc-stride > span { display: grid; justify-items: center; gap: 1px; width: 14px; }
+.mc-stride i { display: block; width: 14px; height: 4px; border-radius: 1px; background: var(--line-2); }
+.mc-stride b { font-size: 9px; line-height: 9px; font-weight: 600; color: var(--ink-3); }
+.mc-stride .mc-st-open i { background: var(--err); }
+.mc-stride .mc-st-open b { color: var(--err-ink); }
+.mc-stride .mc-st-accepted i { background: var(--queue); }
+.mc-stride .mc-st-mitigated i { background: var(--ok); }
+/* each layer leans on what it is about: quality on the rings, security on what guards the system */
+.mc[data-capa="calidad"] .mc-ring { transform: scale(1.12); }
+.mc[data-capa="calidad"] .mc-libs { opacity: .3; }
+.mc[data-capa="calidad"] .mc-card.cov-err { border-color: color-mix(in srgb, var(--err) 40%, var(--line-2)); }
+.mc[data-capa="calidad"] .mc-card.cov-warn { border-color: color-mix(in srgb, var(--run) 40%, var(--line-2)); }
+.mc[data-capa="seguridad"] .mc-q { opacity: .3; }
+/* a critical piece breathes a ring: at most three on the drawing */
+.mc-card.mc-halo::before { content: ""; position: absolute; inset: -4px; border-radius: 15px; box-shadow: 0 0 0 2px var(--err), 0 0 18px 2px var(--err-soft); opacity: .6; pointer-events: none; }
+
+/* the edges: coloured by the flows over them in «Calidad»; their short label hidden where a gate says it */
+.mc .sysmap .e { transition: opacity .16s ease; }
+.mc[data-capa="calidad"] .sysmap .e.q-ok { stroke: var(--ok); }
+.mc[data-capa="calidad"] .sysmap .e.q-err { stroke: var(--err); stroke-width: 2; }
+.mc[data-capa="seguridad"] .sysmap .gated { display: none; }
+/* the traffic the runs saw, as points along the line: denser where it was busier; in «Seguridad», the gate's colour */
+.mc-flow { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0 22; opacity: .5; pointer-events: none; transition: opacity .16s ease; }
+.mc-flow.t14 { stroke-dasharray: 0 14; }
+.mc-flow.t40 { stroke-dasharray: 0 40; }
+.mc-flow.ev { stroke-dasharray: 0 10 0 30; }
+.mc-flow.dim { opacity: .08; }
+.mc[data-capa="seguridad"] .mc-flow.g-err { stroke: var(--err); }
+.mc[data-capa="seguridad"] .mc-flow.g-run { stroke: var(--run); }
+.mc[data-capa="seguridad"] .mc-flow.g-ok { stroke: var(--ok); }
+.mc[data-capa="seguridad"] .mc-flow.g-idle { stroke: var(--idle); }
+.mc-draw { display: none; }
+.mc-lg-dots { display: inline-block; width: 22px; height: 3px; margin-right: 6px; vertical-align: middle; background: radial-gradient(circle, var(--accent) 1.5px, transparent 2px) 0 50% / 7px 3px repeat-x; }
+.mc-lg-q { display: inline-block; width: 22px; height: 2px; margin-right: 6px; vertical-align: middle; background: linear-gradient(90deg, var(--ok) 50%, var(--err) 50%); }
+
+/* the security system: the perimeter, what lies outside it, the Internet's way in and a padlock at every gate */
+.mc-sec text { font-family: var(--sans); font-size: 12px; fill: var(--ink-3); }
+.mc-perim .wall { fill: color-mix(in srgb, var(--fill-1) 50%, transparent); stroke: var(--line-3); stroke-dasharray: 6 4; }
+.mc-perim .tag { fill: var(--bg-100); }
+.mc-outside rect { fill: url(#mc-hatch); }
+#mc-hatch path { stroke: var(--line-1); stroke-width: 3; }
+.mc-stub circle, .mc-stub path { fill: none; stroke: var(--ink-3); stroke-width: 1.25; }
+.mc-stub .in { stroke: var(--ink-2); }
+.mc-gate { color: var(--idle); }
+.mc-gate.ok { color: var(--ok); }
+.mc-gate.run { color: var(--run); }
+.mc-gate.err { color: var(--err); }
+.mc-gate circle { fill: var(--bg-100); stroke: currentColor; stroke-width: 1.5; }
+.mc-gate.idle circle, .mc-gate.guess circle { stroke-dasharray: 2.5 2.5; }
+.mc-gate .lock { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.mc-gate rect { fill: currentColor; }
+.mc-gate .mk { fill: none; stroke: var(--bg-100); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mc-gate .mk-bg { fill: none; stroke: var(--bg-100); stroke-width: 4; stroke-linecap: round; }
+.mc-gate .mk.mk-x { stroke: var(--err); stroke-width: 1.75; }
+
+/* the day, under the drawing: the environments, the last runs, the changes and what disagrees */
+.mc-day { margin-top: 20px; display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr) minmax(260px, 340px); align-items: start; gap: 16px; }
+.mc-day-c { display: grid; gap: 16px; min-width: 0; }
+.mc-envs { display: grid; gap: 10px; padding: 12px; }
+.mc-env-act { display: flex; flex-wrap: wrap; gap: 6px; }
+.mc-below { margin: 20px 0 16px; }
+
+/* a phone: the cards as a list under their column's name, and the drawing behind a button */
+.mc-list { display: grid; gap: 12px; padding: 12px 16px; }
+.mc-col-h { margin: 4px 0 6px; font-size: var(--t-12); font-weight: 500; color: var(--ink-3); }
+.mc-cards.list { display: grid; gap: 8px; }
+.mc-cards.list .mc-card { position: relative; grid-template-rows: auto; gap: 4px; min-height: 0; }
+.mc-cards.list .mc-r3:not(.big) { min-height: 42px; }
+.mc[data-capa="todo"] .mc-cards.list .mc-r4:not(:has(.ly-a > *)), .mc[data-capa="calidad"] .mc-cards.list .mc-r4:not(:has(.ly-q > *)) { display: none; }
+.mc-lines { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 2px; font-size: 11px; color: var(--ink-3); }
+.mc-reveal { justify-self: start; }
+
+@media (max-width: 1179px) {
+  .mc-band { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mc-day { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .mc-day-c { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+}
+@media (max-width: 860px) {
+  .mc-diagram { margin-inline: -16px; }
+  .mc-toolbar, .mc .map-foot, .mc-foot { padding-inline: 16px; }
+  .mc-day { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .mc-title h1 { font-size: var(--t-20); line-height: 26px; }
+  .mc-pulse { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .mc-head .actions { flex-direction: column; width: 100%; }
+  .mc-head .actions .btn { width: 100%; justify-content: center; }
+  .mc-head .actions .btn.primary { order: -1; }
+  .mc-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-tile { min-height: 88px; grid-template-rows: auto auto auto; }
+  .mc-tile-fig { font-size: var(--t-20); line-height: 24px; }
+  .mc-tile-viz { display: none; }
+  .mc-toolbar { padding: 8px 16px; }
+  .mc-capa { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .mc-capa button { justify-content: center; }
+  .mc-filters { flex-wrap: nowrap; width: 100%; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+  .mc-filters > * { flex: none; scroll-snap-align: start; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mc .mapcanvas { transition: max-height .22s ease; }
+  .node-sheet { animation: mc-fade .16s ease both; }
+  .mc-tile { animation: mc-fade .22s ease both; }
+  .mc-flow { animation: mc-t22 2.2s linear infinite; opacity: .55; }
+  .mc-flow.t14 { animation-name: mc-t14; }
+  .mc-flow.t40, .mc-flow.ev { animation-name: mc-t40; }
+  .mc-flow.live { animation-duration: .9s; opacity: .9; }
+  .mc-flow.dim { opacity: .08; }
+  .mc-card.mc-halo::before { animation: mc-breathe 2.4s ease-in-out infinite; }
+  .mc-diagram[data-still] .mc-flow, .mc-diagram[data-still] .mc-card.mc-halo::before { animation-play-state: paused; }
+  /* once per page load: the cards rise column by column, the edges draw themselves in, then the traffic starts */
+  .mc-intro .mc-card { animation: mc-rise .36s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--col, 0) * 70ms); }
+  .mc-intro .sysmap .e { animation: mc-fade .5s ease-out .2s both; }
+  .mc-intro .mc-flow { opacity: 0; }
+  .mc-draw { display: block; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 1; stroke-dashoffset: 1; pointer-events: none; animation: mc-draw .6s ease-out both; }
+  /* entering «Seguridad»: the perimeter sweeps in, the Internet fades in, the gates pop one after another */
+  .mc-perim { animation: mc-sweep .48s ease-out both; }
+  .mc-stub, .mc-outside { animation: mc-fade .3s ease .12s both; }
+  .mc-gate { transform-box: fill-box; transform-origin: center; animation: mc-pop .18s ease-out both; }
+  @keyframes mc-t14 { to { stroke-dashoffset: -14; } }
+  @keyframes mc-t22 { to { stroke-dashoffset: -22; } }
+  @keyframes mc-t40 { to { stroke-dashoffset: -40; } }
+  @keyframes mc-breathe { 0%, 100% { opacity: 0; } 50% { opacity: .7; } }
+  @keyframes mc-rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes mc-fade { from { opacity: 0; } }
+  @keyframes mc-draw { to { stroke-dashoffset: 0; } }
+  @keyframes mc-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes mc-pop { from { opacity: 0; transform: scale(.6); } }
+}
+.mc-shield-g path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mc-shield-g .half { fill: currentColor; stroke: none; }
+.mc-shield-g.idle path:first-child { stroke-dasharray: 3 3; }

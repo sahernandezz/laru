@@ -25,7 +25,9 @@ type Fix = (parts: string[]) => string | null;
 let fixes: Fix[] = [(parts) => moved(parts)];
 const fixed = (): string[] => {
   for (let i = 0; i < 3; i++) {
-    const parts = partsOf(location.hash), to = fixes.map((f) => f(parts)).find(Boolean);
+    const parts = partsOf(location.hash), found = fixes.map((f) => f(parts)).find(Boolean);
+    // a way of showing (`?capa=`, a filter) goes with the address that moved, unless the new one says its own
+    const q = location.hash.split('?')[1], to = found && !found.includes('?') && q ? `${found}?${q}` : found;
     if (!to || to === location.hash) return parts;
     history.replaceState(history.state, '', `${location.pathname}${location.search}${to}`);
   }
@@ -138,10 +140,13 @@ const ON_MAP = /^(svc|ds|ext):/;
 export const pageOf = (id: string) => (ON_MAP.test(id) ? href('map', id) : id.startsWith('repo:') ? href('repos', id.slice(5)) : href('docs', id));
 
 /**
- * Where an address that moved lives now, or null. Services and their map share «Mapa y servicios»; a service, store or external is documented on its map sheet, and a project in «Proyectos» (their edit forms stay in docs); a service's endpoints and events are its «Contratos».
+ * Where an address that moved lives now, or null. The map and the state are one view, «Mapa y estado», the home: the map
+ * with nothing selected is it; a service, store or external is documented on its map sheet, and a project in «Proyectos»
+ * (their edit forms stay in docs); a service's endpoints and events are its «Contratos».
  */
 export function moved(parts: string[]): string | null {
   const [screen, id] = parts;
+  if (screen === 'map' && !id) return href('overview');
   if (screen === 'services') return id ? href('map', `svc:${id}`) : href('map');
   if (screen === 'findings' || (screen === 'flows' && id)) return href('docs');
   if (screen === 'docs' && parts.length === 2 && ON_MAP.test(id)) return href('map', id);

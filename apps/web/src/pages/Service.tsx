@@ -922,7 +922,7 @@ export function ModuleApi({ g, k, p, seen, flows, eps, own }: { g: Indexed; k: K
     <ApiView g={g} k={k} seen={seen} flows={flows} rows={rows} services={services} title={tr('Contratos')} write={write} own={own} events={(c) => evs.filter((e) => e.contract.id === c.id)}
       action={<a className="btn sm" href={write}><Plus />{tr('Crear contrato')}</a>}
       lead={<>{tr('Lo que este módulo expone o consume, contrato a contrato: para qué sirve cada uno y cómo se identifica quien llama; cada operación, qué recibe, qué responde y qué errores da, con lo que dice su código y lo que vieron los runs.')}
-        {services.length > 0 && <>{' '}{tr('Su código está en')}{' '}{services.map((s, i) => <span key={s}>{i ? ', ' : ''}<a className="rowlink" href={href('map', s, 't', 'contracts')}>{g.nodes.get(s)?.name ?? s}</a></span>)}{tr(': en Mapa y servicios está el servicio entero.')}</>}</>}
+        {services.length > 0 && <>{' '}{tr('Su código está en')}{' '}{services.map((s, i) => <span key={s}>{i ? ', ' : ''}<a className="rowlink" href={href('map', s, 't', 'contracts')}>{g.nodes.get(s)?.name ?? s}</a></span>)}{tr(': en Mapa y estado está el servicio entero.')}</>}</>}
       empty={<>{tr('Ni su código expone endpoints ni lo documenta ningún contrato.')}{' '}<a className="rowlink" href={write}>{tr('Crear contrato')}</a></>} />
   );
 }

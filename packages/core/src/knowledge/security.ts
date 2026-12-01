@@ -103,7 +103,7 @@ const words = (s: string) =>
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'ANY']);
 /** The first five, and `…` for the rest: the count is said beside it */
 const some = (xs: string[], n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ', …' : '');
-const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
+export const arrow = (s = '') => s.trim().replace(/\s*(?:->|→)\s*/g, ' -> ');
 
 /** What a threat model should consider, from the map and the Secrets pieces; `modeled` when a row of an Architecture's «Modelo de amenazas» has its element (or the far end of its flow) and category. */
 export function threatsToConsider(k: Pick<Knowledge, 'pieces'>, g: Graph | null): ThreatHint[] {

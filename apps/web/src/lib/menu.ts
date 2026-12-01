@@ -113,7 +113,7 @@ function nodeMenu(g: Indexed, node: MapNode, asked: string | undefined, d: MenuD
   const parts = nodeParts(g, node, d.k, d.flows);
   return {
     kind: 'scope',
-    back: { label: tr('Mapa y servicios'), to: href('map') },
+    back: { label: tr('Mapa y estado'), to: href('overview') },
     card: { icon: NODE_ICON[node.type] ?? Server, kind: pieceLabel(node.type), title: node.name, sub: (KIND[node.kind ?? ''] ?? node.kind) || node.repo },
     sections: parts.tabs.map((t) => ({ key: t.key, label: t.label, n: t.n, to: href('map', node.id, 't', t.key) })),
     active: nodeTab(parts, asked),

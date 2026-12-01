@@ -16,8 +16,9 @@ const offset = (b: HTMLElement) => { const s = b.firstElementChild!.getBoundingC
 /**
  * The frame both maps draw in: a box that scrolls both ways, the column titles, the arrowhead and a node kept in view.
  * It zooms with its buttons, or with ⌘/Ctrl and the wheel (a trackpad's pinch is the same) around the pointer.
+ * `overlay`: HTML drawn over the drawing in map units (the architecture's cards), scaled with it.
  */
-export function MapCanvas({ lay, label, keep, onBackground, className, legend, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; children: ReactNode }) {
+export function MapCanvas({ lay, label, keep, onBackground, className, legend, overlay, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; overlay?: ReactNode; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [z, setZ] = useState(1);
   // The map point that stays under the pointer (or the middle) while the zoom changes, in map units.
@@ -68,15 +69,16 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, c
   useLayoutEffect(() => {
     const b = box.current, p = lay.nodes.find((n) => n.node.id === keep);
     if (!b || !p) return;
-    const o = offset(b), x = p.x * z + o.x, y = p.y * z + o.y, w = NODE_W * z, h = NODE_H * z;
+    const o = offset(b), x = p.x * z + o.x, y = p.y * z + o.y, w = lay.nw * z, h = lay.nh * z;
     const left = x < b.scrollLeft || x + w > b.scrollLeft + b.clientWidth ? x - (b.clientWidth - w) / 2 : b.scrollLeft;
     const top = y < b.scrollTop || y + h > b.scrollTop + b.clientHeight ? y - (b.clientHeight - h) / 2 : b.scrollTop;
     b.scrollTo(left, top);
   }, [keep, lay]);
   return (
     <div className="mapwrap">
-      <div className={`mapcanvas${className ? ` ${className}` : ''}`} ref={box} onClick={(e) => { if (!(e.target as Element).closest('[role="button"]')) onBackground?.(); }}
+      <div className={`mapcanvas${className ? ` ${className}` : ''}`} ref={box} onClick={(e) => { if (!(e.target as Element).closest('a, button, [role="button"]')) onBackground?.(); }}
         onScroll={(e) => { const b = e.currentTarget; b.style.setProperty('--gx', `${-b.scrollLeft / 2}px`); b.style.setProperty('--gy', `${-b.scrollTop / 2}px`); }}>
+        <div className="mapstage" style={{ width: lay.width * z, height: lay.height * z }}>
         <svg className="sysmap" width={lay.width * z} height={lay.height * z} viewBox={`0 0 ${lay.width} ${lay.height}`} role="group" aria-label={label}>
           <defs>{([['arrow', 'var(--ink-3)'], ['arrow-err', 'var(--err)'], ['arrow-acc', 'var(--accent)']] as const).map(([id, fill]) => (
             <marker key={id} id={id} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8" fill={fill} /></marker>
@@ -86,6 +88,8 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, c
           <g aria-hidden="true">{lay.columns.map((c) => <text key={c.x} className="col-h" x={c.x} y={24}>{c.title}</text>)}</g>
           {children}
         </svg>
+        {overlay && <div className="mapnodes" style={{ width: lay.width, height: lay.height, transform: `scale(${z})` }}>{overlay}</div>}
+        </div>
       </div>
       {/* under the drawing, beside its legend: never over a node, whatever the map's height */}
       <div className="legend map-foot">{legend}

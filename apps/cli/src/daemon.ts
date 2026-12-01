@@ -22,7 +22,7 @@ import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type Endpoin
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { drawModel } from '@laru/diagrams';
-import { changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, systemHealth, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck, stampMeasured } from '@laru/core';
 import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
@@ -1081,6 +1081,14 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'GET /api/findings': async (_req, url) => { const w = ws(), env = url.searchParams.get('env') ?? undefined; return keep(`findings:${env ?? ''}`, w, () => screenFindings(w, env)); },
     'POST /api/findings/accept': async (_req, _url, b: { key: string; reason: string; until?: string }) => { acceptFinding(ws(), b.key, { reason: b.reason, until: b.until, by: process.env.USER }); return { ok: true }; },
     'GET /api/impact': async () => affected(ws()),
+    // how each piece of the system stands, for the architecture's home: the same findings /api/overview counts
+    // ponytail: computed per request; cache with keep() once sigOf stats vulnerabilities.json, images.json and the coverage/test reports.
+    'GET /api/system': async () => {
+      const w = ws(), g = graph(w);
+      if (!g) return null;
+      const findings = await keep('findings:', w, () => screenFindings(w)).catch(() => []);
+      return systemHealth(w, loadKnowledge(w), g, findings);
+    },
     'GET /api/overview': async () => {
       const w = ws(), k = loadKnowledge(w);
       const [envs, findings, im] = await Promise.all([

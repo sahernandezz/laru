@@ -342,7 +342,7 @@ test('an application with flows and no front in its map is told to declare the o
   const clean = { issues: [], pieces: 2, stale: [] };
   const g = (kind: string) => ({ nodes: new Map([['svc:shop', { id: 'svc:shop', type: 'service', name: 'shop', kind }], ['svc:api', { id: 'svc:api', type: 'service', name: 'api', kind: 'docker' }]]) }) as never;
   const k = { pieces: [{ type: 'application' }, { type: 'flow' }] } as never;
-  assert.match(todoOf(clean, g('docker'), k), /## The map «Mapa y servicios»\n- No front in the map[^\n]*`kind: web`/);
+  assert.match(todoOf(clean, g('docker'), k), /## The map «Mapa y estado»\n- No front in the map[^\n]*`kind: web`/);
   assert.match(todoOf(clean, g('web'), k), /^Nothing left to document/, 'a web front is there: nothing to say');
   assert.match(todoOf(clean, g('docker'), { pieces: [{ type: 'application' }] } as never), /^Nothing left to document/, 'no flows, no reason to think it has a front');
 });

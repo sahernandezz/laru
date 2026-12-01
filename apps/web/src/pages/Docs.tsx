@@ -1691,7 +1691,7 @@ function CodePanel({ p, g }: { p: DocPiece; g: Indexed | null }) {
 }
 
 /**
- * Where its code lives and what of it is its own: each service its anchors fall in, with its sheet in «Mapa y servicios»
+ * Where its code lives and what of it is its own: each service its anchors fall in, with its sheet in «Mapa y estado»
  * (the whole service), and what its own code holds, each in the tab that says it next to its pieces. Nothing of it is
  * listed twice.
  */
@@ -1710,11 +1710,11 @@ function CodeHomes({ p, g }: { p: DocPiece; g: Indexed }) {
   ];
   return (
     <section className="panel" aria-labelledby="homes-h"><header><h3 id="homes-h">{tr('Dónde vive su código')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      <p className="api-note">{tr('Los servicios en los que cae lo anclado: su ficha en Mapa y servicios muestra el servicio entero. Lo que es de este módulo está en sus pestañas, junto a las piezas que lo explican.')}</p>
+      <p className="api-note">{tr('Los servicios en los que cae lo anclado: su ficha en Mapa y estado muestra el servicio entero. Lo que es de este módulo está en sus pestañas, junto a las piezas que lo explican.')}</p>
       {(p.homes?.projects.length ?? 0) > 0 && <p className="api-note">{tr('En el proyecto')}{' '}{p.homes!.projects.map((r, i) => <span key={r}>{i ? ', ' : ''}<a className="rowlink" href={pageOf(r)}><GitBranch size={13} style={{ verticalAlign: '-2px' }} /> {r.slice(5)}</a></span>)}{tr(': su ficha en Proyectos dice cómo se trabaja en él.')}</p>}
       {homes.length ? <ul className="feed homes">{homes.map((s) => {
         const here = eps.filter((e) => e.service === s.id).length, all = g.out(s.id).filter((f) => f.p === 'exposes').length;
-        return <li key={s.id}><Server size={15} aria-hidden="true" /><a className="main rowlink" href={href('map', s.id)}>{s.name}</a><span className="faint">{all ? tr('{here} de sus {all} endpoints son de este módulo', { here, all }) : tr('no expone endpoints')}</span><a className="btn sm" href={href('map', s.id)}>{tr('Ver en Mapa y servicios')}</a></li>;
+        return <li key={s.id}><Server size={15} aria-hidden="true" /><a className="main rowlink" href={href('map', s.id)}>{s.name}</a><span className="faint">{all ? tr('{here} de sus {all} endpoints son de este módulo', { here, all }) : tr('no expone endpoints')}</span><a className="btn sm" href={href('map', s.id)}>{tr('Ver en Mapa y estado')}</a></li>;
       })}</ul> : <div className="empty">{tr('Lo anclado no cae en ningún servicio del mapa: relee el código en Proyectos si acaba de cambiar.')}</div>}
       <ul className="plain code-parts">{parts.map(([t, n, what]) => <li key={t}><a className="rowlink" href={tab(t)}>{n}</a> <span className="faint">{tr('en «{tab}»', { tab: piecesLabel(t.slice(2)) })}, {what}</span></li>)}</ul>
     </section>

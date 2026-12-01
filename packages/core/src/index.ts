@@ -59,6 +59,7 @@ export { infraCost, lastCost, parseInfracost, type CostResource, type InfraCost 
 export { k8sCompose, k8sIn, k8sOf, parseK8s, renderHelm, serviceOf, WORKLOADS, type K8sContainer, type K8sKind, type K8sObject } from './k8s.ts';
 export { affects, auditLines, auditStale, auditWorkspace, bootVersion, lastAudit, lockedOf, normName, OSV_ECOSYSTEM, SEVERITIES, lockPackages, mavenCmp, osvDatabase, semverCmp, zipEntries, type Audit, type AuditProgress, type PackageVulns, type ServiceAudit, type VersionFrom, type Vuln } from './vulns.ts';
 export { gapLines, gaps, type Gap, type GapKey, type Job, type JobName, type JobPhase } from './gaps.ts';
+export { systemHealth, type NodeHealth, type SystemHealth, type ThreatStatus } from './health.ts';
 export { imageAuditFile, imageAuditLines, lastImageAudit, type ImageAudit, type ImageScan, type ImageVuln } from './vulns.ts';
 export { imagePurl, purl, sbom, type Sbom, type SbomComponent } from './sbom.ts';
 export { scanSecrets, secretsIn, type SecretHit } from './secretscan.ts';

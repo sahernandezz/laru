@@ -265,9 +265,9 @@ export function todoOf(r: CheckResult, g: Graph | null, k: Pick<Knowledge, 'piec
   const noFront = g && !fronts && k.pieces.some((p) => p.type === 'flow')
     ? ['- No front in the map, yet its flows are played in a browser or on a phone: declare the service people open with `kind: web` (or `mobile`) in laru.yaml (`services: { <name>: { kind: web } }`), then map_refresh. The map starts from it and «Clientes» lists it.'] : [];
   const sections: Array<[string, string[]]> = [
-    ['The map «Mapa y servicios»', noFront],
+    ['The map «Mapa y estado»', noFront],
     ['Projects «Proyectos»', undocumented.filter((i) => i.params?.type === 'project').map(write)],
-    ['Services, stores and external systems «Mapa y servicios»', undocumented.filter((i) => i.params?.type !== 'project' && !front(i.id)).map(write)],
+    ['Services, stores and external systems «Mapa y estado»', undocumented.filter((i) => i.params?.type !== 'project' && !front(i.id)).map(write)],
     ['Fronts «Clientes»', undocumented.filter((i) => front(i.id)).map(write)],
     ['The application\'s pieces «Piezas» (what each stage still lacks)', coverage.filter((i) => i.id?.startsWith('app:')).map(said)],
     ['Modules, processes and services: their stages, scenarios and flows «Módulos», «Escenarios y flujos»', coverage.filter((i) => !i.id?.startsWith('app:')).map(said)],
