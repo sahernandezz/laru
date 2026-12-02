@@ -6,7 +6,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
-import type { A11yViolation, ActionKind, RunnerEvent, Vitals } from './trace.ts';
+import type { A11yViolation, ActionKind, Exposed, RunnerEvent, Vitals } from './trace.ts';
 
 const FILE = process.env.KS_EVENTS ?? '/ks/out/events.jsonl';
 const write = (e: RunnerEvent) => { mkdirSync(dirname(FILE), { recursive: true }); appendFileSync(FILE, JSON.stringify(e) + '\n'); };
@@ -73,6 +73,17 @@ export function qualityOf(step: Pick<TestStep, 'attachments' | 'steps'>): { a11y
   return { ...(a11y ? { a11y } : {}), ...(vitals && Object.keys(vitals).length ? { vitals } : {}) };
 }
 
+/** What flow.ts said the page did with the API's answers (`ks-exposure`), kept only in its shape: fields, never values. */
+export function exposureOf(body: Buffer | undefined): Exposed[] {
+  let xs: unknown;
+  try { xs = JSON.parse(body?.toString('utf8') ?? '[]'); } catch { return []; }
+  const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+  return (Array.isArray(xs) ? xs : []).filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && typeof x.field === 'string').slice(0, 2000).map((x) => ({
+    method: str(x.method, 10), host: str(x.host, 200), path: str(x.path, 300), ...(typeof x.op === 'string' ? { op: x.op.slice(0, 120) } : {}), field: str(x.field, 300),
+    n: Number.isInteger(x.n) && (x.n as number) > 0 ? (x.n as number) : 1, shown: x.shown === true, sent: x.sent === true,
+  }));
+}
+
 export default class LaruReporter implements Reporter {
   onTestBegin(test: TestCase) {
     // The spec file, not where test() was called: a story() is declared inside @laru/flow.
@@ -116,7 +127,8 @@ export default class LaruReporter implements Reporter {
     // a cut test (timeout, interrupted) is never a deviation, whatever line it was cut on
     const cut = result.status === 'timedOut' || result.status === 'interrupted';
     const known = cut ? 0 : result.errors.filter((e) => onKnownDeviation(e)).length;
-    write({ e: 'test-end', t: Date.now(), test: test.id, status: result.status, error: result.status === 'timedOut' ? this.cut(test) : firstLine(result.error?.message), errors: errors.length > 1 ? errors : undefined, ...(screens.length ? { screens } : {}), ...(result.status === 'passed' ? {} : { known, unexpected: Math.max(cut ? 1 : 0, result.errors.length - known) }), video, pwTrace, durationMs: result.duration });
+    const exposure = exposureOf(result.attachments.findLast((a) => a.name === 'ks-exposure')?.body);
+    write({ e: 'test-end', t: Date.now(), test: test.id, ...(exposure.length ? { exposure } : {}), status: result.status, error: result.status === 'timedOut' ? this.cut(test) : firstLine(result.error?.message), errors: errors.length > 1 ? errors : undefined, ...(screens.length ? { screens } : {}), ...(result.status === 'passed' ? {} : { known, unexpected: Math.max(cut ? 1 : 0, result.errors.length - known) }), video, pwTrace, durationMs: result.duration });
   }
 
   onEnd(result: FullResult) {

@@ -7,7 +7,9 @@
 import { nameClass, type DataClass } from './knowledge/security.ts';
 
 type Ex = { id: string; from: string; to: string; kind: string; label?: string; path?: string; query?: string; req?: { text?: string }; res?: { text?: string } };
-export interface CanaryTrace { flow: string; run: string; participants?: Array<{ id: string; type?: string; node?: string }>; exchanges: Ex[]; logs?: Array<{ id: string; service: string; line: string }> }
+export interface CanaryTrace { flow: string; run: string; participants?: Array<{ id: string; type?: string; node?: string }>; exchanges: Ex[]; logs?: Array<{ id: string; service: string; line: string }>;
+  /** what the page did with each field of the API's answers (the runner's exposure.ts) */
+  exposure?: Array<{ method: string; host: string; path: string; op?: string; field: string; n: number; shown: boolean; sent: boolean }> }
 export type LeakWhere = 'log' | 'url' | 'external' | 'response' | 'sql';
 export interface Leak { flow: string; run: string; field: string; class: DataClass; where: LeakWhere; subject: string; at: string; sent: string }
 /** What was followed (each flow's sensitive fields) and where any of it turned up. */
@@ -64,4 +66,30 @@ export function canaries(traces: CanaryTrace[]): Canaries {
     }
   }
   return { followed: [...followed.values()], leaks: [...out.values()] };
+}
+
+/** A personal, financial or secret field the API sends the page and no flow's screen shows nor page sends back. */
+export interface Overexposed { service: string; op: string; field: string; class: DataClass; n: number; flows: string[] }
+const RANK: Record<string, number> = { secret: 0, financial: 1, personal: 2 };
+/**
+ * Excess data exposure (docs/seguridad-plan.md, 14): the fields of the API's answers whose name says they are personal,
+ * financial or secret (`password`, `emailCustomer`, `card`), that no flow's page showed or sent back in its last run.
+ * A field one flow shows counts as used by all: the same answer serves every screen that asks it.
+ */
+export function excessExposure(traces: CanaryTrace[]): Overexposed[] {
+  const by = new Map<string, Overexposed & { used: boolean }>();
+  for (const t of traces) {
+    const part = new Map((t.participants ?? []).map((p) => [p.id, p]));
+    for (const x of t.exposure ?? []) {
+      const c = nameClass(x.field.split('.').pop()!.replace(/\[\]/g, ''));
+      if (!c) continue;
+      // the service by the host the page asked: `backend:8080`, or the entrance's `backend.shop.localhost:4181`
+      const host = x.host.replace(/:\d+$/, '').replace(/^([^.]+)\..*\.localhost$/, '$1'), op = x.op ?? `${x.method} ${x.path}`, key = `${host}|${op}|${x.field}`;
+      const e = by.get(key) ?? by.set(key, { service: part.get(host)?.node ?? `svc:${host}`, op, field: x.field, class: c, n: 0, flows: [], used: false }).get(key)!;
+      e.n += x.n;
+      e.used ||= x.shown || x.sent;
+      if (!e.flows.includes(t.flow)) e.flows.push(t.flow);
+    }
+  }
+  return [...by.values()].filter((e) => !e.used).map(({ used: _, ...e }) => e).sort((a, b) => RANK[a.class] - RANK[b.class] || a.service.localeCompare(b.service) || a.op.localeCompare(b.op) || a.field.localeCompare(b.field));
 }

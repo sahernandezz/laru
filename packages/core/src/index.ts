@@ -107,7 +107,7 @@ export { agreementRules, agreementText, loadAgreement } from './agreement.ts';
 export { PLAYBOOKS, playbookText, playbooksFor, type Playbook } from './playbooks.ts';
 export { budgetLine, overA11y, VITALS, WEB_BUDGET, webBudget, webIssueLine, webIssues, webQualityLines, worstWebIssues, type QualityStep, type Vital, type WebBudget, type WebIssue } from './webquality.ts';
 export { passiveDast, type DastTrace, type DastHit } from './dast.ts';
-export { canaries, type Canaries, type Leak } from './canary.ts';
+export { canaries, excessExposure, type Canaries, type Leak, type Overexposed } from './canary.ts';
 export { readFuzz, testFuzz, variants, type FuzzHit, type FuzzRun } from './fuzztests.ts';
 export { brokenBy, chaosFindings, chaosOf, chaosTargets, readChaos, saveChaos, type ChaosResult, type ChaosTarget } from './chaostests.ts';
 export { readZap, readZapReport, saveZap, zapFindings, zapPlan, zapTargets, ZAP_MARK, type ZapAlert, type ZapRisk, type ZapRun, type ZapTarget } from './zaptests.ts';

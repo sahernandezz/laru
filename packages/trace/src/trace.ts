@@ -3,6 +3,22 @@
  * first frame of the test's video, so the video is the clock. Everything here is already masked.
  */
 
+/** A field of the JSON answers of one operation, as the trace keeps it: no value of it, only what became of them. */
+export interface Exposed {
+  method: string;
+  /** where the answer came from, as the page asked it (`backend:8080`) */
+  host: string;
+  path: string;
+  /** a GraphQL operation: `query getMyOrders`, `mutation login` */
+  op?: string;
+  field: string;
+  /** how many of its values arrived */
+  n: number;
+  shown: boolean;
+  /** sent back in a later request, or kept to send (storage, a cookie) */
+  sent: boolean;
+}
+
 /** The page the person (or the test) drives, or one of its other screens: `browser`, `browser:luis`. */
 export const isBrowser = (id: string) => id === 'browser' || id.startsWith('browser:');
 /** The screen a browser actor names (`luis`), or none for the main page. */
@@ -187,6 +203,8 @@ export interface Trace {
   pwTrace?: string;
   /** the person's actions, when the reporter recorded them */
   actions?: Action[];
+  /** each field of the JSON answers the page received: whether the screen showed it or the page sent it back (no values) */
+  exposure?: Exposed[];
 }
 
 /** What the reporter writes to out/events.jsonl while the runner works. */
@@ -197,7 +215,7 @@ export type RunnerEvent =
   | { e: 'step-begin'; t: number; test: string; title: string }
   | { e: 'step-end'; t: number; test: string; title: string; t0: number; status: StepStatus; error?: string; /** what failed it is a known deviation (`// app:`) */ known?: boolean; a11y?: A11yViolation[]; vitals?: Vitals }
   | { e: 'action'; t: number; test: string; t0: number; ms: number; kind: ActionKind; target?: string; key?: string; path?: string }
-  | { e: 'test-end'; t: number; test: string; /** the other screens of the test, each with its own video */ screens?: Array<{ name: string; t0?: number; marker?: number; video?: string }>; status: 'passed' | 'failed' | 'skipped' | 'timedOut' | 'interrupted'; error?: string; errors?: string[]; /** how many of the errors sit on a line the app is known to deviate on (`// app:`), and how many do not */ known?: number; unexpected?: number; video?: string; /** Playwright's trace.zip of this test, when the run asked for it */ pwTrace?: string; durationMs: number }
+  | { e: 'test-end'; t: number; test: string; /** the other screens of the test, each with its own video */ screens?: Array<{ name: string; t0?: number; marker?: number; video?: string }>; status: 'passed' | 'failed' | 'skipped' | 'timedOut' | 'interrupted'; error?: string; errors?: string[]; /** how many of the errors sit on a line the app is known to deviate on (`// app:`), and how many do not */ known?: number; unexpected?: number; video?: string; /** Playwright's trace.zip of this test, when the run asked for it */ pwTrace?: string; durationMs: number; /** what the page did with the API's answers (exposure.ts) */ exposure?: Exposed[] }
   | { e: 'end'; t: number; status: string };
 
 export interface RunInfo {

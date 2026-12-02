@@ -385,3 +385,11 @@ test('an SSE event keeps its stream\'s User-Agent, even when the stream opened b
   assert.equal(ev.from, 'browser');
   assert.equal(ev.reqHeaders?.['user-agent'], UA);
 });
+
+test('what the page did with the API\'s answers reaches the trace from the test\'s end', () => {
+  const exposure = [{ method: 'POST', host: 'backend:8080', path: '/graphql', op: 'query me', field: 'data.me.password', n: 1, shown: false, sent: false }];
+  const ev: RunnerEvent[] = [{ e: 'test-begin', t: T, test: 'e', title: 'perfil', file: 'perfil.spec.ts', story: true }, { e: 'test-end', t: T + 1000, test: 'e', status: 'passed', durationMs: 1000, exposure }];
+  const [t] = assemble({ ...input(), events: ev, traffic: [], sql: [] }).traces;
+  assert.deepEqual(t.exposure, exposure);
+  assert.equal(assemble({ ...input(), traffic: [], sql: [] }).traces[0].exposure, undefined, 'none said: none kept');
+});

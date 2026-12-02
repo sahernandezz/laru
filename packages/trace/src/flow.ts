@@ -228,8 +228,115 @@ function observer(): Observed {
   };
 }
 
+/**
+ * What the page did with the data the API sent it (docs/seguridad-plan.md, 14). Each JSON answer a flow's page receives
+ * is read as fields (`data.getMyOrders[].customer.email`); a field counts as shown when one of its values turns up on
+ * the screen at a step's end (its text, or a form's value), and as sent when the page sends one back in a later request
+ * (a token in a header, an id in a URL) or keeps it to send (localStorage, sessionStorage, a cookie). The values stay
+ * in the runner: only where each field sits and those two marks reach the trace (its `Exposed`, which this file cannot import).
+ */
+type Field = { method: string; host: string; path: string; op?: string; field: string; n: number; shown: boolean; sent: boolean };
+// ponytail: a value is judged by its text as it came; one the screen formats otherwise (a date, a phone with spaces) reads
+// as not shown, and one the page had from elsewhere (the user's own email, kept at sign-in) as used
+const MIN = 3, MAX = 500, VALUES = 50, LOG = 200, LOG_CHARS = 20_000;
+const GQL = /^\s*(query|mutation|subscription)?\s*\w*\s*(?:\([^)]*\))?\s*\{\s*(?:\w+\s*:\s*)?(\w+)/;
+
+/** A GraphQL request's operation, from its body: its kind and first field (`mutation createOrder`), as the contracts name it. */
+export function gqlOp(body: string | undefined): string | undefined {
+  if (!body) return undefined;
+  let q: unknown;
+  try { q = JSON.parse(body); } catch { return undefined; }
+  const query = (Array.isArray(q) ? q[0] : q) as { query?: unknown } | undefined;
+  const m = typeof query?.query === 'string' ? GQL.exec(query.query.replace(/#[^\n]*/g, '')) : null;
+  return m ? `${m[1] ?? 'query'} ${m[2]}` : undefined;
+}
+
+/** Every leaf of a JSON value with its place, arrays as `[]`: strings and numbers long enough to be told on a screen. */
+function leaves(v: unknown, at: string, out: Array<[string, string]>) {
+  if (Array.isArray(v)) for (const x of v) leaves(x, `${at}[]`, out);
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) leaves(x, at ? `${at}.${k}` : k, out);
+  else if (typeof v === 'string' || typeof v === 'number') {
+    const s = String(v).trim();
+    if (s.length >= MIN && s.length <= MAX) out.push([at, s.toLowerCase()]);
+  }
+}
+
+const WORD = /[\p{L}\p{N}]/u;
+/** Whether `v` is in `t` whole: not inside a longer word or number (`600` is not in `16000`). */
+function has(t: string, v: string): boolean {
+  for (let i = t.indexOf(v); i >= 0; i = t.indexOf(v, i + 1)) if (!WORD.test(t[i - 1] ?? '') && !WORD.test(t[i + v.length] ?? '')) return true;
+  return false;
+}
+
+/**
+ * One page's watch: `answer` for each JSON answer, `look` with the screen's text at a step's end, `request` for what it
+ * sends. An answer is read after it arrived (its JSON takes a moment): `mark()` when it arrives says which requests
+ * came after it, and those count as sending it back.
+ */
+export function exposureWatch() {
+  const fields = new Map<string, Field & { values: Set<string> }>(), sentLog: string[] = [];
+  let dropped = 0;
+  return {
+    mark: () => dropped + sentLog.length,
+    answer(method: string, url: string, body: string | undefined, json: unknown, after = dropped + sentLog.length) {
+      let u: URL;
+      try { u = new URL(url); } catch { return; }
+      const op = /graphql/i.test(u.pathname) ? gqlOp(body) : undefined, found: Array<[string, string]> = [];
+      leaves(json, '', found);
+      for (const [field, value] of found) {
+        const key = `${method} ${u.host}${u.pathname} ${op ?? ''} ${field}`;
+        const f = fields.get(key) ?? fields.set(key, { method, host: u.host, path: u.pathname, ...(op ? { op } : {}), field, n: 0, shown: false, sent: false, values: new Set() }).get(key)!;
+        f.n++;
+        if (f.values.size < VALUES) f.values.add(value);
+      }
+      // what the page sent since it arrived, before it was read
+      for (const t of sentLog.slice(Math.max(0, after - dropped))) for (const f of fields.values()) if (!f.sent && [...f.values].some((v) => has(t, v))) f.sent = true;
+    },
+    look(text: string) {
+      const t = text.toLowerCase();
+      for (const f of fields.values()) if (!f.shown && [...f.values].some((v) => has(t, v))) f.shown = true;
+    },
+    request(text: string) {
+      const t = text.toLowerCase().slice(0, LOG_CHARS);
+      sentLog.push(t);
+      // ponytail: the last requests only; an answer read later than LOG requests after it misses the earlier ones
+      if (sentLog.length > LOG) { sentLog.shift(); dropped++; }
+      for (const f of fields.values()) if (!f.sent && [...f.values].some((v) => has(t, v))) f.sent = true;
+    },
+    fields: (): Field[] => [...fields.values()].map(({ values: _, ...f }) => f),
+  };
+}
+
+/**
+ * The watch on a page: each JSON answer of a fetch read as fields, the screen
+ * read at each step's end, and what the page sends after. Only the main screen's page; the values never leave here.
+ */
+function watchExposure(page: Page) {
+  const w = exposureWatch(), pending: Array<Promise<unknown>> = [];
+  page.on('response', (res) => {
+    const req = res.request();
+    if (!['fetch', 'xhr'].includes(req.resourceType()) || !/json/i.test(res.headers()['content-type'] ?? '')) return;
+    const at = w.mark();
+    pending.push(res.json().then((j) => w.answer(req.method(), req.url(), req.postData() ?? undefined, j, at), () => undefined));
+  });
+  // a URL as the server reads it: an email in a query string is `ana%40…` on the wire
+  const url = (u: string) => { try { return decodeURIComponent(u); } catch { return u; } };
+  page.on('request', (req) => w.request(`${url(req.url())}\n${Object.values(req.headers()).join('\n')}\n${req.postData() ?? ''}`));
+  const look = async () => {
+    await within(Promise.all(pending.splice(0)), 1500);
+    // the screen, and what the page keeps to send later (a token in localStorage, a cookie): kept is used too
+    const seen = page.isClosed() ? undefined : await within(page.evaluate(() => {
+      const store = (s: Storage) => Object.keys(s).map((k) => s.getItem(k) ?? '').join('\n');
+      return { text: [document.title, document.body?.innerText ?? '', ...[...document.querySelectorAll('input, textarea, select')].map((e) => (e as HTMLInputElement).value)].join('\n'), kept: [store(localStorage), store(sessionStorage), document.cookie].join('\n') };
+    }), 1500);
+    if (seen) { w.look(seen.text); w.request(seen.kept); }
+  };
+  return { look, fields: w.fields };
+}
+type Watch = ReturnType<typeof watchExposure>;
+
 /** `doc`: the page a story's last step ended on (its vitals script's id), and `lcpOf` that page and the LCP last said */
-let current: { page?: Page; info?: TestInfo; n: number; doc?: number; lcpOf?: string } = { n: 0 };
+let current: { page?: Page; info?: TestInfo; n: number; doc?: number; lcpOf?: string; watch?: Watch } = { n: 0 };
 /** One counter per worker process; with the worker index, every test of every flow gets values no other test has. */
 let uniqCount = 0;
 
@@ -556,9 +663,14 @@ export const test = base.extend<Fixtures>({
     if (info.project.name === 'story') info.annotations.push({ type: 'marker', description: String(await drawMarker(page)) });
     await page.addInitScript(`(${drawCaption.toString()})(); document.addEventListener('DOMContentLoaded', () => (${drawCaption.toString()})());`);
     if (info.project.name === 'story') await page.addInitScript(`(${watchVitals.toString()})()`);
-    current = { page, info, n: 0 };
+    const watch = watchExposure(page);
+    current = { page, info, n: 0, watch };
     await use(page);
     current = { n: 0 };
+    // what the API sent and the screen never showed nor the page sent back: its fields, for the trace (exposure.ts)
+    await watch.look();
+    const exposed = watch.fields();
+    if (exposed.length) await info.attach('ks-exposure', { body: JSON.stringify(exposed), contentType: 'application/json' }).catch(() => undefined);
   },
   otherScreen: async ({ browser, baseURL, viewport }, use, info) => {
     const made: Array<{ name: string; page: Page; context: BrowserContext; t0: number; marker?: number; flush: () => Promise<unknown> }> = [];
@@ -732,6 +844,8 @@ export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
       const { page, info } = current;
       const q = page && info?.project.name === 'story' && !page.isClosed() ? await measure(page) : undefined;
       if (q) await info!.attach('ks-quality', { body: JSON.stringify(q), contentType: 'application/json' });
+      // what the screen shows now, against the API's answers so far
+      await current.watch?.look();
       // a recorded story can hold each step's last screen still (stepHoldMs in ~/.laru/config.yaml), so its video can be followed
       if (STEP_HOLD_MS && current.info?.project.name === 'story') await new Promise((r) => setTimeout(r, STEP_HOLD_MS));
       return out;

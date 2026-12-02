@@ -32,7 +32,7 @@ function useSecurity() {
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
   // what the runs showed: passive DAST and the canaries
-  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap');
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'excess-data-exposure');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -49,7 +49,7 @@ const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
   threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing' || r.chaos?.outcome === 'broke').length + x.ctx.decisions.filter((d) => !d.checked).length + x.ctx.abuse.cases.filter((a) => a.last === 'failed').length : 0),
-  data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length : 0),
+  data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length + x.ctx.data.exposure.length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched + (x.ctx.authz.tested?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length : 0),
 };
@@ -549,7 +549,29 @@ function Data({ g, x }: { g: Indexed | null; x: Sec }) {
         </ul></section>
       )}
       <Canaries g={g} c={d.canaries} />
+      <Exposure g={g} x={d.exposure} />
     </>
+  );
+}
+
+/**
+ * Datos de más: the personal, financial or secret fields the API sends the page and no flow's screen shows nor page
+ * sends back (the runner watches both in each run): each is data the answer could leave out.
+ */
+function Exposure({ g, x }: { g: Indexed | null; x: SecurityContext['data']['exposure'] }) {
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('Datos de más')}</h3><div className="meta faint">{tr('lo que la API envía y ningún flujo usa')}</div></header>
+      <div className="body">
+        {!x.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada campo personal, financiero o secreto que la API envía a la página lo muestra la pantalla de algún flujo, o la página lo guarda o lo vuelve a enviar.')}</p>
+          : <ul className="sec-items">{x.map((f) => (
+            <li key={`${f.service}|${f.op}|${f.field}`} className={f.class === 'personal' ? 't-warn' : 't-err'}>
+              <span className="sec-sev">{CLASS[f.class]}</span><code>{f.field}</code><span className="grow" /><span className="faint">{nameOf(g, f.service)}</span>
+              <span className="sec-text faint">{tr('{op} lo envía ({n}×) y ningún flujo lo vio en pantalla ni la página lo guardó o lo reenvió ({flows}). Si el front no lo necesita, que la respuesta no lo lleve; si una pantalla que ningún flujo visita lo muestra, juega un flujo que la visite.', { op: f.op, n: f.n, flows: f.flows.join(', ') })}</span>
+            </li>
+          ))}</ul>}
+      </div>
+    </section>
   );
 }
 

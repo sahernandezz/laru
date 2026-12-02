@@ -125,8 +125,20 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   como se escribió (sin hash). Hallazgo `canary-leak` con dónde apareció, sin repetir el valor; con el enmascarado
   activo funciona igual, porque un valor se lee como la misma marca en todo el entorno. Un dato que llega a la
   respuesta de otro usuario lo comprueban las pruebas de autorización (punto 6), que saben quién es quién.
-- **14. Exposición de datos de más.** Lo que la API devuelve frente a lo que la pantalla usa: un campo personal o
-  secreto que se envía y nunca se muestra (`excess-data-exposure`).
+- **14. Exposición de datos de más.** El runner de cada flujo vigila su página. Lee como campos
+  (`data.getMyOrders[].customer.email`) cada respuesta JSON que la página recibe y, al final de cada paso, mira si
+  alguno de sus valores aparece en la pantalla (su texto o el valor de un formulario). También mira si la página lo
+  vuelve a enviar en una petición posterior (un token en una cabecera, un id en la URL) o lo guarda para enviarlo
+  (localStorage, sessionStorage, una cookie).
+  - **Qué llega a la traza:** solo dónde está cada campo y esas dos marcas; los valores no salen del runner.
+  - **Hallazgo:** un campo con nombre de personal, financiero o secreto que ningún flujo vio en pantalla, ni guardó, ni
+    reenvió es `excess-data-exposure` (error si es secreto o financiero, aviso si es personal). Que la respuesta no lo
+    lleve; si lo muestra una pantalla que ningún flujo visita, se resuelve con un flujo que la visite.
+  - **Entre flujos:** si un flujo lo muestra, cuenta como usado en todos, porque la misma respuesta sirve a todas las
+    pantallas que la piden.
+  - **Límite:** un valor se compara tal como llega. Uno que la pantalla da con otro formato (una fecha, un teléfono
+    con espacios) cuenta como no mostrado. Uno que la página ya tenía por otro lado (el email del propio usuario,
+    guardado al entrar) cuenta como usado. Solo se vigila la pantalla principal de cada flujo.
 - **15. Secretos guardados sin proteger.** Columnas clasificadas como secretas cuyos valores no parecen un hash
   (bcrypt, argon2, scrypt, PBKDF2): `secret-stored-plain`.
 

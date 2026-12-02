@@ -100,6 +100,13 @@ test('a chaos finding reads in Spanish: the piece taken down, the flows it broke
   assert.equal(f('with ds:replica down, 1 of 1 flows that use it fail: comprar (run 7 on f-x); the threat: t'), 'Al tumbar ds:replica, falla 1 de 1 flujo que la usa: comprar (run 7 en f-x). La amenaza: t');
 });
 
+test('excess data exposure reads in Spanish: what is sent, of what class, and where no screen uses it', () => {
+  const f = (message: string) => findingText({ key: 'excess-data-exposure:svc:backend:x', type: 'excess-data-exposure', subject: 'svc:backend', message });
+  assert.equal(f('query getMyOrders sends data.getMyOrders[].customer.password (secret) to the page, and no flow saw it on screen nor did the page keep or send it back (flow:ver-pedidos, flow:atender): leave it out of the answer, or play a flow whose screen shows it'),
+    'query getMyOrders envía data.getMyOrders[].customer.password (secreto) a la página y ningún flujo lo vio en pantalla ni la página lo guardó o lo reenvió (flow:ver-pedidos, flow:atender): que la respuesta no lo lleve, o juega un flujo cuya pantalla lo muestre.');
+  assert.equal(f('other'), 'other');
+});
+
 test('what fails a gate reads in Spanish: a finding as the findings say it, a library by its vulnerabilities counted', () => {
   assert.equal(gateFailureText('svc:frontend answers GET / (an HTML page) without Content-Security-Policy (dast-csp:svc:frontend)'), 'frontend responde GET / (una página HTML) sin `Content-Security-Policy`.');
   assert.equal(gateFailureText('svc:frontend says what it runs in x-powered-by: Next.js (GET /) (dast-version:svc:frontend:x-powered-by)'), 'frontend dice lo que corre en `x-powered-by: Next.js` (GET /).');
