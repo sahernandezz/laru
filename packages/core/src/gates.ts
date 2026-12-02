@@ -19,6 +19,7 @@ import { loadKnowledge, type Knowledge } from './knowledge/store.ts';
 import { checkWorkspace, type CheckResult } from './knowledge/write.ts';
 import { levelsOf } from './knowledge/testplan.ts';
 import { mutationLines, repoMutation } from './mutation.ts';
+import { securityContext, securityInputs } from './security.ts';
 import type { PipelineTool } from './pipelines.ts';
 import { lastVisual } from './visual.ts';
 import { lastAudit, lastImageAudit, type ImageScan } from './vulns.ts';
@@ -150,6 +151,12 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
   if (p.dast) {
     if (!traces().length) unmeasured('dast', 'no-flow-run', 'no flow has played here: passive DAST reads what the browser received');
     else { const d = await open('dast-'); add('dast', d, 'nothing the browser received from the application\'s services is a DAST finding', `${d.length} DAST findings`); }
+  }
+  if (p.asvs) {
+    await open();
+    const a = securityContext(k, g, lastAudit(ws), found!, undefined, await securityInputs(ws, k)).asvs!;
+    const short = a.requirements.filter((r) => r.level <= p.asvs! && !['met', 'declared', 'not-applicable'].includes(r.state)).map((r) => `${r.id} (L${r.level}) ${r.title}: ${r.state === 'unknown' ? 'no evidence' : r.state}: ${r.why}`);
+    add('asvs', short, `OWASP ASVS level ${a.level} reached among the ${a.requirements.length} requirements Laru checks or you declared`, `${short.length} requirements of ASVS level ${p.asvs} not met (level ${a.level} reached)`);
   }
   return out;
 }

@@ -21,6 +21,7 @@ import { libraryReach, reachLines, type LibReach } from './libreach.ts';
 import { readSupply, supplyLines, type SupplyRun } from './supply.ts';
 import { redTeamLines, redTeams, type RedTeam } from './redteam.ts';
 import { codeImports } from './quality.ts';
+import { asvsLines, asvsOf, type AsvsResult } from './asvs.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
 import { readSessions, type SessionRun } from './sessiontests.ts';
@@ -77,6 +78,10 @@ export interface SecurityContext {
   /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
   abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
   audit: { at: string } | null;
+  /** the OWASP ASVS level, as far as the requirements Laru checks and those declared by hand say */
+  asvs?: AsvsResult;
+  /** how many flows have a trace of their newest run: the passive checks (headers, cookies, URLs) read them */
+  traced?: number;
   /** what is missing to know the rest, each with the command that fills it in */
   missing: string[];
 }
@@ -118,7 +123,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     const chaos = r.stride === 'denial-of-service' ? chaosOf(o.proof?.chaos, p.id, index, String(r.element ?? '')) : undefined;
     return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof), ...(chaos ? { chaos } : {}) };
   });
-  return {
+  const c: Omit<SecurityContext, 'asvs'> = {
     surface,
     libraries,
     data: { ...dataOf(o.ddl, k, g, service), canaries: { followed: o.canaries?.followed ?? [], leaks: (o.canaries?.leaks ?? []).filter((l) => !service || l.subject === service) }, exposure: (o.exposure ?? []).filter((x) => !service || x.service === service), ...(o.hashes ? { hashes: o.hashes } : {}) },
@@ -143,8 +148,10 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     ...(o.zap ? { zap: { ...o.zap, alerts: o.zap.alerts.filter((a) => !service || a.at.some((x) => x.service === service)) } } : {}),
     abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
+    traced: o.traces?.length ?? 0,
     missing,
   };
+  return { ...c, asvs: asvsOf(k, c) };
 }
 
 /** The classified columns (of one service's tables, when one is asked), and who reads and writes each table that holds one. */
@@ -320,6 +327,7 @@ function securityLines(c: SecurityContext): string[] {
     out.push('', '## Suggested by the map, not modeled');
     for (const t of c.threats.suggested) out.push(`- ${t.stride} on ${t.element}: ${t.text}`);
   }
+  if (c.asvs) out.push('', ...asvsLines(c.asvs));
   if (c.missing.length) out.push('', '## Missing', ...c.missing.map((m) => `- ${m}`));
   return out;
 }
@@ -329,7 +337,7 @@ const PARTS: Array<[string, RegExp]> = [
   ['surface', /^## Attack surface/], ['libraries', /^## Libraries/], ['reach', /^## Vulnerable libraries by reach/], ['supply', /^## Supply chain/],
   ['zones', /^## Trust zones/], ['data', /^## (?:Sensitive data|Canaries|Excess data exposure|Stored secrets)/], ['authz', /^## Authorization/],
   ['injection', /^## Injection/], ['sessions', /^## Sessions/], ['fuzz', /^## Invalid inputs/], ['zap', /^## Active DAST/], ['infra', /^## Infrastructure/],
-  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['missing', /^## Missing/],
+  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['asvs', /^## OWASP ASVS/], ['missing', /^## Missing/],
 ];
 export const SECURITY_PARTS = PARTS.map(([p]) => p);
 const SEV_RANK = { error: 0, warning: 1, info: 2 } as const;

@@ -9,7 +9,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { ago, FINDING, findingText, iacText, plural, supplyText, ZONE } from '../lib/es.ts';
+import { ago, ASVS_CHAPTER, asvsText, FINDING, findingText, iacText, plural, supplyText, ZONE } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
@@ -46,6 +46,7 @@ type Sec = ReturnType<typeof useSecurity>;
 
 /** What each part of the menu counts. */
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
+  asvs: (x) => (x.ctx?.asvs?.requirements ?? []).filter((r) => r.state === 'failing' || r.state === 'expired').length,
   libs: (x) => x.vulnerable,
   infra: (x) => (x.ctx?.infra?.issues ?? []).filter((i) => i.severity === 'CRITICAL' || i.severity === 'HIGH').length,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
@@ -64,6 +65,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'libs') return <Libraries g={g} x={x} />;
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
     if (at === 'infra') return <Infra x={x} />;
+    if (at === 'asvs') return <Asvs x={x} />;
     if (at === 'threats') return <Threats x={x} />;
     if (at === 'authz') return <Authz x={x} />;
     if (at === 'zones') return <Zones g={g} x={x} />;
@@ -451,6 +453,41 @@ function Infra({ x }: { x: Sec }) {
           </div>
         </section>
       </>}
+    </>
+  );
+}
+
+type AsvsState = NonNullable<SecurityContext['asvs']>['requirements'][number]['state'];
+const ASVS_WORD: Record<AsvsState, string> = { met: tr('cumplido'), failing: tr('falla'), unknown: tr('sin evidencia'), declared: tr('declarado'), 'not-applicable': tr('no aplica'), expired: tr('caducado') };
+const ASVS_TONE: Record<AsvsState, string> = { met: 't-ok', failing: 't-err', unknown: 't-idle', declared: 't-ok', 'not-applicable': 't-idle', expired: 't-err' };
+/**
+ * Nivel ASVS: the OWASP ASVS level reached among the requirements Laru has evidence for and those declared by hand in the
+ * Architecture's «ASVS» table, chapter by chapter, each requirement with its state and why.
+ */
+function Asvs({ x }: { x: Sec }) {
+  const a = x.ctx?.asvs;
+  if (!a) return <Skeleton lines={8} />;
+  const n = (...st: AsvsState[]) => a.requirements.filter((r) => st.includes(r.state)).length;
+  return (
+    <>
+      <div className="head"><div><h1>{tr('Nivel ASVS')}</h1><Lead short={tr('OWASP ASVS 4.0.3, en la parte que Laru comprueba')}>{tr('El nivel alcanzado es el más alto cuyos requisitos, y los de los niveles de abajo, se cumplen o están declarados. Laru comprueba una parte del estándar con lo que ya sabe (hallazgos, pruebas, flujos, el modelo de amenazas); lo que no puede comprobar se declara a mano en la tabla «ASVS» de la Arquitectura, con por qué y hasta cuándo. No es una certificación del estándar entero.')}</Lead></div></div>
+      <div className="fh-band sec-band">
+        <div className={`fh-card sec-card${a.level ? '' : ' bad'}`}><span className="k">{tr('Nivel alcanzado')}</span><span className="v"><b className="num">{a.level || '—'}</b></span><span className="s">{tr('de {n} requisitos', { n: a.requirements.length })}</span></div>
+        <div className="fh-card sec-card"><span className="k">{tr('Cumplidos')}</span><span className="v"><b className="num">{n('met')}</b></span><span className="s">{plural(n('declared', 'not-applicable'), tr('declarado a mano'), tr('declarados a mano'))}</span></div>
+        <div className={`fh-card sec-card${n('failing', 'expired') ? ' bad' : ''}`}><span className="k">{tr('Fallan')}</span><span className="v"><b className="num">{n('failing', 'expired')}</b></span><span className="s">{plural(n('expired'), tr('declaración caducada'), tr('declaraciones caducadas'))}</span></div>
+        <div className={`fh-card sec-card${n('unknown') ? ' warn' : ''}`}><span className="k">{tr('Sin evidencia')}</span><span className="v"><b className="num">{n('unknown')}</b></span><span className="s">{tr('falta la prueba que lo dice')}</span></div>
+      </div>
+      {a.chapters.map((ch) => (
+        <section key={ch.chapter} className="panel sec-block">
+          <header><h3>{`${ch.chapter} · ${ASVS_CHAPTER[ch.chapter] ?? ch.chapter}`}</h3><div className="meta faint">{tr('{met} cumplidos, {failing} fallan, {unknown} sin evidencia', { met: ch.met + ch.declared, failing: ch.failing, unknown: ch.unknown })}</div></header>
+          <div className="body"><ul className="sec-items">{a.requirements.filter((r) => r.chapter === ch.chapter).map((r) => { const t = asvsText(r); return (
+            <li key={r.id} className={ASVS_TONE[r.state]}>
+              <span className="sec-sev">{ASVS_WORD[r.state]}</span><span className="mono">{r.id}</span><span>{t.title}</span><span className="grow" /><span className="faint">{`L${r.level}`}</span>
+              <span className="sec-text faint">{t.why}</span>
+            </li>
+          ); })}</ul></div>
+        </section>
+      ))}
     </>
   );
 }

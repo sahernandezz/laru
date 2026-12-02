@@ -366,6 +366,7 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} runs no relational store (Postgres, MySQL, SQL Server, Oracle) whose columns Laru can read': '{0} no tiene ninguna base relacional (Postgres, MySQL, SQL Server, Oracle) cuyas columnas Laru pueda leer',
   'no project checked out on this machine: laru repos sync': 'ningún proyecto está descargado en esta máquina: laru repos sync',
   'prohibidas and permitidas: lists of licences (MIT, Apache-2.0, GPL-3.0…)': 'prohibidas y permitidas: listas de licencias (MIT, Apache-2.0, GPL-3.0…)',
+  'the OWASP ASVS level to reach: 1, 2 or 3': 'el nivel de OWASP ASVS que se debe alcanzar: 1, 2 o 3',
   'a part is one of {0}': 'una parte es una de estas: {0}',
   'no red-team round {0}: redteam_start opens one': 'no hay ninguna ronda de equipo rojo {0}: redteam_start abre una',
   'round {0} is stopped': 'la ronda {0} ya está parada',

@@ -207,7 +207,7 @@ export const buildName = (b: unknown) => String(b ?? '').replace(/^[^:]+:/, '');
 export const GATE_NAME: Record<string, string> = {
   a11y: tr('de accesibilidad'), lcp: tr('del LCP'), cls: tr('del CLS'), inp: tr('del INP'), visual: tr('de regresión visual'), carga: tr('de carga'), imagenes: tr('de las imágenes'),
   mutacion: tr('de mutación'), contratos: tr('de contratos'), incompatibles: tr('de cambios incompatibles'), cobertura: tr('de cobertura'), slo: tr('de los SLO'), dast: tr('del DAST'),
-  inestables: tr('de pruebas inestables'), secretos: tr('de secretos'), vulnerabilidades: tr('de vulnerabilidades'), check: tr('de la documentación'),
+  inestables: tr('de pruebas inestables'), secretos: tr('de secretos'), vulnerabilidades: tr('de vulnerabilidades'), check: tr('de la documentación'), asvs: tr('de OWASP ASVS'),
 };
 const libs = (p: GapParams) => (p.n === 1 ? tr('La versión de 1 librería ({libraries})', { libraries: p.libraries }) : tr('La versión de {n} librerías ({libraries})', { n: p.n, libraries: p.libraries }));
 /** What each kind of gap says, in Spanish: what Laru could not work out, and why. */
@@ -744,4 +744,74 @@ export function supplyText(m: string): string {
   if ((x = m.match(/^(\S+) has (\d+) packages with no integrity hash \((.*)\): /))) return `${x[1]} tiene ${x[2]} paquetes sin hash de integridad (${x[3]}): lo que se descarga no se comprueba contra lo que se fijó.`;
   if ((x = m.match(/^(\d+) libraries with no licence on this machine \((.*)\): /))) return `${x[1]} librerías sin licencia en esta máquina (${x[2]}): instálalas (node_modules) o resuelve el árbol de Maven (laru deps audit --resolve).`;
   return m;
+}
+
+/** Each OWASP ASVS requirement Laru checks (core's asvs.ts), its title in Spanish. */
+const ASVS_TITLE: Record<string, string> = {
+  'V1.1.2': 'Un modelo de amenazas al día con el diseño, sus mitigaciones probadas',
+  'V2.2.1': 'Defensa contra quien prueba contraseñas una tras otra',
+  'V2.4.1': 'Contraseñas guardadas con un hash lento y con sal',
+  'V2.10.4': 'Ningún secreto escrito en el código',
+  'V3.3.1': 'Cerrar sesión termina la sesión',
+  'V3.4.1': 'Cookies con Secure, HttpOnly y SameSite',
+  'V3.5.3': 'Tokens firmados, con su firma y su caducidad comprobadas',
+  'V4.1.1': 'El acceso se decide en el servidor: nadie obtiene lo que el contrato le niega',
+  'V4.2.1': 'Un usuario no llega a los datos de otro (casos de abuso rechazados)',
+  'V5.1.3': 'Cada entrada se valida',
+  'V5.2.6': 'Ninguna falsificación de peticiones del lado del servidor (SSRF)',
+  'V5.3.3': 'La salida se codifica contra cross-site scripting',
+  'V5.3.4': 'Consultas parametrizadas: ninguna inyección SQL',
+  'V7.1.1': 'Ni credenciales ni datos de pago llegan a un log',
+  'V7.4.1': 'Los errores dan un mensaje genérico, nunca el código',
+  'V8.3.1': 'Los datos sensibles nunca viajan en una URL',
+  'V8.3.4': 'Los secretos se guardan protegidos',
+  'V14.2.1': 'Ningún componente con una vulnerabilidad grave conocida',
+  'V14.2.4': 'Componentes de fuentes de confianza y comprobadas',
+  'V14.3.3': 'Las cabeceras no dicen qué corre ni su versión',
+  'V14.4.3': 'Se envía una Content-Security-Policy',
+  'V14.4.4': 'Se envía X-Content-Type-Options: nosniff',
+  'V14.4.5': 'Se envía Strict-Transport-Security',
+  'V14.4.6': 'Se envía una Referrer-Policy',
+  'V14.4.7': 'Otra web no puede enmarcar la página',
+  'V14.5.3': 'CORS permite solo los orígenes que debe',
+};
+/** Each ASVS chapter Laru checks, in Spanish. */
+export const ASVS_CHAPTER: Record<string, string> = { V1: tr('Arquitectura'), V2: tr('Autenticación'), V3: tr('Gestión de sesiones'), V4: tr('Control de acceso'), V5: tr('Validación y codificación'), V6: tr('Criptografía almacenada'), V7: tr('Errores y logs'), V8: tr('Protección de datos'), V9: tr('Comunicaciones'), V10: tr('Código malicioso'), V11: tr('Lógica de negocio'), V12: tr('Ficheros y recursos'), V13: tr('API y servicios web'), V14: tr('Configuración') };
+const ASVS_WHY: Array<[RegExp, (x: RegExpMatchArray) => string]> = [
+  [/^not checked: play a flow.*$/, () => 'Sin comprobar: juega un flujo (se leen sus trazas).'],
+  [/^not checked: (.+)$/, (x) => `Sin comprobar: ${x[1]}.`],
+  [/^no open (\S+)$/, (x) => `Ningún hallazgo ${x[1]} abierto.`],
+  [/^(\d+) open (\S+): (.+)$/, (x) => (x[1] === '1' ? `1 hallazgo ${x[2]} abierto: ${x[3]}.` : `${x[1]} hallazgos ${x[2]} abiertos: ${x[3]}.`)],
+  [/^no threat model written yet$/, () => 'Sin modelo de amenazas todavía.'],
+  [/^(\d+) mitigated threats whose evidence fails$/, (x) => (x[1] === '1' ? '1 amenaza mitigada cuya evidencia falla.' : `${x[1]} amenazas mitigadas cuya evidencia falla.`)],
+  [/^(\d+) threats modelled$/, (x) => `${x[1]} amenazas modeladas.`],
+  [/^held: (.+)$/, (x) => `Resistió: ${x[1]}.`],
+  [/^its checks were skipped on (\S+)$/, (x) => `Sus pruebas se saltaron en ${x[1]}.`],
+  [/^(.+): slow hashes$/, (x) => `${x[1]}: hashes lentos.`],
+  [/^no password column with values read$/, () => 'Ninguna columna de contraseñas con valores leídos.'],
+  [/^no abuse case written yet.*$/, () => 'Ningún caso de abuso escrito todavía (un flujo de clase abuse).'],
+  [/^(.+) not refused$/, (x) => `${x[1]}: la app no lo rechaza.`],
+  [/^(\d+) abuse cases refused$/, (x) => `${x[1]} casos de abuso rechazados.`],
+  [/^an abuse case has not run yet$/, () => 'Un caso de abuso no se ha jugado todavía.'],
+  [/^ZAP raised none on (\S+)$/, (x) => `ZAP no levantó ninguno en ${x[1]}.`],
+  [/^the injection tests on (\S+) found none$/, (x) => `Las pruebas de inyección en ${x[1]} no encontraron ninguna.`],
+  [/^(\d+) sensitive values in a log$/, (x) => `${x[1]} valores sensibles en un log.`],
+  [/^(\d+) sensitive fields followed, none in a log$/, (x) => `${x[1]} campos sensibles seguidos, ninguno en un log.`],
+  [/^no flow sends a sensitive field yet$/, () => 'Ningún flujo envía un campo sensible todavía.'],
+  [/^(\d+) answers show the code$/, (x) => `${x[1]} respuestas enseñan el código.`],
+  [/^no stack trace in what the runs and the fuzzing saw$/, () => 'Ninguna traza de pila en lo que vieron los runs y el fuzzing.'],
+  [/^(\d+) sensitive values in a URL$/, (x) => `${x[1]} valores sensibles en una URL.`],
+  [/^none in the URLs the runs saw$/, () => 'Ninguno en las URL que vieron los runs.'],
+  [/^(\d+) libraries with a high or critical vulnerability$/, (x) => `${x[1]} librerías con una vulnerabilidad alta o crítica.`],
+  [/^no high or critical vulnerability$/, () => 'Ninguna vulnerabilidad alta ni crítica.'],
+  [/^every lockfile checks what it downloads, no name close to a well-known one$/, () => 'Cada lockfile comprueba lo que descarga; ningún nombre parecido a uno muy usado.'],
+  [/^(.+) \(until (\S+)\)$/, (x) => `${x[1]} (hasta ${x[2]})`],
+];
+/** An ASVS requirement's title and why, in Spanish; in English as the core says them. */
+export function asvsText(r: { id: string; title: string; why: string; finding?: { type: string; subject: string; message: string } }): { title: string; why: string } {
+  if (LANG === 'en') return r;
+  const title = ASVS_TITLE[r.id] ?? (r.title === 'declared by hand' ? 'Declarado a mano' : r.title);
+  if (r.finding) return { title, why: findingText({ key: '', ...r.finding }) };
+  for (const [re, f] of ASVS_WHY) { const x = r.why.match(re); if (x) return { title, why: f(x) }; }
+  return { title, why: r.why };
 }

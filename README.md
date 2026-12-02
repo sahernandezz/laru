@@ -323,6 +323,7 @@ policies:
   slo: true                # ningún SLO incumplido
   contratos: true          # ninguna operación que incumpla su contrato contra un entorno
   dast: true               # ningún hallazgo del DAST pasivo sin aceptar
+  asvs: 1                  # el nivel de OWASP ASVS que se alcanza, en la parte que Laru comprueba o se declara
 ```
 
 `visual`, `a11y`, `lcp`, `cls` e `inp` (el presupuesto de los flujos) también son gates. El resumen del aplicativo los muestra en «Quality gates».

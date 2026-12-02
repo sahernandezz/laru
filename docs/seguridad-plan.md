@@ -255,9 +255,21 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
 
 ## Fase 6 — Medir el nivel
 
-- **24. Nivel OWASP ASVS.** Cada requisito se cumple con evidencia de Laru (un hallazgo que no está, una prueba, un
-  flujo, una convención) o se declara a mano con caducidad. Se ve por capítulo y nivel (1, 2, 3); una política
-  `asvs: 2` en las puertas de CI.
+- **24. Nivel OWASP ASVS.** El nivel de ASVS 4.0.3 que alcanza el aplicativo, en la parte del estándar que Laru puede
+  comprobar. No es una certificación del estándar entero, y la salida lo dice.
+  - **Qué comprueba Laru:** 26 requisitos de los capítulos V1, V2, V3, V4, V5, V7, V8 y V14. Cada uno sale cumplido,
+    fallido o sin evidencia, según:
+    - un hallazgo que no está abierto (cabeceras, cookies, CORS, secretos en el código…);
+    - una prueba que corrió y resistió (sesiones, autorización, inyección, fuzzing, ZAP, hashes);
+    - los casos de abuso, los canarios y el modelo de amenazas.
+  - **Lo que Laru no comprueba:** se declara a mano en la tabla «ASVS» de la Arquitectura. Cada fila lleva requisito,
+    estado (`met` o `not-applicable`), por qué, nivel y hasta cuándo. Pasada esa fecha, cuenta como fallido. Donde Laru
+    tiene evidencia, gana a la declaración.
+  - **El nivel alcanzado:** el más alto cuyos requisitos, y los de los niveles de abajo, se cumplen o están declarados.
+  - **Dónde se ve:**
+    - en la web, la parte «Nivel ASVS» de Seguridad, por capítulo;
+    - la parte `asvs` de `security_context` y de `laru security --part asvs`;
+    - la política `asvs: 2` en `laru.yaml`: la puerta falla con cada requisito de nivel 2 o menos que no se cumple.
 - **25. Riesgos aceptados.** Cada hallazgo aceptado con responsable, motivo y caducidad; la puerta falla al caducar.
   Cada Postmortem deja su caso de abuso o flujo de regresión enlazado a su amenaza.
 
