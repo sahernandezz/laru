@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { deployFeatures, initWorkspace, loadKnowledge, securityContext, testFeatures } from '../../../packages/core/src/index.ts';
+import { deployFeatures, initWorkspace, loadKnowledge, securityContext, testFeatures } from '@laru/core';
 import { INFRA_FEATURE_GROUP, INFRA_FEATURES, INFRA_PARTS } from '../src/lib/infraParts.ts';
 import { TEST_FEATURE_GROUP, TEST_FEATURES, TEST_PARTS } from '../src/lib/testParts.ts';
 import { SEC_FEATURE_GROUP, SEC_FEATURES, SEC_PARTS } from '../src/lib/securityParts.ts';
