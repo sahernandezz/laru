@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { draw, fromMermaid, sceneOf, toMermaid } from '@laru/diagrams';
-import { addRepo, deriveDeployment, deriveDiagram, derivedList, initWorkspace, terraformOf, knowledgeWrite, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
+import { addRepo, deriveDiagram, derivedList, infraDiagram, initWorkspace, terraformOf, knowledgeWrite, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('derived diagrams are read from the map and the documentation, drawn fast, and survive a trip through Mermaid', async () => {
@@ -21,7 +21,7 @@ test('derived diagrams are read from the map and the documentation, drawn fast, 
   const envs = [{ env: 'local', services: ['billing-api', 'portal', 'postgres', 'kafka'] }];
 
   const list = derivedList(ws, g, k, envs);
-  assert.deepEqual(list.map((d) => d.id), ['c4-context', 'c4-container', 'er', 'dependencies', 'relations', 'topology:local']);
+  assert.deepEqual(list.map((d) => d.id), ['c4-context', 'c4-container', 'er', 'dependencies', 'relations', 'deployment', 'topology:local']);
 
   const containers = deriveDiagram(ws, g, k, envs, 'c4-container')!;
   const refs = containers.nodes.map((n) => n.ref).filter(Boolean);
@@ -81,26 +81,28 @@ test('the deployment is drawn from the Terraform of the checkouts: each cloud, i
     '/* resource "aws_s3_bucket" "commented" {} */',
     'resource "aws_iam_role" "task" {', '  name = "task"', '}',
   ].join('\n'));
-  writeFileSync(join(dir, 'infra', 'modules', 'wire.tf'), 'resource "aws_lambda_function" "notify" {\n  function_name = "notify"\n  filename = "lambda_function.zip"\n  environment {\n    variables = { QUEUE = aws_sqs_queue.refunds.url, DB = "${aws_db_instance.orders.address}" }\n  }\n}\n');
-  const ws = { title: 'Tienda', docsLanguage: 'es', checkouts: { infra: dir } } as unknown as Parameters<typeof deriveDeployment>[0];
+  writeFileSync(join(dir, 'infra', 'wire.tf'), 'resource "aws_lambda_function" "notify" {\n  function_name = "notify"\n  filename = "lambda_function.zip"\n  environment {\n    variables = { QUEUE = aws_sqs_queue.refunds.url, DB = "${aws_db_instance.orders.address}" }\n  }\n}\n');
+  const ws = { title: 'Tienda', docsLanguage: 'es', checkouts: { infra: dir } } as unknown as Parameters<typeof derivedList>[0];
 
   const tf = terraformOf(ws);
   assert.deepEqual(tf.resources.map((r) => `${r.type}.${r.name}`).sort(), ['aws_db_instance.orders', 'aws_ecs_cluster.shop', 'aws_ecs_service.api', 'aws_iam_role.task', 'aws_lambda_function.notify', 'aws_sqs_queue.refunds', 'aws_subnet.private', 'aws_vpc.main'], 'what is commented out or in node_modules is not declared');
   assert.equal(tf.regions.aws, 'eu-west-1');
 
-  const g = { nodes: new Map([['svc:billing-api', {}], ['ds:postgres', {}]]) } as unknown as Parameters<typeof deriveDeployment>[1];
-  const m = deriveDeployment(ws, g, tf);
+  const g = { nodes: new Map([['svc:billing-api', {}], ['ds:postgres', {}]]) } as unknown as Parameters<typeof infraDiagram>[1];
+  const { model, mode } = infraDiagram(ws, g), m = model!;
   const by = (name: string) => m.nodes.find((n) => n.name === name)!;
-  assert.equal(m.kind, 'deployment');
-  assert.equal(by('AWS · eu-west-1').shape, 'group');
-  assert.equal(by('VPC · main').parent, by('AWS · eu-west-1').id, 'a network sits in its cloud');
-  assert.equal(by('ECS · shop').parent, by('AWS · eu-west-1').id, 'a cluster that names no network stays in its cloud');
+  assert.deepEqual([m.kind, mode, by('AWS').icon], ['deployment', 'aws', 'group:aws']);
+  assert.equal(by('Región eu-west-1').parent, by('AWS').id);
+  assert.equal(by('VPC shop').parent, by('Región eu-west-1').id, 'a network sits in its region, by its own name');
+  assert.equal(by('Subred privada').parent, by('VPC shop').id);
+  assert.equal(by('ECS · shop').parent, by('Subred privada').id, 'a cluster that names no network is where what runs in it is');
   assert.equal(by('billing-api').parent, by('ECS · shop').id, 'a service runs in the cluster it names');
-  assert.deepEqual([by('postgres').shape, by('postgres').technology, by('postgres').parent], ['cylinder', 'RDS, postgres', by('VPC · main').id], 'a store is in the network of the subnet it names');
+  assert.deepEqual([by('postgres').icon, by('postgres').technology, by('postgres').parent], ['aws:rds', 'postgres', by('Subred privada').id], 'a store is in the subnet it names');
   assert.deepEqual([by('billing-api').ref, by('postgres').ref], ['svc:billing-api', 'ds:postgres'], 'a piece named as a service or a store of the map points at it');
   assert.ok(!m.nodes.some((n) => n.name === 'task'), 'a role does not draw');
   const edges = m.edges.map((e) => `${m.nodes.find((n) => n.id === e.from)!.name}>${m.nodes.find((n) => n.id === e.to)!.name}`);
   assert.deepEqual(edges.sort(), ['notify>postgres', 'notify>refunds'], 'an arrow is a resource naming another; a file name is not a reference');
+  assert.equal(m.edges.find((e) => e.label)?.label, ':5432', 'a store is reached by its engine\'s port');
   assert.ok(draw(sceneOf(m)).includes('billing-api'), 'the engine draws it');
   assert.deepEqual(derivedList(ws, null, { pieces: [] } as unknown as Parameters<typeof derivedList>[2], []).map((d) => d.id), ['deployment']);
 });

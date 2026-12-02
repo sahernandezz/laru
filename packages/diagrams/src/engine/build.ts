@@ -1,6 +1,6 @@
 /** A diagram's model as a scene: each piece with its silhouette, its words and its size, laid out and wired. */
 import { SKINS, type DiagramKind, type SkinRole } from '../kinds.ts';
-import { isGroupShape, type DiagramEdge, type DiagramModel, type DiagramNode } from '../model.ts';
+import { isGroupShape, type DiagramModel, type DiagramNode } from '../model.ts';
 import { iconOf, type Provider } from './icons.ts';
 import { arrange, type Item, type Link } from './layout.ts';
 import { labelSpot, routeAll, type Wire } from './route.ts';
@@ -105,12 +105,6 @@ interface Padding { side: number; top: number; bottom: number }
 const PADDING: Padding = { side: 22, top: 44, bottom: 22 }, GROUND_PADDING: Padding = { side: 34, top: 30, bottom: 62 };
 const CARD_MARK: Record<string, string> = { '||': 'one', 'o|': 'zero-one', '|o': 'zero-one', '}o': 'zero-many', 'o{': 'zero-many', '}|': 'many', '|{': 'many' };
 
-function headOf(kind: DiagramKind, e: DiagramEdge): Pick<SceneEdge, 'head' | 'tail' | 'dashed'> {
-  if (kind === 'data-model') return { head: 'none' };
-  const arrow = (e as DiagramEdge & { arrow?: string }).arrow ?? '';
-  return { head: 'arrow', ...(/\.\.|-\.-/.test(arrow) ? { dashed: true } : {}) };
-}
-
 /** Lays the pieces of every frame out, innermost first, each frame then one piece of the one that holds it. */
 export function place(nodes: SceneNode[], groups: SceneGroup[], links: Link[], dir: 'TB' | 'LR', o: { gap?: number; rank?: number; ratio?: number; pad?: Padding } = {}): { w: number; h: number } {
   const { pad = PADDING, ...spread } = o;
@@ -192,21 +186,21 @@ export function sceneOf(model: DiagramModel, o: BuildOptions = {}): Scene {
     let depth = 0;
     for (let p = n.parent, seen = 0; p && seen < 20; seen++) { depth++; p = model.nodes.find((x) => x.id === p)?.parent; }
     const style = styleOf(model.kind, n.name, n.icon, provider);
-    return { id: n.id, name: n.name, style, depth, x: 0, y: 0, w: 0, h: 0, ...(n.parent && known.has(n.parent) ? { parent: n.parent } : {}), ...(n.ref ? { ref: n.ref } : {}), ...(GROUP_ICON[style] ? { icon: GROUP_ICON[style] } : {}) };
+    return { id: n.id, name: n.name, style, depth, x: 0, y: 0, w: 0, h: 0, ...(n.parent && known.has(n.parent) ? { parent: n.parent } : {}), ...(n.ref ? { ref: n.ref } : {}), ...(n.facts ? { facts: n.facts } : {}), ...(GROUP_ICON[style] ? { icon: GROUP_ICON[style] } : {}) };
   });
   const frames = new Set(groups.map((g) => g.id));
   const nodes = model.nodes.filter((n) => !frames.has(n.id)).map((n) => {
     const look = lookOf(model.kind, n), tech = n.technology && o.logo?.(n.technology) ? n.technology : undefined;
     return sized({
       id: n.id, form: look.form, tone: look.tone, name: n.name, ...(n.technology ? { sub: n.technology } : {}), ...(n.description ? { note: n.description } : {}),
-      ...(tech && look.form !== 'service' ? { icon: tech } : look.icon ? { icon: look.icon } : {}), ...(look.dashed ? { dashed: true } : {}), ...(n.emphasis ? { emphasis: true } : {}),
+      ...(tech && look.form !== 'service' ? { icon: tech } : look.icon ? { icon: look.icon } : {}), ...(tech && iconOf(look.icon)?.provider === 'onprem' ? { logo: tech } : {}), ...(n.facts ? { facts: n.facts } : {}), ...(n.badge ? { badge: n.badge } : {}), ...(look.dashed ? { dashed: true } : {}), ...(n.emphasis ? { emphasis: true } : {}),
       ...(n.attributes ? { rows: n.attributes.map((a) => rowOf(model.kind, a)) } : {}), ...(n.ref ? { ref: n.ref } : {}), ...(n.parent && frames.has(n.parent) ? { parent: n.parent } : {}),
     });
   });
   if (o.iso) for (const n of nodes) { n.w = n.h = 104; n.face = { x: 14, y: 14, w: 76, h: 76 }; }
   const ends = new Set([...nodes.map((n) => n.id), ...frames]);
   const edges: SceneEdge[] = model.edges.filter((e) => ends.has(e.from) && ends.has(e.to)).map((e) => ({
-    id: e.id, from: e.from, to: e.to, points: [], ...headOf(model.kind, e),
+    id: e.id, from: e.from, to: e.to, points: [], head: model.kind === 'data-model' ? 'none' : 'arrow', ...(e.dashed ? { dashed: true } : {}),
     ...(e.label || e.technology ? { label: [e.label, e.technology && `[${e.technology}]`].filter(Boolean).join(' ') } : {}),
     ...(e.fromCard ? { fromCard: CARD_MARK[e.fromCard] ?? e.fromCard } : {}), ...(e.toCard ? { toCard: CARD_MARK[e.toCard] ?? e.toCard } : {}),
   }));

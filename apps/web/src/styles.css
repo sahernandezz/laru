@@ -2473,6 +2473,8 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .ds-tale > i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); transition: width .3s; }
 .ds-mini { position: absolute; z-index: 2; left: 12px; bottom: 12px; border-radius: 8px; background: color-mix(in srgb, var(--raised) 88%, transparent); box-shadow: 0 0 0 1px var(--line-2); cursor: crosshair; touch-action: none; }
 .ds-mini .g { fill: var(--fill-2); } .ds-mini .n { fill: var(--ink-4); } .ds-mini .v { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.infra-views { margin: 0 0 10px; }
+.ds-tools code { font-size: 11.5px; } .ds-tools .seg-select { max-width: 300px; }
 .viewer { overflow: hidden; } .viewer .ds-tools { padding: 10px 14px; }
 @media (prefers-reduced-motion: reduce) { .ds-card, .ds-tale { animation: none; } .ds-stage.glide { transition: none; } }
 @media (max-width: 640px) { .ds-full .ds-tools h3 { width: 100%; } .ds-say em { display: none; } .ds-mini { display: none; } }

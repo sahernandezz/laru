@@ -9,7 +9,7 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { typeColor } from '../lib/typeColor.ts';
 import { frontNodes } from '../lib/fronts.ts';
-import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type AppCoverage, type PlanRowContrast, type RepoCoverage, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
+import { api, useApi, type ActionState, type RunbookCheck, type ArchitectureCheck, type IssueState, type LinkOnly, type PrBody, type PrState, type Ticket, type Tracker, type ThreatHint, type InfraCost, type InfraDiagram as InfraData, type CiSkip, type RepoCi, type LoadRowContrast, type ReleaseNotes, type Counted, type DiffCoverage, type AppCoverage, type PlanRowContrast, type RepoCoverage, type SloResult, type Pipeline, type DocNote, type Finding, type LiveData, type OwedItem, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type MapNode, type Seen, type WorkspaceInfo } from '../api.ts';
 import { ContractCheck, ContractReference, DataModelReference, DesignList, type Loaded } from '../components/Contract.tsx';
 import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
@@ -35,6 +35,7 @@ import { ownerOf } from '../lib/findingOwner.ts';
 import { PieceForm } from './PieceForm.tsx';
 import { CHIP, CoverageAction, Donut, Gaps, jobSpec, LiveAction, Meter, SheetSummary, SummaryHead, toolName, useJob, type LiveJob, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
 import { AppSummary, Architecture, FidelityByEnv, FlowLists, FlowLive, FlowStart, FrontCards, ModuleCards, PieceKinds, ProjectsEnvs, ReferencedBy, ScenarioExtras, Traceability } from './Sheets.tsx';
+import { InfraDiagram } from '../components/InfraDiagram.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ModuleApi, secretNames, ServiceVars, TestsPanel } from './Service.tsx';
 import { Ring, tally, type LiveTest } from '../components/TestList.tsx';
@@ -1691,23 +1692,13 @@ export function DeliveryPanel() {
   );
 }
 
-/** Whether the repos declare a deployment (Terraform, Kubernetes, Helm) Laru draws; undefined until it is known. */
-export function useDeployment(): boolean | undefined {
-  const list = useApi<Array<{ id: string }>>('/api/diagrams');
-  return list.data || list.error ? Boolean(list.data?.some((d) => d.id === 'deployment')) : undefined;
+/** Whether the repos declare a cloud in Terraform, which is what infracost prices; undefined until it is known. */
+export function useTerraform(): boolean | undefined {
+  const d = useApi<InfraData>('/api/infra/diagram');
+  return d.data || d.error ? Boolean(d.data?.sources.some((s) => s.id === 'cloud' && s.label.includes('Terraform'))) : undefined;
 }
-/** The deployment the repos' Terraform and Kubernetes declare, drawn. */
-export function DeploymentPanel() {
-  const has = useDeployment();
-  return (
-    <section className="panel" style={{ marginBottom: 16 }}>
-      <header><h3>{tr('Despliegue, según Terraform y Kubernetes')}</h3><div className="meta"><Origin of="extracted" /></div></header>
-      {has ? <DiagramViewer id="deployment" height={460} />
-        : has === false ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform ni workloads de Kubernetes. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf, sus manifiestos o sus charts de Helm.')}</div>
-        : <div className="body"><Skeleton lines={3} /></div>}
-    </section>
-  );
-}
+/** The infrastructure the repos declare, drawn as what it is. */
+export const DeploymentPanel = () => <div style={{ marginBottom: 16 }}><InfraDiagram /></div>;
 
 /**
  * The workspace's own pipeline (never a project's), from its documentation: for the CI the projects use, shown whole
@@ -1742,7 +1733,7 @@ function PipelineInit({ tool: first }: { tool: CiTool }) {
 
 /** What the repos' Terraform costs a month, by the person's own infracost, priced only when they ask. */
 export function InfraCostPanel() {
-  const priceable = useDeployment();
+  const priceable = useTerraform();
   const cost = useApi<{ last: InfraCost | null; running: boolean; error?: string }>('/api/infra-cost');
   const { last, running, error } = cost.data ?? { last: null, running: false };
   // while infracost runs, ask how it goes

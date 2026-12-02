@@ -6,6 +6,7 @@ import { CloudCog, ShieldCheck } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useApi, type DeployFeature, type DeployMap, type DocPiece, type ImageAudit, type Indexed, type KnowledgeData, type SecurityContext, type SystemHealth } from '../api.ts';
 import { FeatureList } from '../components/FeatureList.tsx';
+import { InfraDiagram } from '../components/InfraDiagram.tsx';
 import { SectionMap } from '../components/SectionMap.tsx';
 import { Count, jobSpec, LiveAction, SeverityBar, SEVERITIES, useJob } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
@@ -31,7 +32,7 @@ export function Infra({ g, parts }: { g: Indexed | null; parts: string[] }) {
     const fields = (only: string[]) => <Fields k={k} pieces={pieces} app={app?.id} only={only} />;
     if (at === 'summary') return <Summary g={g} fs={fs.data} error={fs.error} />;
     if (at === 'envs') return <><Head title={tr('Entornos de producción')} short={tr('Dónde corre de verdad, y quién lo despliega')}>{tr('Cada entorno de producción que nombra la pieza Infraestructura, y lo que corre en él: imágenes, perfiles, memoria y protocolos. Los entornos de Laru están en Entornos.')}</Head>{fields(['envs', 'production'])}</>;
-    if (at === 'topology') return <><Head title={tr('Topología')} short={tr('Cómo se reparten las piezas')}>{tr('El despliegue que declaran Terraform y Kubernetes, dibujado desde el código, y el que describe la pieza Infraestructura.')}</Head><DeploymentPanel />{fields(['topology'])}</>;
+    if (at === 'topology') return <><Head title={tr('Topología')} short={tr('Cómo se reparten las piezas')}>{tr('La infraestructura que declara el código, dibujada como lo que es (la nube de su proveedor, Kubernetes u on-premise), y la que describe la pieza Infraestructura.')}</Head><DeploymentPanel />{fields(['topology'])}</>;
     if (at === 'network') return <><Head title={tr('Red')} short={tr('Qué se expone y cómo se protege')}>{tr('Lo que publica un puerto hacia fuera sin deber, según el mapa, y la red que describe la pieza Infraestructura.')}</Head><Exposed />{fields(['network'])}</>;
     if (at === 'config') return <ConfigPart />;
     if (at === 'delivery') return <><Head title={tr('Pipelines')} short={tr('Cómo llega un cambio a cada entorno')}>{tr('Los pipelines de los proyectos, con lo que hace cada paso y adónde despliega, y lo que la pieza Infraestructura dice de la entrega.')}</Head><DeliveryPanel />{fields(['delivery'])}</>;
@@ -71,7 +72,7 @@ function Summary({ g, fs, error }: { g: Indexed | null; fs?: DeployFeature[]; er
   return (
     <>
       <Head title={tr('Infraestructura')} short={tr('Cómo se despliega y cómo está')}>{tr('Dónde corre el aplicativo en producción, cómo llega un cambio hasta allí y cómo se vigila. Los entornos que Laru levanta en esta máquina están en Entornos.')}</Head>
-      {dm.error ? <div className="notice" role="alert">{dm.error}</div> : !g ? <Empty>{tr('Todavía no se ha leído el código')}</Empty> : !sys.data || !dm.data ? <Skeleton lines={6} /> : <SectionMap g={g} sys={sys.data} capa="despliegue" deploy={dm.data} title={tr('El diagrama de despliegue')} />}
+      <InfraDiagram over={dm.error ? <div className="notice" role="alert">{dm.error}</div> : !g ? <Empty>{tr('Todavía no se ha leído el código')}</Empty> : !sys.data || !dm.data ? <Skeleton lines={6} /> : <SectionMap g={g} sys={sys.data} capa="despliegue" deploy={dm.data} title={tr('El diagrama de despliegue')} />} />
       {error ? <div className="notice" role="alert">{error}</div> : !fs ? <Skeleton lines={8} /> : <FeatureList fs={fs} words={INFRA_FEATURES} groups={INFRA_FEATURE_GROUP} screen="infra" title={tr('Qué tiene el despliegue y cómo está')} />}
     </>
   );

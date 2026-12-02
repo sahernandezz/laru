@@ -15,6 +15,8 @@ export { loadExtraction, MAX_BYTES as EXTRACT_MAX_BYTES, type ExtractStats } fro
 export { Graph, loadGraph, loadObserved, mapFile, OBSERVED_DAYS, observedFile } from './graph.ts';
 export { ask, context, docsTree, estimateTokens, path, render, resolveTarget, tree } from './query.ts';
 export { IMAGE_KINDS, targetsIn, type Target } from './build.ts';
+export { infraDiagram, infraSources, readInfra, type InfraDiagram, type InfraMode, type InfraRead, type InfraSource } from './infradiagram.ts';
+export { iacOf, readIacSources, type Iac, type IacTool, type Res } from './iacread.ts';
 export { agentGuide, initWorkspace, outsideNote, writeAgentFiles } from './init.ts';
 export { LIMIT_MAX, LIMIT_MIN, parseLimit, parseScreen, type ScreenSize } from './limit.ts';
 export { git } from './git.ts';
@@ -52,7 +54,7 @@ export { parsePiece, renderPiece, type Piece, type Row, type FieldValue } from '
 export { validatePiece, type Issue } from './knowledge/validate.ts';
 export { scaffoldPieces } from './knowledge/scaffold.ts';
 export { newPiece, movePiece, renamePiece, deletePiece } from './knowledge/ops.ts';
-export { deriveDeployment, deriveDiagram, derivedList, protocolOf, relationsOf, type DerivedInfo, type EnvMembers } from './knowledge/derive.ts';
+export { deriveDiagram, derivedList, protocolOf, relationsOf, type DerivedInfo, type EnvMembers } from './knowledge/derive.ts';
 export { parseTerraform, terraformOf, TF_KINDS, type Terraform, type TfResource } from './terraform.ts';
 export { CLOUD_SDK, cloudNeeds, managedStores, standsFor, withManagedStores, withTerraform, type Cloud } from './terraform.ts';
 export { infraCost, lastCost, parseInfracost, type CostResource, type InfraCost } from './infracost.ts';

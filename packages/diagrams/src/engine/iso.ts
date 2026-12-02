@@ -39,14 +39,14 @@ function block(p: Painter, n: SceneNode, z: number, i: number): string {
   const cx = n.x + n.w / 2, cy = n.y + n.h / 2, half = SIDE / 2, h = HEIGHT[n.tone] ?? 34, x0 = cx - half, y0 = cy - half, x1 = cx + half, y1 = cy + half, top = z + h;
   const round = n.form === 'cylinder' || svc?.round, at = project(cx, cy, z), foot = project(x1, y1, z);
   const tone = (k: number) => `color-mix(in srgb,${c} ${k}%,#0b0f15)`;
-  const fill = tile ? p.gradient([c, c2]) : `color-mix(in srgb,${c} 62%,#141b24)`;
+  const fill = n.logo && p.o.logo?.(n.logo) ? '#eef2f7' : tile ? p.gradient([c, c2]) : `color-mix(in srgb,${c} 62%,#141b24)`;
   const e = { rx: half * 1.2247, ry: half * 0.7071 };
   const body = round
     ? `<path d="M${n1(at.x - e.rx)} ${n1(at.y - h)}V${n1(at.y)}A${n1(e.rx)} ${n1(e.ry)} 0 0 0 ${n1(at.x + e.rx)} ${n1(at.y)}V${n1(at.y - h)}Z" fill="url(#${p.id}-tube-${i})"/><ellipse cx="${n1(at.x)}" cy="${n1(at.y - h)}" rx="${n1(e.rx)}" ry="${n1(e.ry)}" fill="${fill}" stroke="#fff" stroke-opacity=".3"/>${[0.36, 0.7].map((k) => `<path d="M${n1(at.x - e.rx)} ${n1(at.y - h * k)}A${n1(e.rx)} ${n1(e.ry)} 0 0 0 ${n1(at.x + e.rx)} ${n1(at.y - h * k)}" fill="none" stroke="#fff" stroke-opacity=".18"/>`).join('')}`
     : `<path d="${poly(project(x0, y1, top), project(x1, y1, top), project(x1, y1, z), project(x0, y1, z))}" fill="${tone(58)}"/><path d="${poly(project(x1, y0, top), project(x1, y1, top), project(x1, y1, z), project(x1, y0, z))}" fill="${tone(38)}"/><path d="M${n1(project(x0, y1, top).x)} ${n1(project(x0, y1, top).y)}L${n1(project(x1, y1, top).x)} ${n1(project(x1, y1, top).y)}L${n1(project(x1, y0, top).x)} ${n1(project(x1, y0, top).y)}" fill="none" stroke="#fff" stroke-opacity=".28"/><path d="${poly(project(x0, y0, top), project(x1, y0, top), project(x1, y1, top), project(x0, y1, top))}" fill="${fill}"/>`;
   if (round) p.defs.set(`tube-${i}`, `<linearGradient id="${p.id}-tube-${i}" x1="0" x2="1"><stop offset="0" stop-color="${tone(62)}"/><stop offset=".45" stop-color="${tone(48)}"/><stop offset="1" stop-color="${tone(28)}"/></linearGradient>`);
-  const size = 46, logo = p.o.logo?.(n.icon ?? '');
-  const face = logo && !tile ? `<svg x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" viewBox="${logo.v}" style="color:#fff">${logo.s}</svg>` : p.glyph((svc ?? iconOf('generic')!).body, -size / 2, -size / 2, size, 'mark', '#fff');
+  const size = 46, logo = p.o.logo?.(n.logo ?? n.icon ?? '');
+  const face = logo && (n.logo || !tile) ? `<svg x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" viewBox="${logo.v}" style="color:${n.logo ? '#1c2530' : '#fff'}">${logo.s}</svg>` : p.glyph((svc ?? iconOf('generic')!).body, -size / 2, -size / 2, size, 'mark', '#fff');
   const lines = wrap(n.name, 128, 12.5, true, 2), w = Math.max(...lines.map((l) => textWidth(l, 12.5, true)), textWidth(n.sub ?? '', 10.5)) + 18, lh = lines.length * 15 + (n.sub ? 14 : 0) + 9, ly = foot.y + 7;
   const plate = `<rect class="plate" x="${n1(at.x - w / 2)}" y="${n1(ly)}" width="${n1(w)}" height="${lh}" rx="7"/>${lines.map((l, k) => txt(at.x, ly + 16 + k * 15, l, 12.5, 'nm', 'middle')).join('')}${n.sub ? txt(at.x, ly + 16 + lines.length * 15 - 1, n.sub, 10.5, 'sb', 'middle') : ''}`;
   const bw = n.badge ? textWidth(n.badge.text, 10, true) + 14 : 0, by = at.y - h - e.ry - 14;

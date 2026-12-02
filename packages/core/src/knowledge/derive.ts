@@ -6,9 +6,7 @@
 import { emptyModel, type DiagramEdge, type DiagramKind, type DiagramModel, type DiagramNode } from '@laru/diagrams';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
-import { PROVIDER_LABEL, providerOf, terraformOf, TF_KINDS, type Terraform, type TfResource, type TfRole } from '../terraform.ts';
-import { IMAGE_KINDS, targetsIn } from '../build.ts';
-import { k8sOf, WORKLOADS, type K8sObject } from '../k8s.ts';
+import { infraDiagram, infraSources, readInfra } from '../infradiagram.ts';
 import type { Workspace } from '../workspace.ts';
 import { readDdl } from './ddl.ts';
 import type { Row } from './piece.ts';
@@ -240,83 +238,6 @@ export function deriveTopology(ws: Workspace, g: Graph, env: string, services: s
   return m;
 }
 
-/** What the deployment is read from: `Terraform`, `Kubernetes` or both. */
-const deployedFrom = (tf: Terraform, k8s: K8sObject[]) => [tf.resources.some((r) => TF_KINDS[r.type]) && 'Terraform', k8s.some((o) => WORKLOADS.has(o.kind)) && 'Kubernetes'].filter(Boolean).join(', ');
-
-/**
- * Where everything runs, as the checkouts' Terraform and Kubernetes manifests declare it: each cloud with its region,
- * its networks and clusters as frames (Kubernetes with a frame per namespace), and inside them what runs, what keeps
- * data and what carries messages. An arrow is a resource naming another, an Ingress sending to a workload, or a
- * workload whose environment names another's Service; a piece whose name is a service or a store of the map points at it.
- */
-export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform = terraformOf(ws), k8s: K8sObject[] = k8sOf(ws)): DiagramModel {
-  const from = deployedFrom(tf, k8s) || 'Terraform';
-  const m = emptyModel('deployment', T(ws, `${ws.title}, despliegue (${from})`, `${ws.title}, deployment (${from})`));
-  const key = (r: TfResource) => `${r.type}.${r.name}`, id = (r: TfResource) => safe(`tf_${key(r)}`);
-  const byKey = new Map(tf.resources.map((r) => [key(r), r]));
-  const role = (r?: TfResource) => (r ? TF_KINDS[r.type]?.[0] : undefined);
-  // the network or the cluster it is in: one it names, or one a subnet or a security group it names names
-  // ponytail: one hop through what does not draw; a deeper chain (a module's outputs) leaves it in its cloud's frame
-  const within = (r: TfResource, want: TfRole): TfResource | undefined => {
-    for (const x of r.refs.map((k) => byKey.get(k))) if (role(x) === want) return x;
-    for (const x of r.refs.map((k) => byKey.get(k))) if (x && !role(x)) for (const y of x.refs.map((k) => byKey.get(k))) if (role(y) === want) return y;
-    return undefined;
-  };
-  const drawn = tf.resources.filter((r) => role(r));
-  for (const p of [...new Set(drawn.map((r) => providerOf(r.type)))]) {
-    const region = tf.regions[p] ?? (p === 'helm' ? tf.regions.kubernetes : undefined);
-    m.nodes.push({ id: safe(`cloud_${p}`), shape: 'group', name: `${PROVIDER_LABEL[p] ?? p}${region ? ` · ${region}` : ''}` });
-  }
-  const nameOf = (r: TfResource) => r.attrs.name ?? r.attrs.function_name ?? r.attrs.bucket ?? r.attrs.identifier ?? r.attrs.cluster_identifier ?? r.name;
-  // a network sits in its cloud; a cluster in the network it names; anything else in the cluster it names, else its network
-  const parentOf = (r: TfResource): string => {
-    const holder = role(r) === 'network' ? undefined : (role(r) === 'cluster' ? undefined : within(r, 'cluster')) ?? within(r, 'network');
-    return holder ? id(holder) : safe(`cloud_${providerOf(r.type)}`);
-  };
-  // the node of the map a resource is (a service its image named, a store it became), else one with its name
-  const told = new Map([...(g?.nodes.values() ?? [])].filter((n) => n.attrs?.terraform).map((n) => [String(n.attrs!.terraform), n.id]));
-  for (const r of drawn) {
-    const [kind, label] = TF_KINDS[r.type], name = nameOf(r);
-    const ref = told.get(`${key(r)} (${r.repo}:${r.file}:${r.line})`) ?? (g ? [`svc:${name}`, `ds:${name}`, `svc:${r.name}`, `ds:${r.name}`].find((x) => g.nodes.has(x)) : undefined);
-    m.nodes.push({
-      id: id(r), shape: kind === 'cluster' || kind === 'network' ? 'group' : kind === 'store' || kind === 'queue' ? 'cylinder' : 'rect',
-      name: kind === 'cluster' || kind === 'network' ? `${label} · ${name}` : name, technology: `${label}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}`,
-      parent: parentOf(r), ...(ref ? { ref } : {}),
-    });
-  }
-  const isBox = (r?: TfResource) => !!role(r) && role(r) !== 'cluster' && role(r) !== 'network';
-  for (const r of drawn.filter(isBox)) for (const x of r.refs.map((k) => byKey.get(k)).filter(isBox)) m.edges.push({ id: `e${m.edges.length + 1}`, from: id(r), to: id(x!) });
-
-  const workloads = k8s.filter((o) => WORKLOADS.has(o.kind)), ingresses = k8s.filter((o) => o.kind === 'Ingress');
-  if (!workloads.length) return m;
-  const cloud = safe('cloud_kubernetes'), kid = (o: K8sObject) => safe(`k8s_${o.repo}_${o.namespace}_${o.kind}_${o.name}`), nsId = (ns: string) => safe(`k8s_ns_${ns}`);
-  if (!m.nodes.some((n) => n.id === cloud)) m.nodes.push({ id: cloud, shape: 'group', name: 'Kubernetes' });
-  for (const ns of [...new Set([...workloads, ...ingresses].map((o) => o.namespace))]) m.nodes.push({ id: nsId(ns), shape: 'group', name: `Namespace · ${ns}`, parent: cloud });
-  // the workloads a Service of that namespace selects
-  const selected = (ns: string, svc: string) => {
-    const s = k8s.find((o) => o.kind === 'Service' && o.namespace === ns && o.name === svc);
-    return s && Object.keys(s.labels).length ? workloads.filter((w) => w.namespace === ns && Object.entries(s.labels).every(([k, v]) => w.labels[k] === v)) : [];
-  };
-  const fronts = (w: K8sObject) => k8s.filter((o) => o.kind === 'Service' && selected(o.namespace, o.name).includes(w)).map((o) => o.name);
-  for (const w of workloads) {
-    const image = w.containers?.[0]?.image ?? '';
-    const ref = g ? [...fronts(w), w.name].flatMap((n) => [`svc:${n}`, `ds:${n}`]).find((x) => g.nodes.has(x)) : undefined;
-    m.nodes.push({ id: kid(w), shape: IMAGE_KINDS.find(([re]) => re.test(image))?.[1] === 'datastore' ? 'cylinder' : 'rect', name: w.name, technology: `${w.kind}${image ? `, ${image.replace(/^.*\//, '')}` : ''}`, parent: nsId(w.namespace), ...(ref ? { ref } : {}) });
-  }
-  const seen = new Set<string>();
-  const edge = (a: string, b: string) => { if (a !== b && !seen.has(`${a}>${b}`)) { seen.add(`${a}>${b}`); m.edges.push({ id: `e${m.edges.length + 1}`, from: a, to: b }); } };
-  for (const i of ingresses) {
-    m.nodes.push({ id: kid(i), shape: 'rect', name: i.name, technology: `Ingress${i.hosts?.length ? `, ${i.hosts.join(', ')}` : ''}`, parent: nsId(i.namespace) });
-    for (const b of i.backends ?? []) for (const w of selected(i.namespace, b)) edge(kid(i), kid(w));
-  }
-  // `http://orders:8080`, `orders.shop.svc.cluster.local`: a Service of its namespace, or of the one its long name says
-  for (const w of workloads) for (const c of w.containers ?? []) for (const v of Object.values(c.env)) for (const t of targetsIn(v)) {
-    const [svc, ns = w.namespace] = t.host.split('.');
-    for (const x of selected(ns, svc)) edge(kid(w), kid(x));
-  }
-  return m;
-}
-
 /** The derived diagrams a workspace has, without drawing them. */
 export function derivedList(ws: Workspace, g: Graph | null, k: Knowledge, envs: EnvMembers): DerivedInfo[] {
   const out: DerivedInfo[] = [];
@@ -325,8 +246,8 @@ export function derivedList(ws: Workspace, g: Graph | null, k: Knowledge, envs: 
   if (g?.ofType('service').length) out.push({ id: 'dependencies', kind: 'dependency', title: T(ws, 'Mapa de dependencias', 'Dependency map') });
   if (k.pieces.some((p) => relationsOf(k, p).length)) out.push({ id: 'relations', kind: 'application-landscape', title: T(ws, 'Grafo de relaciones', 'Relations graph') });
   if (k.pieces.some((p) => p.type === 'process')) out.push({ id: 'processes', kind: 'process-landscape', title: T(ws, 'Paisaje de procesos', 'Process landscape') });
-  const from = deployedFrom(terraformOf(ws), k8sOf(ws));
-  if (from) out.push({ id: 'deployment', kind: 'deployment', title: T(ws, `Despliegue (${from})`, `Deployment (${from})`) });
+  const [from] = infraSources(readInfra(ws));
+  if (from) out.push({ id: 'deployment', kind: 'deployment', title: T(ws, `Infraestructura (${from.label})`, `Infrastructure (${from.label})`) });
   for (const e of envs) out.push({ id: `topology:${e.env}`, kind: 'environment-map', title: T(ws, `Topología de ${e.env}`, `Topology of ${e.env}`) });
   return out;
 }
@@ -334,7 +255,7 @@ export function derivedList(ws: Workspace, g: Graph | null, k: Knowledge, envs: 
 export function deriveDiagram(ws: Workspace, g: Graph | null, k: Knowledge, envs: EnvMembers, id: string): DiagramModel | null {
   if (id === 'processes') return deriveProcesses(ws, k);
   if (id === 'relations') return deriveRelations(ws, k);
-  if (id === 'deployment') return deriveDeployment(ws, g);
+  if (id === 'deployment') return infraDiagram(ws, g).model;
   if (id.startsWith('relations:')) return k.byId.has(id.slice(10)) ? deriveRelations(ws, k, id.slice(10)) : null;
   if (!g) return null;
   if (id === 'c4-context') return deriveContext(ws, k, g);

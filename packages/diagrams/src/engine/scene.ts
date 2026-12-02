@@ -25,6 +25,8 @@ export interface SceneNode extends Box {
   noteLines?: string[];
   /** a glyph or service of the icon set, or a technology's logo */
   icon?: string;
+  /** the logo its tile wears instead of its glyph: what an on-premise piece runs */
+  logo?: string;
   /** the rows of a table (an entity's fields, a class's members): what it is and what it says on the right */
   rows?: Array<{ name: string; right?: string; key?: 'PK' | 'FK' | 'UK' }>;
   /** the piece of the documentation or the node of the map it is */

@@ -95,8 +95,10 @@ export class Painter {
     return `<svg x="${n1(x)}" y="${n1(y)}" width="${size}" height="${size}" viewBox="0 0 24 24" class="${cls}"${color ? ` style="color:${color}"` : ''}><g class="g">${body}</g></svg>`;
   }
   /** A piece's icon in a tile of `size`: a cloud's service in its dress, a technology's logo, or a glyph on the tone. */
-  icon(name: string | undefined, x: number, y: number, size: number): string {
+  icon(name: string | undefined, x: number, y: number, size: number, wears?: string): string {
     if (!name) return '';
+    const own = wears && this.o.logo?.(wears);
+    if (own) return `<rect x="${n1(x)}" y="${n1(y)}" width="${size}" height="${size}" rx="${n1(size * 0.22)}" fill="#f3f6fa" stroke="${iconOf(name)?.tile?.[1] ?? '#8392a8'}" stroke-width="1.5"/><svg x="${n1(x + size * 0.17)}" y="${n1(y + size * 0.17)}" width="${n1(size * 0.66)}" height="${n1(size * 0.66)}" viewBox="${own.v}" style="color:#1c2530">${own.s}</svg>`;
     const i = iconOf(name);
     if (i?.tile) {
       const fill = this.gradient(i.tile), r = size * 0.22;
@@ -155,7 +157,7 @@ function nodeOf(p: Painter, n: SceneNode): string {
       let t = y + size + 10, s = '';
       for (const l of n.lines) { t += 17; s += txt(cx, t - 4, l, 13, 'nm', 'middle'); }
       if (n.sub) s += txt(cx, t + 12, n.sub, 11, 'sb', 'middle');
-      return `<rect class="hitbox" x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent"/><ellipse class="glow" cx="${cx}" cy="${y + size / 2}" rx="${size * 0.72}" ry="${size * 0.72}" fill="${glow}" filter="url(#${p.id}-blur)"/><g class="lift">${p.icon(n.icon, ix, y, size)}</g>${s}`;
+      return `<rect class="hitbox" x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent"/><ellipse class="glow" cx="${cx}" cy="${y + size / 2}" rx="${size * 0.72}" ry="${size * 0.72}" fill="${glow}" filter="url(#${p.id}-blur)"/><g class="lift">${p.icon(n.icon, ix, y, size, n.logo)}</g>${s}`;
     }
     case 'person': {
       const t = y + 22;

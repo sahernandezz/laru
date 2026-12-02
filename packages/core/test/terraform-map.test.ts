@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { context, deriveDeployment, Graph, initWorkspace, parseK8s, parseTerraform, tree, withTerraform, type Fact, type MapNode, type SystemMap, type Terraform } from '../src/index.ts';
+import { context, Graph, infraDiagram, initWorkspace, parseK8s, parseTerraform, readIacSources, tree, withTerraform, type Fact, type MapNode, type SystemMap, type Terraform } from '../src/index.ts';
 import { undocumented } from '../src/knowledge/coverage.ts';
 
 const tf = (...files: Array<[string, string]>): Terraform => {
@@ -51,7 +51,7 @@ test('AWS: the RDS is the store its image stands for, the queue the topic with i
   assert.ok(!m.nodes.some((n) => n.name === 'cleanup'), 'what runs no service stays in the deployment diagram');
 
   const g = new Graph(m);
-  const drawn = deriveDeployment(ws, g, tf(['main.tf', AWS]), []).nodes;
+  const drawn = infraDiagram(ws, g, undefined, { iac: readIacSources([{ repo: 'infra', file: 'main.tf', text: AWS }]), k8s: [], compose: [], inventories: [] }).model!.nodes;
   assert.deepEqual(['billing', 'shop-receipts', 'orders-db'].map((n) => drawn.find((x) => x.name === n)?.ref), ['svc:billing-api', 'ds:shop-receipts', 'ds:postgres'], 'the deployment\'s boxes lead to the nodes they are');
   assert.match(context(g, ws, 'svc:billing-api'), /Deployed as AWS ECS service \(1024 MB, 0\.5 vCPU, 3 replicas\), aws_ecs_service\.api \(infra:main\.tf:33\)\./);
   assert.match(context(g, ws, 'ds:shop-receipts'), /Data store \(file\), of project infra\. Deployed as AWS S3, aws_s3_bucket\.receipts \(infra:main\.tf:8\)\. Only its Terraform declares it: no code of the map uses it yet\./);

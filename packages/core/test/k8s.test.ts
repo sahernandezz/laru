@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { deriveDeployment, k8sCompose, k8sOf, parseK8s, renderHelm } from '../src/index.ts';
+import { infraDiagram, k8sCompose, k8sOf, parseK8s, renderHelm } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -219,8 +219,8 @@ test('the checkout\'s manifests: one Laru cannot read loses only itself, a patch
   const objs = k8sOf({ checkouts: { shop: repo } });
   assert.deepEqual(objs.map((o) => `${o.name} ${o.containers![0].image}`), ['a shop/a:1', 'b shop/b:1', 'api shop/api:1.0'], 'an env written as a map and a broken link lose nothing else; the overlay\'s patch and its second api are left out');
   assert.deepEqual(objs[0].containers![0].env, {});
-  const ws = { title: 'Shop', docsLanguage: 'en', checkouts: {} } as unknown as Parameters<typeof deriveDeployment>[0];
-  const ids = deriveDeployment(ws, null, { resources: [], regions: {} }, [...objs, ...objs.map((o) => ({ ...o, repo: 'other' }))]).nodes.map((n) => n.id);
+  const ws = { title: 'Shop', docsLanguage: 'en', checkouts: {} } as unknown as Parameters<typeof infraDiagram>[0];
+  const ids = infraDiagram(ws, null, undefined, { iac: { res: [], regions: {}, files: [] }, k8s: [...objs, ...objs.map((o) => ({ ...o, repo: 'other' }))], compose: [], inventories: [] }).model!.nodes.map((n) => n.id);
   assert.equal(new Set(ids).size, ids.length, 'two repos declaring one workload are two boxes, each with its own id');
 });
 

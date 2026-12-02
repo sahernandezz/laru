@@ -33,7 +33,7 @@ export interface TfResource {
 export interface Terraform { resources: TfResource[]; regions: Record<string, string>; files?: string[] }
 
 /** The body of the block whose `{` is at `open`, skipping strings and heredocs; `null` when it never closes. */
-function bodyAt(text: string, open: number): string | null {
+export function bodyAt(text: string, open: number): string | null {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
     const c = text[i];
@@ -60,7 +60,7 @@ function withoutInit(body: string): string {
 const IMAGE_KEYS = new Set(['image', 'image_uri', 'docker_image_name', 'docker_image', 'linux_fx_version']);
 
 /** Comments out, strings and line numbers kept: whole-line `#` and `//`, and `/* … *\/` blocks. */
-const uncomment = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).replace(/^\s*(#|\/\/).*$/gm, '');
+export const uncomment = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).replace(/^\s*(#|\/\/).*$/gm, '');
 
 /** The resources and the providers' regions of one .tf file. */
 export function parseTerraform(text: string, repo = '', file = ''): Terraform {

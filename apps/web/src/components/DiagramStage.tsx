@@ -75,7 +75,8 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   const order = useMemo(() => playOrder(scene), [scene]);
 
   const own = height ?? Math.max(150, Math.min(max, Math.round(size.h * Math.min(1, (width || size.w) / size.w))));
-  useLayoutEffect(() => { fit(false, false); }, [fit, own, screen, width]);
+  // from a corner a drawing is a whole: it opens all in view
+  useLayoutEffect(() => { fit(iso, false); }, [fit, own, screen, width, iso]);
   useEffect(() => {
     const on = () => setScreen(document.fullscreenElement === box.current);
     document.addEventListener('fullscreenchange', on);
@@ -115,7 +116,7 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   useEffect(() => {
     const id = order[step], e = id === undefined ? undefined : scene.edges.find((x) => x.id === id);
     if (!e) return;
-    focusOn([e.from, e.to, e.id]);
+    focusOn([e.from, e.to, e.id], true);
     if (stillness()) return;
     const g = stage.current?.querySelector<SVGGElement>(`.dg-e[data-id="${CSS.escape(e.id)}"]`), d = g?.querySelector('.line')?.getAttribute('d');
     if (!g || !d) return;
@@ -128,11 +129,11 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   }, [step, order, scene, focusOn, iso, svg]);
   useEffect(() => {
     if (!playing) return;
-    const id = setTimeout(() => { if (step + 1 < order.length) setStep(step + 1); else { setPlaying(false); setStep(-1); fit(); } }, step < 0 ? 0 : STEP);
+    const id = setTimeout(() => { if (step + 1 < order.length) setStep(step + 1); else { setPlaying(false); setStep(-1); fit(iso); } }, step < 0 ? 0 : STEP);
     return () => clearTimeout(id);
-  }, [playing, step, order.length, fit]);
+  }, [playing, step, order.length, fit, iso]);
   const tell = () => { setPicked(null); setQuery(''); setFinding(false); if (playing) setPlaying(false); else { if (step < 0) setStep(0); setPlaying(true); } };
-  const stop = () => { setPlaying(false); setStep(-1); fit(); };
+  const stop = () => { setPlaying(false); setStep(-1); fit(iso); };
   const jump = (n: number) => { setPlaying(false); setStep(Math.min(order.length - 1, Math.max(0, n))); };
 
   const idAt = (target: EventTarget | null) => (target as Element | null)?.closest?.<SVGGElement>('.dg-n, .dg-e, .dg-g')?.dataset.id ?? null;

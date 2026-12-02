@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { draw, sceneOf } from '@laru/diagrams';
-import { cloudNeeds, deriveDeployment, Graph, infraCost, lastCost, managedStores, parseK8s, parseTerraform, stateDir, withManagedStores, type MapNode, type SystemMap } from '../src/index.ts';
+import { cloudNeeds, Graph, infraDiagram, infraCost, lastCost, managedStores, parseK8s, parseTerraform, stateDir, withManagedStores, type MapNode, type SystemMap } from '../src/index.ts';
 
 const tf = parseTerraform([
   'resource "aws_db_instance" "main" {', '  engine = "postgres"', '}',
@@ -83,16 +83,17 @@ kind: Ingress
 metadata: { name: edge, namespace: shop }
 spec: { rules: [{ host: shop.example.com, http: { paths: [{ backend: { service: { name: refunds-api } } }] } }] }
 `, 'shop', 'k8s/all.yaml');
-  const ws = { title: 'Tienda', docsLanguage: 'en', checkouts: {} } as unknown as Parameters<typeof deriveDeployment>[0];
-  const g = { nodes: new Map([['svc:refunds-api', {}]]) } as unknown as Parameters<typeof deriveDeployment>[1];
-  const m = deriveDeployment(ws, g, { resources: [], regions: {} }, k8s);
+  const ws = { title: 'Tienda', docsLanguage: 'en', checkouts: {} } as unknown as Parameters<typeof infraDiagram>[0];
+  const g = { nodes: new Map([['svc:refunds-api', {}]]) } as unknown as Parameters<typeof infraDiagram>[1];
+  const d = infraDiagram(ws, g, undefined, { iac: { res: [], regions: {}, files: [] }, k8s, compose: [], inventories: [] }), m = d.model!;
+  assert.equal(d.mode, 'kubernetes');
   const by = (name: string) => m.nodes.find((n) => n.name === name)!;
-  assert.equal(m.title, 'Tienda, deployment (Kubernetes)');
+  assert.equal(m.title, 'Tienda, infrastructure (Kubernetes)');
   assert.equal(by('Namespace · shop').parent, by('Kubernetes').id);
-  assert.deepEqual([by('refunds').parent, by('refunds').technology, by('refunds').ref], [by('Namespace · shop').id, 'Deployment, refunds:1.4.0', 'svc:refunds-api'], 'a workload points at the service of the map its Service is named as');
-  assert.deepEqual([by('orders').shape, by('orders').parent], ['cylinder', by('Namespace · data').id], 'a store runs as a StatefulSet');
+  assert.deepEqual([by('refunds').parent, by('refunds').technology, by('refunds').ref], [by('Namespace · shop').id, 'refunds:1.4.0', 'svc:refunds-api'], 'a workload points at the service of the map its Service is named as');
+  assert.deepEqual([by('orders').icon, by('refunds').icon, by('orders').parent], ['k8s:statefulset', 'k8s:deployment', by('Namespace · data').id], 'a store runs as a StatefulSet');
   const edges = m.edges.map((e) => `${m.nodes.find((n) => n.id === e.from)!.name}>${m.nodes.find((n) => n.id === e.to)!.name}`);
-  assert.deepEqual(edges.sort(), ['edge>refunds', 'refunds>orders']);
+  assert.deepEqual(edges.sort(), ['Users>edge', 'edge>refunds', 'refunds>orders']);
   assert.ok(draw(sceneOf(m)).includes('refunds'), 'the engine draws it');
 });
 
