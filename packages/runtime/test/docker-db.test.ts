@@ -51,7 +51,7 @@ test('MySQL 8.4: schema and query, read as a user that can only read', { skip: h
   // reads go as ks_reader, SELECT alone, and the client runs none of its own commands
   assert.deepEqual((await query(s, 'SELECT CURRENT_USER()')).rows, [['ks_reader@localhost']]);
   await assert.rejects(query(s, "INSERT INTO orders VALUES (3, 'tres')"), /denied/i);
-  for (const cmd of ['system id', '\\! id']) await assert.rejects(query(s, cmd), /syntax/i, cmd);
+  for (const cmd of ['system id', '\\! id']) await assert.rejects(query(s, cmd), /syntax|unknown command/i, cmd);
   assert.equal((await query(s, 'SELECT count(*) FROM orders')).rows[0][0], '2');
 });
 

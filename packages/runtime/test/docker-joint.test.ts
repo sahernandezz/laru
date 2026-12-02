@@ -229,8 +229,11 @@ test('a joint env of a git project and a folder project, for real', { skip: heav
     const ip = async (svc: string) => (await exec(svc, 'getent', 'hosts', 'postgres')).trim().split(/\s+/)[0];
     const [a, l] = [await ip('api'), await ip('ledger')];
     assert.ok(a && l && a !== l, `api sees ${a}, ledger sees ${l}`);
-    const pg = (await cs()).find((c) => c.service === 'ledger-postgres')!;
-    assert.ok(pg.ips.includes(l), 'ledger\'s postgres is ledger-postgres');
+    const tap = (await cs()).find((c) => c.service === 'ks-tap')!;
+    assert.ok(tap.ips.includes(a) && tap.ips.includes(l), 'each is the tap, on its project\'s own network');
+    // and behind it, its own: each database exists only in its project's Postgres
+    const db = (svc: string) => exec(svc, 'node', '-e', "const { Client } = require('pg'); const c = new Client({ connectionString: process.env.DATABASE_URL }); c.connect().then(() => c.query('select current_database() d')).then((r) => { console.log(r.rows[0].d); return c.end(); })");
+    assert.deepEqual([(await db('api')).trim(), (await db('ledger')).trim()], ['shop', 'ledger']);
   });
 
   await t.test('the ledger reaches the app\'s api by name and by its published host port, both through the tap', async () => {

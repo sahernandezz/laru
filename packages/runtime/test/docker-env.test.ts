@@ -97,12 +97,12 @@ test('an env of a small app, for real', { skip: heavy, timeout: 15 * 60_000 }, a
     assert.ok(!readFileSync(join(ws.root, '.laru', 'envs', 'local', 'compose.yml'), 'utf8').includes('tok-123456789'), 'no value in compose.yml');
   });
 
-  await t.test('nginx reaches the API through the tap, Host unchanged', async () => {
+  await t.test('nginx reaches the API through the tap, with the Host a client inside the env sends', async () => {
     const web = first.addresses.find((a) => a.service === 'web')!;
     const r = await fetch(`${web.url}/api/ping`);
     const body = await r.json() as { path: string; host: string; token: number };
     assert.equal(body.path, '/api/ping');
-    assert.equal(body.host, new URL(web.url).hostname, "nginx sends $host; the tap forwards it unchanged");
+    assert.equal(body.host, 'web', 'the entrance gives web its name inside the env; nginx sends it on as $host, and the tap leaves that one as it is');
     assert.equal(body.token, 13, 'the secret reached the service');
     const web1 = (await inspectEnv(ws, 'local')).find((c) => c.service === 'web')!;
     const ips = execFileSync('docker', ['exec', web1.id, 'getent', 'ahostsv4', 'api'], { encoding: 'utf8' }).split('\n').filter(Boolean).map((l) => l.split(/\s+/)[0]);

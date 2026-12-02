@@ -4,16 +4,18 @@
  */
 import { execFileSync } from 'node:child_process';
 import { strict as assert } from 'node:assert';
+import { BUILDER } from '../src/docker.ts';
 
-// A run's runner of another workspace comes and goes on its own (a run in progress elsewhere): it is not watched.
-const ps = (key: string) => execFileSync('docker', ['ps', '-a', '--no-trunc', '--format', '{{.ID}} {{.State}} {{.Label "keelson.workspace"}} {{.Label "keelson.run"}}'], { encoding: 'utf8' })
-  .split('\n').filter(Boolean).map((l) => l.split(' ')).filter(([, , ws, run]) => ws !== key && !run).map(([id, state]) => `${id} ${state}`).sort();
+// A run's runner of another workspace comes and goes on its own (a run in progress elsewhere): it is not watched, nor
+// Laru's own BuildKit, which the first build of the machine creates and every later one shares.
+const ps = (key: string) => execFileSync('docker', ['ps', '-a', '--no-trunc', '--format', '{{.ID}} {{.State}} {{.Label "keelson.workspace"}} {{.Label "keelson.run"}} {{.Names}}'], { encoding: 'utf8' })
+  .split('\n').filter(Boolean).map((l) => l.split(' ')).filter(([, , ws, run, name]) => ws !== key && !run && name !== `buildx_buildkit_${BUILDER}0`).map(([id, state]) => `${id} ${state}`).sort();
 
 export const dockerUp = (() => { try { execFileSync('docker', ['version'], { stdio: 'ignore', timeout: 10_000 }); return true; } catch { return false; } })();
 
 /**
  * A runner reaches an app on this machine's localhost through Docker Desktop (macOS, Windows); with Docker Engine on
- * Linux it does not yet, and what it writes in the workspace is root's (CONSTRAINTS.md, E6).
+ * Linux it does not yet (CONSTRAINTS.md, E6).
  */
 export const noHostLoopback: string | false = !dockerUp ? 'Docker is not running' : process.platform === 'linux' ? "Docker Engine on Linux: a runner does not reach this machine's localhost yet (CONSTRAINTS.md, E6)" : false;
 

@@ -178,6 +178,14 @@ test('a runner on an env by URL leaves Laru\'s network: it goes out as any conta
   assert.ok(!args.some((a) => a.includes('/ks/tap/')), args.join(' '));
 });
 
+test('a runner runs as whoever runs Laru: what it leaves in out/ is masked and deleted by them, on Linux too', { skip: !process.getuid && 'no uids on Windows' }, () => {
+  const ws = workspace({ app: 'url: http://localhost:4200\n' });
+  const args = runnerArgs(ws, 'app', undefined, '9', join(ws.root, 'out'), join(ws.root, '.runner-0.env'), ['flows/x/x.spec.ts']);
+  const at = args.indexOf('--user');
+  assert.deepEqual(args.slice(at, at + 2), ['--user', `${process.getuid!()}:${process.getgid!()}`]);
+  assert.ok(at > 1 && at < args.findIndex((a) => a.startsWith('laru/runner')), 'before the image');
+});
+
 /** A shop on this Mac's localhost: a button that orders through its API and says so in its console. */
 const SHOP = (q: import('node:http').IncomingMessage, r: import('node:http').ServerResponse) => {
   if (blocked(q, r)) return;

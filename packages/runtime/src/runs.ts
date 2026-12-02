@@ -463,7 +463,9 @@ export function runnerArgs(ws: Workspace, env: string, runLabel: string | undefi
   const byUrl = Boolean(envUrl(ws, env));
   // A missing file would be mounted as an empty folder: the journal exists before the runner starts.
   if (!byUrl && !existsSync(join(tap, 'traffic.jsonl'))) writeFileSync(join(tap, 'traffic.jsonl'), '', { mode: 0o600 });
-  return ['run', '-d', '--init', '--shm-size=1g', ...(byUrl ? ['--add-host', 'host.docker.internal:host-gateway'] : ['--network', projectName(ws, env, runLabel)]),
+  // It runs as whoever runs Laru, as the tap does: on Linux what root writes in `out` could be neither masked nor deleted.
+  const user = process.getuid ? ['--user', `${process.getuid()}:${process.getgid!()}`] : [];
+  return ['run', '-d', '--init', '--shm-size=1g', ...user, ...(byUrl ? ['--add-host', 'host.docker.internal:host-gateway'] : ['--network', projectName(ws, env, runLabel)]),
     '--label', `${LABEL.workspace}=${workspaceKey(ws)}`, '--label', `${LABEL.app}=${ws.app}`, '--label', `${LABEL.env}=${env}`, '--label', `${LABEL.run}=${id}`, '--label', `${LABEL.service}=runner`,
     '-v', `${join(import.meta.dirname, '..', '..')}:/ks/packages:ro`, '-v', `${ws.root}:/ks/ws:ro`, '-v', `${out}:/ks/out`,
     // The runner is untrusted code: the state folder (.laru, or its old name in a workspace made before the rename)
@@ -485,7 +487,8 @@ export function runnerArgs(ws: Workspace, env: string, runLabel: string | undefi
 export async function startRunner(ws: Workspace, env: string, runLabel: string | undefined, id: string, out: string, envFile: string, vars: string, specs: string[]): Promise<string> {
   // what can fail before docker runs goes first: the values are written only once nothing is left between them and their removal
   const args = runnerArgs(ws, env, runLabel, id, out, envFile, specs);
-  writeFileSync(envFile, vars, { mode: 0o600 });
+  // HOME: the uid it runs as has none in the image, and npx and the browsers write in theirs
+  writeFileSync(envFile, `HOME=/tmp\n${vars}`, { mode: 0o600 });
   // A joint env has a network per project: the runner also joins the first project's, before it starts, so it reaches by
   // name what a flow reaches in that project's own env (its mocks' admin ports, its browser's hosts). Only the first: a
   // name both projects have (edge) would lead to one or the other as the DNS answers.

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -39,7 +39,7 @@ test('NoSQL stores and brokers from the CLI, the daemon and MCP: the broker mean
   writeFileSync(join(root, 'envs', 'local.yaml'), 'from: stores:docker-compose.yml\n');
   const w = loadWorkspace(root);
   mkdirSync(join(envDir(w, 'local'), 'tap'), { recursive: true });
-  writeMaskFile(join(envDir(w, 'local'), 'tap', 'mask.json'), [SECRET]);
+  writeMaskFile(join(envDir(w, 'local'), 'tap', 'mask.json'), [SECRET], true);
   const m = envMasker(w, 'local'), mark = m.text(SECRET);
 
   const g = guard(workspaceKey(w));
@@ -55,6 +55,7 @@ test('NoSQL stores and brokers from the CLI, the daemon and MCP: the broker mean
   const db = start('mongo', '-e', 'MONGO_INITDB_ROOT_USERNAME=admin', '-e', 'MONGO_INITDB_ROOT_PASSWORD=pw-test-123', 'mongo:7');
   // A root user from Docker secrets, and a Mongo with no access control at all.
   const secrets = realpathSync(mkdtempSync(join(tmpdir(), 'laru-secrets-')));
+  chmodSync(secrets, 0o755); // mkdtemp's 0700 hides it from the image's user on Linux
   writeFileSync(join(secrets, 'user'), 'fileadmin\n');
   writeFileSync(join(secrets, 'pass'), 'pw-test-456\n');
   const dbFile = start('mongofile', '-v', `${secrets}:/run/secrets:ro`, '-e', 'MONGO_INITDB_ROOT_USERNAME_FILE=/run/secrets/user', '-e', 'MONGO_INITDB_ROOT_PASSWORD_FILE=/run/secrets/pass', 'mongo:7');
@@ -82,7 +83,7 @@ test('NoSQL stores and brokers from the CLI, the daemon and MCP: the broker mean
   assert.deepEqual(await brokersOf(w, 'local'), [{ kind: 'kafka', service: 'kafka' }, { kind: 'rabbitmq', service: 'mq' }]);
   assert.equal(await pickBroker(w, 'local'), 'kafka');
   assert.equal(await pickBroker(w, 'local', 'rabbitmq'), 'rabbitmq');
-  await assert.rejects(pickBroker(w, 'local', 'nats'), /kafka or rabbitmq/);
+  await assert.rejects(pickBroker(w, 'local', 'nats'), /kafka, rabbitmq or sqs/);
   const named = capture();
   assert.equal(await run(['queue', '--broker', 'rabbitmq'], named.io, root), 0, '--broker picks RabbitMQ next to a Kafka');
   assert.match(named.out.join('\n'), /^orders\s+0 messages, 0 consumers$/m);

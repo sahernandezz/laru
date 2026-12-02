@@ -43,7 +43,7 @@ test('a runner\'s values go through a 0600 file that is gone when docker returns
   let id = '';
   const ok = await withFakeDocker(async () => { id = await startRunner(ws, 'local', undefined, '1', join(tmp, 'out'), envFile, vars, ['flows/pagar.spec.ts']); });
   assert.equal(id, 'cid-0123456789ab');
-  assert.equal(ok.seen, vars, 'docker read the values from the file');
+  assert.equal(ok.seen, `HOME=/tmp\n${vars}`, 'docker read the values from the file, and a HOME the uid it runs as can write');
   assert.equal(ok.mode, '600', 'which only the person can read');
   assert.ok(!existsSync(envFile), 'and which is gone when docker returned');
   const run = ok.argv.find((l) => l.startsWith('run '))!;
@@ -62,7 +62,7 @@ test('a runner\'s values go through a 0600 file that is gone when docker returns
     writeFileSync(join(dir, 'fail'), '');
     await assert.rejects(startRunner(ws, 'local', undefined, '1', join(tmp, 'out'), envFile, vars, ['flows/pagar.spec.ts']), /boom/);
   });
-  assert.equal(bad.seen, vars);
+  assert.equal(bad.seen, `HOME=/tmp\n${vars}`);
   assert.ok(!existsSync(envFile), 'a failed start deletes the file too');
   // nor does a runner that cannot even be prepared (its env has no tap folder): the values are never written
   await assert.rejects(startRunner(ws, 'gone', undefined, '1', join(tmp, 'out'), envFile, vars, ['flows/pagar.spec.ts']));
@@ -84,7 +84,7 @@ test('in a joint env the runner is created, joined to the first project\'s netwo
   assert.equal(id, 'cid-0123456789ab');
   assert.deepEqual(r.argv.map((l) => l.split(' ').slice(0, 2).join(' ')), ['create --init', 'network connect', 'start cid-0123456789ab']);
   assert.equal(r.argv[1], 'network connect ks-demo-both-shop cid-0123456789ab', 'the first project\'s network, before it starts');
-  assert.equal(r.seen, 'KS_RUN=1\n');
+  assert.equal(r.seen, 'HOME=/tmp\nKS_RUN=1\n');
   assert.ok(!existsSync(envFile));
 });
 

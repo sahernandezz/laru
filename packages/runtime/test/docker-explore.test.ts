@@ -459,7 +459,7 @@ test('DynamoDB Local behind the tap: every call is in the journal and reads «Pu
   process.env.LARU_HOME = join(tmp, 'home');
   process.env.LARU_VAULT_KEYSTORE = 'file';
   mkdirSync(process.env.LARU_HOME, { recursive: true });
-  writeFileSync(join(process.env.LARU_HOME, 'config.yaml'), 'maxEnvs: 9\n');
+  writeFileSync(join(process.env.LARU_HOME, 'config.yaml'), 'maxEnvs: 9\nmask: true\n'); // masking is off unless asked
   const work = join(tmp, 'seed', 'shopdyn');
   for (const [p, c] of Object.entries(DYNAMO_APP)) { mkdirSync(dirname(join(work, p)), { recursive: true }); writeFileSync(join(work, p), c); }
   const git = (...a: string[]) => execFileSync('git', a, { cwd: work, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
