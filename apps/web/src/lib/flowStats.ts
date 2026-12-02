@@ -53,3 +53,14 @@ export function pieceRuns(trace: { participants: Participant[]; exchanges: Excha
   }
   return out;
 }
+
+/** How long a message stays lit after it crossed, and how long the last one does while nothing else crosses, in ms of the clock. */
+const HOLD = 1200, REST = 3500;
+/** Where the flow is at a moment of its clock: the messages that cross then or just did, the last of them apart; nothing while it rests. `beats`: its messages in time order. */
+export function momentOf(beats: Exchange[], now: number): { ids: string[]; main: string } | undefined {
+  const past = beats.filter((e) => e.t0 <= now), last = past.at(-1);
+  if (!last) return undefined;
+  const ids = past.filter((e) => Math.max(e.t0, e.kind === 'sse' ? e.t0 : e.t1 ?? e.t0) > now - HOLD).map((e) => e.id);
+  if (ids.length) return { ids, main: ids.at(-1)! };
+  return now - last.t0 <= REST ? { ids: [last.id], main: last.id } : undefined;
+}

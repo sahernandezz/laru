@@ -16,6 +16,7 @@ import { ExchangeContract } from '../components/Contract.tsx';
 import { Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { FlowMap, type Arch } from '../components/FlowMap.tsx';
+import { momentOf } from '../lib/flowStats.ts';
 import { ActionButton, Choose, Lead, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
@@ -23,7 +24,7 @@ import { ago, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultL
 import { href, leaveFor, liveHref, partsOf, queryOf, splitStop, stopIn, withStop } from '../lib/route.ts';
 import { filterRuns, filtersOf, flowsOf, NO_FILTERS, queryString, type RunFilters } from '../lib/runsFilter.ts';
 import { at as atMs, say, sayCtx } from '../lib/say.ts';
-import { clock, curl, ends, failTime, layoutSeq, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, tale, walk, type SeqLayout, type Stop } from '../lib/seq.ts';
+import { clock, curl, ends, failTime, layoutSeq, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, walk, type SeqLayout, type Stop } from '../lib/seq.ts';
 import { archGraph, NO_MAP, type FlowEdge, type Lit } from '../lib/sysmap.ts';
 import { actName, Said, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
@@ -582,12 +583,16 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // «Seguimiento»: one message after another, each held long enough to read it; the speed shortens or lengthens the stay.
   // It always goes on from the row the person is on (a click or a key moves it), and gives way to whatever else drives the player.
   const [following, setFollowing] = useState(false);
-  const at = useRef({ sel, speed: c.speed, rows: layout.rows.length, pick: pickRow });
-  at.current = { sel, speed: c.speed, rows: layout.rows.length, pick: pickRow };
+  // it leaves the stop it was pinned to (the failure a test opens on): the cursor is the row it goes through
+  const pick = (i: number) => { setPin(null); pickRow(i); };
+  const at = useRef({ sel, speed: c.speed, rows: layout.rows.length, pick });
+  at.current = { sel, speed: c.speed, rows: layout.rows.length, pick };
   useEffect(() => { if (c.playing || mode === 'step') setFollowing(false); }, [c.playing, mode]);
-  // «Recorrer», on the map: «Paso a paso» that walks by itself, so the video, the chain, the message and the map are always at the same place.
-  const [touring, setTouring] = useState(false);
-  useEffect(() => { if (c.playing || mode !== 'step') setTouring(false); }, [c.playing, mode]);
+  // What the map follows: the clock while it plays or is dragged, the cursor when that is what moves (a message picked,
+  // «Seguimiento», «Paso a paso»). Nothing until the flow starts to move: it opens whole.
+  const [moving, setMoving] = useState<'no' | 'clock' | 'cursor'>('no'), opened = useRef(false);
+  useEffect(() => { if (c.playing) setMoving('clock'); }, [c.playing]);
+  useEffect(() => { if (following || mode === 'step') setMoving('cursor'); }, [following, mode]);
   useEffect(() => { setFollowing(false); }, [layout]);
   useEffect(() => {
     if (!following) return;
@@ -617,6 +622,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   };
   /** The one way the cursor moves: every view, the video and the address follow. */
   const go = (s: Stop) => {
+    if (opened.current) setMoving('cursor');
     if (s.kind === 'row') { setPin(null); pickRow(s.i); }
     else {
       setPin(s);
@@ -628,7 +634,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   /** «Ir al salto que falló»: the failing hop, else the moment the test failed; the cursor goes there, not only the clock. */
   const toFail = () => { if (layout.bad >= 0) go({ kind: 'row', i: layout.bad }); else if (failAt !== null) go({ kind: 'fail' }); };
   // Secuencia's rows and the logs are memoised: they get callbacks that stay the same, reading the latest cursor through a ref.
-  const latest = useRef({ go, along: (_: number): Stop | undefined => undefined, goAt: (_: number) => {}, tell: (_: number): boolean => false });
+  const latest = useRef({ go, along: (_: number): Stop | undefined => undefined, goAt: (_: number) => {} });
   const logAt = useCallback((t: number) => latest.current.goAt(t), []);
   const timeOf = (s: Stop | null) => (!s ? c.now : s.kind === 'row' ? layout.rows[s.i]?.t ?? c.now : s.kind === 'act' ? s.act.t0 : failAt ?? c.now);
   const pos = stops.findIndex((w) => sameStop(w.s, cur));
@@ -638,7 +644,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     const i = pos >= 0 ? pos + d : d > 0 ? stops.findIndex((w) => w.t > t) : stops.findLastIndex((w) => w.t < t);
     return stops[Math.max(0, Math.min(stops.length - 1, i))]?.s;
   };
-  latest.current = { go, along, goAt: (t) => goAt(t), tell: () => false };
+  latest.current = { go, along, goAt: (t) => goAt(t) };
   const actAlong = (d: number) => {
     const t = timeOf(cur);
     for (let i = pos >= 0 ? pos + d : d > 0 ? stops.findIndex((w) => w.t > t) : stops.findLastIndex((w) => w.t < t); i >= 0 && i < stops.length; i += d) if (stops[i].s.kind === 'act') return stops[i].s;
@@ -712,25 +718,11 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     mark(null);
     if (play) c.play();
   };
-  const told = useMemo(() => tale(stops, layout, ch), [stops, layout, ch]);
-  // where the tale is: at its stop, else after the last one the walk passed
-  const toldAt = (() => { const i = told.findIndex((w) => sameStop(w.s, cur)); return i >= 0 ? i : told.findLastIndex((w) => w.t <= timeOf(cur)); })();
-  latest.current.tell = (d) => { const s = told[toldAt + d]?.s; if (s) go(s); return Boolean(s); };
-  useEffect(() => {
-    if (!touring) return;
-    const id = window.setTimeout(() => { if (!latest.current.tell(1)) setTouring(false); }, { act: 1700, row: 1500, fail: 2600 }[cur?.kind ?? 'row'] / c.speed);
-    return () => window.clearTimeout(id);
-  }, [touring, cur, c.speed]);
-  /** From where the walk is, when there is one; else from the flow's beginning. */
-  const tour = () => {
-    if (touring) { setTouring(false); return; }
-    if (mode !== 'step' || toldAt >= told.length - 1) enter(told[0]?.s);
-    setTouring(true);
-  };
   useEffect(() => {
     const s = askedStop ? stopOf(askedStop, layout, ch, failAt !== null) : undefined;
-    if (s) { enter(s); return; }
+    if (s) { opened.current = true; enter(s); return; }
     if (layout.bad >= 0) seek(layout.rows[layout.bad].t); else toFail();
+    opened.current = true;
   }, []);
 
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -795,13 +787,24 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   const hot = useMemo(() => (mode === 'clock' ? new Set(layout.rows.filter((r) => rowState(r, c.now) === 'now').map((r) => r.ex.id)) : undefined), [mode, layout, c.now]);
   // In «Paso a paso» the map draws the way the current hop came: its ancestors' edges, or all of an act's.
   const path = useMemo(() => {
-    if (mode !== 'step' || !cur) return undefined;
+    if ((mode !== 'step' && !following && moving !== 'cursor') || !cur) return undefined;
     if (cur.kind === 'act') return new Set(trace.exchanges.filter((e) => ch.actOf.get(e.id) === cur.act.id).map((e) => e.id));
     if (cur.kind !== 'row') return undefined;
     const out = new Set<string>();
     for (let x = ch.cause.get(layout.rows[cur.i].ex.id)?.parent, i = 0; x && i < 200; x = ch.cause.get(x)?.parent, i++) out.add(x);
     return out;
-  }, [mode, cur, ch, layout, trace]);
+  }, [mode, following, moving, cur, ch, layout, trace]);
+  // what the flow is at, for the map: the cursor's message and the way it came, or what crosses at the clock's moment
+  const beats = useMemo(() => layout.rows.filter((r) => !r.reply && !ch.noise.has(r.ex.id)).map((r) => r.ex), [layout, ch]);
+  const ended = !c.playing && c.now >= c.duration - 40;
+  const moment = moving === 'clock' && !ended ? momentOf(beats, c.now) : undefined;
+  // the same set while the same messages cross: the clock moves thirty times a second
+  const crossing = moment?.ids.join('\n'), crossed = moment?.main;
+  const followed = useMemo(() => {
+    if (moving === 'no') return undefined;
+    if (moving === 'clock') return { ids: new Set(crossing?.split('\n')), main: crossed };
+    return row ? { ids: new Set([...(path ?? []), row.ex.id]), main: row.ex.id } : { ids: path ?? new Set<string>() };
+  }, [moving, crossing, crossed, row, path]);
   const total = stops.length;
   // An edge stands for its exchanges: the one that failed, else the next from now, else its first.
   const pickEdge = (e: FlowEdge) => {
@@ -815,6 +818,12 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // «Recorrido» first, in the studio and out of it: the chain, the order and what each request carried, with «Pasos» beside it
   const journey = onStage === 'journey';
   const shown = journey ? 'journey' : view;
+  // in words, under the map: the step, the action and the sentence of the message it is at
+  const doing: Stop | null = moving === 'clock' ? (moment ? rowOf(moment.main) ?? null : null) : cur;
+  const there = doing === cur ? where : whereOf(doing, ctx, layout, walkRows, actNo, trace.steps, timeOf(doing));
+  const happens = doing ? <span className="ds-two">{there.step && <small>{tr('Paso {n}', { n: there.step.n })} · {there.step.title}</small>}<span><b>{actName(there)}</b>{there.m ? tr(', mensaje {m} de {n}', { m: there.m, n: there.n }) : ''}<em><Said text={say(doing, ctx)} /></em></span></span>
+    // between messages the person is on the page: the step they are in
+    : moving === 'clock' && !ended && step ? <span className="ds-two"><small>{tr('Paso {n}', { n: step.n })}</small><span><b>{step.title}</b></span></span> : undefined;
   const seqView = (
     <div key="seq" className="diagram">
       <div className="view-bar">
@@ -826,8 +835,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
       <div role="tabpanel" id={`${vid}-panel`} aria-labelledby={`${vid}-tab-${shown}`} className="diagram-panel">
         {journey ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} />
           : arch && lit ? <FlowMap arch={arch} lit={lit} trace={trace} sel={row?.ex.id} hot={hot} path={path} onPick={pickEdge} g={g} now={c.now} total={c.duration}
-            tour={told.length ? { on: mode === 'step', playing: touring, pos: toldAt + 1, total: told.length, toggle: tour, prev: () => { setTouring(false); latest.current.tell(-1); }, next: () => { setTouring(false); latest.current.tell(1); }, stop: () => leave(),
-              say: <span className="ds-two">{where.step && <small>{tr('Paso {n}', { n: where.step.n })} · {where.step.title}</small>}<span><b>{actName(where)}</b>{where.m ? tr(', mensaje {m} de {n}', { m: where.m, n: where.n }) : ''}{cur && <em><Said text={say(cur, ctx)} /></em>}</span></span> } : undefined} />
+            follow={followed && { ...followed, say: happens }} />
           : <p className="empty flow-map">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>}
       </div>
     </div>
@@ -838,8 +846,9 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     prevAct: () => { const s = actAlong(-1); if (s) go(s); }, nextAct: () => { const s = actAlong(1); if (s) go(s); },
     showAll, setShowAll, leave,
   } : undefined;
+  const toMoment = (t: number) => { setMoving('clock'); c.seek(t); };
   const transport = <Transport key="transport" layout={layout} trace={trace} c={c} onFail={failAt === null ? undefined : toFail} walking={walking} following={following} onFollow={() => { if (following) setFollowing(false); else { c.pause(); setFollowing(true); } }} follow={devices}
-    onSeek={mode === 'step' ? (t) => goAt(t, Math.sign(t - c.now)) : c.seek} onWalk={() => (mode === 'step' ? leave() : enter())} onPlay={mode === 'step' ? () => leave(true) : c.toggle} inline={studio && !lay.hide.tracks} />;
+    onSeek={mode === 'step' ? (t) => goAt(t, Math.sign(t - c.now)) : toMoment} onWalk={() => (mode === 'step' ? leave() : enter())} onPlay={mode === 'step' ? () => leave(true) : c.toggle} inline={studio && !lay.hide.tracks} />;
   const cause = selected ? ch.cause.get(selected.id) : undefined;
   // the request the selected hop is part of, forwards included: from the first sender to the piece that served it
   const way = useMemo(() => {
@@ -945,7 +954,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
       <aside className="st-side" aria-label={tr('Inspector')} hidden={lay.hide.side}>{evidence}</aside>
       <div className="st-transport">{transport}</div>
       <Splitter axis="y" area="ts" label={tr('Alto de las pistas')} onMove={(d) => resize('tracks', -d)} panel={{ name: tr('Pistas'), hidden: Boolean(lay.hide.tracks), onFlip: () => flip('tracks'), side: 'down' }} />
-      <Tracks hidden={lay.hide.tracks} layout={layout} trace={trace} noise={ch.noise} now={c.now} T={Math.max(1, c.duration)} sel={selected?.id} onSeek={mode === 'step' ? (t) => goAt(t, Math.sign(t - c.now)) : c.seek} onPick={(i) => { c.pause(); go({ kind: 'row', i }); }} />
+      <Tracks hidden={lay.hide.tracks} layout={layout} trace={trace} noise={ch.noise} now={c.now} T={Math.max(1, c.duration)} sel={selected?.id} onSeek={mode === 'step' ? (t) => goAt(t, Math.sign(t - c.now)) : toMoment} onPick={(i) => { c.pause(); go({ kind: 'row', i }); }} />
     </div>
   );
 

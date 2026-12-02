@@ -364,7 +364,7 @@ function LiveViews({ trace, g, base, open, sel, setSel }: { trace: Trace; g: Ind
         <span className="faint num">{plural(hops, tr('salto'), tr('saltos'))}</span>
       </div>
       {view === 'journey' ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={layout.rows[sel]?.ex.id} onPick={(id) => setSel(layout.rows.findIndex((r) => r.ex.id === id && !r.reply))} hot={open ? hot : undefined} time={(t) => clock(t, base)} follow={open} />
-        : arch ? <div className="live-map"><FlowMap arch={arch} lit={arch.lit} trace={trace} hot={hot} g={g} now={open ? now : undefined} total={open ? Math.max(1, now) : trace.durationMs} /></div>
+        : arch ? <div className="live-map"><FlowMap arch={arch} lit={arch.lit} trace={trace} hot={hot} follow={open && hot.size ? { ids: hot } : undefined} g={g} now={open ? now : undefined} total={open ? Math.max(1, now) : trace.durationMs} /></div>
         : <div className="empty">{tr('Todavía no ha pasado nada.')}</div>}
     </div>
   );

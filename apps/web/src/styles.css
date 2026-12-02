@@ -2426,6 +2426,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .ds-tale .btn.icon { width: 28px; padding: 0; justify-content: center; border-radius: 50%; }
 .ds-say { padding: 0 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-say em { font-style: normal; color: var(--ink-3); margin-left: 8px; } .ds-say .num { color: var(--ink-3); margin-right: 6px; }
 .ds-say:has(.ds-two) { display: flex; align-items: center; } .ds-two { display: grid; min-width: 0; line-height: 1.35; } .ds-two > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-two small { color: var(--ink-3); font-size: var(--t-12); } .ds-tale:has(.ds-two) { border-radius: 16px; }
+.ds-tale.says { padding: 7px 14px; pointer-events: none; }
 .ds-tale > i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); transition: width .3s; }
 .ds-mini { position: absolute; z-index: 2; left: 12px; bottom: 12px; border-radius: 8px; background: color-mix(in srgb, var(--raised) 88%, transparent); box-shadow: 0 0 0 1px var(--line-2); cursor: crosshair; touch-action: none; }
 .ds-mini .g { fill: var(--fill-2); } .ds-mini .n { fill: var(--ink-4); } .ds-mini .v { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }

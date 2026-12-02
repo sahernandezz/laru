@@ -209,17 +209,6 @@ export function walk(layout: SeqLayout, c: Pick<Chain, 'acts' | 'noise'>, trace:
   if (ft !== null) out.push({ s: { kind: 'fail' }, t: ft, o: 0 });
   return out.sort((a, b) => a.t - b.t || ORDER[a.s.kind] - ORDER[b.s.kind] || a.o - b.o).map(({ s, t }) => ({ s, t }));
 }
-/** The walk as a tale: every action, and in each the first message between every two pieces and the ones that went wrong, not its answers nor its repeats. */
-export function tale(stops: WalkStop[], layout: Pick<SeqLayout, 'rows'>, c: Pick<Chain, 'actOf'>): WalkStop[] {
-  const seen = new Set<string>();
-  return stops.filter(({ s }) => {
-    if (s.kind !== 'row') return true;
-    const r = layout.rows[s.i], key = `${c.actOf.get(r.ex.id)} ${r.ex.from} ${r.ex.to}`;
-    if (r.reply || (seen.has(key) && r.ex.ok)) return false;
-    seen.add(key);
-    return true;
-  });
-}
 /** Where a Pasos step goes: its first stop that the card places in that step; a step with none has no stop. */
 export const stepStop = (stops: WalkStop[], steps: Step[], step: Step) => stops.find((w) => stepOf(steps, w.t)?.n === step.n);
 /**

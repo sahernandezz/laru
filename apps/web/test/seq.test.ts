@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Exchange, LogLine, Participant, Trace } from '@laru/trace';
 import { chain } from '@laru/trace/chain';
-import { actSpan, CH, curl, expectedTrace, failTime, fit, hopLogs, labelRoom, laneOrder, layoutSeq, revealBy, route, rowState, sameStop, stepAt, stepOf, stepStop, tale, stopId, stopOf, walk } from '../src/lib/seq.ts';
+import { actSpan, CH, curl, expectedTrace, failTime, fit, hopLogs, labelRoom, laneOrder, layoutSeq, revealBy, route, rowState, sameStop, stepAt, stepOf, stepStop, stopId, stopOf, walk } from '../src/lib/seq.ts';
 
 const P: Participant[] = [
   { id: 'postgres', name: 'postgres', type: 'datastore', kind: 'postgres' },
@@ -195,11 +195,6 @@ test('«Paso a paso» walks 42 «limpio» in 116 stops: 107 rows that do not fol
   assert.equal(walk(l, c, limpio, () => true).length, 116 + l.rows.filter((r) => c.noise.has(r.ex.id)).length);
   // a test that passed has no failure stop
   assert.equal(walk(l, c, { ...limpio, status: 'passed', failure: undefined }).filter((x) => x.s.kind === 'fail').length, 0);
-  // the tale of it: every action and the failure, and in each action the first message between two pieces
-  const told = tale(w, l, c), between = told.flatMap(({ s }) => (s.kind === 'row' ? [`${c.actOf.get(l.rows[s.i].ex.id)} ${l.rows[s.i].ex.from} ${l.rows[s.i].ex.to} ${l.rows[s.i].ex.ok}`] : []));
-  assert.deepEqual([told.filter((x) => x.s.kind === 'act').length, told.filter((x) => x.s.kind === 'fail').length], [8, 1]);
-  assert.ok(told.length < w.length / 2 && told.every(({ s }) => s.kind !== 'row' || !l.rows[s.i].reply), 'no answers');
-  assert.equal(new Set(between.filter((x) => x.endsWith('true'))).size, between.filter((x) => x.endsWith('true')).length, 'nothing that went well is told twice in an action');
 });
 
 test('a Pasos step goes to its own first stop: «Recibir el aviso» has none, so it is not «Descargarlo»’s first', () => {

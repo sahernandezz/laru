@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Exchange, Participant } from '@laru/trace/trace';
-import { pieceRuns } from '../src/lib/flowStats.ts';
+import { momentOf, pieceRuns } from '../src/lib/flowStats.ts';
 
 const P: Participant[] = [
   { id: 'browser', name: 'Navegador', type: 'browser' }, { id: 'api', name: 'api', type: 'service', node: 'svc:api' },
@@ -32,4 +32,14 @@ test('a store says what it read and wrote and its tables; an external, that a mo
   assert.deepEqual([pg.reads, pg.writes, pg.top], [1, 1, [['orders', 2]]]);
   assert.deepEqual(pg.marks.map((m) => m.t), [12, 55], 'when it was busy, in order');
   assert.equal(runs.get('ext:mail')!.mock, 'mailpit');
+});
+
+test('the flow is at what crosses now or just did, then at its last message while nothing else crosses, and then it rests', () => {
+  const beats = [ex('a', 'http', 'browser', 'api', 100, { t1: 400 }), ex('b', 'sql', 'api', 'pg', 200, { t1: 210 }), ex('s', 'sse', 'browser', 'api', 250, { t1: 99_000 }), ex('c', 'http', 'browser', 'api', 9000, { t1: 9050 })];
+  assert.equal(momentOf(beats, 50), undefined, 'nothing happened yet');
+  assert.deepEqual(momentOf(beats, 205), { ids: ['a', 'b'], main: 'b' });
+  assert.deepEqual(momentOf(beats, 1500), { ids: ['a'], main: 'a' }, 'the one that ended last stays a little longer');
+  assert.deepEqual(momentOf(beats, 3000), { ids: ['s'], main: 's' }, 'the last that started, while nothing else crosses');
+  assert.equal(momentOf(beats, 6000), undefined, 'it rests: a stream left open is not something crossing');
+  assert.deepEqual(momentOf(beats, 9010), { ids: ['c'], main: 'c' });
 });

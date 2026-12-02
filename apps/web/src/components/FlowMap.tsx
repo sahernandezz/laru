@@ -1,7 +1,7 @@
 /**
  * A test on the map: every piece it went through as a card of what it did there (what it was asked, how long it took,
- * what it stored, when it was busy), the edges it used, each a button that picks its message, and the tale of it, which is
- * the flow's own: the player walks it, and the map lights where it is. A map of what is expected (a
+ * what it stored, when it was busy), the edges it used, each a button that picks its message. As the flow advances the map goes
+ * with it: it lights what is happening, dims the rest, and says it in words. A map of what is expected (a
  * flow that never ran) has no such numbers: its pieces are plain.
  */
 import { Server, User } from 'lucide-react';
@@ -13,7 +13,6 @@ import { pieceRuns, type PieceRun } from '../lib/flowStats.ts';
 import { tr } from '../lib/i18n.ts';
 import { stillness } from '../lib/panZoom.ts';
 import { layout, type FlowEdge, type Layout, type Lit, type MapEdge } from '../lib/sysmap.ts';
-import type { Tour } from './Frame.tsx';
 import { EdgeLabel, fitText, ICON, MapCanvas, NodeBox } from './MapCanvas.tsx';
 import { TechIcon } from './TechIcon.tsx';
 
@@ -80,14 +79,14 @@ function Card({ node, x, y, run, g, on, dim, hot, total, now, onFocus }: { node:
   );
 }
 
-export function FlowMap({ arch, lit, trace, sel, hot, path, onPick, tour, expected, g, now, total }: {
+export function FlowMap({ arch, lit, trace, sel, hot, path, onPick, follow, expected, g, now, total }: {
   arch: Arch; lit: Pick<Lit, 'edges' | 'nodes' | 'quiet'>; sel?: string; hot?: Set<string>; g?: Indexed | null;
   /** the test itself: what each piece did in it */
   trace?: Pick<Trace, 'participants' | 'exchanges'>;
   /** «Paso a paso»: the exchanges the current hop came through */
   path?: Set<string>; onPick?: (e: FlowEdge) => void; expected?: boolean;
-  /** the flow itself being told, action by action: the player's own walk, which moves the video, the chain and the message too */
-  tour?: Omit<Tour, 'look'>;
+  /** where the flow is: the messages it is at (the last of them, the main one) and what happens, in words; none while it rests */
+  follow?: { ids: Set<string>; main?: string; say?: ReactNode };
   /** where the clock is, and how long the test lasted */
   now?: number; total?: number;
 }) {
@@ -116,28 +115,28 @@ export function FlowMap({ arch, lit, trace, sel, hot, path, onPick, tour, expect
   const onPath = (e: FlowEdge) => Boolean(path && e !== selEdge && e.ex.some((id) => path.has(id)));
   const isNow = (e: FlowEdge) => Boolean(hot && e.ex.some((id) => hot.has(id)));
 
-  // what is lit: what the tale is at (its connection and the way it came), a piece under the pointer with what it talked to, or what the search finds
-  const at = tour?.on ? edges.filter((e) => e === selEdge || onPath(e)) : [], near = focus ? new Set([focus, ...edges.filter((e) => e.from === focus || e.to === focus).flatMap((e) => [e.from, e.to])]) : null;
+  // what is lit: where the flow is (its connections and the way they came), a piece under the pointer with what it talked to, or what the search finds
+  const at = follow ? edges.filter((e) => e.ex.some((id) => follow.ids.has(id))) : [], near = focus ? new Set([focus, ...edges.filter((e) => e.from === focus || e.to === focus).flatMap((e) => [e.from, e.to])]) : null;
   const light = at.length ? new Set(at.flatMap((e) => [e.from, e.to])) : found.length ? new Set(found) : near;
   const faded = (e: MapEdge) => Boolean(at.length ? !at.some((x) => x.id === e.id) : focus ? e.from !== focus && e.to !== focus : light && !(light.has(e.from) && light.has(e.to)));
-  const told = tour?.on ? selEdge : undefined;
-  const packets = edges.filter((e) => isNow(e) || onPath(e)).slice(0, MAX_PACKETS);
+  const told = follow?.main ? at.find((e) => e.ex.includes(follow.main!)) : undefined;
+  const packets = edges.filter((e) => e !== told && (isNow(e) || onPath(e) || at.includes(e))).slice(0, MAX_PACKETS);
   return (
     <div className="flow-map">
-      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(arch.pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={tour?.on ? undefined : selEdge?.to} floor={floor}
-        onRoom={(w, h) => setRoom((r) => (r.w === w && r.h === h ? r : { w, h }))} onFound={setFound} {...(tour ? { tour: { ...tour, look: at.flatMap((e) => [e.from, e.to]) } } : {})}
+      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(arch.pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={follow ? undefined : selEdge?.to} floor={floor}
+        onRoom={(w, h) => setRoom((r) => (r.w === w && r.h === h ? r : { w, h }))} onFound={setFound} follow={cards ? { look: [...new Set(at.flatMap((e) => [e.from, e.to]))], say: follow?.say, at: (now ?? 0) / Math.max(1, total ?? 1) } : undefined}
         legend={<EdgeLegend extra={expected ? <span>{tr('«esperado»: lo dice el código; ningún run lo ha visto')}</span> : <><span><span className="err-ink">{tr('rojo y «falló»')}</span>{tr(': el salto que falló')}</span>{cards && <span>{tr('barras de una tarjeta: cuándo trabajó esa pieza')}</span>}<span>{tr('atenuado y «no lo usó»: esta prueba no pasó por ahí')}</span></>} />}
         overlay={cards ? <ul className="fm-cards" role="list">{lay.nodes.map(({ node, x, y }) => <Card key={node.id} node={node} x={x} y={y} run={runs!.get(node.id)} g={g} on={lit.nodes.has(node.id) || node.kind === 'actor'} dim={Boolean(light && !light.has(node.id))} hot={edges.some((e) => isNow(e) && (e.from === node.id || e.to === node.id))} total={Math.max(1, total ?? 1)} now={now} onFocus={setFocus} />)}</ul> : undefined}>
         <g aria-hidden="true">{dim.map((e) => <path key={e.id} d={e.d} className={`e ${e.kind} dim`} />)}</g>
         {expected || !onPick ? (
           <g aria-hidden="true">{edges.map((e) => <path key={e.id} d={e.d} className={`e ${e.kind} ${expected ? 'expected' : 'flow'}${faded(e) ? ' dim' : ''}`} markerEnd="url(#arrow)" />)}</g>
         ) : edges.map((e) => {
-          const isSel = e === selEdge, strong = isSel || isNow(e) || onPath(e);
+          const isSel = e === selEdge, strong = isSel || isNow(e) || onPath(e) || at.includes(e);
           return (
             <g key={e.id} className={faded(e) ? 'fe dim' : 'fe'} role="button" tabIndex={0} aria-pressed={isSel} aria-label={said(e)} onClick={() => onPick(e)}
               onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); k.stopPropagation(); onPick(e); } }}>
               <path d={e.d} className="hit" />
-              <path d={e.d} className={['e', e.kind, 'flow', e.bad && 'bad', !e.inMap && 'observed', lit.quiet.has(e.id) && 'derived', isNow(e) && 'now', onPath(e) && 'path', isSel && 'sel'].filter(Boolean).join(' ')} markerEnd={`url(#${e.bad ? 'arrow-err' : strong ? 'arrow-acc' : 'arrow'})`} />
+              <path d={e.d} className={['e', e.kind, 'flow', e.bad && 'bad', !e.inMap && 'observed', lit.quiet.has(e.id) && 'derived', (isNow(e) || at.includes(e)) && 'now', onPath(e) && 'path', isSel && 'sel'].filter(Boolean).join(' ')} markerEnd={`url(#${e.bad ? 'arrow-err' : strong ? 'arrow-acc' : 'arrow'})`} />
             </g>
           );
         })}
@@ -146,7 +145,7 @@ export function FlowMap({ arch, lit, trace, sel, hot, path, onPick, tour, expect
         <g aria-hidden="true">{packets.map((e) => (
           <circle key={e.id} className="packet" r={4}><animateMotion dur={`${Math.max(0.8, Math.min(2.2, 0.8 + (e.d.length / 600)))}s`} repeatCount="indefinite" path={e.d} /></circle>
         ))}</g>
-        {told && !stillness() && <circle key={sel} className="packet told" r={6} style={{ '--c': told.bad ? 'var(--err)' : 'var(--accent)' } as CSSProperties}><animateMotion dur="1.15s" repeatCount="indefinite" path={told.d} /></circle>}
+        {told && !stillness() && <circle key={told.id} className="packet told" r={6} style={{ '--c': told.bad ? 'var(--err)' : 'var(--accent)' } as CSSProperties}><animateMotion dur="1.15s" repeatCount="indefinite" path={told.d} /></circle>}
         {/* Labels over the lines, each stopping its own; each picks its edge too (the edge itself says it). */}
         <g aria-hidden="true">{edges.map((e) => (
           <g key={e.id} className={faded(e) ? 'fe-l dim' : 'fe-l'} onClick={() => onPick?.(e)}><EdgeLabel e={e} className={`${e.bad ? 'bad' : ''}${e === selEdge || onPath(e) || isNow(e) ? ' hot' : ''}`} /></g>

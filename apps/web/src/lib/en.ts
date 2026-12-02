@@ -1739,7 +1739,6 @@ export const EN: Record<string, string> = {
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',
   'Sin regla': 'No rule',
-  'Recorre el flujo acción a acción, con su vídeo (espacio)': 'Walk the flow action by action, with its video (space)',
   'Paso {n}': 'Step {n}',
   '< 1 ms': '< 1 ms',
   'petición enviada': 'request sent',
