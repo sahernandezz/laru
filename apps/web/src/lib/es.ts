@@ -429,7 +429,7 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'), 'visual-drift': tr('Regresión visual'),
-  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'), 'threat-evidence-failing': tr('Amenaza con la evidencia en rojo'), 'security-adr-unchecked': tr('Decisión de seguridad sin regla'), 'canary-leak': tr('Dato sensible fuera de su sitio'), 'authz-open': tr('Deja pasar a quien no debe'), 'abuse-unlinked': tr('Caso de abuso sin amenaza'), injection: tr('Inyección'), 'session-weak': tr('Sesión débil'), fuzz: tr('Entrada inválida mal llevada'), zap: tr('DAST activo (ZAP)'), chaos: tr('Caos'), 'excess-data-exposure': tr('Datos de más en la respuesta'), 'secret-stored-plain': tr('Secreto guardado sin hash'), 'iac-misconfig': tr('Configuración de infraestructura'),
+  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'), 'threat-evidence-failing': tr('Amenaza con la evidencia en rojo'), 'security-adr-unchecked': tr('Decisión de seguridad sin regla'), 'canary-leak': tr('Dato sensible fuera de su sitio'), 'authz-open': tr('Deja pasar a quien no debe'), 'abuse-unlinked': tr('Caso de abuso sin amenaza'), injection: tr('Inyección'), 'session-weak': tr('Sesión débil'), fuzz: tr('Entrada inválida mal llevada'), zap: tr('DAST activo (ZAP)'), chaos: tr('Caos'), 'excess-data-exposure': tr('Datos de más en la respuesta'), 'secret-stored-plain': tr('Secreto guardado sin hash'), 'iac-misconfig': tr('Configuración de infraestructura'), 'supply-chain': tr('Cadena de suministro'),
   'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'), 'fidelity-gap': tr('Distinto de producción'), 'deviation-fixed': tr('Desviación ya corregida'),
   'dast-csp': tr('Sin Content-Security-Policy'), 'dast-hsts': tr('Sin HSTS'), 'dast-nosniff': tr('Sin X-Content-Type-Options'), 'dast-frame': tr('Se puede enmarcar (clickjacking)'), 'dast-referrer': tr('Sin Referrer-Policy'),
   'dast-cookie': tr('Cookie sin sus atributos'), 'dast-cors': tr('CORS abierto con credenciales'), 'dast-version': tr('Versión del servidor a la vista'), 'dast-url-secret': tr('Secreto en la URL'), 'dast-stacktrace': tr('Stack trace en la respuesta'),
@@ -487,6 +487,7 @@ export function findingText(f: { key: string; type: string; subject: string; mes
     case 'secret-stored-plain':
       return (x = m.match(/^(\S+) keeps (\d+) of (\d+) values as given \(on (\S+)\)/)) ? `${x[1]} guarda ${x[2]} de ${x[3]} valores tal cual (en ${x[4]}): guarda un hash lento (bcrypt, argon2, scrypt o PBKDF2), nunca el secreto.`
         : (x = m.match(/^(\S+) keeps (\d+) of (\d+) values as a fast digest \(MD5\/SHA, no salt; on (\S+)\)/)) ? `${x[1]} guarda ${x[2]} de ${x[3]} valores con un resumen rápido (MD5/SHA, sin sal; en ${x[4]}): se rompe sin conexión en minutos; usa bcrypt, argon2, scrypt o PBKDF2.` : m;
+    case 'supply-chain': return supplyText(m);
     case 'excess-data-exposure': {
       const CLS: Record<string, string> = { personal: 'personal', financial: 'financiero', secret: 'secreto' };
       return (x = m.match(/^(.+) sends (\S+) \((personal|financial|secret)\) to the page, and no flow saw it on screen nor did the page keep or send it back \((.+)\): leave it out of the answer, or play a flow whose screen shows it$/))
@@ -729,4 +730,18 @@ export function iacText(i: { id: string; title: string; message: string; resolut
   if (!es || !m) return i;
   const t = es(m[2]);
   return { title: t.title, message: `${m[1]}: ${t.message}`, resolution: t.resolution };
+}
+
+/** What the supply chain check says (core's supply.ts), in Spanish; in English as the core says it. */
+export function supplyText(m: string): string {
+  if (LANG === 'en') return m;
+  let x: RegExpMatchArray | null;
+  if ((x = m.match(/^(\S+) (\S+) is under (.+), which the (default )?policy (refuses|does not allow)$/))) return `${x[1]} ${x[2]} tiene licencia ${x[3]}, que la política${x[4] ? ' por defecto' : ''} ${x[5] === 'refuses' ? 'rechaza' : 'no permite'}.`;
+  if ((x = m.match(/^(\S+) is one letter from (\S+), a well-known package: make sure it is the one meant$/))) return `${x[1]} está a una letra de ${x[2]}, un paquete muy usado: comprueba que es el que querías.`;
+  if ((x = m.match(/^(.+) has a package\.json and no lockfile: /))) return `${x[1]} tiene package.json y ningún lockfile: cada instalación resuelve sus librerías de nuevo, a lo que esté publicado ese día.`;
+  if ((x = m.match(/^(\S+) fetches (\d+) packages over plain http \((.*)\): /))) return `${x[1]} descarga ${x[2]} paquetes por http sin cifrar (${x[3]}): cualquiera en el camino puede cambiarlos.`;
+  if ((x = m.match(/^(\S+) takes (\d+) packages from git or a folder, not the registry \((.*)\): /))) return `${x[1]} toma ${x[2]} paquetes de git o de una carpeta, no del registro (${x[3]}): ningún hash los comprueba.`;
+  if ((x = m.match(/^(\S+) has (\d+) packages with no integrity hash \((.*)\): /))) return `${x[1]} tiene ${x[2]} paquetes sin hash de integridad (${x[3]}): lo que se descarga no se comprueba contra lo que se fijó.`;
+  if ((x = m.match(/^(\d+) libraries with no licence on this machine \((.*)\): /))) return `${x[1]} librerías sin licencia en esta máquina (${x[2]}): instálalas (node_modules) o resuelve el árbol de Maven (laru deps audit --resolve).`;
+  return m;
 }

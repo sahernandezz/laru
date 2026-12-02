@@ -20,6 +20,7 @@ import { ownService, passiveDast, type DastTrace, type DastType } from './dast.t
 import { canaries, excessExposure } from './canary.ts';
 import { hashFindings, readHashes } from './hashes.ts';
 import { readIac } from './iac.ts';
+import { readSupply } from './supply.ts';
 import { openCalls, readAuthz } from './authztests.ts';
 import { injectionHits, readInjection } from './injecttests.ts';
 import { readSessions } from './sessiontests.ts';
@@ -29,7 +30,7 @@ import { brokenBy, chaosFindings, readChaos } from './chaostests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz' | 'zap' | 'chaos' | 'excess-data-exposure' | 'secret-stored-plain' | 'iac-misconfig';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz' | 'zap' | 'chaos' | 'excess-data-exposure' | 'secret-stored-plain' | 'iac-misconfig' | 'supply-chain';
 
 export interface Finding {
   key: string;
@@ -261,6 +262,11 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   const iac = readIac(ws), IAC_SEV = { CRITICAL: 'error', HIGH: 'error', MEDIUM: 'warning', LOW: 'info' } as const;
   for (const i of iac?.issues ?? [])
     add({ type: 'iac-misconfig', subject: `${i.repo}:${i.file}`, detail: `${i.id}${i.line ? `:${i.line}` : ''}`, severity: IAC_SEV[i.severity], message: `${i.repo}:${i.file}${i.line ? `:${i.line}` : ''} ${i.title} (${i.id}, ${i.severity.toLowerCase()}): ${i.message}${i.resolution ? `. ${i.resolution}` : ''}`, evidence: `${i.by === 'trivy' ? 'Trivy config' : 'Laru compose check'}, ${iac!.at.slice(0, 16)}`, ...(ws.repos.length > 1 ? { project: i.repo } : {}) });
+
+  // The supply chain: a licence the policy refuses, a lockfile that does not check what it downloads, a name close to a well-known package.
+  const sc = readSupply(ws);
+  for (const i of (sc?.issues ?? []).filter((x) => x.severity !== 'info'))
+    add({ type: 'supply-chain', subject: i.service, detail: [i.kind, i.file, i.name].filter(Boolean).join(':'), severity: i.severity, message: i.message, evidence: `supply chain check, ${sc!.at.slice(0, 16)}` });
 
   // What the injection tests sent and the app took as code: a query, an address, a template.
   const inj = readInjection(ws), WHAT = { sql: 'SQL injection', url: 'server-side request forgery', reflected: 'template injection' };

@@ -12,7 +12,7 @@ import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvid
   rebuildText, setVar, status, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testHashesOn, auditInfra, testInjectionOn, testSessionsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
-import { authzLines, chaosLines, chaosFindings, hashFindings, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { auditSupply, saveSupply, supplyLines, authzLines, chaosLines, chaosFindings, hashFindings, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { auditImages } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
@@ -806,6 +806,12 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         const r = await testZapOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)), { disposable: Boolean(o.disposable), each: o.json ? undefined : (l) => io.log(`  ${l}`) });
         io.log(o.json ? JSON.stringify(r, null, 2) : zapLines(r).join('\n'));
         return r.error || r.alerts.some((a) => a.risk === 'High' || a.risk === 'Medium') ? 1 : 0;
+      }
+      if (args[0] === 'supply') {
+        // licences, lockfiles and names, on this machine: 1 when something the policy refuses or a lockfile does not check turns up
+        const r = saveSupply(w, auditSupply(w, loadGraph(w)));
+        io.log(o.json ? JSON.stringify(r, null, 2) : supplyLines(r).join('\n'));
+        return r.issues.some((i) => i.severity === 'error') ? 1 : 0;
       }
       if (args[0] === 'infra') {
         // every project's infrastructure configuration: 1 when a check of high or critical severity fails

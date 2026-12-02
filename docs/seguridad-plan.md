@@ -185,8 +185,21 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
     `org.springframework.security.web`), para que un grupo compartido como `org.springframework` no case todo.
   - **Límite:** un artefacto cuyo paquete no dice ni su grupo ni sus palabras (Tomcat con `org.apache.catalina`,
     `spring-webmvc` con `web.servlet`) cuenta como no importado, aunque sí está cargado.
-- **19. Cadena de suministro.** Licencias del SBOM contra una política (`licencias:` en `laru.yaml`), integridad de los
-  lockfiles, imágenes base sin versión fija y nombres parecidos a paquetes conocidos (typosquatting).
+- **19. Cadena de suministro.** `laru security supply` (y `security_supply` por MCP) revisa lo que hay en la máquina y no
+  pregunta nada a ningún registro, porque preguntar ya revelaría los nombres de las dependencias.
+  - **Licencias:** de cada librería que corre un servicio, en su versión fijada (las de desarrollo quedan fuera). Salen
+    de sus propios ficheros: `node_modules` (también el almacén de pnpm), el `package-lock` o el POM del repositorio
+    local de Maven y de sus padres. Se normalizan a SPDX y se comparan con `policies.licencias` de `laru.yaml`:
+    `prohibidas` y `permitidas`. Sin política, se rechazan AGPL, GPL (no LGPL ni GPL con excepción de Classpath) y
+    SSPL. En una alternativa (`OR`) basta con que una sirva.
+  - **Lockfiles:** paquetes sin hash de integridad, descargados por http o tomados de git o de una carpeta
+    (package-lock, pnpm-lock, yarn.lock), y manifiestos sin lockfile.
+  - **Typosquatting:** dependencias directas cuyo nombre está a una letra (dos si es largo) de un paquete muy usado
+    de npm o de PyPI.
+  - **Imágenes base sin versión:** las cubre la 16 (Trivy y la regla de compose).
+  - **Hallazgo:** `supply-chain`. En la web, Librerías → «Cadena de suministro».
+  - **Límite:** sin `node_modules` ni el árbol de Maven resuelto en la máquina, la licencia no se sabe, y se dice
+    cuántas faltan y cómo traerlas.
 
 ## Fase 5 — El agente como experto en seguridad
 

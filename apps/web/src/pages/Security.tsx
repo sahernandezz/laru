@@ -9,7 +9,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { ago, FINDING, findingText, iacText, plural, ZONE } from '../lib/es.ts';
+import { ago, FINDING, findingText, iacText, plural, supplyText, ZONE } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
@@ -117,6 +117,7 @@ function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
     <>
       <div className="head"><div><h1>{tr('Librerías')}</h1><Lead short={tr('Se arreglan subiendo de versión · revisadas con OSV')}>{tr('Las vulnerabilidades conocidas de las librerías que usa cada servicio, en la versión exacta que resolvió su lockfile, incluidas las que traen otras. La base de datos de OSV se descarga a esta máquina: no sale ni el nombre de una librería.')}</Lead></div></div>
       {x.ctx && x.ctx.libReach.length > 0 && <ByReach g={g} r={x.ctx.libReach} />}
+      {x.ctx && <Supply g={g} r={x.ctx.supply} />}
       <section className="panel sec-block">
         {!x.libs.length ? <div className="empty">{tr('Ningún servicio con librerías revisadas todavía: «Revisar las librerías» en la ficha de un servicio las lee.')}</div> : (
           <ul className="sec-list">
@@ -141,6 +142,30 @@ function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
         )}
       </section>
     </>
+  );
+}
+
+const SUPPLY_KIND: Record<string, string> = { license: tr('Licencia'), lock: tr('Lockfile'), 'no-lock': tr('Sin lockfile'), typosquat: tr('Nombre sospechoso') };
+/**
+ * Cadena de suministro: the licences of what the services run, against the workspace's policy; lockfiles that do not
+ * check what they download; names one letter from a well-known package. All read on this machine.
+ */
+function Supply({ g, r }: { g: Indexed | null; r?: NonNullable<Sec['ctx']>['supply'] }) {
+  const top = r ? Object.entries(r.byLicense).sort((a, b) => b[1] - a[1]).slice(0, 8) : [];
+  return (
+    <section className="panel sec-block">
+      <header><h3>{tr('Cadena de suministro')}</h3><div className="meta faint">{r ? tr('{known} de {all} librerías con licencia conocida en esta máquina, {ago}', { known: r.licensed, all: r.packages, ago: ago(r.at) }) : tr('sin revisar: laru security supply')}</div></header>
+      <div className="body">
+        {!r ? <p className="faint">{tr('Lee la licencia de cada librería en esta máquina (node_modules, package-lock, el repositorio local de Maven) y la compara con la política de laru.yaml; revisa que los lockfiles comprueben lo que descargan y busca nombres a una letra de un paquete conocido. No pregunta nada a ningún registro.')}</p> : <>
+          <div className="cls-cols">{top.map(([l, n]) => <span key={l} className="cls-chip"><code>{l}</code>{n}</span>)}</div>
+          <p className="faint" style={{ margin: '8px 0 0' }}>{r.policy.default ? tr('Política por defecto: rechaza {deny}. Escribe la tuya en laru.yaml (policies.licencias: prohibidas, permitidas).', { deny: r.policy.deny.join(', ') }) : tr('Política de laru.yaml: rechaza {deny}{allow}.', { deny: r.policy.deny.join(', ') || '—', allow: r.policy.allow ? ` · ${tr('solo permite {a}', { a: r.policy.allow.join(', ') })}` : '' })}</p>
+          {r.issues.some((i) => i.severity !== 'info') ? <ul className="sec-items" style={{ marginTop: 10 }}>{r.issues.filter((i) => i.severity !== 'info').map((i, n) => (
+            <li key={n} className={i.severity === 'error' ? 't-err' : 't-warn'}><span className="sec-sev">{SUPPLY_KIND[i.kind]}</span><span className="faint">{nameOf(g, i.service)}</span><span className="sec-text">{supplyText(i.message)}</span></li>
+          ))}</ul> : <p className="sec-ok" style={{ marginTop: 10 }}><ShieldCheck aria-hidden="true" />{tr('Ninguna licencia rechazada, ningún lockfile sin hashes, ningún nombre a una letra de un paquete conocido.')}</p>}
+          {r.issues.filter((i) => i.severity === 'info').map((i, n) => <p key={n} className="faint" style={{ margin: '8px 0 0' }}>{nameOf(g, i.service)}: {supplyText(i.message)}</p>)}
+        </>}
+      </div>
+    </section>
   );
 }
 

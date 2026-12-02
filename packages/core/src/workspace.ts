@@ -66,6 +66,8 @@ export interface Workspace {
   policies?: {
     documento?: number; hoja?: number; cobertura?: number; mutacion?: number; visual?: number; a11y?: A11yImpact | 'none'; lcp?: number; cls?: number; inp?: number; vulnerabilidades?: VulnLevel; secretos?: boolean; inestables?: boolean;
     imagenes?: VulnLevel; incompatibles?: boolean; carga?: boolean; slo?: boolean; contratos?: boolean; dast?: boolean;
+    /** the libraries' licences: those refused, and (when listed) the only ones allowed, by SPDX id or as their files write them */
+    licencias?: { prohibidas?: string[]; permitidas?: string[] };
   };
   /** hosts the code names that are not part of the system (a search engine, a vendor's API): left off the map; `*` stands for any part */
   ignoreExternals?: string[];
@@ -198,6 +200,11 @@ export function loadWorkspace(root: string): Workspace {
   for (const [name, v] of Object.entries(policies ?? {})) {
     if ((name === 'vulnerabilidades' || name === 'imagenes') && !VULN_LEVELS.includes(v as VulnLevel)) throw new WorkspaceError('the highest severity allowed: none, low, medium or high', `policies.${name}`);
     if (['secretos', 'inestables', 'incompatibles', 'carga', 'slo', 'contratos', 'dast'].includes(name) && typeof v !== 'boolean') throw new WorkspaceError('true or false', `policies.${name}`);
+    if (name === 'licencias') {
+      const l = v as Record<string, unknown> | null;
+      if (!l || typeof l !== 'object' || Array.isArray(l) || Object.entries(l).some(([k, x]) => !['prohibidas', 'permitidas'].includes(k) || !Array.isArray(x) || x.some((y) => typeof y !== 'string'))) throw new WorkspaceError('prohibidas and permitidas: lists of licences (MIT, Apache-2.0, GPL-3.0…)', 'policies.licencias');
+      continue;
+    }
     if (!['documento', 'hoja', 'cobertura', 'mutacion', 'visual'].includes(name)) continue; // a policy Laru does not measure blocks nothing
     if (typeof v !== 'number' || v < 0 || v > 100) throw new WorkspaceError('a note between 0 and 100', `policies.${name}`);
   }

@@ -313,3 +313,29 @@ test('the Kubernetes exposure check reads in Spanish', async () => {
   assert.deepEqual([t.title, t.message], ['Almacén alcanzable desde fuera del clúster', 'db-public: su Service de tipo LoadBalancer saca db del clúster por 5432, y db es un almacén']);
   assert.equal(iacText({ id: 'LARU-K8S-001', title: 'x', message: 'api: its Service of type NodePort takes api outside the cluster on 80', by: 'laru' }).title, 'Alcanzable desde fuera del clúster');
 });
+
+test('what the supply chain check says reads in Spanish', async () => {
+  const { supplyText } = await import('../src/lib/es.ts');
+  assert.deepEqual([
+    supplyText('gpl-lib 1.0.0 is under GPL-3.0, which the default policy refuses'),
+    supplyText('x 2 is under EPL-2.0, which the policy does not allow'),
+    supplyText('lodahs is one letter from lodash, a well-known package: make sure it is the one meant'),
+    supplyText('api has a package.json and no lockfile: each install resolves its libraries anew, to whatever is published that day'),
+    supplyText('web/package-lock.json fetches 1 packages over plain http (plain): anyone on the way can swap them'),
+    supplyText('web/package-lock.json takes 2 packages from git or a folder, not the registry (a, b): no hash checks them'),
+    supplyText('web/package-lock.json has 3 packages with no integrity hash (c, d, e): what is downloaded is not checked against what was locked'),
+    supplyText('28 libraries with no licence on this machine (a, b): install them (node_modules) or resolve the Maven tree (laru deps audit --resolve)'),
+    supplyText('other'),
+  ], [
+    'gpl-lib 1.0.0 tiene licencia GPL-3.0, que la política por defecto rechaza.',
+    'x 2 tiene licencia EPL-2.0, que la política no permite.',
+    'lodahs está a una letra de lodash, un paquete muy usado: comprueba que es el que querías.',
+    'api tiene package.json y ningún lockfile: cada instalación resuelve sus librerías de nuevo, a lo que esté publicado ese día.',
+    'web/package-lock.json descarga 1 paquetes por http sin cifrar (plain): cualquiera en el camino puede cambiarlos.',
+    'web/package-lock.json toma 2 paquetes de git o de una carpeta, no del registro (a, b): ningún hash los comprueba.',
+    'web/package-lock.json tiene 3 paquetes sin hash de integridad (c, d, e): lo que se descarga no se comprueba contra lo que se fijó.',
+    '28 librerías sin licencia en esta máquina (a, b): instálalas (node_modules) o resuelve el árbol de Maven (laru deps audit --resolve).',
+    'other',
+  ]);
+  assert.equal(findingText({ key: 'supply-chain:svc:web:typosquat:lodahs', type: 'supply-chain', subject: 'svc:web', message: 'lodahs is one letter from lodash, a well-known package: make sure it is the one meant' }), 'lodahs está a una letra de lodash, un paquete muy usado: comprueba que es el que querías.');
+});
