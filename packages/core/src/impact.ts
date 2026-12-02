@@ -4,6 +4,7 @@
  * conventions the new content breaks, the pieces whose anchored code moved, and the flows that go through any of
  * it, each with the reason. Read-only on the checkouts (`GIT_OPTIONAL_LOCKS=0`).
  */
+import { securityImpact, securityImpactLines, type SecurityImpact } from './secimpact.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { detectFile, isRelevant, type Finding } from '@laru/detect';
@@ -68,6 +69,8 @@ export interface Impact {
   /** services whose changed file reached no endpoint: the service as a whole is affected, and this says why */
   whole: Array<{ id: string; why: string }>;
   flows: Array<{ id: string; why: string[] }>;
+  /** its security review: the threats, operations and zone crossings it touches, and whether its attack surface changes without the threat model */
+  security?: SecurityImpact;
 }
 
 const ENV_WIDE = /(^|\/)(docker-compose[^/]*|compose)\.ya?ml$|^infrastructure\//;
@@ -219,6 +222,7 @@ export function impact(ws: Workspace, g: Graph, k: Knowledge, changes: Change[],
     services: [...svcCount].map(([id, n]) => ({ id, files: n })),
     endpoints: [...endpoints].map(([id, change]) => ({ id, change })),
     tables: [...tables], topics: [...topics], vars, contracts, conventions, stale, envWide, reach, whole: [...whole].map(([id, why]) => ({ id, why })), flows,
+    security: securityImpact(k, g, [...endpoints].map(([id, change]) => ({ id, change })), [...svcCount.keys()], wsChanges),
   };
 }
 
@@ -230,6 +234,7 @@ export function renderImpact(i: Impact, budget = 1200): string {
     ...(i.reach.length ? ['reaches:', ...i.reach.map((r) => `  ${r.file} → ${r.via}: ${r.calls.join(', ')}`)] : []),
     ...(i.whole.length ? ['whole service (no endpoint found):', ...i.whole.map((w) => `  ${w.id} — ${w.why}`)] : []),
     ...(i.flows.length ? ['flows to run:', ...i.flows.map((f) => `  ${f.id} — ${f.why.join('; ')}`)] : ['flows to run: none']),
+    ...(i.security ? securityImpactLines(i.security).map((l, n) => (n ? `  ${l}` : `security:\n  ${l}`)) : []),
     ...(i.conventions.length ? ['conventions broken:', ...i.conventions.map((c) => `  ${c.file}${c.line ? `:${c.line}` : ''} breaks «${c.title}» (${c.rule})`)] : []),
     ...(i.endpoints.length ? [`endpoints: ${i.endpoints.map((e) => `${e.id}${e.change === 'touched' ? '' : ` [${e.change}]`}`).join(', ')}`] : []),
     ...(i.contracts.length ? [`contracts to review: ${i.contracts.map((c) => `${c.id} (${c.why})`).join(', ')}`] : []),

@@ -5,6 +5,7 @@
  * back; and from a ticket, a pull request or a branch, the Spec it is about. Laru calls those CLIs only on an explicit
  * action, and changes nothing on a forge or a tracker without the person's yes.
  */
+import { securityImpactLines } from './secimpact.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -242,6 +243,7 @@ export async function prBody(ws: Workspace, k: Knowledge, g: Graph | null, p: Lo
     '', `## ${L('Changes', 'Cambios')}`, '', ...((p.fields.changes ?? []) as Row[]).map((c) => `- \`${c.piece}\`: ${c.change ?? ''}`),
     '', `## ${L('Acceptance criteria', 'Criterios de aceptación')} (${L(...STATE[specProgress(ws, k, p).state])})`, '', ...criteriaLines(ws, p, L, true),
     ...(im ? ['', `## ${L('Impact', 'Impacto')}`, '', ...impactLines(im, L)] : []),
+    ...(im?.security && securityImpactLines(im.security, L).length ? ['', `## ${L('Security', 'Seguridad')}`, '', ...securityImpactLines(im.security, L).map((l) => `- ${l.replace(/^! /, '⚠ ')}`)] : []),
     ...(diff ? ['', `## ${L('Coverage of what changed', 'Cobertura de lo que cambió')}${repo ? ` (${repo})` : ''}`, '', ...diffLines(diff, L)] : []),
     ...(evidence.length ? ['', `## ${L('Evidence', 'Evidencia')}`, '', ...evidence] : []),
     '', `<sub>${L('Written by Laru from', 'Escrita por Laru desde')} \`${p.id}\`.</sub>`,

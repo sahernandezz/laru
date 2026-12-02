@@ -75,7 +75,7 @@ export function preEdit(ws: Workspace, input: HookInput): Record<string, unknown
   const lines = [`Laru on ${key}:`];
   for (const c of conventions) lines.push(`- convention ${c.id} «${c.title}»: ${String(c.fields.rule ?? c.summary)}${(c.fields.check as string[] | undefined)?.length ? ` (checked: ${(c.fields.check as string[]).join('; ')})` : ''}`);
   for (const p of pieces.filter((x) => x.type !== 'convention')) lines.push(`- ${p.id} «${p.title}»: ${p.summary}${freshness(ws, p) === 'stale' ? ' — STALE: review and update it in this task, then knowledge_verify' : ''}`);
-  lines.push('Call `context` on this file before a non-trivial change; after it, `impact` says which flows to run.');
+  lines.push('Call `context` on this file before a non-trivial change; after it, `impact` says which flows to run and what it touches in security (threats, operations, the attack surface): when the surface changes, update the threat model with it.');
   const out: string[] = [];
   let used = 0;
   for (const l of lines) { if (used + estimateTokens(l) > 600) { out.push(`… ${lines.length - out.length} more`); break; } out.push(l); used += estimateTokens(l); }

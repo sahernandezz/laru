@@ -203,8 +203,21 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
 
 ## Fase 5 — El agente como experto en seguridad
 
-- **20. Revisión de seguridad de cada cambio.** Con el impacto que Laru ya calcula: qué amenazas, operaciones, zonas o
-  reglas de autorización toca un cambio; si cambia la superficie de ataque, el modelo de amenazas debe cambiar con él.
+- **20. Revisión de seguridad de cada cambio.** `laru impact` (y la herramienta MCP `impact`) añaden una sección
+  «security» al impacto que Laru ya calcula.
+  - **Qué dice:**
+    - la superficie de ataque: endpoints añadidos o quitados, y los nuevos que el código deja sin autenticación;
+    - las operaciones de los contratos detrás de cada endpoint que cambia, con su «Auth», en qué contratos están y
+      cuántas no la tienen o cuyo código pide otra cosa;
+    - las amenazas del modelo cuyo elemento toca;
+    - los cruces de zona en los que entran sus servicios.
+  - **Avisos:**
+    - si la superficie cambia y el modelo de amenazas no;
+    - si un endpoint nuevo no pide autenticación;
+    - si una operación cambiada no tiene «Auth».
+  - **Dónde más aparece:** en la descripción del pull request que Laru escribe desde una Spec (sección «Seguridad»,
+    en el idioma de la documentación). La guía que el hook da al agente le pide actualizar el modelo cuando la
+    superficie cambia.
 - **21. `security_context`** (fase 0.2) enriquecido con lo de cada fase.
 - **22. Modo equipo rojo.** El agente explora la app en marcha como atacante desde una sesión en vivo, con un
   presupuesto de tiempo; lo que logra queda grabado y se convierte en un caso de abuso (punto 7).
