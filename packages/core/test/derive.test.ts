@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { composition, drawModel, fromMermaid, renderTyped } from '@laru/diagrams';
+import { draw, fromMermaid, sceneOf, toMermaid } from '@laru/diagrams';
 import { addRepo, deriveDeployment, deriveDiagram, derivedList, initWorkspace, terraformOf, knowledgeWrite, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
@@ -36,11 +36,12 @@ test('derived diagrams are read from the map and the documentation, drawn fast, 
   const cpu = () => { const u = process.threadCpuUsage(); return u.user + u.system; };
   for (const d of list) {
     const model = deriveDiagram(ws, g, k, envs, d.id)!;
-    let drawn!: ReturnType<typeof drawModel>, best = Infinity;
-    for (let r = 0; r < 5 && best > 100_000; r++) { const t0 = cpu(); drawn = drawModel(model); best = Math.min(best, cpu() - t0); }
+    let best = Infinity;
+    for (let r = 0; r < 5 && best > 100_000; r++) { const t0 = cpu(); draw(sceneOf(model)); best = Math.min(best, cpu() - t0); }
     assert.ok(best <= 100_000, `${d.id} took ${best} µs`);
-    assert.deepEqual(composition(renderTyped(drawn.model as never), drawn.model).filter((i) => i.severity === 'error'), [], `${d.id} has no legibility errors`);
-    const back = fromMermaid(drawn.mermaid, model.kind);
+    const { nodes } = sceneOf(model);
+    nodes.forEach((a, i) => nodes.slice(i + 1).forEach((b) => assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${d.id}: ${a.name} is not drawn on ${b.name}`)));
+    const back = fromMermaid(toMermaid(model), model.kind);
     assert.equal(back?.model.nodes.length, model.nodes.length, `${d.id}: Mermaid read back has the same pieces`);
     assert.equal(back?.model.edges.length, model.edges.length, `${d.id}: and the same arrows`);
   }
@@ -100,6 +101,6 @@ test('the deployment is drawn from the Terraform of the checkouts: each cloud, i
   assert.ok(!m.nodes.some((n) => n.name === 'task'), 'a role does not draw');
   const edges = m.edges.map((e) => `${m.nodes.find((n) => n.id === e.from)!.name}>${m.nodes.find((n) => n.id === e.to)!.name}`);
   assert.deepEqual(edges.sort(), ['notify>postgres', 'notify>refunds'], 'an arrow is a resource naming another; a file name is not a reference');
-  assert.ok(drawModel(m, 'tf').svg.includes('billing-api'), 'the engine draws it');
+  assert.ok(draw(sceneOf(m)).includes('billing-api'), 'the engine draws it');
   assert.deepEqual(derivedList(ws, null, { pieces: [] } as unknown as Parameters<typeof derivedList>[2], []).map((d) => d.id), ['deployment']);
 });

@@ -81,7 +81,7 @@ El aplicativo, sus módulos, flujos, escenarios, ADR, modelos de datos, guías y
 - admite **cualquier diagrama** de las 27 clases, en cualquier sección. Cada tipo de pieza sugiere los suyos,
   con cómo se dibuja cada uno, y un diagrama sube la nota.
 
-Los diagramas se editan en un lienzo (Excalidraw) o como texto (Mermaid).
+Los diagramas son del motor propio de Laru: interactivos, con movimiento y en perspectiva, y se editan en su lienzo o como texto (Mermaid).
 
 Su pestaña **«Código»** muestra, como un pull request, qué cambió en el código anclado de cada pieza.
 

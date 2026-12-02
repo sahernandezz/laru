@@ -21,7 +21,7 @@ import { testContractsOn, mail, sqs, vaultServices, shareRunEvidence, recordingO
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
-import { drawModel } from '@laru/diagrams';
+import { toMermaid } from '@laru/diagrams';
 import { deployMap, deployFeatures, testFeatures, changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, securityContext, securityInputs, systemHealth, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck, stampMeasured } from '@laru/core';
 import { appDebt, architectureOf, debtOf } from '@laru/core';
@@ -76,17 +76,16 @@ const imageSummary = (a: ImageAudit) => {
 
 /**
  * What the interface may run and load: its own scripts, and of inline ones only those of its index.html (the theme
- * line, by their hashes); no plugin and no <base>; styles inline too (the diagrams' SVG and the canvas carry them);
- * images and media also as data: and blob: (an export, a video); fonts its own, and the hand-drawn ones Excalidraw
- * takes from its CDN; and it talks to this service alone. A script slipped into the page by what it shows (a piece, a
- * trace, a mail) does not run.
+ * line, by their hashes); no plugin and no <base>; styles inline too (the diagrams' SVG carry them); images and media
+ * also as data: and blob: (an export, a video); fonts its own; and it talks to this service alone. A script slipped
+ * into the page by what it shows (a piece, a trace, a mail) does not run.
  */
 export const uiCsp = (html: string) => {
   const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
     .map((m) => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join('');
   return [
     `default-src 'self'`, `script-src 'self'${inline}`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`,
-    `font-src 'self' data: https://esm.sh`, `media-src 'self' blob:`, `connect-src 'self'`, `worker-src 'self' blob:`,
+    `font-src 'self' data:`, `media-src 'self' blob:`, `connect-src 'self'`, `worker-src 'self' blob:`,
     `frame-src 'self'`, `frame-ancestors 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`,
   ].join('; ');
 };
@@ -840,14 +839,13 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       return d ? { since: d.since, changes: d.changes.map((c) => ({ breaking: c.breaking, en: changeText(c), es: changeText(c, 'es') })) } : { changes: [] };
     },
     'GET /api/debt': async (_req, url) => { const w = ws(), k = loadKnowledge(w), id = url.searchParams.get('id'); if (!id) return appDebt(w, k); if (!k.byId.has(id)) throw new WorkspaceError('no such piece', 'id'); return debtOf(w, k).get(id) ?? null; },
-    // Derived diagrams: read from the map and the documentation, placed and painted here, so the page only shows them.
+    // Derived diagrams: read from the map and the documentation; the page places and paints them.
     'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {
       const w = ws(), id = url.searchParams.get('id') ?? '';
       const model = deriveDiagram(w, graph(w), loadKnowledge(w), await envMembers(w), id);
       if (!model) throw new WorkspaceError('no such diagram, or the map is missing', 'id');
-      const d = drawModel(model, `d${Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))}`);
-      return { id, kind: model.kind, title: model.title, svg: d.svg, mermaid: d.mermaid, viewBox: d.viewBox, ms: d.ms, pieces: model.nodes.length, links: model.edges.length };
+      return { id, kind: model.kind, title: model.title, model, mermaid: toMermaid(model), pieces: model.nodes.length, links: model.edges.length };
     },
     // A working agreement as the agent gets it: the very text it reads, whether it is the one in force, and how it reaches
     // the agent here (Claude Code's import, the MCP server, the hooks that enforce its branches and commands).

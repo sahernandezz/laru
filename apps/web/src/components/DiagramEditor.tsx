@@ -1,21 +1,20 @@
 /**
- * The diagram editor: a class the engine draws is edited on Excalidraw's canvas (its tools, its
- * library, the class's own pieces); any class can be edited as text, with the drawing beside it as it is written. The
- * rules of the class are underneath either way. «Aplicar» hands the diagram back, as text, to the field it came from:
- * the piece is saved as any other edit, and the engine lays it out when it draws it.
+ * The editor of diagrams: a class of boxes is edited on Laru's own canvas and a sequence as a list; any class can be
+ * edited as text, with the drawing beside it as it is written. The rules of the class are underneath either way.
+ * «Aplicar» hands the diagram back, as text, to the field it came from: the piece is saved as any other edit.
  */
 import { Check, CircleAlert, Code2, FileText, TriangleAlert, Waypoints, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { DIAGRAM_STANDARDS, dialectOf, emptyModel, emptySequence, fromMermaid, inSpanish, kindOfDialect, lintDiagramOfKind, paintsKind, parseSequence, SKINS, toMermaid, toSequence, type DiagramKind } from '@laru/diagrams';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { DIAGRAM_STANDARDS, dialectOf, emptyModel, emptySequence, FAMILY, fromMermaid, inSpanish, kindOfDialect, lintDiagramOfKind, parseSequence, toMermaid, toSequence, type DiagramKind, type DiagramModel, type SequenceModel } from '@laru/diagrams';
 import { ask } from '../lib/ask.ts';
 import { Diagram } from '../lib/md.tsx';
-import type { Drawing } from './ExcalidrawCanvas.tsx';
+import { DiagramCanvas } from './DiagramCanvas.tsx';
+import { SequenceEditor } from './SequenceEditor.tsx';
 import { tr } from '../lib/i18n.ts';
 
-// Excalidraw is megabytes: it loads when a canvas is first opened, never with the page
-const ExcalidrawCanvas = lazy(() => import('./ExcalidrawCanvas.tsx'));
-/** A class the canvas edits: one the engine paints with a skin, and the sequence (its own bridge). */
-const onCanvas = (k?: DiagramKind) => Boolean(k && (k === 'sequence' || (paintsKind(k) && SKINS[k as keyof typeof SKINS])));
+type Drawing = DiagramModel | (SequenceModel & { kind: 'sequence' });
+/** A class with a canvas: the ones of boxes, and the sequence. A roadmap, the branches and some code's classes are written. */
+const onCanvas = (k?: DiagramKind) => Boolean(k && (k === 'sequence' || FAMILY[k] !== 'text'));
 /** The drawing of a text for a class, or why it cannot be one. */
 function drawingOf(code: string, kind: DiagramKind): { drawing?: Drawing; why?: string } {
   if (kind === 'sequence') {
@@ -28,7 +27,7 @@ function drawingOf(code: string, kind: DiagramKind): { drawing?: Drawing; why?: 
   if (r.unsupported.length) return { why: tr('el lienzo no sabe representar: {join}', { join: r.unsupported.slice(0, 3).join('; ') }) };
   return { drawing: r.model };
 }
-const textOf = (d: Drawing) => (d.kind === 'sequence' ? toSequence(d as never) : toMermaid(d as never));
+const textOf = (d: Drawing) => (d.kind === 'sequence' ? toSequence(d as SequenceModel) : toMermaid(d as DiagramModel));
 
 const authored = Object.values(DIAGRAM_STANDARDS).filter((c) => c.origin === 'authored').map(inSpanish);
 
@@ -97,11 +96,9 @@ export function DiagramEditor({ code: initial, kinds, onApply, onClose }: { code
       </header>
       {why && <div className="notice warn dg-why" role="status"><TriangleAlert /><span>{tr('No se abre en el lienzo:')}{' '}{why}{tr('. Sigue en texto.')}</span><button type="button" className="btn sm" onClick={() => setWhy(undefined)}>{tr('Entendido')}</button></div>}
       {mode === 'canvas' && drawing && picked ? (
-        <Suspense fallback={<div className="dg-loading">{tr('Abriendo el lienzo…')}</div>}>
-          <ExcalidrawCanvas model={drawing} kind={picked} kinds={offered.filter((c) => onCanvas(c.kind as DiagramKind)).map((c) => ({ value: c.kind, label: c.label }))} onChangeKind={pick}
-            issues={issues.map((i) => ({ text: authored.find((c) => c.kind === picked)?.rules.find((r) => r.id === i.rule)?.text ?? i.text, severity: i.severity }))}
-            onChange={(d) => { setDrawing(d); setCode(textOf(d)); }} />
-        </Suspense>
+        drawing.kind === 'sequence'
+          ? <SequenceEditor key={picked} model={drawing as SequenceModel} onChange={(d) => { const x = { ...d, kind: 'sequence' as const }; setDrawing(x); setCode(textOf(x)); }} />
+          : <DiagramCanvas key={picked} model={drawing as DiagramModel} kind={picked} onChange={(d) => { setDrawing(d); setCode(textOf(d)); }} />
       ) : (
       <div className="dg-panes">
         <div className="dg-code">

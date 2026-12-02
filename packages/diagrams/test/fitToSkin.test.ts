@@ -7,13 +7,13 @@
  * compiling still refuses it by name instead of drawing the wrong thing.
  */
 import { describe, expect, it } from './vitest.ts';
-import { DIAGRAM_KINDS, SKINS, fitToSkin, fromMermaid, paints, type DiagramModel } from '../src/index.ts';
+import { DIAGRAM_KINDS, SKINS, fitToSkin, fromMermaid, type DiagramModel } from '../src/index.ts';
 
 const model = (kind: DiagramModel['kind'], shapes: string[]): DiagramModel => ({
   kind,
   title: '',
   direction: 'LR',
-  nodes: shapes.map((shape, i) => ({ id: `n${i}`, shape, name: shape, x: 0, y: 0 })),
+  nodes: shapes.map((shape, i) => ({ id: `n${i}`, shape, name: shape })),
   edges: [],
 });
 
@@ -62,7 +62,7 @@ describe('a model read in Mermaid, said again in the vocabulary of its class', (
      */
     const read = fromMermaid(code, 'domain-map')!;
     expect(read.model.nodes.map((n) => n.shape)).toEqual(['group', 'container', 'container']);
-    expect(paints(read.model)).toBe(true);
+    expect(read.model.nodes[1].icon).toBe('pd:domain');
     // And it says what it changed: nothing is translated behind the author's back.
     expect(read.notes.some((n) => n.includes('drawn as'))).toBe(true);
     // Running it again finds nothing left to do, which is what makes it safe to call twice.

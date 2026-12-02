@@ -2,7 +2,7 @@
  * Validation answers by position — `fields.steps[2].service` — with a stable key, so the interface can say it
  * in Spanish and the AI can fix exactly that field. Errors never reach disk; warnings do, and `check` lists them.
  */
-import { DERIVED_KINDS, DIAGRAM_KINDS, drawMermaid, kindOfCode, lintDiagramOfKind, mermaidBlocks, type DiagramKind } from '@laru/diagrams';
+import { DERIVED_KINDS, DIAGRAM_KINDS, kindOfCode, lintDiagramOfKind, mermaidBlocks, readDiagram, type DiagramKind } from '@laru/diagrams';
 import { parseLimit, parseScreen } from '../limit.ts';
 import { unknownEndpoints, vagueIn } from './lint.ts';
 import { hasValue, RELATIONS, type Piece, type Row } from './piece.ts';
@@ -97,7 +97,7 @@ export function validatePiece(p: Piece, ctx: ValidateContext): Issue[] {
       if (!kind) { warn(`${at}.diagram[${n}]`, 'diagram-unknown', 'this diagram has no class Laru knows: flowchart, sequence, C4, ER, state, class…', { severity: 'error' }); return; }
       for (const d of lintDiagramOfKind(b.code, kind)) warn(`${at}.diagram[${n}]`, `diagram-${d.rule}`, d.fix ? `${d.text} ${d.fix}` : d.text, { kind, severity: BROKEN.has(d.rule) ? 'error' : 'warning' });
       // drawn as its page draws it (md.tsx, no class given): what the engine cannot draw never reaches the documentation
-      const drawn = drawMermaid(b.code, 'check');
+      const drawn = readDiagram(b.code);
       if (drawn.error) warn(`${at}.diagram[${n}]`, 'diagram-draw', `it does not draw: ${drawn.error}. Fix it and write it again`, { kind, severity: 'error' });
     });
     for (const m of v.matchAll(/\[\[([^\]]+)\]\]/g)) if (!ctx.exists(m[1])) warn(at, 'broken-link', `[[${m[1]}]] does not exist`, { id: m[1] });

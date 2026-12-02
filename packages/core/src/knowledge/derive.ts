@@ -67,17 +67,17 @@ function verbFor(g: Graph, ws: Workspace, svc: string, ds: MapNode): string {
   return reads && writes ? T(ws, 'Lee y escribe', 'Reads and writes') : writes ? T(ws, 'Escribe', 'Writes') : reads ? T(ws, 'Lee', 'Reads') : T(ws, 'Usa', 'Uses');
 }
 
-const person = (ws: Workspace, id = 'user', name?: string): DiagramNode => ({ id, shape: 'Person', name: name ?? T(ws, 'Usuario', 'User'), description: T(ws, 'Quien usa la aplicación', 'Who uses the application'), x: 0, y: 0 });
+const person = (ws: Workspace, id = 'user', name?: string): DiagramNode => ({ id, shape: 'Person', name: name ?? T(ws, 'Usuario', 'User'), description: T(ws, 'Quien usa la aplicación', 'Who uses the application') });
 
 export function deriveContainers(ws: Workspace, g: Graph): DiagramModel {
   const m = emptyModel('c4-container', T(ws, `${ws.title}, contenedores`, `${ws.title}, containers`));
   m.direction = 'LR';
   const inside = safe('system');
   const services = g.ofType('service'), stores = g.ofType('datastore'), externals = g.ofType('external');
-  m.nodes.push({ id: inside, shape: 'Container_Boundary', name: ws.title, x: 0, y: 0 });
-  for (const s of services) m.nodes.push({ id: safe(s.id), shape: 'Container', name: s.name, technology: TECH[String(s.attrs?.tech ?? '')] ?? String(s.attrs?.tech ?? ''), description: undefined, ref: s.id, parent: inside, x: 0, y: 0 });
-  for (const d of stores) m.nodes.push({ id: safe(d.id), shape: protocolOf(d) === 'Kafka' || protocolOf(d) === 'AMQP' ? 'ContainerQueue' : 'ContainerDb', name: d.name, technology: imageTech(d) ?? protocolOf(d), ref: d.id, parent: inside, x: 0, y: 0 });
-  for (const e of externals) m.nodes.push({ id: safe(e.id), shape: 'System_Ext', name: e.name, technology: imageTech(e), description: T(ws, 'Sistema fuera de la aplicación', 'System outside the application'), ref: e.id, x: 0, y: 0 });
+  m.nodes.push({ id: inside, shape: 'Container_Boundary', name: ws.title });
+  for (const s of services) m.nodes.push({ id: safe(s.id), shape: 'Container', name: s.name, technology: TECH[String(s.attrs?.tech ?? '')] ?? String(s.attrs?.tech ?? ''), description: undefined, ref: s.id, parent: inside });
+  for (const d of stores) m.nodes.push({ id: safe(d.id), shape: protocolOf(d) === 'Kafka' || protocolOf(d) === 'AMQP' ? 'ContainerQueue' : 'ContainerDb', name: d.name, technology: imageTech(d) ?? protocolOf(d), ref: d.id, parent: inside });
+  for (const e of externals) m.nodes.push({ id: safe(e.id), shape: 'System_Ext', name: e.name, technology: imageTech(e), description: T(ws, 'Sistema fuera de la aplicación', 'System outside the application'), ref: e.id });
   const edge = (a: string, b: string, label: string, technology?: string) => m.edges.push({ id: `e${m.edges.length + 1}`, from: safe(a), to: safe(b), label, technology } as DiagramEdge);
   const fronts = services.filter((s) => s.attrs?.tech === 'web' || s.attrs?.tech === 'mobile');
   if (fronts.length) m.nodes.push(person(ws));
@@ -99,7 +99,7 @@ export function deriveContainers(ws: Workspace, g: Graph): DiagramModel {
 export function deriveContext(ws: Workspace, k: Knowledge, g: Graph): DiagramModel {
   const m = emptyModel('c4-context', T(ws, `${ws.title}, contexto`, `${ws.title}, context`));
   m.direction = 'LR';
-  m.nodes.push({ id: 'system', shape: 'System', name: ws.title, description: k.pieces.find((p) => p.type === 'application')?.summary, ref: k.pieces.find((p) => p.type === 'application')?.id, x: 0, y: 0 });
+  m.nodes.push({ id: 'system', shape: 'System', name: ws.title, description: k.pieces.find((p) => p.type === 'application')?.summary, ref: k.pieces.find((p) => p.type === 'application')?.id });
   const app = k.pieces.find((p) => p.type === 'application');
   const actors = ((app?.fields.users ?? []) as Row[]).map((r) => ({ name: r.actor, need: r.need })).filter((a) => a.name).slice(0, 5);
   for (const [i, a] of (actors.length ? actors : [{ name: T(ws, 'Usuario', 'User'), need: '' }]).entries()) {
@@ -107,7 +107,7 @@ export function deriveContext(ws: Workspace, k: Knowledge, g: Graph): DiagramMod
     m.edges.push({ id: `p${i}`, from: `person${i}`, to: 'system', label: T(ws, 'Usa', 'Uses') });
   }
   for (const e of g.ofType('external')) {
-    m.nodes.push({ id: safe(e.id), shape: 'System_Ext', name: e.name, description: T(ws, 'Sistema fuera de la aplicación', 'System outside the application'), ref: e.id, x: 0, y: 0 });
+    m.nodes.push({ id: safe(e.id), shape: 'System_Ext', name: e.name, description: T(ws, 'Sistema fuera de la aplicación', 'System outside the application'), ref: e.id });
     m.edges.push({ id: `x${m.edges.length}`, from: 'system', to: safe(e.id), label: T(ws, 'Usa', 'Uses'), technology: protocolOf(e) });
   }
   return m;
@@ -128,7 +128,7 @@ export function deriveEr(ws: Workspace, g: Graph, k?: Knowledge, owner?: string)
   const m = emptyModel('data-model', piece ? T(ws, `${piece.title}, modelo físico`, `${piece.title}, physical model`) : T(ws, `${ws.title}, modelo físico`, `${ws.title}, physical model`));
   for (const t of g.ofType('table').filter((x) => !tables || tables.has(x.id))) {
     const writers = g.inOf(t.id).filter((f) => f.p === 'writes' || f.p === 'maps-table').map((f) => g.nodes.get(f.s)?.name).filter(Boolean);
-    m.nodes.push({ id: safe(t.id), shape: 'entity', name: t.name, description: [t.attrs?.schema ? `schema ${t.attrs.schema}` : '', writers.length ? T(ws, `la escribe ${[...new Set(writers)].join(', ')}`, `written by ${[...new Set(writers)].join(', ')}`) : ''].filter(Boolean).join(' · ') || undefined, attributes: ddl.get(qualified(t).toLowerCase())?.columns ?? [`schema ${t.attrs?.schema ?? 'public'}`], ref: [...new Set(g.inOf(t.id).map((f) => f.s))].find((s) => g.nodes.get(s)?.type === 'datastore'), x: 0, y: 0 });
+    m.nodes.push({ id: safe(t.id), shape: 'entity', name: t.name, description: [t.attrs?.schema ? `schema ${t.attrs.schema}` : '', writers.length ? T(ws, `la escribe ${[...new Set(writers)].join(', ')}`, `written by ${[...new Set(writers)].join(', ')}`) : ''].filter(Boolean).join(' · ') || undefined, attributes: ddl.get(qualified(t).toLowerCase())?.columns ?? [`schema ${t.attrs?.schema ?? 'public'}`], ref: [...new Set(g.inOf(t.id).map((f) => f.s))].find((s) => g.nodes.get(s)?.type === 'datastore') });
   }
   // the foreign keys between the tables drawn
   const drawn = new Map(g.ofType('table').filter((x) => m.nodes.some((n) => n.id === safe(x.id))).map((x) => [qualified(x).toLowerCase(), safe(x.id)]));
@@ -142,8 +142,8 @@ export function deriveDependencies(ws: Workspace, g: Graph): DiagramModel {
   const groups: Array<[string, string, MapNode[]]> = [['services', T(ws, 'Servicios', 'Services'), g.ofType('service')], ['stores', T(ws, 'Almacenes', 'Stores'), g.ofType('datastore')], ['externals', T(ws, 'Externos', 'External'), g.ofType('external')]];
   for (const [id, name, list] of groups) {
     if (!list.length) continue;
-    m.nodes.push({ id: `g_${id}`, shape: 'group', name, x: 0, y: 0 });
-    for (const n of list) m.nodes.push({ id: safe(n.id), shape: n.type === 'datastore' ? 'store' : 'container', name: n.name, ref: n.id, parent: `g_${id}`, x: 0, y: 0 });
+    m.nodes.push({ id: `g_${id}`, shape: 'group', name });
+    for (const n of list) m.nodes.push({ id: safe(n.id), shape: n.type === 'datastore' ? 'store' : 'container', name: n.name, ref: n.id, parent: `g_${id}` });
   }
   const seen = new Set<string>();
   const add = (a: string, b: string, label?: string) => { const k = `${a}>${b}`; if (!seen.has(k)) { seen.add(k); m.edges.push({ id: `e${m.edges.length + 1}`, from: safe(a), to: safe(b), label }); } };
@@ -157,10 +157,10 @@ export function deriveProcesses(ws: Workspace, k: Knowledge): DiagramModel {
   m.direction = 'TD';
   const procs = k.pieces.filter((p) => p.type === 'process');
   const app = k.pieces.find((p) => p.type === 'application');
-  if (app) m.nodes.push({ id: safe(app.id), shape: 'group', name: app.title, ref: app.id, x: 0, y: 0 });
+  if (app) m.nodes.push({ id: safe(app.id), shape: 'group', name: app.title, ref: app.id });
   for (const p of procs) {
     const parent = p.parent && procs.some((x) => x.id === p.parent) ? safe(p.parent) : app ? safe(app.id) : undefined;
-    m.nodes.push({ id: safe(p.id), shape: 'rect', name: p.title, description: p.summary, ref: p.id, parent, x: 0, y: 0 });
+    m.nodes.push({ id: safe(p.id), shape: 'rect', name: p.title, description: p.summary, ref: p.id, parent });
   }
   return m;
 }
@@ -205,7 +205,7 @@ export function deriveRelations(ws: Workspace, k: Knowledge, center?: string, ho
   }
   for (const id of keep) {
     const p = k.byId.get(id)!;
-    m.nodes.push({ id: safe(id), shape: p.type === 'datastore' ? 'store' : isContainer(p.type) ? 'container' : 'facet', name: p.title, technology: p.type, ref: id, emphasis: id === center, x: 0, y: 0 });
+    m.nodes.push({ id: safe(id), shape: p.type === 'datastore' ? 'store' : isContainer(p.type) ? 'container' : 'facet', name: p.title, technology: p.type, ref: id, emphasis: id === center });
   }
   // One arrow per pair: the words that join them go on it together.
   const pair = new Map<string, string[]>();
@@ -226,12 +226,12 @@ export function deriveTopology(ws: Workspace, g: Graph, env: string, services: s
   const m = emptyModel('environment-map', T(ws, `${env}, topología`, `${env}, topology`));
   m.direction = 'LR';
   const frame = safe(`env_${env}`);
-  m.nodes.push({ id: frame, shape: 'group', name: env, x: 0, y: 0 });
+  m.nodes.push({ id: frame, shape: 'group', name: env });
   const present = new Map<string, MapNode>();
   for (const name of services) { const n = g.nodes.get(`svc:${name}`) ?? g.nodes.get(`ds:${name}`) ?? g.nodes.get(`ext:${name}`); if (n) present.set(n.id, n); }
   for (const n of present.values()) {
     const ports = (n.attrs?.ports as Array<{ host?: number; container: number }> | undefined)?.map((p) => (p.host ? `${p.host}→${p.container}` : String(p.container))).join(', ');
-    m.nodes.push({ id: safe(n.id), shape: 'rect', name: n.name, technology: ports || imageTech(n), ref: n.id, parent: frame, x: 0, y: 0 });
+    m.nodes.push({ id: safe(n.id), shape: 'rect', name: n.name, technology: ports || imageTech(n), ref: n.id, parent: frame });
   }
   const seen = new Set<string>();
   const add = (a: string, b: string) => { if (present.has(a) && present.has(b) && a !== b && !seen.has(`${a}>${b}`)) { seen.add(`${a}>${b}`); m.edges.push({ id: `e${m.edges.length + 1}`, from: safe(a), to: safe(b) }); } };
@@ -265,7 +265,7 @@ export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform =
   const drawn = tf.resources.filter((r) => role(r));
   for (const p of [...new Set(drawn.map((r) => providerOf(r.type)))]) {
     const region = tf.regions[p] ?? (p === 'helm' ? tf.regions.kubernetes : undefined);
-    m.nodes.push({ id: safe(`cloud_${p}`), shape: 'group', name: `${PROVIDER_LABEL[p] ?? p}${region ? ` · ${region}` : ''}`, x: 0, y: 0 });
+    m.nodes.push({ id: safe(`cloud_${p}`), shape: 'group', name: `${PROVIDER_LABEL[p] ?? p}${region ? ` · ${region}` : ''}` });
   }
   const nameOf = (r: TfResource) => r.attrs.name ?? r.attrs.function_name ?? r.attrs.bucket ?? r.attrs.identifier ?? r.attrs.cluster_identifier ?? r.name;
   // a network sits in its cloud; a cluster in the network it names; anything else in the cluster it names, else its network
@@ -281,7 +281,7 @@ export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform =
     m.nodes.push({
       id: id(r), shape: kind === 'cluster' || kind === 'network' ? 'group' : kind === 'store' || kind === 'queue' ? 'cylinder' : 'rect',
       name: kind === 'cluster' || kind === 'network' ? `${label} · ${name}` : name, technology: `${label}${r.attrs.engine ? `, ${r.attrs.engine}` : ''}`,
-      parent: parentOf(r), ...(ref ? { ref } : {}), x: 0, y: 0,
+      parent: parentOf(r), ...(ref ? { ref } : {}),
     });
   }
   const isBox = (r?: TfResource) => !!role(r) && role(r) !== 'cluster' && role(r) !== 'network';
@@ -290,8 +290,8 @@ export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform =
   const workloads = k8s.filter((o) => WORKLOADS.has(o.kind)), ingresses = k8s.filter((o) => o.kind === 'Ingress');
   if (!workloads.length) return m;
   const cloud = safe('cloud_kubernetes'), kid = (o: K8sObject) => safe(`k8s_${o.repo}_${o.namespace}_${o.kind}_${o.name}`), nsId = (ns: string) => safe(`k8s_ns_${ns}`);
-  if (!m.nodes.some((n) => n.id === cloud)) m.nodes.push({ id: cloud, shape: 'group', name: 'Kubernetes', x: 0, y: 0 });
-  for (const ns of [...new Set([...workloads, ...ingresses].map((o) => o.namespace))]) m.nodes.push({ id: nsId(ns), shape: 'group', name: `Namespace · ${ns}`, parent: cloud, x: 0, y: 0 });
+  if (!m.nodes.some((n) => n.id === cloud)) m.nodes.push({ id: cloud, shape: 'group', name: 'Kubernetes' });
+  for (const ns of [...new Set([...workloads, ...ingresses].map((o) => o.namespace))]) m.nodes.push({ id: nsId(ns), shape: 'group', name: `Namespace · ${ns}`, parent: cloud });
   // the workloads a Service of that namespace selects
   const selected = (ns: string, svc: string) => {
     const s = k8s.find((o) => o.kind === 'Service' && o.namespace === ns && o.name === svc);
@@ -301,12 +301,12 @@ export function deriveDeployment(ws: Workspace, g: Graph | null, tf: Terraform =
   for (const w of workloads) {
     const image = w.containers?.[0]?.image ?? '';
     const ref = g ? [...fronts(w), w.name].flatMap((n) => [`svc:${n}`, `ds:${n}`]).find((x) => g.nodes.has(x)) : undefined;
-    m.nodes.push({ id: kid(w), shape: IMAGE_KINDS.find(([re]) => re.test(image))?.[1] === 'datastore' ? 'cylinder' : 'rect', name: w.name, technology: `${w.kind}${image ? `, ${image.replace(/^.*\//, '')}` : ''}`, parent: nsId(w.namespace), ...(ref ? { ref } : {}), x: 0, y: 0 });
+    m.nodes.push({ id: kid(w), shape: IMAGE_KINDS.find(([re]) => re.test(image))?.[1] === 'datastore' ? 'cylinder' : 'rect', name: w.name, technology: `${w.kind}${image ? `, ${image.replace(/^.*\//, '')}` : ''}`, parent: nsId(w.namespace), ...(ref ? { ref } : {}) });
   }
   const seen = new Set<string>();
   const edge = (a: string, b: string) => { if (a !== b && !seen.has(`${a}>${b}`)) { seen.add(`${a}>${b}`); m.edges.push({ id: `e${m.edges.length + 1}`, from: a, to: b }); } };
   for (const i of ingresses) {
-    m.nodes.push({ id: kid(i), shape: 'rect', name: i.name, technology: `Ingress${i.hosts?.length ? `, ${i.hosts.join(', ')}` : ''}`, parent: nsId(i.namespace), x: 0, y: 0 });
+    m.nodes.push({ id: kid(i), shape: 'rect', name: i.name, technology: `Ingress${i.hosts?.length ? `, ${i.hosts.join(', ')}` : ''}`, parent: nsId(i.namespace) });
     for (const b of i.backends ?? []) for (const w of selected(i.namespace, b)) edge(kid(i), kid(w));
   }
   // `http://orders:8080`, `orders.shop.svc.cluster.local`: a Service of its namespace, or of the one its long name says

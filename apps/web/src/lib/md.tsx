@@ -1,10 +1,11 @@
 /**
  * The Markdown a piece's fields hold, as React elements (see Markdown), and the inline form for one-line texts.
  */
-import { drawMermaid, type DiagramKind } from '@laru/diagrams';
-import { isValidElement, useId, useMemo, type ReactNode } from 'react';
+import { readDiagram, type DiagramKind } from '@laru/diagrams';
+import { isValidElement, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { DiagramStage } from '../components/DiagramStage.tsx';
 import { CodeBlock } from '../components/ui.tsx';
 import { pageOf } from './route.ts';
 import { codeBreaks, inlineParts, refLinks, titles, type Part } from './titles.ts';
@@ -20,14 +21,13 @@ const Code = ({ text }: { text: string }) => (titles.has(text) ? ref(text, text)
 const urlBreaks = (text: string, key: string): ReactNode[] => text.split(/(https?:\/\/\S+)/).map((x, i) => (i % 2 ? <span key={`${key}-u${i}`}>{broken(x)}</span> : x));
 const parts = (ps: Part[], key = '0'): ReactNode[] => ps.flatMap((p, i): ReactNode[] => (typeof p === 'string' ? urlBreaks(p, `${key}-${i}`) : 'code' in p ? [<Code key={`${key}-${i}`} text={p.code} />] : 'bold' in p ? [<b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b>] : [ref(p.ref, `${key}-${i}`)]));
 
-/** A written diagram, drawn as a fixed SVG by the engine; what it cannot draw shows its text and says why. The source stays one click away. */
+/** A written diagram on its stage; what the engine cannot draw shows its text and says why. The source stays one click away. */
 export function Diagram({ code, kind }: { code: string; kind?: DiagramKind }) {
-  const id = useId().replace(/:/g, '');
-  const r = useMemo(() => drawMermaid(code, id, kind), [code, id, kind]);
-  if (!r.svg) return <div><p className="faint">{tr('No se puede dibujar:')}{' '}{r.error}</p><CodeBlock className="md-code" text={code} lang="text" /></div>;
+  const error = useMemo(() => readDiagram(code, kind ? { kind } : {}).error, [code, kind]);
+  if (error) return <div><p className="faint">{tr('No se puede dibujar:')}{' '}{error}</p><CodeBlock className="md-code" text={code} lang="text" /></div>;
   return (
     <figure className="diagram">
-      <div className="diagram-stage" role="img" aria-label={tr('Diagrama')} dangerouslySetInnerHTML={{ __html: r.svg }} />
+      <DiagramStage code={code} kind={kind} />
       <details><summary>{tr('Ver el texto del diagrama')}</summary><CodeBlock className="md-code" text={code} lang="text" /></details>
     </figure>
   );

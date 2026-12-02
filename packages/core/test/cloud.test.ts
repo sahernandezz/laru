@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { drawModel } from '@laru/diagrams';
+import { draw, sceneOf } from '@laru/diagrams';
 import { cloudNeeds, deriveDeployment, Graph, infraCost, lastCost, managedStores, parseK8s, parseTerraform, stateDir, withManagedStores, type MapNode, type SystemMap } from '../src/index.ts';
 
 const tf = parseTerraform([
@@ -93,7 +93,7 @@ spec: { rules: [{ host: shop.example.com, http: { paths: [{ backend: { service: 
   assert.deepEqual([by('orders').shape, by('orders').parent], ['cylinder', by('Namespace · data').id], 'a store runs as a StatefulSet');
   const edges = m.edges.map((e) => `${m.nodes.find((n) => n.id === e.from)!.name}>${m.nodes.find((n) => n.id === e.to)!.name}`);
   assert.deepEqual(edges.sort(), ['edge>refunds', 'refunds>orders']);
-  assert.ok(drawModel(m, 'k8s').svg.includes('refunds'), 'the engine draws it');
+  assert.ok(draw(sceneOf(m)).includes('refunds'), 'the engine draws it');
 });
 
 test('the cost of the Terraform, as the person\'s own infracost prices it, kept for the infrastructure piece', async () => {

@@ -1,19 +1,12 @@
 /**
- * The visual model of a diagram: pieces with a position, links between them and the
- * round trip to the Mermaid the standard demands.
- *
- * There is no React and no DOM here on purpose: the editor drags boxes around, but what
- * decides which code comes out — and whether that code meets the standard — is this
- * file, which runs the same in a browser, in a test and in the CLI. The rules of the
- * standard live in `packages/core/src/diagrams.ts`; this package cannot import the core,
- * so its checks are replicated below (`CHECKS`) and the text of each rule arrives in the
- * `StandardFacts` it is handed.
+ * What a diagram says: its pieces, the frames that hold them and the links between them, and the round trip to the
+ * Mermaid its class is written in. It has no positions: the engine places it each time (`engine/`). The rules that a
+ * written text must keep are in `standards.ts`.
  */
-import type { DiagramKind, DiagramSkin, SkinRole, StandardFacts, StandardFacts as DiagramStandard } from './kinds.ts';
+import type { DiagramKind, DiagramSkin, SkinRole, StandardFacts as DiagramStandard } from './kinds.ts';
 
 export type { DiagramKind } from './kinds.ts';
-import { ADVANCE, textWidth, wrap } from './render/text.ts';
-import { DIAGRAM_KINDS, SKINS } from './kinds.ts';
+import { SKINS } from './kinds.ts';
 export { DIAGRAM_KINDS } from './kinds.ts';
 
 /* ---------------------------------------------------------------------------------- */
@@ -31,25 +24,15 @@ export const FAMILY: Record<DiagramKind, DiagramFamily> = {
   'data-landscape': 'flow', 'data-model': 'er', 'data-flow': 'flow', 'data-lineage': 'flow',
   'application-landscape': 'flow',
   'c4-landscape': 'c4', 'c4-context': 'c4', 'c4-container': 'c4', 'c4-component': 'c4',
-  'c4-code': 'c4', // a class box with its band and its fields, placed like every other level
+  'c4-code': 'text', // classDiagram
   integration: 'flow', dependency: 'flow', packages: 'flow',
-  // A roadmap is boxes on a canvas after all — the calendar is what decides their x, which
-  // is a placement like any other. It is the one class whose positions must not be proposed.
-  roadmap: 'flow',
+  roadmap: 'text', // gantt: its dates place it
   lifecycle: 'flow', versioning: 'text', // gitGraph: a history of commits, not a graph
   capabilities: 'flow',
   // quadrantChart: points on two axes
   'stack-map': 'flow',
   deployment: 'flow', 'environment-map': 'flow', network: 'flow',
 };
-
-/** Why a class cannot be built by dragging pieces. */
-export const NOT_VISUAL_REASON: Record<string, string> = {
-  sequence: 'sequenceDiagram',
-  versioning: 'gitGraph',
-};
-
-export const isVisual = (kind: DiagramKind): boolean => FAMILY[kind] !== 'text';
 
 /** The dialect of each class, duplicated from the core so we can generate without asking. */
 export const DIALECT_OF: Record<DiagramKind, string> = {
@@ -91,15 +74,7 @@ export interface DiagramNode {
   icon?: string;
   /** The one the reader was pointed at, drawn heavier so the eye finds it. */
   emphasis?: boolean;
-  /**
-   * The frame this piece belongs to, when the source said so.
-   *
-   * Geometry is what decides membership once a drawing is placed — a box inside the frame
-   * is inside it, whatever anybody wrote — but a drawing that has not been placed yet has
-   * no geometry to read, and the layout has to know what goes where. It used to live in a
-   * side table keyed by the model object, which a `structuredClone` and a trip through JSON
-   * both threw away: every piece came out of its frame and the frame was drawn empty.
-   */
+  /** The frame this piece belongs to. */
   parent?: string;
   /**
    * The document this piece is, when it is one. A drawing whose boxes are documents is the
@@ -107,9 +82,10 @@ export interface DiagramNode {
    * matching a box by its name is a guess.
    */
   ref?: string;
-  x: number; y: number;
-  /** Boundaries and subgraphs only: how much they cover. Whatever falls inside is inside. */
-  w?: number; h?: number;
+  /** What else is known of it, for whoever asks: its name and its value. */
+  facts?: Array<[string, string]>;
+  /** A small mark at its corner: a state, how many. */
+  badge?: { text: string; tone: 'ok' | 'warn' | 'err' | 'idle' };
 }
 
 export interface DiagramEdge {
@@ -119,37 +95,11 @@ export interface DiagramEdge {
   technology?: string;
   /** Entity-relationship cardinalities (`||`, `}o`, `o{`…). */
   fromCard?: string; toCard?: string;
-  /**
-   * The way this arrow goes, when its author decided it — and only then.
-   *
-   * The router avoids the other boxes and looks for a lane of its own, which is more than any
-   * author wants to redo by hand, so a plain drag does NOT write a route here: it moves the
-   * piece and the router draws again. What does write one is pinning a corner in the editor,
-   * which is a decision, and a decision nobody can recover from the positions alone.
-   *
-   * Written as absolute points, ends included. A derived class never carries one, for the same
-   * reason it never carries positions.
-   */
-  points?: Array<{ x: number; y: number }>;
+  /** Drawn broken: it may happen, or not yet. */
+  dashed?: boolean;
 }
 
 export type Direction = 'TD' | 'TB' | 'LR' | 'RL' | 'BT';
-
-/**
- * A way through a drawing: the pieces that matter for one question, and why.
- *
- * A container diagram answers a dozen questions at once and a reader arrives with one of
- * them. A view names that question, lists the pieces that answer it, and the viewer fades
- * the rest — the same drawing, read one path at a time, instead of a second diagram that
- * says almost the same thing and goes stale on its own.
- */
-export interface DiagramView {
-  name: string;
-  /** What this view is for, in one sentence. */
-  note?: string;
-  /** The pieces it keeps lit, by id. */
-  ids: string[];
-}
 
 export interface DiagramModel {
   kind: DiagramKind;
@@ -157,177 +107,17 @@ export interface DiagramModel {
   direction: Direction;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
-  /** Ways through the drawing, each one a question and the pieces that answer it. */
-  views?: DiagramView[];
   /** The `UpdateLayoutConfig(…)` the diagram came with, so rewriting it does not lose it. */
   layoutHint?: string;
   /** The `UpdateRelStyle(…)`/`UpdateElementStyle(…)`: they place labels, they do not restyle. */
   styleHints?: string[];
 }
 
-export const NODE_W = 190;
-/** As wide as a piece may grow for a long name before the type is set smaller instead. */
-export const NODE_W_MAX = 320;
-export const NODE_H = 78;
-export const GROUP_PAD = 26;
-
-/**
- * How much room a piece takes on the canvas. Boundaries carry their own size.
- *
- * A box is as tall as what is written in it. It used to be 78 pixels whatever it said, and
- * a name that wrapped onto a second line pushed its technology and its description out
- * through the bottom edge — text on top of an arrow, on top of the next box, on top of
- * nothing. The renderer wraps with these same numbers, so both agree on the answer.
- */
-export function sizeOf(n: DiagramNode): { w: number; h: number } {
-  if (isGroupShape(n.shape)) return { w: n.w ?? 460, h: n.h ?? 300 };
-  if (n.shape === 'entity') return { w: entityWidth(n), h: NODE_H + 16 * Math.max(0, (n.attributes ?? []).length - 1) };
-  if (n.shape === 'terminal') return { w: 96, h: 52 };
-  const w = widthOf(n);
-  /*
-   * A diamond is only its full width across the middle and tapers to a point at top and
-   * bottom, so writing that fills a box fills a diamond's corners with nothing and spills
-   * out of its slanted sides. It gets the box its writing needs divided by the share of it
-   * the silhouette actually offers.
-   */
-  const share = n.shape === 'diamond' ? 0.55 : n.shape === 'chevron' ? 0.8 : 1;
-  return { w, h: Math.max(NODE_H, textHeight(n, roomIn(n.shape, w)) / share) };
-}
-
-/**
- * How wide a piece has to be for the longest thing written in it that cannot be broken.
- *
- * The width used to be 190 whatever the name said, and a name is very often one unbreakable
- * token — `AuthenticationServiceImpl.authenticate`, `GET /api/fraud-alerts/{id}`,
- * `user-management.component.ts`. No wrap can split those, so they simply hung out of both
- * sides of the box. Measured before this: 476 of 2936 pieces across ten catalogues, one in
- * six, and the composition pass had nothing to say about any of them.
- *
- * Capped, because a piece as wide as the screen is its own kind of unreadable: past the cap
- * the renderer sets that one name smaller, and past what even that can save, the composition
- * pass reports `text-outside-piece` and the name has to be shortened by whoever wrote it.
- */
-export function widthOf(n: DiagramNode): number {
-  const words = String(n.name ?? '').replace(/<br\s*\/?>/gi, ' ').split(/\s+/).filter(Boolean);
-  if (words.length === 0) return NODE_W;
-  const longest = Math.max(...words.map((w) => textWidth(w, TITLE_PX, ADVANCE.name)));
-  /*
-   * Asked of the silhouette, not of the bounding box: a diamond only offers about half its
-   * width to writing, so the width it needs is not the width a rectangle would need. Getting
-   * this wrong the other way round made decisions grow downwards instead of sideways — a
-   * tall thin lozenge with four lines stacked in it, where a flowchart wants a wide flat one.
-   */
-  const needed = n.shape === 'diamond' ? longest / 0.54 : n.shape === 'chevron' ? longest + 56 : longest + 20;
-  return Math.round(Math.min(NODE_W_MAX, Math.max(NODE_W, needed + 4)));
-}
-
-/** The font the renderer uses when nobody says otherwise, and the sizes derived from it. */
-const FONT_PX = 15;
-const TITLE_PX = FONT_PX * 1.15;
-const SUB_PX = FONT_PX * 0.78;
-/** A field's type, as the renderer writes it: label size, 600, tracked 0.04em. */
-const TYPE_PX = FONT_PX * 0.72, TYPE_ADVANCE = ADVANCE.label + 0.04;
-
-/**
- * A field of an entity as it is written (`string scan_status "PENDING o CLEAN"`, `uuid id PK`): its type first, its
- * key last, its name (and the comment after it) between. The renderer draws them in two columns, name left and type right.
- */
-export function fieldParts(attribute: string): { name: string; right: string } {
-  const parts = attribute.trim().split(/\s+/);
-  const key = parts.length > 2 && /^(PK|FK|UK)$/i.test(parts[parts.length - 1]) ? parts.pop()! : '';
-  const type = parts.length > 1 ? parts.shift()! : '';
-  return { name: parts.join(' '), right: [type, key].filter(Boolean).join(' ') };
-}
-/** Room a field's two columns need: the pad on each side and the gap between them. */
-export const FIELD_PAD = 12, FIELD_GAP = 16;
-/** The widest an entity grows for a long field; past it the renderer cuts the name with «…». */
-export const ENTITY_W_MAX = 460;
-/** A field's name and type, measured as the renderer writes them. */
-export const fieldWidths = (attribute: string) => { const f = fieldParts(attribute); return { name: textWidth(f.name, SUB_PX, ADVANCE.body), right: textWidth(f.right, TYPE_PX, TYPE_ADVANCE) }; };
-
-/**
- * An entity is as wide as its longest field, so the name on the left and the type on the right never meet. It was 220
- * whatever its fields said, and a field with a comment (`scan_status "PENDING, CLEAN o INFECTED"`) ran over its type.
- */
-function entityWidth(n: DiagramNode): number {
-  const need = Math.max(0, ...(n.attributes ?? []).slice(0, 12).map((a) => { const w = fieldWidths(a); return w.name + w.right + 2 * FIELD_PAD + (w.right ? FIELD_GAP : 0); }));
-  return Math.round(Math.min(ENTITY_W_MAX, Math.max(NODE_W + 30, need)));
-}
-
-/** How tall the writing inside a piece ends up being, wrapped the way the renderer wraps it. */
-/**
- * How much of a piece's width the writing actually gets, by silhouette.
- *
- * The one number both sides have to agree on. The renderer wrapped a diamond's name into
- * 54% of its width and this function wrapped it into all of it minus twenty, so the height
- * was computed for fewer lines than got painted and the last one came out through the point
- * at the bottom.
- */
-export function roomIn(shape: string, width: number): number {
-  if (shape === 'diamond') return width * 0.54;
-  if (shape === 'chevron') return width - 56;
-  return width - 20;
-}
-
-function textHeight(n: DiagramNode, inner: number): number {
-  const name = wrap(n.name, inner, TITLE_PX, ADVANCE.name).length;
-  // Set in tracked capitals, which is half again as wide per character as the estimate for
-  // a name — and it was never wrapped at all, so a long one ran out of the side of the box.
-  const tech = n.technology ? wrap(n.technology.toUpperCase(), inner, SUB_PX, ADVANCE.caps).length : 0;
-  const description = n.description ? Math.min(3, wrap(n.description, inner, SUB_PX, ADVANCE.body).length) : 0;
-  // A person carries a head above its body and the writing goes below it.
-  const crown = n.shape.startsWith('Person') ? 20 : 0;
-  return 26 + crown + (n.icon ? 8 : 0) + name * TITLE_PX * 1.2 + (tech + description) * SUB_PX * 1.35;
-}
-
-/**
- * A model written the way it goes into a document: one piece per line.
- *
- * Indented JSON turns a twelve-node drawing into ninety lines of Markdown and a diff nobody
- * reads; one line per piece is a third of that and is what a person scans anyway. The same
- * formatter writes the templates of the standard, what the compiler migrates and what the
- * editor saves, so every typed block in a catalogue looks the same.
- */
-export function writeModel(model: object): string {
-  const fields = model as Record<string, unknown>;
-  const rows = (key: string) => {
-    const list = fields[key];
-    if (!Array.isArray(list)) return undefined;
-    return `"${key}": [\n${list.map((item) => `  ${JSON.stringify(item)}`).join(',\n')}\n]`;
-  };
-  const scalars = Object.entries(fields)
-    .filter(([, v]) => !Array.isArray(v) && v !== undefined)
-    .map(([k, v]) => `"${k}": ${JSON.stringify(v)}`);
-  const lists = ['participants', 'rows', 'nodes', 'edges', 'views'].map(rows).filter(Boolean) as string[];
-  return `{\n${[...scalars, ...lists].join(',\n')}\n}`;
-}
-
 export const isGroupShape = (shape: string) => shape === 'group' || shape.endsWith('_Boundary');
 
-/**
- * The pieces a boundary holds.
- *
- * What the model says, when it says it: `parent` is the author's statement and it wins.
- * Only where nobody said anything does geometry decide — a hand-placed drawing with no
- * parents still reads as «this box is inside that frame», and it should.
- */
-export function childrenOf(model: DiagramModel, group: DiagramNode): DiagramNode[] {
-  const declared = model.nodes.filter((n) => n.parent === group.id && n.id !== group.id);
-  if (declared.length > 0) return declared;
-  const g = sizeOf(group);
-  return model.nodes.filter((n) => {
-    if (n.id === group.id || isGroupShape(n.shape) || n.parent) return false;
-    const s = sizeOf(n);
-    const cx = n.x + s.w / 2, cy = n.y + s.h / 2;
-    return cx >= group.x && cx <= group.x + g.w && cy >= group.y && cy <= group.y + g.h;
-  });
-}
+/** The pieces a frame holds. */
+export const childrenOf = (model: DiagramModel, group: DiagramNode): DiagramNode[] => model.nodes.filter((n) => n.parent === group.id && n.id !== group.id);
 
-/** The boundary a piece sits in, if any. */
-export function groupOf(model: DiagramModel, node: DiagramNode): DiagramNode | undefined {
-  if (isGroupShape(node.shape)) return undefined;
-  return model.nodes.filter(isGroup).find((g) => childrenOf(model, g).some((c) => c.id === node.id));
-}
 const isGroup = (n: DiagramNode) => isGroupShape(n.shape);
 
 /* ---------------------------------------------------------------------------------- */
@@ -508,11 +298,10 @@ export function emptyModel(kind: DiagramKind, title = ''): DiagramModel {
   return { kind, title, direction: kind === 'packages' || kind === 'deployment' || kind === 'capabilities' ? 'TB' : 'TD', nodes: [], edges: [] };
 }
 
-/** Adds a palette piece at a position on the canvas. */
-export function addNode(model: DiagramModel, item: PaletteItem, x: number, y: number, name: string): DiagramModel {
+/** Adds a palette piece, inside a frame when it is given one. */
+export function addNode(model: DiagramModel, item: PaletteItem, name: string, parent?: string): DiagramModel {
   const id = uniqueId(model, slug(name || item.label));
-  const node: DiagramNode = { id, shape: item.shape, name, x: Math.round(x), y: Math.round(y) };
-  if (item.group) { node.w = 460; node.h = 300; }
+  const node: DiagramNode = { id, shape: item.shape, name, ...(parent ? { parent } : {}) };
   if (item.shape === 'entity') node.attributes = ['uuid id PK'];
   if (item.shape === 'icon') node.icon = 'logos:kubernetes';
   return { ...model, nodes: [...model.nodes, node] };
@@ -526,8 +315,10 @@ export function addEdge(model: DiagramModel, from: string, to: string): DiagramM
   return { ...model, edges: [...model.edges, edge] };
 }
 
+/** Without a piece and its links; what a removed frame held stays, in the frame that held it. */
 export function removeNode(model: DiagramModel, id: string): DiagramModel {
-  return { ...model, nodes: model.nodes.filter((n) => n.id !== id), edges: model.edges.filter((e) => e.from !== id && e.to !== id) };
+  const up = model.nodes.find((n) => n.id === id)?.parent;
+  return { ...model, nodes: model.nodes.filter((n) => n.id !== id).map((n) => (n.parent === id ? { ...n, parent: up } : n)), edges: model.edges.filter((e) => e.from !== id && e.to !== id) };
 }
 
 /* ---------------------------------------------------------------------------------- */
@@ -539,16 +330,6 @@ const plain = (s: string | undefined) => q(s).replace(/[|{}[\]]/g, ' ').replace(
 
 /** The Mermaid code of the model, in the dialect its class's standard demands. */
 export function toMermaid(model: DiagramModel): string {
-  // A roadmap is a drawing of boxes like any other, but its family is the calendar: the
-  // dates it carries are what it is about, so it is written out by a hand of its own.
-  if (model.kind === 'roadmap') return toGantt(model);
-  /*
-   * `c4-code` sits in the C4 family because that is where it belongs on the sheet, but its
-   * dialect is `classDiagram` and the C4 writer speaks `class(id, "Name", "")` — so «copy as
-   * Mermaid» handed the author C4 syntax under a `classDiagram` header, which is neither
-   * dialect, and dropped every field on the way out.
-   */
-  if (model.kind === 'c4-code') return toClassDiagram(model);
   switch (FAMILY[model.kind]) {
     case 'c4': return toC4(model);
     case 'flow': return toFlow(model);
@@ -556,31 +337,6 @@ export function toMermaid(model: DiagramModel): string {
     case 'er': return toEr(model);
     default: return '';
   }
-}
-
-/**
- * A class diagram, written back as `classDiagram`.
- *
- * The fields travel as they are carried — `attributes` is a list of `string id` lines — with
- * the `+` Mermaid marks visibility with, because that is what its own reader expects back.
- */
-function toClassDiagram(model: DiagramModel): string {
-  const { head, inner } = titleLines(model);
-  const L = [...head, 'classDiagram', ...inner];
-  for (const n of model.nodes) {
-    const fields = n.attributes ?? [];
-    if (!fields.length) { L.push(`    class ${n.name}`); continue; }
-    L.push(`    class ${n.name} {`);
-    for (const f of fields) L.push(`        ${f.startsWith('+') || f.startsWith('-') ? f : `+${f}`}`);
-    L.push('    }');
-  }
-  const nameOf = (id: string) => model.nodes.find((n) => n.id === id)?.name ?? id;
-  for (const e of model.edges) {
-    const from = e.fromCard ? ` "${e.fromCard}"` : '';
-    const to = e.toCard ? ` "${e.toCard}"` : '';
-    L.push(`    ${nameOf(e.from)}${from} -->${to} ${nameOf(e.to)}${e.label ? ` : ${e.label}` : ''}`);
-  }
-  return L.join('\n');
 }
 
 /** The title, as a keyword or as frontmatter depending on what the dialect accepts. */
@@ -601,19 +357,14 @@ function c4Args(n: DiagramNode): string {
 function toC4(model: DiagramModel): string {
   const { head, inner } = titleLines(model);
   const L = [...head, DIALECT_OF[model.kind], ...inner];
-  const inside = new Set<string>();
-  for (const n of model.nodes) {
-    if (isGroupShape(n.shape)) {
-      const children = childrenOf(model, n);
-      L.push(`    ${n.shape}(${c4Args(n)}) {`);
-      for (const c of children) { inside.add(c.id); L.push(`        ${c.shape}(${c4Args(c)})`); }
-      L.push('    }');
-    }
-  }
-  for (const n of model.nodes) {
-    if (isGroupShape(n.shape) || inside.has(n.id)) continue;
-    L.push(`    ${n.shape}(${c4Args(n)})`);
-  }
+  const groups = new Set(model.nodes.filter(isGroup).map((n) => n.id));
+  const write = (n: DiagramNode, pad: string) => {
+    if (!isGroup(n)) { L.push(`${pad}${n.shape}(${c4Args(n)})`); return; }
+    L.push(`${pad}${n.shape}(${c4Args(n)}) {`);
+    for (const c of childrenOf(model, n)) write(c, `${pad}    `);
+    L.push(`${pad}}`);
+  };
+  for (const n of [...model.nodes.filter(isGroup), ...model.nodes.filter((x) => !isGroup(x))]) if (!n.parent || !groups.has(n.parent)) write(n, '    ');
   for (const e of model.edges) {
     const tech = q(e.technology);
     L.push(`    Rel(${e.from}, ${e.to}, "${q(e.label)}"${tech ? `, "${tech}"` : ''})`);
@@ -627,7 +378,7 @@ function toC4(model: DiagramModel): string {
 }
 
 function flowNodeDef(n: DiagramNode): string {
-  if (n.shape === 'icon') return `${n.id}@{ icon: "${q(n.icon) || 'logos:kubernetes'}", form: "square", label: "${q(n.name)}", pos: "b" }`;
+  if (n.shape === 'icon' || n.icon) return `${n.id}@{ icon: "${q(n.icon) || 'logos:kubernetes'}", form: "square", label: "${q(n.name)}", pos: "b" }`;
   const [open, close] = FLOW_SYNTAX[n.shape] ?? FLOW_SYNTAX.rect;
   return `${n.id}${open}${q(n.name)}${close}`;
 }
@@ -635,17 +386,15 @@ function flowNodeDef(n: DiagramNode): string {
 function toFlow(model: DiagramModel): string {
   const { head } = titleLines(model);
   const L = [...head, `${DIALECT_OF[model.kind]} ${model.direction}`];
-  const inside = new Set<string>();
-  for (const g of model.nodes.filter(isGroup)) {
-    const children = childrenOf(model, g);
-    L.push(`    subgraph ${g.id}["${q(g.name)}"]`);
-    for (const c of children) { inside.add(c.id); L.push(`        ${flowNodeDef(c)}`); }
-    L.push('    end');
-  }
-  for (const n of model.nodes) {
-    if (isGroup(n) || inside.has(n.id)) continue;
-    L.push(`    ${flowNodeDef(n)}`);
-  }
+  const groups = new Set(model.nodes.filter(isGroup).map((n) => n.id));
+  /** A frame with what it holds, frames inside frames included. */
+  const write = (n: DiagramNode, pad: string) => {
+    if (!isGroup(n)) { L.push(`${pad}${flowNodeDef(n)}`); return; }
+    L.push(`${pad}subgraph ${n.id}["${q(n.name)}"]`);
+    for (const c of childrenOf(model, n)) write(c, `${pad}    `);
+    L.push(`${pad}end`);
+  };
+  for (const n of [...model.nodes.filter(isGroup), ...model.nodes.filter((x) => !isGroup(x))]) if (!n.parent || !groups.has(n.parent)) write(n, '    ');
   for (const e of model.edges) {
     const label = plain(e.label);
     L.push(`    ${e.from} -->${label ? `|${label}|` : ''} ${e.to}`);
@@ -692,69 +441,6 @@ function toEr(model: DiagramModel): string {
   return L.join('\n');
 }
 
-/** What each state of a task is called on the way out. The reverse of `GANTT_STATES`. */
-const GANTT_MARKER: Record<string, string> = { milestone: 'done', active: 'active', risk: 'crit' };
-
-/**
- * A roadmap, written back as `gantt`.
- *
- * The dates go out as they came in — they are carried whole on the piece, not rebuilt from
- * where it ended up on the canvas — so the only thing the positions decide is the order.
- * The ids are always written: they are what a task is called, and leaving them out would
- * make the next read invent new ones.
- */
-function toGantt(model: DiagramModel): string {
-  const L = ['gantt'];
-  if (q(model.title)) L.push(`    title ${label(model.title)}`);
-  L.push('    dateFormat YYYY-MM-DD');
-  /*
-   * A task drawn on the canvas has no dates: nothing in the editor asks for one, and the
-   * adoption pass builds a piece out of a box and a name. Writing its empty date anyway
-   * produced `… :active, nuevo, , 1d` — a line this file's own reader rejects, so a roadmap
-   * that went out through Mermaid and came back lost every task added by hand.
-   *
-   * It is given the day its position says instead, read off the tasks that do carry one:
-   * the x of a roadmap IS its date, which is the whole reason this class does not let
-   * anything propose a placement for it. With no dated task anywhere there is no scale to
-   * read, and the task is left out rather than written broken — `modelIssues` is what tells
-   * the author, which is the one place they are already looking.
-   */
-  const dated = model.nodes.filter((n) => ganttDay(n.attributes?.[0] ?? '') !== undefined);
-  const task = (n: DiagramNode, indent: string) => {
-    const [start, span = '1d'] = n.attributes ?? [];
-    const day = start ?? dayFromX(n.x, dated);
-    if (day === undefined) return;
-    L.push(`${indent}${label(n.name)} :${GANTT_MARKER[n.shape] ?? 'active'}, ${n.id}, ${day}, ${span}`);
-  };
-  for (const n of model.nodes) {
-    if (n.shape === 'phase') {
-      L.push(`    section ${label(n.name)}`);
-      for (const c of model.nodes.filter((x) => x.parent === n.id)) task(c, '        ');
-    } else if (!n.parent) task(n, '    ');
-  }
-  return L.join('\n');
-}
-
-/**
- * The day a task sits on, read from where it was put.
- *
- * The reader placed every task at `(day − first) × scale`, so two tasks that carry a date
- * are enough to invert it. One is enough too, at the scale the reader used; none is not, and
- * then there is no timeline to speak of and the caller leaves the task out.
- */
-function dayFromX(x: number, dated: DiagramNode[]): string | undefined {
-  if (!dated.length) return undefined;
-  const at = dated.map((n) => ({ x: n.x, day: ganttDay(n.attributes![0])! })).sort((a, b) => a.x - b.x);
-  const first = at[0];
-  const last = at[at.length - 1];
-  const scale = last.x === first.x ? PX_PER_DAY : (last.x - first.x) / (last.day - first.day);
-  const day = Math.round(first.day + (x - first.x) / (scale || PX_PER_DAY));
-  return new Date(day * DAY_MS).toISOString().slice(0, 10);
-}
-
-/** A colon is what separates a task from its dates: one inside the name would split it. */
-const label = (s: string) => plain(s).replace(/:/g, ' ').replace(/\s+/g, ' ').trim();
-
 /* ---------------------------------------------------------------------------------- */
 /* From Mermaid back to the model                                                       */
 /* ---------------------------------------------------------------------------------- */
@@ -797,9 +483,7 @@ function stripFrontmatter(code: string): { code: string; title: string } {
  */
 export function fromMermaid(code: string, kind: DiagramKind): ParseResult | null {
   const family = FAMILY[kind];
-  // A `gantt` is a drawing of pieces even though its class is still edited as text: it is
-  // read here, with everybody else, so the migration and the editor ask the same reader.
-  if (family === 'text' && kind !== 'roadmap') return null;
+  if (family === 'text') return null;
   const fm = stripFrontmatter(code);
   const model = emptyModel(kind, fm.title);
   const ctx: ParseResult = { model, unsupported: [], notes: [] };
@@ -812,14 +496,10 @@ export function fromMermaid(code: string, kind: DiagramKind): ParseResult | null
     if (line.startsWith('%%')) { ctx.notes.push(line); continue; }
     lines.push(line);
   }
-  if (kind === 'roadmap') parseGantt(lines, ctx);
-  else if (family === 'c4') parseC4(lines, ctx);
+  if (family === 'c4') parseC4(lines, ctx);
   else if (family === 'flow') parseFlow(lines, ctx);
   else if (family === 'state') parseState(lines, ctx);
   else parseEr(lines, ctx);
-  // A roadmap places itself: the dates are the x and the phases the y. Laying it out on a
-  // grid would throw away the one thing a timeline says.
-  if (kind !== 'roadmap') layout(ctx.model);
   /*
    * Said again in the vocabulary of the class, here rather than at each call site.
    *
@@ -892,7 +572,7 @@ export function fitToSkin(model: DiagramModel, skin: DiagramSkin | undefined): s
 function parseC4(lines: string[], ctx: ParseResult): void {
   const { model } = ctx;
   const inGroup: Record<string, string[]> = {};
-  let group: DiagramNode | undefined;
+  const open: DiagramNode[] = [];
   for (const line of lines) {
     if (/^(C4Context|C4Container|C4Component|C4Dynamic|C4Deployment)\b/.test(line)) continue;
     if (/^UpdateLayoutConfig\b/.test(line)) { model.layoutHint = line; continue; }
@@ -900,13 +580,15 @@ function parseC4(lines: string[], ctx: ParseResult): void {
     if (/^Update(Rel|Element|Boundary)Style\b/.test(line)) { model.styleHints = [...(model.styleHints ?? []), line]; continue; }
     const t = /^title\s+(.*)$/.exec(line);
     if (t) { model.title = t[1].trim(); continue; }
-    if (line === '}') { group = undefined; continue; }
+    if (line === '}') { open.pop(); continue; }
     const boundary = /^(\w*_Boundary)\s*\((.*)\)\s*\{?$/.exec(line);
     if (boundary) {
       const args = splitArgs(boundary[2]);
-      group = { id: args[0] || slug(args[1] ?? 'group'), shape: boundary[1], name: args[1] ?? '', x: 0, y: 0, w: 460, h: 300 };
+      const group: DiagramNode = { id: args[0] || slug(args[1] ?? 'group'), shape: boundary[1], name: args[1] ?? '' }, holder = open.at(-1);
+      if (holder) inGroup[holder.id].push(group.id);
       model.nodes.push(group);
       inGroup[group.id] = [];
+      open.push(group);
       continue;
     }
     const rel = /^(Bi)?Rel(_[UDLR]|_Back|_Neighbor)?\s*\((.*)\)$/.exec(line);
@@ -924,9 +606,9 @@ function parseC4(lines: string[], ctx: ParseResult): void {
         id: args[0], shape: node[1], name: args[1] ?? '',
         technology: hasTech ? args[2] : undefined,
         description: hasTech ? args[3] : args[2],
-        x: 0, y: 0,
       });
-      if (group) inGroup[group.id].push(args[0]);
+      const holder = open.at(-1);
+      if (holder) inGroup[holder.id].push(args[0]);
       continue;
     }
     ctx.unsupported.push(line);
@@ -943,7 +625,7 @@ function parseFlowEndpoint(raw: string, ctx: ParseResult): string | undefined {
     const body = iconNode[2];
     const icon = /icon:\s*"([^"]*)"/.exec(body)?.[1] ?? '';
     const label = /label:\s*"([^"]*)"/.exec(body)?.[1] ?? iconNode[1];
-    upsert(ctx, { id: iconNode[1], shape: 'icon', name: label, icon, x: 0, y: 0 });
+    upsert(ctx, { id: iconNode[1], shape: 'icon', name: label, icon });
     return iconNode[1];
   }
   const shapes: Array<[RegExp, string]> = [
@@ -956,9 +638,9 @@ function parseFlowEndpoint(raw: string, ctx: ParseResult): string | undefined {
   ];
   for (const [re, shape] of shapes) {
     const m = re.exec(s);
-    if (m) { upsert(ctx, { id: m[1], shape, name: m[2].replace(/^"|"$/g, ''), x: 0, y: 0 }); return m[1]; }
+    if (m) { upsert(ctx, { id: m[1], shape, name: m[2].replace(/^"|"$/g, '') }); return m[1]; }
   }
-  if (/^[\w-]+$/.test(s)) { upsert(ctx, { id: s, shape: 'rect', name: s, x: 0, y: 0 }); return s; }
+  if (/^[\w-]+$/.test(s)) { upsert(ctx, { id: s, shape: 'rect', name: s }); return s; }
   return undefined;
 }
 
@@ -983,7 +665,7 @@ function parseFlow(lines: string[], ctx: ParseResult): void {
     if (sub) {
       const id = sub[1] ?? slug(sub[3] ?? 'group');
       const name = (sub[2] ?? sub[3] ?? id).replace(/^"|"$/g, '');
-      const g: DiagramNode = { id, shape: 'group', name, x: 0, y: 0, w: 460, h: 300 };
+      const g: DiagramNode = { id, shape: 'group', name };
       // A subgraph inside another belongs to it: a VPC inside a region is inside the region.
       const holder = stack[stack.length - 1];
       if (holder) inGroup[holder.id].push(g.id);
@@ -1128,12 +810,12 @@ function parseState(lines: string[], ctx: ParseResult): void {
   const terminal = (role: 'start' | 'end') => {
     const id = role === 'start' ? '__inicio' : '__fin';
     let n = model.nodes.find((x) => x.id === id);
-    if (!n) { n = { id, shape: 'terminal', name: role === 'start' ? 'Start' : 'End', x: 0, y: 0 }; model.nodes.push(n); }
+    if (!n) { n = { id, shape: 'terminal', name: role === 'start' ? 'Start' : 'End' }; model.nodes.push(n); }
     return id;
   };
   const stateNode = (id: string, name?: string) => {
     let n = model.nodes.find((x) => x.id === id);
-    if (!n) { n = { id, shape: 'state', name: name ?? id, x: 0, y: 0 }; model.nodes.push(n); }
+    if (!n) { n = { id, shape: 'state', name: name ?? id }; model.nodes.push(n); }
     else if (name) n.name = name;
     return id;
   };
@@ -1161,7 +843,7 @@ function parseEr(lines: string[], ctx: ParseResult): void {
   const entity = (name: string) => {
     const id = slug(name, 'e');
     let n = model.nodes.find((x) => x.id === id);
-    if (!n) { n = { id, shape: 'entity', name, attributes: [], x: 0, y: 0 }; model.nodes.push(n); }
+    if (!n) { n = { id, shape: 'entity', name, attributes: [] }; model.nodes.push(n); }
     return n;
   };
   let openBlock: DiagramNode | undefined;
@@ -1191,261 +873,6 @@ function parseEr(lines: string[], ctx: ParseResult): void {
     }
     ctx.unsupported.push(line);
   }
-}
-
-/* ------------------------------------ gantt ---------------------------------------- */
-
-/** The markers a task can wear, and the piece each one makes it. */
-const GANTT_STATES: Record<string, string> = { done: 'milestone', milestone: 'milestone', active: 'active', crit: 'risk' };
-
-const DAY_MS = 86_400_000;
-/** A fortnight comes out about a box wide… */
-const PX_PER_DAY = 4;
-/**
- * …and a two-year plan still fits across a screen instead of running off into the distance.
- *
- * The number is what the composition pass will accept: past this the whole drawing has to
- * be scaled down to the 820px a page gives it, and the labels come out too small to read.
- */
-const SPAN_MAX = 1000;
-const ROW_GAP = NODE_H + 18;
-const PHASE_X = 24;
-/** Room for the name of the phase above what it holds. */
-const PHASE_HEAD = 22;
-
-/**
- * The day a date names, counted from the epoch. Only the ISO format is read.
- *
- * `dateFormat` can say anything, and a format read wrong does not fail: it puts every bar
- * somewhere plausible and wrong. Refusing what is not `YYYY-MM-DD` is the honest answer.
- */
-function ganttDay(text: string): number | undefined {
-  const s = text.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return undefined;
-  const t = Date.parse(`${s}T00:00:00Z`);
-  return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s ? undefined : t / DAY_MS;
-}
-
-/** A length of time (`3d`, `2w`) or the day it ends on. Either is carried as it was written. */
-const isSpan = (s: string) => /^\d+(\.\d+)?\s*(ms|s|m|h|d|w|M|y)$/.test(s.trim()) || ganttDay(s) !== undefined;
-
-/**
- * A roadmap: phases with milestones on a calendar.
- *
- * The rest of the readers hand their pieces to `layout`, because Mermaid never wrote down
- * where anything goes. A `gantt` did: the date IS the position, so here the x comes from
- * the day and the y from the row inside the phase, and the start and the length travel on
- * the piece so that writing it back loses nothing. What the reader cannot turn into a day
- * is not guessed at — it goes to `unsupported`, like everywhere else.
- */
-function parseGantt(lines: string[], ctx: ParseResult): void {
-  const { model } = ctx;
-  const dayOf = new Map<string, number>();
-  const buckets: Array<{ phase?: DiagramNode; tasks: DiagramNode[] }> = [];
-  let bucket: { phase?: DiagramNode; tasks: DiagramNode[] } | undefined;
-
-  for (const line of lines) {
-    if (/^gantt\b/i.test(line)) continue;
-    const title = /^title\s+(.+)$/i.exec(line);
-    if (title) { model.title = title[1].trim(); continue; }
-    const format = /^dateFormat\s+(.+)$/i.exec(line);
-    if (format) { if (format[1].trim() !== 'YYYY-MM-DD') ctx.unsupported.push(line); continue; }
-    // How Mermaid labels its axis is an instruction to Mermaid: the engine draws its own.
-    if (/^axisFormat\b/i.test(line)) { ctx.notes.push(line); continue; }
-    const section = /^section\s+(.+)$/i.exec(line);
-    if (section) {
-      const name = section[1].trim();
-      const phase: DiagramNode = { id: uniqueId(model, slug(name, 'p')), shape: 'phase', name, x: 0, y: 0 };
-      model.nodes.push(phase);
-      bucket = { phase, tasks: [] };
-      buckets.push(bucket);
-      continue;
-    }
-    const cut = line.indexOf(':');
-    if (cut <= 0) { ctx.unsupported.push(line); continue; }
-    const name = line.slice(0, cut).trim();
-    const tags = line.slice(cut + 1).split(',').map((t) => t.trim()).filter(Boolean);
-    const states: string[] = [];
-    while (tags.length > 0 && GANTT_STATES[tags[0]]) states.push(tags.shift()!);
-    // What is left is the id, the start and the length; the id is the only optional one.
-    const day = tags.length >= 2 && tags.length <= 3 ? ganttDay(tags[tags.length - 2]) : undefined;
-    if (day === undefined || !isSpan(tags[tags.length - 1])) { ctx.unsupported.push(line); continue; }
-    const id = uniqueId(model, tags.length === 3 ? tags[0] : slug(name, 't'));
-    // A `milestone` is written back as `done`: the class has four pieces and this is one.
-    if (states.includes('milestone') && !states.includes('done')) ctx.notes.push(line);
-    const shape = states.some((s) => GANTT_STATES[s] === 'milestone') ? 'milestone'
-      : states.includes('crit') ? 'risk' : 'active';
-    const node: DiagramNode = { id, shape, name, attributes: tags.slice(-2), x: 0, y: 0 };
-    if (bucket?.phase) node.parent = bucket.phase.id;
-    if (!bucket) { bucket = { tasks: [] }; buckets.push(bucket); }
-    bucket.tasks.push(node);
-    model.nodes.push(node);
-    dayOf.set(id, day);
-  }
-
-  /*
-   * The scale is decided once, with the whole plan in front of it: a fixed rate of pixels
-   * per day, pulled in when the span is long enough that it would otherwise run off the
-   * side of any screen. Every phase gets the same width, because they share one axis.
-   */
-  const days = [...dayOf.values()];
-  const first = days.length > 0 ? Math.min(...days) : 0;
-  const span = days.length > 0 ? Math.max(...days) - first : 0;
-  const scale = Math.min(PX_PER_DAY, SPAN_MAX / Math.max(span, 1));
-  const width = GROUP_PAD * 2 + Math.round(span * scale) + NODE_W;
-
-  let y = 40;
-  for (const b of buckets) {
-    const top = b.phase ? y + GROUP_PAD + PHASE_HEAD : y;
-    const left = PHASE_X + (b.phase ? GROUP_PAD : 0);
-    b.tasks.forEach((n, i) => {
-      n.x = left + Math.round(((dayOf.get(n.id) ?? first) - first) * scale);
-      n.y = top + i * ROW_GAP;
-    });
-    const inner = Math.max(NODE_H, b.tasks.length * ROW_GAP - (ROW_GAP - NODE_H));
-    if (b.phase) {
-      b.phase.x = PHASE_X; b.phase.y = y;
-      b.phase.w = width; b.phase.h = GROUP_PAD * 2 + PHASE_HEAD + inner;
-      y += b.phase.h + 40;
-    } else y = top + inner + 40;
-  }
-}
-
-/* ---------------------------------------------------------------------------------- */
-/* Automatic layout                                                                     */
-/* ---------------------------------------------------------------------------------- */
-
-/**
- * Mermaid keeps no positions: opening a hand-written diagram means laying the pieces out
- * from scratch. They go in bands — each boundary with its own inside — and, when there
- * are no boundaries, in levels following the arrows. From then on the mouse decides.
- */
-/** What the caller may change about how the grid is built. */
-export interface LayoutOptions {
-  /**
-   * How many pieces sit side by side before the row wraps. Width is what makes the letters
-   * small — a drawing scrolls down for free and never sideways — so this is the knob a
-   * placement search turns first.
-   */
-  perRow?: number;
-}
-
-export function layout(model: DiagramModel, opts: LayoutOptions = {}): void {
-  const groups = model.nodes.filter(isGroup);
-  const X0 = 40, Y0 = 40, GX = 40, GY = 40;
-  const perRowOf = (count: number, cap: number) => Math.min(cap, Math.max(1, count));
-  const childrenOfId = (id: string | undefined) => model.nodes.filter((n) => n.parent === id && n.id !== id);
-
-  if (!groups.length) {
-    layoutByLevels(model, model.nodes.filter((n) => !isGroup(n)), X0, Y0, opts.perRow ?? 4);
-    return;
-  }
-
-  /**
-   * Lays a row of pieces of whatever size, and says how much room they took.
-   *
-   * Sizes differ because a group is a piece too: a region holds a VPC and the VPC holds
-   * three services. Rows of a fixed width would put the VPC where a box goes.
-   */
-  const placeGrid = (list: DiagramNode[], x0: number, y0: number, perRow: number): { w: number; h: number } => {
-    let x = x0, y = y0, rowHeight = 0, width = 0, column = 0;
-    for (const n of list) {
-      const size = sizeOf(n);
-      if (column === perRow) { x = x0; y += rowHeight + GY; rowHeight = 0; column = 0; }
-      if (isGroup(n)) fill(n, x, y, perRow);
-      else { n.x = x; n.y = y; }
-      const placed = sizeOf(n);
-      x += placed.w + GX;
-      rowHeight = Math.max(rowHeight, placed.h);
-      width = Math.max(width, x - x0 - GX);
-      column++;
-    }
-    return { w: width, h: y + rowHeight - y0 };
-  };
-
-  /** A frame placed at a point, sized by what it ends up holding. Recursive: frames nest. */
-  function fill(group: DiagramNode, x: number, y: number, cap: number): void {
-    group.x = x; group.y = y;
-    const children = childrenOfId(group.id);
-    const inner = placeGrid(children, x + GROUP_PAD, y + GROUP_PAD + 22, perRowOf(children.length, cap));
-    group.w = Math.max(320, inner.w + GROUP_PAD * 2);
-    group.h = Math.max(180, inner.h + GROUP_PAD * 2 + 22);
-  }
-
-  const cap = opts.perRow ?? 3;
-  const roots = model.nodes.filter((n) => !n.parent || !model.nodes.some((g) => g.id === n.parent && isGroup(g)));
-  const people = roots.filter((n) => !isGroup(n) && /^Person/.test(n.shape));
-  const rootGroups = roots.filter(isGroup);
-  const rest = roots.filter((n) => !isGroup(n) && !people.includes(n));
-
-  let y = Y0;
-  if (people.length) y += placeGrid(people, X0, y, opts.perRow ?? 4).h + GY;
-  for (const g of rootGroups) { fill(g, X0, y, cap); y += sizeOf(g).h + GY; }
-  if (rest.length) y += placeGrid(rest, X0, y, opts.perRow ?? 4).h + GY;
-}
-
-/** Spreads by levels following the arrows: sources on top, what depends on them below. */
-function layoutByLevels(model: DiagramModel, nodeList: DiagramNode[], x0: number, y0: number, perRow = 4): void {
-  const level = new Map<string, number>();
-  const incoming = new Map<string, number>();
-  for (const n of nodeList) { level.set(n.id, 0); incoming.set(n.id, 0); }
-  for (const e of model.edges) incoming.set(e.to, (incoming.get(e.to) ?? 0) + 1);
-  let queue = nodeList.filter((n) => (incoming.get(n.id) ?? 0) === 0).map((n) => n.id);
-  if (!queue.length && nodeList.length) queue = [nodeList[0].id];
-  const seen = new Set(queue);
-  for (let step = 0; step < 40 && queue.length; step++) {
-    const next: string[] = [];
-    for (const id of queue) {
-      for (const e of model.edges.filter((x) => x.from === id)) {
-        const n = Math.max(level.get(e.to) ?? 0, (level.get(id) ?? 0) + 1);
-        level.set(e.to, n);
-        if (!seen.has(e.to)) { seen.add(e.to); next.push(e.to); }
-      }
-    }
-    queue = next;
-  }
-  const byLevel = new Map<number, DiagramNode[]>();
-  for (const n of nodeList) {
-    const k = level.get(n.id) ?? 0;
-    if (!byLevel.has(k)) byLevel.set(k, []);
-    byLevel.get(k)!.push(n);
-  }
-  const horizontal = model.direction === 'LR' || model.direction === 'RL';
-  /*
-   * A level with eight pieces in one line is what makes a landscape unreadable, and a chain
-   * of twenty-six levels is what makes a process six thousand pixels long. So a level wraps
-   * inside itself, and the run of levels wraps too: past `PER_COLUMN` it starts a new
-   * column beside the last, which is how somebody drawing a long procedure on paper does it.
-   */
-  const levels = [...byLevel.entries()].sort((a, b) => a[0] - b[0]);
-  const PER_COLUMN = 8;
-  const wraps = levels.length > PER_COLUMN && levels.every(([, list]) => list.length <= 2);
-  const widest = Math.max(...nodeList.map((n) => sizeOf(n).w), NODE_W);
-
-  let cursor = horizontal ? x0 : y0;
-  let lane = 0;
-  levels.forEach(([, list], index) => {
-    if (wraps && index > 0 && index % PER_COLUMN === 0) {
-      lane++;
-      cursor = horizontal ? x0 : y0;
-    }
-    const shift = lane * (widest * (horizontal ? 1 : perRow) + 140);
-    let used = 0;
-    list.forEach((n, i) => {
-      const s = sizeOf(n);
-      const col = i % perRow, row = Math.floor(i / perRow);
-      if (horizontal) {
-        n.x = cursor + row * (widest + 90);
-        n.y = y0 + col * (s.h + 40) + shift;
-        used = Math.max(used, row * (widest + 90) + widest);
-      } else {
-        n.x = x0 + col * (widest + 60) + shift;
-        n.y = cursor + row * (s.h + 70);
-        used = Math.max(used, row * (s.h + 70) + s.h);
-      }
-    });
-    cursor += used + (horizontal ? 90 : 70);
-  });
 }
 
 /* ---------------------------------------------------------------------------------- */
@@ -1700,17 +1127,14 @@ export interface MermaidBlock {
   /** Position of the whole block within the body, fences included. */
   start: number; end: number;
   code: string;
-  /** Which fence it came out of: the drawing is the same question, the syntax is not. */
-  lang: 'mermaid' | 'pd-diagram';
 }
 
 /** The drawings of a Markdown body, in order and with their exact place. */
 export function mermaidBlocks(body: string): MermaidBlock[] {
   const out: MermaidBlock[] = [];
-  // Both fences: what the editor is after is the drawing, not the syntax it came in.
-  const re = /^[ \t]*```(mermaid|pd-diagram)[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
+  const re = /^[ \t]*```mermaid[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
   for (let m = re.exec(body); m; m = re.exec(body)) {
-    out.push({ start: m.index, end: m.index + m[0].length, code: m[2].replace(/\s+$/, ''), lang: m[1] as MermaidBlock['lang'] });
+    out.push({ start: m.index, end: m.index + m[0].length, code: m[1].replace(/\s+$/, '') });
   }
   return out;
 }
@@ -1729,15 +1153,6 @@ export function detectDialect(code: string): string {
  * the one the document type expects wins.
  */
 export function kindOfCode(code: string, expected: DiagramKind[] = []): DiagramKind | undefined {
-  // A typed block says its class outright, which is the whole point of it.
-  if (code.trimStart().startsWith('{')) {
-    try {
-      const kind = (JSON.parse(code) as { kind?: string }).kind;
-      return DIAGRAM_KINDS.includes(kind as DiagramKind) ? (kind as DiagramKind) : undefined;
-    } catch {
-      return undefined;
-    }
-  }
   const dialect = detectDialect(code);
   const alias: Record<string, string> = { graph: 'flowchart', stateDiagram: 'stateDiagram-v2' };
   const wanted = alias[dialect] ?? dialect;
@@ -1766,34 +1181,9 @@ function ruleSeverity(kind: DiagramKind, rule: string): 'error' | 'warning' {
   return errorRules[kind]?.includes(rule) ? 'error' : 'warning';
 }
 
-/** The classes the standard proposes for a document type, from its `usedIn`. */
-export function kindsForDocType(standards: Record<DiagramKind, DiagramStandard> | null, type: string): DiagramKind[] {
-  if (!standards) return [];
-  return (Object.keys(standards) as DiagramKind[]).filter((k) => (standards[k].usedIn as string[]).includes(type));
-}
-
 /* ---------------------------------------------------------------------------------- */
 /* The dialects that are not a canvas: they are edited as rows                          */
 /* ---------------------------------------------------------------------------------- */
-
-/**
- * `sequenceDiagram`, `gitGraph` and `classDiagram` are not graphs of boxes you can drag:
- * they are lists. A sequence is a list of messages in order; a gitGraph, a history of
- * commits; a class diagram, a list of classes with their fields. That is why they are
- * edited as rows — add, move and delete — and not on a canvas.
- *
- * As in the rest of the file: no React here, so all three round trips can be tested in Node.
- */
-export type RowFamily = 'sequence' | 'git' | 'class';
-
-export const ROW_FAMILY: Partial<Record<DiagramKind, RowFamily>> = {
-  sequence: 'sequence',
-  versioning: 'git',
-  'c4-code': 'class',
-};
-
-export const rowFamilyOf = (kind: DiagramKind): RowFamily | undefined => ROW_FAMILY[kind];
-export const isRowEditable = (kind: DiagramKind): boolean => !!ROW_FAMILY[kind];
 
 /** What the row editor did not understand: it is kept verbatim and flagged. */
 export interface RowParse<T> { model: T; unsupported: string[] }
@@ -1898,295 +1288,4 @@ export function toSequence(model: SequenceModel): string {
     if (r.kind === 'block' && (OPENS.has(r.keyword) || CONTINUES.has(r.keyword))) level++;
   }
   return L.join('\n');
-}
-
-/* ---------------------------------- gitGraph --------------------------------------- */
-
-export type GitRow =
-  | { kind: 'commit'; id: string; tag: string; type: string }
-  | { kind: 'branch'; name: string }
-  | { kind: 'checkout'; name: string }
-  | { kind: 'merge'; name: string; tag: string }
-  | { kind: 'cherry-pick'; id: string }
-  | { kind: 'raw'; text: string };
-
-export interface GitModel {
-  title: string;
-  /** The title came as a keyword (`title X`) rather than frontmatter: that is respected. */
-  titleKeyword: boolean;
-  rows: GitRow[];
-}
-
-export const GIT_ROW_KINDS: Array<GitRow['kind']> = ['commit', 'branch', 'checkout', 'merge', 'cherry-pick'];
-export const GIT_COMMIT_TYPES = ['NORMAL', 'HIGHLIGHT', 'REVERSE'];
-
-export const emptyGit = (title = ''): GitModel => ({ title, titleKeyword: false, rows: [] });
-
-/** The branches that exist at a given point: the main one plus any that were created. */
-export function gitBranches(model: GitModel): string[] {
-  const out = ['main'];
-  for (const r of model.rows) if (r.kind === 'branch' && r.name && !out.includes(r.name)) out.push(r.name);
-  return out;
-}
-
-export function parseGit(code: string): RowParse<GitModel> {
-  const fm = stripFrontmatter(code);
-  const model = emptyGit(fm.title);
-  const unsupported: string[] = [];
-  // `id: "feat: endpoint"` has spaces and colons inside the quotes: they have to be honoured.
-  const field = (line: string, key: string) => {
-    const m = new RegExp(`\\b${key}:\\s*(?:"([^"]*)"|(\\S+))`).exec(line);
-    return m ? (m[1] ?? m[2] ?? '') : '';
-  };
-  for (const raw of fm.code.split('\n')) {
-    const line = raw.trim();
-    if (!line || /^gitGraph\b/.test(line)) continue;
-    if (line.startsWith('%%')) { unsupported.push(line); continue; }
-    const titleMatch = /^title\s+(.*)$/.exec(line);
-    if (titleMatch) { model.title = titleMatch[1].trim(); model.titleKeyword = true; continue; }
-    if (/^commit\b/.test(line)) {
-      model.rows.push({ kind: 'commit', id: field(line, 'id'), tag: field(line, 'tag'), type: field(line, 'type') });
-      continue;
-    }
-    const branch = /^branch\s+(\S+)/.exec(line);
-    if (branch) { model.rows.push({ kind: 'branch', name: branch[1] }); continue; }
-    const checkoutRow = /^checkout\s+(\S+)/.exec(line);
-    if (checkoutRow) { model.rows.push({ kind: 'checkout', name: checkoutRow[1] }); continue; }
-    const mergeRow = /^merge\s+(\S+)/.exec(line);
-    if (mergeRow) { model.rows.push({ kind: 'merge', name: mergeRow[1], tag: field(line, 'tag') }); continue; }
-    if (/^cherry-pick\b/.test(line)) { model.rows.push({ kind: 'cherry-pick', id: field(line, 'id') }); continue; }
-    model.rows.push({ kind: 'raw', text: line });
-    unsupported.push(line);
-  }
-  return { model, unsupported };
-}
-
-export function toGit(model: GitModel): string {
-  const L: string[] = [];
-  const titleMatch = model.title.trim();
-  if (titleMatch && !model.titleKeyword) L.push('---', `title: ${titleMatch}`, '---');
-  L.push('gitGraph');
-  if (titleMatch && model.titleKeyword) L.push(`    title ${titleMatch}`);
-  for (const r of model.rows) {
-    if (r.kind === 'commit') {
-      const parts = [r.id && `id: "${r.id}"`, r.tag && `tag: "${r.tag}"`, r.type && r.type !== 'NORMAL' && `type: ${r.type}`].filter(Boolean);
-      L.push(`    commit${parts.length ? ` ${parts.join(' ')}` : ''}`);
-    } else if (r.kind === 'branch') L.push(`    branch ${r.name}`);
-    else if (r.kind === 'checkout') L.push(`    checkout ${r.name}`);
-    else if (r.kind === 'merge') L.push(`    merge ${r.name}${r.tag ? ` tag: "${r.tag}"` : ''}`);
-    else if (r.kind === 'cherry-pick') L.push(`    cherry-pick id: "${r.id}"`);
-    else L.push(`    ${r.text}`);
-  }
-  return L.join('\n');
-}
-
-/* -------------------------------- classDiagram ------------------------------------- */
-
-export interface ClassBox { name: string; stereotype: string; members: string[] }
-export interface ClassRelation { from: string; to: string; arrow: string; label: string; fromCard: string; toCard: string }
-export interface ClassModel {
-  title: string;
-  /** The title came as a keyword (`title X`) rather than frontmatter: that is respected. */
-  titleKeyword: boolean;
-  classes: ClassBox[];
-  relations: ClassRelation[];
-  extra: string[];
-}
-
-/** The links of the dialect, with what each one means in the standard. */
-export const CLASS_ARROWS: Array<{ arrow: string; means: string }> = [
-  { arrow: '<|--', means: 'inherits from' },
-  { arrow: '*--', means: 'composition' },
-  { arrow: 'o--', means: 'aggregation' },
-  { arrow: '-->', means: 'associates' },
-  { arrow: '--', means: 'relation' },
-  { arrow: '..>', means: 'depends on' },
-  { arrow: '..|>', means: 'implements' },
-];
-
-export const emptyClass = (title = ''): ClassModel => ({ title, titleKeyword: false, classes: [], relations: [], extra: [] });
-
-export function parseClass(code: string): RowParse<ClassModel> {
-  const fm = stripFrontmatter(code);
-  const model = emptyClass(fm.title);
-  const unsupported: string[] = [];
-  const classBox = (name: string): ClassBox => {
-    let c = model.classes.find((x) => x.name === name);
-    if (!c) { c = { name, stereotype: '', members: [] }; model.classes.push(c); }
-    return c;
-  };
-  let openBlock: ClassBox | undefined;
-  const arrows = CLASS_ARROWS.map((a) => a.arrow).sort((a, b) => b.length - a.length).map((a) => a.replace(/[|*.>-]/g, '\\$&'));
-
-  for (const raw of fm.code.split('\n')) {
-    const line = raw.trim();
-    if (!line || /^classDiagram(-v2)?\b/.test(line)) continue;
-    if (line.startsWith('%%')) { unsupported.push(line); continue; }
-    if (openBlock) {
-      if (line === '}') { openBlock = undefined; continue; }
-      openBlock.members.push(line);
-      continue;
-    }
-    const titleMatch = /^title\s+(.*)$/.exec(line);
-    if (titleMatch) { model.title = titleMatch[1].trim(); model.titleKeyword = true; continue; }
-    const block = /^class\s+([\w~<>[\]]+)\s*\{$/.exec(line);
-    if (block) { openBlock = classBox(block[1]); continue; }
-    const alone = /^class\s+([\w~<>[\]]+)\s*$/.exec(line);
-    if (alone) { classBox(alone[1]); continue; }
-    const stereotypeLine = /^<<(.+)>>\s+(\w+)$/.exec(line);
-    if (stereotypeLine) { classBox(stereotypeLine[2]).stereotype = stereotypeLine[1]; continue; }
-    const rel = new RegExp(`^([\\w~]+)\\s*(?:"([^"]*)"\\s*)?(${arrows.join('|')})\\s*(?:"([^"]*)"\\s*)?([\\w~]+)\\s*(?::\\s*(.*))?$`).exec(line);
-    if (rel) {
-      classBox(rel[1]); classBox(rel[5]);
-      model.relations.push({ from: rel[1], to: rel[5], arrow: rel[3], label: (rel[6] ?? '').trim(), fromCard: rel[2] ?? '', toCard: rel[4] ?? '' });
-      continue;
-    }
-    const memberLine = /^([\w~]+)\s*:\s*(.+)$/.exec(line);
-    if (memberLine) { classBox(memberLine[1]).members.push(memberLine[2].trim()); continue; }
-    model.extra.push(line);
-    unsupported.push(line);
-  }
-  return { model, unsupported };
-}
-
-export function toClass(model: ClassModel): string {
-  const L: string[] = [];
-  const titleMatch = model.title.trim();
-  if (titleMatch && !model.titleKeyword) L.push('---', `title: ${titleMatch}`, '---');
-  L.push('classDiagram');
-  if (titleMatch && model.titleKeyword) L.push(`    title ${titleMatch}`);
-  for (const c of model.classes) {
-    const fields = c.members.map((m) => m.trim()).filter(Boolean);
-    if (fields.length) {
-      L.push(`    class ${c.name} {`);
-      if (c.stereotype) L.push(`        <<${c.stereotype}>>`);
-      for (const m of fields) L.push(`        ${m}`);
-      L.push('    }');
-    } else {
-      L.push(`    class ${c.name}`);
-      if (c.stereotype) L.push(`    <<${c.stereotype}>> ${c.name}`);
-    }
-  }
-  for (const r of model.relations) {
-    const leftCard = r.fromCard ? ` "${r.fromCard}"` : '';
-    const rightCard = r.toCard ? `"${r.toCard}" ` : '';
-    L.push(`    ${r.from}${leftCard} ${r.arrow} ${rightCard}${r.to}${r.label ? ` : ${r.label}` : ''}`);
-  }
-  for (const e of model.extra) L.push(`    ${e}`);
-  return L.join('\n');
-}
-
-/* ---------------------------------------------------------------------------------- */
-/* Who decides where a piece goes                                                       */
-/* ---------------------------------------------------------------------------------- */
-
-/**
- * A diagram of one class carries its positions, and one of another must not.
- *
- * The distinction is the conclusion of an experiment somebody else already paid for: a
- * blind rating of stock Mermaid against auto-layout with a good skin found the two
- * indistinguishable, and only hand-decided placement rated well. Where something is put —
- * what sits inside a boundary, what is deliberately off to one side — carries meaning that
- * no solver infers, so an authored diagram keeps its positions.
- *
- * The twelve derived classes have no author: they are built from the catalogue, and a
- * landscape of forty applications is nobody's drawing. There the solver is not the worse
- * option, it is the only one, and a position written by hand would be overwritten on the
- * next scan — which is why one is an error rather than a preference.
- */
-export function positionIssues(model: DiagramModel, facts: Pick<StandardFacts, 'kind' | 'origin'>): ModelIssue[] {
-  const placed = model.nodes.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y));
-  if (facts.origin === 'derived') {
-    // A pinned route is a placement decision too, and a derived drawing has no author to
-    // have made one: it would be overwritten on the next scan, exactly like a position.
-    const routed = model.edges.filter((e) => e.points?.length);
-    if (routed.length > 0) {
-      return [{
-        severity: 'error',
-        text: `A "${facts.kind}" is built from the catalogue and routed by the engine: ${routed.length} of its arrows carry a route that the next scan would overwrite.`,
-      }];
-    }
-    return placed.length === 0 ? [] : [{
-      severity: 'error',
-      text: `A "${facts.kind}" is built from the catalogue and placed by the engine: ${placed.length} of its ${model.nodes.length} pieces carry a position that the next scan would overwrite.`,
-    }];
-  }
-  const loose = model.nodes.filter((n) => !Number.isFinite(n.x) || !Number.isFinite(n.y));
-  return loose.length === 0 ? [] : loose.map((n) => ({
-    nodeId: n.id,
-    severity: 'error' as const,
-    text: `"${n.name || n.id}" has no position. In a "${facts.kind}" the placement is part of what is being said; ask for a proposal and accept it, but do not leave it to be guessed at render time.`,
-  }));
-}
-
-/** Something wrong with a model, addressed by where it is inside it. */
-export interface ModelError {
-  /** `nodes[2].id`, `edges[0].to`. Whoever writes it prefixes its own path. */
-  path: string;
-  message: string;
-}
-
-/**
- * Everything wrong with a model, before it is written or painted.
- *
- * It answers by position inside the model rather than by prose, so a writer that filled a
- * structure gets back the cell to fix instead of the diagram to redo. Composition — labels
- * that overlap, text too small to read once projected — is a separate pass that needs the
- * drawing placed; this one only asks whether the model is a model.
- */
-export function modelErrors(
-  model: DiagramModel,
-  facts: Pick<StandardFacts, 'kind' | 'origin' | 'maxNodes'>,
-  allowed?: readonly DiagramKind[],
-): ModelError[] {
-  const errors: ModelError[] = [];
-  if (!DIAGRAM_KINDS.includes(model.kind)) {
-    errors.push({ path: 'kind', message: `"${model.kind}" is not a class of diagram; the standard has ${DIAGRAM_KINDS.length}` });
-    return errors;
-  }
-  if (allowed && allowed.length > 0 && !allowed.includes(model.kind)) {
-    errors.push({ path: 'kind', message: `a "${model.kind}" does not belong in this type of document; it takes ${allowed.join(', ')}` });
-  }
-
-  if (!Array.isArray(model.nodes) || model.nodes.length === 0) {
-    errors.push({ path: 'nodes', message: 'a diagram with no pieces in it draws nothing' });
-    return errors;
-  }
-
-  const seen = new Set<string>();
-  model.nodes.forEach((node, i) => {
-    if (!node.id) { errors.push({ path: `nodes[${i}].id`, message: 'every piece needs an id, and it is what the arrows point at' }); return; }
-    if (seen.has(node.id)) errors.push({ path: `nodes[${i}].id`, message: `"${node.id}" is used by another piece; an id names one thing` });
-    seen.add(node.id);
-    if (!node.name) errors.push({ path: `nodes[${i}].name`, message: 'a piece with no name is a box nobody can read' });
-  });
-
-  model.edges.forEach((edge, i) => {
-    for (const end of ['from', 'to'] as const) {
-      const id = edge[end];
-      if (!id) errors.push({ path: `edges[${i}].${end}`, message: 'an arrow needs both ends' });
-      else if (!seen.has(id)) errors.push({ path: `edges[${i}].${end}`, message: `"${id}" is not a piece of this diagram` });
-    }
-  });
-
-  if (model.nodes.length > facts.maxNodes) {
-    errors.push({
-      path: 'nodes',
-      message: `${model.nodes.length} pieces, and a "${facts.kind}" stops being read at ${facts.maxNodes}: split it, or filter it by what the reader came for`,
-    });
-  }
-
-  for (const [i, view] of (model.views ?? []).entries()) {
-    if (!view.name) errors.push({ path: `views[${i}].name`, message: 'a view without a name is a button nobody can read' });
-    if (!Array.isArray(view.ids) || view.ids.length === 0) errors.push({ path: `views[${i}].ids`, message: 'a view lights some pieces up: say which' });
-    for (const [j, id] of (view.ids ?? []).entries()) {
-      if (!seen.has(id)) errors.push({ path: `views[${i}].ids[${j}]`, message: `"${id}" is not a piece of this diagram` });
-    }
-  }
-
-  for (const issue of positionIssues(model, facts)) {
-    const i = issue.nodeId ? model.nodes.findIndex((n) => n.id === issue.nodeId) : -1;
-    errors.push({ path: i >= 0 ? `nodes[${i}].x` : 'nodes', message: issue.text });
-  }
-  return errors;
 }

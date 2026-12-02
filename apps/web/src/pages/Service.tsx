@@ -20,7 +20,7 @@ import { failedOn, flowDot, Spark, walkers } from './Flows.tsx';
 import { LEVEL_WORD } from './Sheets.tsx';
 import { LOCALE, tr, trx } from '../lib/i18n.ts';
 import { TechIcon } from '../components/TechIcon.tsx';
-import { download } from '../components/Viewer.tsx';
+import { download } from '../lib/download.ts';
 import { fromService } from '../lib/service-es.ts';
 import { libInfo, managedName, registryOf } from '../lib/libs.ts';
 import { Ring, RunBox, TestLevels, TestsSummary, useTestRuns, type LiveTest } from '../components/TestList.tsx';

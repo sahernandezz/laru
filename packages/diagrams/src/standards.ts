@@ -18,20 +18,11 @@
  * makes a level 2 look nothing like a level 1.
  */
 import { DIAGRAM_KINDS, SKINS, type DiagramKind, type DiagramSkin } from './kinds.ts';
-import { fromMermaid, parseSequence, writeModel } from './model.ts';
-import { paints, paintsKind } from './render/typed.ts';
-import { propose } from './render/propose.ts';
 
-const LAYERS = ['business', 'process', 'data', 'application', 'technology', 'infrastructure'] as const;
-type Layer = (typeof LAYERS)[number];
+type Layer = 'business' | 'process' | 'data' | 'application' | 'technology' | 'infrastructure';
 type DataLevel = 'conceptual' | 'logical' | 'physical';
 type DocType = string;
 type NodeRole = 'project' | 'application' | 'domain';
-
-/*
- * The list of classes lives in `@laru/diagrams` because the web needs it too and
- * cannot import this package. Re-exported here so nothing that reads the core changes.
- */
 
 
 /** Who draws the diagram: a person in a document, or the system from the catalogue. */
@@ -53,11 +44,6 @@ export interface DiagramRule {
   check?: (code: string) => boolean;
 }
 
-
-/*
- * The skin is how a diagram is drawn, so it lives with the renderer, in
- * `@laru/diagrams`. Re-exported here because the standard is what declares it.
- */
 
 
 export interface DiagramStandard {
@@ -1324,152 +1310,9 @@ export function lintDiagram(code: string, kind: DiagramKind, ctx: DiagramContext
   return issues;
 }
 
-const LAYER_TITLE: Record<Layer, string> = {
-  business: 'Business',
-  process: 'Process',
-  data: 'Data',
-  application: 'Applications',
-  technology: 'Technology',
-  infrastructure: 'Infrastructure',
-};
-
 /** The diagram standard in Markdown, for the pack the AI reads and for the web. */
-/*
- * The skin of a class lives with the renderer that reads it, in `@laru/diagrams`, so
- * the web can paint without asking the API. The standard is still what declares one, which
- * is why it is attached here rather than looked up at every call site.
- */
+// the skin of each class, with its standard
 for (const kind of DIAGRAM_KINDS) {
   const skin = SKINS[kind];
   if (skin) DIAGRAM_STANDARDS[kind].skin = skin;
-}
-/*
- * Compiled once, at the door, rather than by each of the four places that show a template.
- * Measured before making it eager: 47 ms for all twenty-seven, which is less than the cost of
- * being wrong about which of them is typed.
- */
-for (const kind of DIAGRAM_KINDS) {
-  DIAGRAM_STANDARDS[kind].typedTemplate = typedTemplate(kind);
-}
-
-/**
- * The template of a class as the typed model somebody would write.
- *
- * There is one template per class and it is written in Mermaid, because that is what it has
- * always been; for a class the engine paints, it is compiled here rather than kept twice.
- * Two copies of the same drawing drift, and the one nobody looks at is the one that rots.
- *
- * With one exception, and it is the exception that proves the rule: painting and reading are
- * two capabilities, and `c4-code` has the first without the second. The engine draws a class
- * box with its band and its fields, but nothing reads `classDiagram` back into a model, so
- * there is no compiling its template — it is written out below instead. It says exactly what
- * the Mermaid above it says (the same two classes, the same fields, the same cardinalities)
- * and it carries its positions, because a template is an authored drawing and an authored
- * drawing places its own pieces. The day a `classDiagram` reader arrives, this goes and the
- * compiler takes it back.
- */
-function typedTemplate(kind: DiagramKind): string | undefined {
-  if (!paintsKind(kind)) return undefined;
-  if (kind === 'c4-code') {
-    return writeModel({
-      kind,
-      title: 'Code · classes',
-      direction: 'LR',
-      nodes: [
-        { id: 'order', shape: 'class', name: 'Order', attributes: ['string id', 'string status'], x: 40, y: 40 },
-        { id: 'line', shape: 'class', name: 'Line', attributes: ['string id', 'int amount'], x: 360, y: 40 },
-      ],
-      edges: [{ id: 'e1', from: 'order', to: 'line', fromCard: '1', toCard: '0..*' }],
-    });
-  }
-  try {
-    if (kind === 'sequence') {
-      const read = parseSequence(DIAGRAM_STANDARDS[kind].template);
-      return read.model.participants.length ? writeModel({ kind, ...read.model }) : undefined;
-    }
-    const skin = SKINS[kind];
-    if (!skin) return undefined;
-    const read = fromMermaid(DIAGRAM_STANDARDS[kind].template, kind);
-    if (!read || read.model.nodes.length === 0) return undefined;
-    /*
-     * A template is written in Mermaid and Mermaid has no word for a `container`: the reader
-     * reports the geometry it saw and only the skin knows what that is on this sheet. Three
-     * classes had no typed template at all for want of it — the maps of the catalogue, whose
-     * roles are named after the thing and not after the box. It is the reader's own job now,
-     * so every caller gets it and not just this one.
-     */
-    const placed = propose(read.model, { kind, skin }).model;
-    return paints(placed) ? writeModel(placed) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function buildDiagramsPack(): string {
-  const L: string[] = ['# Diagram standard', '',
-    'A diagram is not a free drawing: every class has its shapes, its colours and its rules, and whoever',
-    'reads it must understand it without asking. The classes are grouped by layer, from what the business',
-    'is down to where it runs, and each one answers one question.',
-    '',
-    '**How a diagram is written.** Most classes are drawn by the engine of Laru from a typed model',
-    'inside a ```` ```pd-diagram ```` fence: JSON with the class, the pieces and — for a class somebody',
-    'draws — where each piece goes. You place them; the engine measures the result and refuses a drawing',
-    'that cannot be read, naming what is wrong and what to change. The classes the engine does not paint',
-    'yet are still written in their Mermaid dialect, and the table below says which is which.',
-    '',
-    'Two origins. **Written**: a person draws it inside a document. **Derived**: the system builds it from',
-    'the catalogue and shows it on the landscape page of its layer. A derived class written by hand is a',
-    'copy that will rot — export it as Mermaid if you need it somewhere, but do not maintain it.',
-    '',
-    '**Where the model ends up.** Write it inside the fence and `docs_write` files it: a drawing lives in',
-    '`diagrams/<document id>.<heading>.json` beside the document, and the fence keeps',
-    '`{ "$ref": "diagrams/…json" }` in its place. The `.md` stays the index — it says the order of the',
-    'drawings and the heading each one sits under — and a document does not grow by two hundred lines',
-    'because somebody moved a box. When you read a document back, the fence you get is the model: it is',
-    'resolved for you.',
-    '',
-    '**A piece can wear a glyph.** `"icon": "logos:aws-lambda"` for the official mark of a real service,',
-    '`"icon": "stencil:bpmn/task"` for notation and for the services no official mark exists for — BPMN,',
-    'ArchiMate, UML, the integration patterns, AWS, Google, Azure, Kubernetes, network topology. Where',
-    'both have it, use `logos:`. The glyph never carries the meaning on its own: the shape does.',
-    '',
-    '| Class | Layer | Question | Written as | Origin |',
-    '|---|---|---|---|---|'];
-  for (const kind of DIAGRAM_KINDS) {
-    const s = DIAGRAM_STANDARDS[kind];
-    const how = paintsKind(kind) ? `\`pd-diagram\` · \`${s.kind}\`` : `Mermaid \`${s.dialect}\``;
-    L.push(`| \`${s.kind}\` · ${s.label} | ${LAYER_TITLE[s.layer]} | ${s.question} | ${how} | ${DIAGRAM_ORIGIN_LABEL[s.origin]} |`);
-  }
-  L.push('');
-  for (const layer of LAYERS) {
-    const kinds = kindsOfLayer(layer);
-    if (!kinds.length) continue;
-    L.push(`## ${LAYER_TITLE[layer]}`, '');
-    for (const kind of kinds) {
-      const s = DIAGRAM_STANDARDS[kind];
-      L.push(`### ${s.label} (\`${s.kind}\`)`, '',
-        `**Question**: ${s.question}`, '',
-        s.purpose, '',
-        `**Origin**: ${DIAGRAM_ORIGIN_LABEL[s.origin]}.${s.origin === 'derived' ? ' It is not written by hand: the landscape page generates it.' : s.usedIn.length ? ` Appears in ${s.usedIn.map((t) => `\`${t}\``).join(', ')}.` : ''}`, '',
-        paintsKind(kind)
-          ? `**Written as**: a \`pd-diagram\` fence with \`"kind": "${s.kind}"\`. At most ${s.maxNodes} elements.`
-          : `**Written as**: Mermaid \`${s.dialect}\`${s.alsoAccepts.length ? ` (also accepted: ${s.alsoAccepts.map((d) => `\`${d}\``).join(', ')})` : ''}. At most ${s.maxNodes} elements.`, '',
-        '**What each shape means**', '', '| Shape | What it represents |', '|---|---|');
-      for (const l of s.legend) L.push(`| ${l.shape} | ${l.means} |`);
-      L.push('', '**Rules**', '');
-      /*
-       * The dialect rule is not printed for a class the engine paints: the line above
-       * already said it is written as a typed block, and «Required: written in erDiagram»
-       * under it is the standard contradicting itself in the same breath.
-       */
-      for (const r of s.rules) {
-        if (r.id === 'dialect' && paintsKind(kind)) continue;
-        L.push(`- ${r.severity === 'error' ? '**Required**' : 'Recommended'}: ${r.text}`);
-      }
-      // The one the standard carries, so the pack and the page cannot disagree about it.
-      const typed = s.typedTemplate;
-      L.push('', ...(typed ? ['```pd-diagram', typed, '```'] : ['```mermaid', s.template, '```']), '');
-    }
-  }
-  return L.join('\n');
 }

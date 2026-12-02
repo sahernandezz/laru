@@ -16,7 +16,7 @@ import { AddMenu, PieceFields, PieceRow } from './Docs.tsx';
 import { building, CoverageAction, Donut, Gaps, jobSpec, LiveAction, Meter, SeverityBar, SummaryHead, toolName, useJob, type LiveJob, type Part } from '../components/Live.tsx';
 import { Bar, Complexity, COMPLEX, DUPLICATED, over, percent, share as shareOf } from '../components/Quality.tsx';
 import { TechIcon } from '../components/TechIcon.tsx';
-import { download } from '../components/Viewer.tsx';
+import { download } from '../lib/download.ts';
 
 const ROLE: Record<string, string> = { service: tr('Servicio'), frontend: tr('Front'), library: tr('Librería'), infra: tr('Infraestructura'), docs: tr('Documentación') };
 

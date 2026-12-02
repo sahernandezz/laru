@@ -4,15 +4,13 @@
 useDefault = true
 
 [allowlist]
-description = "fake secrets that test the masking, copies of Excalidraw's shape libraries, an ARIA attribute"
+description = "fake secrets that test the masking, an ARIA attribute"
 paths = [
   # where new test data with the shape of a secret goes
   '''packages/trace/test/mask\.test\.ts''',
   # tests from before the standard that already carried their own fake vault values, tokens and headers
   '''apps/cli/test/scenarios-(api|confirm)\.test\.ts''',
   '''packages/runtime/test/(mocks|recording-mail|runner-start|scenarios-apply|sink|tap)\.test\.ts''',
-  # element ids and nonces of the shape libraries: byte copies of excalidraw/excalidraw-libraries (UPSTREAM.md there)
-  '''apps/web/src/generated/libraries/[^/]+\.excalidrawlib\.json''',
 ]
 # a button's keyboard shortcut: `aria-keyshortcuts="Shift+ArrowUp"` reads as a key
 regexTarget = "line"

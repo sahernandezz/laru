@@ -70,11 +70,6 @@
       "count": 3
     }
   },
-  "apps/web/src/components/ExcalidrawCanvas.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 10
-    }
-  },
   "apps/web/src/components/MapCanvas.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -109,14 +104,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/Viewer.tsx": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
-    }
-  },
   "apps/web/src/components/ui.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 4
@@ -126,11 +113,6 @@
     }
   },
   "apps/web/src/lib/contracts.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/lib/excalidrawScene.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -455,45 +437,9 @@
       "count": 1
     }
   },
-  "packages/diagrams/src/delta.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/diagrams/src/model.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "@typescript-eslint/switch-exhaustiveness-check": {
       "count": 1
-    }
-  },
-  "packages/diagrams/src/render/boxes.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "packages/diagrams/src/render/sequence.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "packages/diagrams/test/boxes.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/diagrams/test/composeScale.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/diagrams/test/paper.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "packages/runtime/src/compose.ts": {

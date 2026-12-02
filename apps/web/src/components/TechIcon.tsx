@@ -14,10 +14,8 @@ type Logos = typeof import('../lib/techIcons.ts');
 let logos: Logos | null = null;
 let loading: Promise<Logos> | null = null;
 
-/** `named`: words after the icon, its logo's name when it has one (a container that runs Spring Boot says «Spring Boot»). */
-export function TechIcon({ g, node, size = 16, fallback, color, style, named }: { g: Indexed | null | undefined; node: MapNode; size?: number; fallback: LucideIcon; color?: string; style?: CSSProperties; named?: string }) {
-  const role = roleOf(node);
-  const Fallback = role ? ROLE_ICON[role] : fallback;
+/** The logos, once loaded: asked for the first time something draws one. */
+export function useLogos(): Logos | null {
   const [m, setM] = useState(logos);
   useEffect(() => {
     if (m) return;
@@ -25,6 +23,14 @@ export function TechIcon({ g, node, size = 16, fallback, color, style, named }: 
     (loading ??= import('../lib/techIcons.ts')).then((x) => { logos = x; if (live) setM(x); }, () => { loading = null; });
     return () => { live = false; };
   }, [m]);
+  return m;
+}
+
+/** `named`: words after the icon, its logo's name when it has one (a container that runs Spring Boot says «Spring Boot»). */
+export function TechIcon({ g, node, size = 16, fallback, color, style, named }: { g: Indexed | null | undefined; node: MapNode; size?: number; fallback: LucideIcon; color?: string; style?: CSSProperties; named?: string }) {
+  const role = roleOf(node);
+  const Fallback = role ? ROLE_ICON[role] : fallback;
+  const m = useLogos();
   const key = m ? techOf(g, node, m.ALIASES) : undefined;
   const logo = key ? m!.LOGOS[key] : undefined;
   // a tinted icon (the docs tree's) keeps its own colour: only a colour asked for is passed

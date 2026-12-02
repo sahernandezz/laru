@@ -9,8 +9,8 @@ import type { DiagramStandard as Full } from '../src/index.ts';
 /** The part of a class's standard these tests spell out; the real one also carries its layer, question and origin. */
 type DiagramStandard = Omit<Full, 'layer' | 'question'>;
 import {
-  addEdge, addNode, emptyModel, failingRules, fromMermaid, isVisual, labelFromMeans,
-  detectDialect, kindOfCode, lintDiagram, mermaidBlocks, modelErrors, modelIssues, paletteFor, parseClass, toMermaid,
+  addEdge, addNode, emptyModel, failingRules, fromMermaid, labelFromMeans,
+  detectDialect, kindOfCode, lintDiagram, mermaidBlocks, modelIssues, paletteFor, toMermaid,
   type DiagramModel,
 } from '../src/index.ts';
 
@@ -66,11 +66,11 @@ function contenedoresDeEjemplo(): DiagramModel {
   const paleta = paletteFor(stdContenedores);
   const pick = (shape: string) => paleta.find((p) => p.shape === shape)!;
   let m = emptyModel('c4-container', 'Pasarela · contenedores');
-  m = addNode(m, pick('Container_Boundary'), 40, 140, 'Pasarela de Pagos');
-  m = addNode(m, pick('Person'), 40, 40, 'Comercio');
-  m = addNode(m, pick('Container'), 80, 200, 'API de cobros');
-  m = addNode(m, pick('ContainerDb'), 300, 200, 'Autorizaciones');
-  m = addNode(m, pick('System_Ext'), 40, 520, 'Adquirente bancario');
+  m = addNode(m, pick('Container_Boundary'), 'Pasarela de Pagos');
+  m = addNode(m, pick('Person'), 'Comercio');
+  m = addNode(m, pick('Container'), 'API de cobros', 'pasarela_de_pagos');
+  m = addNode(m, pick('ContainerDb'), 'Autorizaciones', 'pasarela_de_pagos');
+  m = addNode(m, pick('System_Ext'), 'Adquirente bancario');
   const set = (id: string, campos: Partial<DiagramModel['nodes'][number]>) =>
     { m = { ...m, nodes: m.nodes.map((n) => (n.id === id ? { ...n, ...campos } : n)) }; };
   set('api_de_cobros', { technology: 'Java, Quarkus', description: 'Orquesta el cobro' });
@@ -110,52 +110,13 @@ describe('la paleta sale del estándar', () => {
   });
 
   it('no ofrece lienzo a las clases que no son un grafo de cajas', () => {
-    expect(isVisual('versioning')).toBe(false);
-    expect(isVisual('sequence')).toBe(false);
-    /*
-     * `c4-code` used to be here, on the grounds that a classDiagram is fields and methods
-     * rather than loose boxes. The engine paints one — a class box with its band and its
-     * fields — so what it lacks is a reader for hand-written Mermaid, not a silhouette, and
-     * that is a different limit with a different answer: the editor keeps rows for the
-     * Mermaid it cannot read and opens the canvas for a drawing that is already a model.
-     */
-    expect(isVisual('c4-code')).toBe(true);
     expect(fromMermaid('gitGraph\n  commit', 'versioning')).toBeNull();
-    // And there is still no reader: a hand-written classDiagram comes back with no pieces
-    // at all, which is exactly why the editor keeps the row table for that case.
-    expect(fromMermaid('classDiagram\n  class A', 'c4-code')?.model.nodes).toEqual([]);
+    expect(fromMermaid('classDiagram\n  class A', 'c4-code')).toBeNull();
+    expect(paletteFor({ ...stdContenedores, kind: 'roadmap' })).toEqual([]);
   });
 });
 
 describe('del modelo al Mermaid', () => {
-  it('writes a c4-code in its own dialect, not in the family\'s', () => {
-    /*
-     * `c4-code` belongs to the C4 family on the sheet but its dialect is `classDiagram`. The
-     * C4 writer speaks `class(id, "Name", "")`, so «copy as Mermaid» used to hand the author
-     * C4 syntax under a `classDiagram` header — neither dialect — with every field dropped.
-     */
-    const model: DiagramModel = {
-      kind: 'c4-code', title: 'Code · classes', direction: 'LR',
-      nodes: [
-        { id: 'order', shape: 'class', name: 'Order', attributes: ['string id', 'string status'], x: 40, y: 40 },
-        { id: 'line', shape: 'class', name: 'Line', attributes: ['string id'], x: 360, y: 40 },
-      ],
-      edges: [{ id: 'e1', from: 'order', to: 'line', fromCard: '1', toCard: '0..*' }],
-    };
-    const code = toMermaid(model);
-    expect(code).toContain('classDiagram');
-    expect(code).not.toContain('class(');
-    expect(code).not.toContain('Rel(');
-    // The fields travel, which is the half the C4 writer silently threw away.
-    expect(code).toContain('+string status');
-    expect(code).toContain('Order "1" --> "0..*" Line');
-    // And its own reader takes it back whole.
-    const back = parseClass(code.replace(/^---[\s\S]*?---\n/, ''));
-    expect(back.unsupported).toEqual([]);
-    expect(back.model.classes.map((c) => c.name)).toEqual(['Order', 'Line']);
-    expect(back.model.relations).toHaveLength(1);
-  });
-
   it('escribe un nivel 2 que cumple todas las reglas de su clase', () => {
     const code = toMermaid(contenedoresDeEjemplo());
     expect(code.startsWith('C4Container')).toBe(true);
@@ -170,7 +131,7 @@ describe('del modelo al Mermaid', () => {
   it('mete dentro de la frontera lo que se suelta dentro y saca lo que se saca', () => {
     let m = contenedoresDeEjemplo();
     expect(toMermaid(m)).toContain('        Container(api_de_cobros');
-    m = { ...m, nodes: m.nodes.map((n) => (n.id === 'api_de_cobros' ? { ...n, x: 1200, y: 900 } : n)) };
+    m = { ...m, nodes: m.nodes.map((n) => (n.id === 'api_de_cobros' ? { ...n, parent: undefined } : n)) };
     const code = toMermaid(m);
     expect(code).toContain('    Container(api_de_cobros');
     expect(code).not.toContain('        Container(api_de_cobros');
@@ -179,21 +140,21 @@ describe('del modelo al Mermaid', () => {
   it('reparte las filas del contexto cuando hay más de cuatro cajas', () => {
     const paleta = paletteFor({ ...stdContenedores, kind: 'c4-context' });
     let m = emptyModel('c4-context', 'Contexto');
-    m = addNode(m, paleta.find((p) => p.shape === 'Person')!, 0, 0, 'Comercio');
-    m = addNode(m, paleta.find((p) => p.shape === 'System')! ?? paleta[0], 0, 100, 'Pasarela');
+    m = addNode(m, paleta.find((p) => p.shape === 'Person')!, 'Comercio');
+    m = addNode(m, paleta.find((p) => p.shape === 'System')! ?? paleta[0], 'Pasarela');
     const code0 = toMermaid(m);
     expect(code0).not.toContain('UpdateLayoutConfig');
-    for (const nombre of ['Uno', 'Dos', 'Tres', 'Cuatro']) m = addNode(m, paleta.find((p) => p.shape === 'System_Ext')!, 0, 200, nombre);
+    for (const nombre of ['Uno', 'Dos', 'Tres', 'Cuatro']) m = addNode(m, paleta.find((p) => p.shape === 'System_Ext')!, nombre);
     expect(toMermaid(m)).toContain('UpdateLayoutConfig($c4ShapeInRow="3")');
   });
 
   it('titula el flowchart por el frontmatter, porque el dialecto no admite la palabra clave', () => {
     const paleta = paletteFor(stdProceso);
     let m = emptyModel('process', 'Alta de comercio');
-    m = addNode(m, paleta.find((p) => p.shape === 'stadium')!, 40, 40, 'Llega la solicitud');
-    m = addNode(m, paleta.find((p) => p.shape === 'diamond')!, 40, 200, '¿Documentación completa?');
-    m = addNode(m, paleta.find((p) => p.shape === 'stadium')!, 40, 360, 'Queda dado de alta');
-    m = addNode(m, paleta.find((p) => p.shape === 'rect')!, 300, 360, 'Se pide lo que falta');
+    m = addNode(m, paleta.find((p) => p.shape === 'stadium')!, 'Llega la solicitud');
+    m = addNode(m, paleta.find((p) => p.shape === 'diamond')!, '¿Documentación completa?');
+    m = addNode(m, paleta.find((p) => p.shape === 'stadium')!, 'Queda dado de alta');
+    m = addNode(m, paleta.find((p) => p.shape === 'rect')!, 'Se pide lo que falta');
     m = addEdge(m, 'llega_la_solicitud', 'documentacion_completa');
     m = addEdge(m, 'documentacion_completa', 'queda_dado_de_alta');
     m = addEdge(m, 'documentacion_completa', 'se_pide_lo_que_falta');
@@ -208,9 +169,9 @@ describe('del modelo al Mermaid', () => {
 
   it('escribe estados y entidades en su dialecto', () => {
     let s = emptyModel('state', 'Ciclo del pago');
-    s = addNode(s, { shape: 'terminal', label: '[*]', hint: '', fields: [], group: false }, 40, 40, 'Inicio');
-    s = addNode(s, { shape: 'state', label: 'Estado', hint: '', fields: ['name', 'description'], group: false }, 40, 160, 'Pendiente');
-    s = addNode(s, { shape: 'state', label: 'Estado', hint: '', fields: ['name', 'description'], group: false }, 40, 300, 'Autorizado');
+    s = addNode(s, { shape: 'terminal', label: '[*]', hint: '', fields: [], group: false }, 'Inicio');
+    s = addNode(s, { shape: 'state', label: 'Estado', hint: '', fields: ['name', 'description'], group: false }, 'Pendiente');
+    s = addNode(s, { shape: 'state', label: 'Estado', hint: '', fields: ['name', 'description'], group: false }, 'Autorizado');
     s = addEdge(s, 'inicio', 'pendiente');
     s = addEdge(s, 'pendiente', 'autorizado');
     s = { ...s, edges: s.edges.map((e, i) => ({ ...e, label: ['', 'el banco responde'][i] })) };
@@ -221,8 +182,8 @@ describe('del modelo al Mermaid', () => {
     expect(failingRules(code, 'state')).toEqual([]);
 
     let e = emptyModel('data-model', 'Modelo de cobros');
-    e = addNode(e, { shape: 'entity', label: 'Entidad', hint: '', fields: ['name', 'attributes'], group: false }, 40, 40, 'CLIENTE');
-    e = addNode(e, { shape: 'entity', label: 'Entidad', hint: '', fields: ['name', 'attributes'], group: false }, 340, 40, 'PEDIDO');
+    e = addNode(e, { shape: 'entity', label: 'Entidad', hint: '', fields: ['name', 'attributes'], group: false }, 'CLIENTE');
+    e = addNode(e, { shape: 'entity', label: 'Entidad', hint: '', fields: ['name', 'attributes'], group: false }, 'PEDIDO');
     e = addEdge(e, 'cliente', 'pedido');
     const codeEr = toMermaid(e);
     expect(codeEr).toContain('title Modelo de cobros');
@@ -400,8 +361,8 @@ describe('los incumplimientos que se enseñan mientras se edita', () => {
   it('exige un único sistema propio en el contexto', () => {
     const paleta = paletteFor({ ...stdContenedores, kind: 'c4-context' });
     let m = emptyModel('c4-context', 'Contexto');
-    m = addNode(m, { shape: 'System', label: 'System', hint: '', fields: ['name', 'description'], group: false }, 0, 0, 'Uno');
-    m = addNode(m, { shape: 'System', label: 'System', hint: '', fields: ['name', 'description'], group: false }, 0, 120, 'Dos');
+    m = addNode(m, { shape: 'System', label: 'System', hint: '', fields: ['name', 'description'], group: false }, 'Uno');
+    m = addNode(m, { shape: 'System', label: 'System', hint: '', fields: ['name', 'description'], group: false }, 'Dos');
     const avisos = modelIssues(m, 12);
     expect(avisos.some((a) => /2 systems of our own/.test(a.text))).toBe(true);
     expect(avisos.some((a) => a.severity === 'warning' && /Uno/.test(a.text))).toBe(true);
@@ -467,32 +428,20 @@ describe('lo que el lienzo conserva aunque no sepa dibujarlo', () => {
   });
 });
 
-describe('las vistas de un diagrama', () => {
-  const base = {
-    kind: 'c4-container' as const, title: 'T', direction: 'TD' as const,
-    nodes: [
-      { id: 'a', shape: 'Container', name: 'A', x: 0, y: 0 },
-      { id: 'b', shape: 'Container', name: 'B', x: 300, y: 0 },
-    ],
-    edges: [{ id: 'e1', from: 'a', to: 'b' }],
-  };
-  const facts = { kind: 'c4-container' as const, origin: 'authored' as const, maxNodes: 20 };
-
-  it('acepta una vista que enciende piezas que existen', () => {
-    const model = { ...base, views: [{ name: 'Cobrar', note: 'lo que toca un pago', ids: ['a', 'b'] }] };
-    expect(modelErrors(model, facts)).toEqual([]);
+describe('los recuadros dentro de recuadros', () => {
+  it('un flowchart los lee y los vuelve a escribir anidados, con sus iconos', () => {
+    const code = 'flowchart LR\n    subgraph region["Región"]\n        subgraph vpc["VPC"]\n            db@{ icon: "aws:rds", form: "square", label: "Pedidos", pos: "b" }\n        end\n    end\n    api["API"] -->|5432| db';
+    const m = fromMermaid(code, 'deployment')!.model;
+    expect(m.nodes.map((n) => [n.id, n.parent ?? ''])).toEqual([['region', ''], ['vpc', 'region'], ['db', 'vpc'], ['api', '']]);
+    const again = fromMermaid(toMermaid(m), 'deployment')!.model;
+    expect(again.nodes.map((n) => [n.id, n.parent ?? '', n.icon ?? '']).sort()).toEqual(m.nodes.map((n) => [n.id, n.parent ?? '', n.icon ?? '']).sort());
   });
 
-  it('rechaza una vista sin nombre, sin piezas o con una pieza que no está', () => {
-    const model = {
-      ...base,
-      views: [
-        { name: '', ids: ['a'] },
-        { name: 'Vacía', ids: [] },
-        { name: 'Fantasma', ids: ['z'] },
-      ],
-    };
-    expect(modelErrors(model, facts).map((e) => e.path)).toEqual(['views[0].name', 'views[1].ids', 'views[2].ids[0]']);
+  it('un C4 también', () => {
+    const code = 'C4Container\n    Enterprise_Boundary(e, "Empresa") {\n        System_Boundary(s, "Tienda") {\n            Container(api, "API", "Java", "Reglas")\n        }\n    }';
+    const m = fromMermaid(code, 'c4-container')!.model;
+    expect(m.nodes.map((n) => n.parent ?? '')).toEqual(['', 'e', 's']);
+    expect(toMermaid(m)).toContain('            Container(api, "API", "Java", "Reglas")');
   });
 });
 

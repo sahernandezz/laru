@@ -47,7 +47,7 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
     return () => clearTimeout(timer.current);
   }, [v]);
   // the diagram being edited: its field, the classes the field expects, and the block it replaces (none: a new one at the end)
-  const [editing, setEditing] = useState<{ field: string; kinds?: string[]; block?: { start: number; end: number; lang: string } } | null>(null);
+  const [editing, setEditing] = useState<{ field: string; kinds?: string[]; block?: { start: number; end: number } } | null>(null);
   if (!shape) return <div className="page"><div className="notice">{tr('No existe el tipo «')}{type}».</div></div>;
 
   const at = (prefix: string) => !touched ? [] : issues.filter((i) => i.at === prefix || i.at.startsWith(prefix + '[') || i.at.startsWith(prefix + '.'));
@@ -58,7 +58,7 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
   const applyDiagram = (code: string) => {
     if (!editing) return;
     const text = String(v.fields[editing.field] ?? ''), b = editing.block;
-    const fenced = `\`\`\`${b?.lang ?? 'mermaid'}\n${code.replace(/\s+$/, '')}\n\`\`\``;
+    const fenced = `\`\`\`mermaid\n${code.replace(/\s+$/, '')}\n\`\`\``;
     setField(editing.field, b ? text.slice(0, b.start) + fenced + text.slice(b.end) : `${text.replace(/\s+$/, '')}${text.trim() ? '\n\n' : ''}${fenced}`);
     setEditing(null);
   };
