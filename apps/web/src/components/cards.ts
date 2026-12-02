@@ -40,7 +40,11 @@ export interface CardModel {
   flows: { total: number; ok: number; failed: number };
   big?: string;
   extra?: string;
-  chips: { a: Chip[]; q: Chip[] };
+  chips: { a: Chip[]; q: Chip[]; /** how it is deployed */ d?: Chip[] };
+  /** where its big line leads, its flows when absent */
+  bigTo?: string;
+  /** its big line whole, on hover */
+  bigTip?: string;
   stride: ReturnType<typeof strideCells>;
   pill?: { label: string; tone: 'err' | 'warn' | 'dashed' };
   shield?: { tone: GateTone; words: string };
@@ -149,7 +153,7 @@ const dastCount = (d?: NodeHealth['dast']) => (d ? d.error + d.warning + d.info 
 const CHIP_FONT = '12px Geist, ui-sans-serif, system-ui, sans-serif',
   CHIP_ROW = 162;
 /** The first chip, and the second when both fit whole: the rest is in the card's words, never cut mid-word. */
-function firstChips(all: Chip[]): Chip[] {
+export function firstChips(all: Chip[]): Chip[] {
   const [a, b] = all;
   if (!b) return all;
   const both = `${a.label}${b.label}`;

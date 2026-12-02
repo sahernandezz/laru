@@ -63,7 +63,7 @@ const CODE_WORDS = new Set(['JAVA', 'KOTLIN', 'TS', 'GO', 'PY', 'C']);
 /** each language says its own name */
 const OWN_NAME = new Set(['Español']);
 /** Spanish words that are names in the code: URL parameters (`?flujo=`, `?estado=`, `?capa=calidad`), a stop's id, a step's status, an element id's base, a prune's kind, a verdict the service sends */
-const IDS = new Set(['flujo', 'estado', 'todo', 'fallo', 'pieza', 'preparacion', 'respuesta', 'media', 'sin referencia', 'calidad', 'seguridad']);
+const IDS = new Set(['flujo', 'estado', 'todo', 'fallo', 'pieza', 'preparacion', 'respuesta', 'media', 'sin referencia', 'calidad', 'seguridad', 'despliegue']);
 /** the words only the Spanish says: in a key of en.ts and in no English of it */
 const words = (s: string) => s.toLowerCase().match(/[a-záéíóúñü]{3,}/g) ?? [];
 const english = new Set(Object.values(EN).flatMap(words));

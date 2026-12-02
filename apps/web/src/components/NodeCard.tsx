@@ -181,6 +181,7 @@ function CardChips({ m, arch }: { m: CardModel; arch: string | null }) {
     <div className="mc-r4">
       <span className="ly ly-a">{m.chips.a.map(chip)}</span>
       <span className="ly ly-q">{m.chips.q.map(chip)}</span>
+      <span className="ly ly-d">{m.chips.d?.map(chip)}</span>
       <span className="ly ly-s">
         <StrideStrip cells={m.stride} to={arch ? pageOf(arch) : undefined} />
         {m.pill && (
@@ -233,8 +234,9 @@ export const NodeCard = memo(function NodeCard(p: CardProps) {
       {m.compact ? (
         <div className="mc-r3 big">
           <a
-            className={`mc-short mc-q${m.flows.failed ? ' err' : ''}`}
-            href={tabOf(to, 'flows')}
+            className={`mc-short mc-q${m.flows.failed && !m.bigTo ? ' err' : ''}`}
+            href={m.bigTo ?? tabOf(to, 'flows')}
+            title={m.bigTip}
             tabIndex={-1}
             aria-hidden="true"
           >

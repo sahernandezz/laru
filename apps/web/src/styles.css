@@ -3603,7 +3603,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-keys { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; padding-top: 7px; }
 .mc-keys > span { line-height: 18px; }
 .mc .map-foot .ly { display: none; }
-.mc[data-capa="todo"] .map-foot .ly-a, .mc[data-capa="calidad"] .map-foot .ly-q, .mc[data-capa="seguridad"] .map-foot .ly-s { display: inline; }
+.mc[data-capa="todo"] .map-foot .ly-a, .mc[data-capa="calidad"] .map-foot .ly-q, .mc[data-capa="seguridad"] .map-foot .ly-s, .mc[data-capa="despliegue"] .map-foot .ly-d { display: inline; }
 .mc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 32px 8px; border-top: 1px solid var(--line-1); font-size: var(--t-12); }
 .mc-old { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mc-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 32px; text-align: center; }
@@ -3644,7 +3644,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-line.err { color: var(--err-ink); }
 .mc-r4 { display: grid; align-items: center; min-width: 0; }
 .mc-r4 > .ly { grid-area: 1 / 1; display: flex; align-items: center; gap: 4px; min-width: 0; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility .22s; }
-.mc[data-capa="todo"] .mc-r4 > .ly-a, .mc[data-capa="calidad"] .mc-r4 > .ly-q, .mc[data-capa="seguridad"] .mc-r4 > .ly-s { opacity: 1; visibility: visible; }
+.mc[data-capa="todo"] .mc-r4 > .ly-a, .mc[data-capa="calidad"] .mc-r4 > .ly-q, .mc[data-capa="seguridad"] .mc-r4 > .ly-s, .mc[data-capa="despliegue"] .mc-r4 > .ly-d { opacity: 1; visibility: visible; }
 /* a block, so a chip too long for its card's row ends in «…» inside it (its words whole on hover) */
 .mc-chip { display: inline-block; min-width: 0; height: 16px; padding: 0 5px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-chip.err { background: var(--err-soft); color: var(--err-ink); }
@@ -3711,6 +3711,13 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 #mc-hatch path { stroke: var(--line-1); stroke-width: 3; }
 .mc-stub circle, .mc-stub path { fill: none; stroke: var(--ink-3); stroke-width: 1.25; }
 .mc-stub .in { stroke: var(--ink-2); }
+/* the deployment: what is deployed together, who deploys it and the ports each piece publishes */
+.mc-dep text.bad { fill: var(--err-ink); }
+.mc-port rect { fill: var(--bg-100); stroke: var(--line-3); }
+.mc-port text { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }
+.mc-port.err rect { fill: var(--err-soft); stroke: var(--err); }
+.mc-port.err text { fill: var(--err-ink); }
+.mc-port.local rect { stroke-dasharray: 3 2; }
 .mc-gate { color: var(--idle); }
 .mc-gate.ok { color: var(--ok); }
 .mc-gate.run { color: var(--run); }

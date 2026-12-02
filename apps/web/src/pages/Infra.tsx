@@ -4,24 +4,24 @@
  */
 import { CloudCog, ShieldCheck } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
-import { useApi, type DeployFeature, type DocPiece, type ImageAudit, type KnowledgeData, type SecurityContext } from '../api.ts';
+import { useApi, type DeployFeature, type DeployMap, type DocPiece, type ImageAudit, type Indexed, type KnowledgeData, type SecurityContext, type SystemHealth } from '../api.ts';
 import { FeatureList } from '../components/FeatureList.tsx';
+import { SectionMap } from '../components/SectionMap.tsx';
 import { Count, jobSpec, LiveAction, SeverityBar, SEVERITIES, useJob } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { DiagramViewer } from '../components/Viewer.tsx';
 import { ago, findingText, plural, SEVERITY } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { INFRA_FEATURE_GROUP, INFRA_FEATURES, INFRA_PARTS } from '../lib/infraParts.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
-import { DeliveryPanel, DeploymentPanel, FieldView, InfraCostPanel, PieceFields, ReleaseLive, RunbookLive, SloLive, useDeployment } from './Docs.tsx';
+import { DeliveryPanel, DeploymentPanel, InfraCostPanel, PieceFields, ReleaseLive, RunbookLive, SloLive } from './Docs.tsx';
 import { Infra as Config } from './Security.tsx';
 import { DoraStats } from './Sheets.tsx';
 
 const Head = ({ title, short, children }: { title: string; short: string; children: ReactNode }) => <div className="head"><div><h1>{title}</h1><Lead short={short}>{children}</Lead></div></div>;
 const Empty = ({ children }: { children: ReactNode }) => <section className="panel sec-block"><div className="empty">{children}</div></section>;
 
-export function Infra({ parts }: { parts: string[] }) {
+export function Infra({ g, parts }: { g: Indexed | null; parts: string[] }) {
   const at = INFRA_PARTS.find((p) => p.key === parts[0])?.key ?? 'summary';
   const kd = useApi<KnowledgeData>('/api/knowledge'), fs = useApi<DeployFeature[]>('/api/deploy/summary');
   const k = kd.data, pieces = (k?.pieces ?? []).filter((p) => p.type === 'infrastructure' && p.status !== 'deprecated'), app = k?.pieces.find((p) => p.type === 'application');
@@ -29,7 +29,7 @@ export function Infra({ parts }: { parts: string[] }) {
   const part = (): ReactNode => {
     if (!k) return <Skeleton lines={8} />;
     const fields = (only: string[]) => <Fields k={k} pieces={pieces} app={app?.id} only={only} />;
-    if (at === 'summary') return <Summary pieces={pieces} fs={fs.data} error={fs.error} />;
+    if (at === 'summary') return <Summary g={g} fs={fs.data} error={fs.error} />;
     if (at === 'envs') return <><Head title={tr('Entornos de producción')} short={tr('Dónde corre de verdad, y quién lo despliega')}>{tr('Cada entorno de producción que nombra la pieza Infraestructura, y lo que corre en él: imágenes, perfiles, memoria y protocolos. Los entornos de Laru están en Entornos.')}</Head>{fields(['envs', 'production'])}</>;
     if (at === 'topology') return <><Head title={tr('Topología')} short={tr('Cómo se reparten las piezas')}>{tr('El despliegue que declaran Terraform y Kubernetes, dibujado desde el código, y el que describe la pieza Infraestructura.')}</Head><DeploymentPanel />{fields(['topology'])}</>;
     if (at === 'network') return <><Head title={tr('Red')} short={tr('Qué se expone y cómo se protege')}>{tr('Lo que publica un puerto hacia fuera sin deber, según el mapa, y la red que describe la pieza Infraestructura.')}</Head><Exposed />{fields(['network'])}</>;
@@ -65,19 +65,13 @@ function Fields({ k, pieces, app, only }: { k: KnowledgeData; pieces: DocPiece[]
   return <>{pieces.map((p) => <div key={p.id} className="sec-block"><h2 className="section-h"><a className="rowlink" href={pageOf(p.id)}>{p.title}</a></h2><PieceFields k={k} p={{ ...p, meta: undefined }} only={only} empty={tr('Sin escribir todavía en esta pieza.')} /></div>)}</>;
 }
 
-/** The first drawing a section holds (a fenced mermaid block). */
-const drawing = (v: unknown) => /```mermaid[\s\S]*?```/.exec(String(v ?? ''))?.[0];
-
-/** Resumen: the deployment drawn (from the code when it declares one, else as the piece draws it) and each part with its state. */
-function Summary({ pieces, fs, error }: { pieces: DocPiece[]; fs?: DeployFeature[]; error?: string }) {
-  const has = useDeployment(), drawn = pieces.flatMap((p) => { const d = drawing(p.fields.topology); return d ? [{ p, d }] : []; });
+/** Resumen: the architecture as it is deployed, and each part of the deployment with its state. */
+function Summary({ g, fs, error }: { g: Indexed | null; fs?: DeployFeature[]; error?: string }) {
+  const sys = useApi<SystemHealth | null>(g ? '/api/system' : null), dm = useApi<DeployMap>(g ? '/api/deploy/map' : null);
   return (
     <>
       <Head title={tr('Infraestructura')} short={tr('Cómo se despliega y cómo está')}>{tr('Dónde corre el aplicativo en producción, cómo llega un cambio hasta allí y cómo se vigila. Los entornos que Laru levanta en esta máquina están en Entornos.')}</Head>
-      <div className="sec-map"><h2>{tr('El diagrama de despliegue')}</h2></div>
-      {has === undefined ? <Skeleton lines={5} /> : has ? <DiagramViewer id="deployment" height={460} />
-        : drawn.length ? drawn.map(({ p, d }) => <section key={p.id} className="panel sec-block"><header><h3><a className="rowlink" href={pageOf(p.id)}>{p.title}</a></h3><div className="meta faint">{tr('como lo describe su pieza')}</div></header><div className="body"><FieldView value={d} /></div></section>)
-          : <Empty>{tr('Sin nada que dibujar: ningún proyecto declara Terraform ni Kubernetes, y ninguna pieza Infraestructura dibuja su topología.')}</Empty>}
+      {dm.error ? <div className="notice" role="alert">{dm.error}</div> : !g ? <Empty>{tr('Todavía no se ha leído el código')}</Empty> : !sys.data || !dm.data ? <Skeleton lines={6} /> : <SectionMap g={g} sys={sys.data} capa="despliegue" deploy={dm.data} title={tr('El diagrama de despliegue')} />}
       {error ? <div className="notice" role="alert">{error}</div> : !fs ? <Skeleton lines={8} /> : <FeatureList fs={fs} words={INFRA_FEATURES} groups={INFRA_FEATURE_GROUP} screen="infra" title={tr('Qué tiene el despliegue y cómo está')} />}
     </>
   );

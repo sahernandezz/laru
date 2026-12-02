@@ -12,17 +12,13 @@ import { isRunbook, runbookCheck } from './knowledge/operate.ts';
 import type { Row } from './knowledge/piece.ts';
 import { sloContrast } from './knowledge/slo.ts';
 import type { Knowledge } from './knowledge/store.ts';
-import { deliveryOf, type Pipeline } from './pipelines.ts';
+import { deliveryOf, runsTests, shipsTo } from './pipelines.ts';
 import type { TestFeature } from './testfeatures.ts';
 import { lastImageAudit } from './vulns.ts';
 import type { Workspace } from './workspace.ts';
 
 export type DeployGroup = 'where' | 'delivery' | 'operation';
 export type DeployFeature = Omit<TestFeature, 'group'> & { group: DeployGroup; how?: string; at?: string };
-
-/** A pipeline that deploys, and whether any of its jobs runs tests. */
-const deploys = (p: Pipeline) => p.jobs.some((j) => j.environment || j.does.includes('deploy'));
-const tests = (p: Pipeline) => p.jobs.some((j) => j.does.includes('test') || j.does.includes('laru'));
 
 export async function deployFeatures(ws: Workspace, k: Knowledge, g: Graph | null, findings: Finding[]): Promise<DeployFeature[]> {
   const row = (key: string, group: DeployGroup, bad: number, done: boolean, o: { miss?: number; of?: number; how?: string; at?: string } = {}): DeployFeature => {
@@ -32,7 +28,7 @@ export async function deployFeatures(ws: Workspace, k: Knowledge, g: Graph | nul
   const open = (...types: string[]) => findings.filter((f) => !f.accepted && f.severity !== 'info' && types.includes(f.type)).length;
   const pieces = k.pieces.filter((p) => p.type === 'infrastructure' && p.status !== 'deprecated'), written = (f: string) => pieces.some((p) => String(p.fields[f] ?? '').trim());
   const envs = pieces.flatMap((p) => (p.fields.envs ?? []) as Row[]).length;
-  const ci = deliveryOf(ws, k), shipping = ci.pipelines.filter(deploys), untested = shipping.filter((p) => !tests(p)).length;
+  const ci = deliveryOf(ws, k), shipping = ci.pipelines.filter(shipsTo), untested = shipping.filter((p) => !runsTests(p)).length;
   const iac = readIac(ws);
   // an image several envs build is one
   const scans = [...new Map(Object.values(lastImageAudit(ws)?.envs ?? {}).flatMap((e) => Object.values(e)).map((s) => [s.image, s])).values()], read = scans.filter((s) => !s.error);

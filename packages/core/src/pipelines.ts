@@ -177,6 +177,11 @@ export function pipelinesOf(ws: Pick<Workspace, 'checkouts'>): Pipeline[] {
   return out;
 }
 
+/** A pipeline that deploys: a job of it names an environment, or runs a deploy. */
+export const shipsTo = (p: Pipeline) => p.jobs.some((j) => j.environment || j.does.includes('deploy'));
+/** A pipeline whose jobs run tests, or Laru's own checks. */
+export const runsTests = (p: Pipeline) => p.jobs.some((j) => j.does.includes('test') || j.does.includes('laru'));
+
 /** An environment by the name people use for it: `production` and `prod` are one. */
 const envKey = (s: string) => ({ production: 'prod', prd: 'prod', staging: 'stage', stg: 'stage', development: 'dev', develop: 'dev' } as Record<string, string>)[s.toLowerCase().trim()] ?? s.toLowerCase().trim();
 

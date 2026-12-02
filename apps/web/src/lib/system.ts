@@ -9,15 +9,15 @@ import { tr } from './i18n.ts';
 import { queryOf } from './route.ts';
 import type { MapEdge } from './sysmap.ts';
 
-/** A way of showing the same drawing: everything, quality, or the security system of the architecture. */
-export type Capa = 'todo' | 'calidad' | 'seguridad';
+/** A way of showing the same drawing: everything, quality, the security system of the architecture, or how it is deployed («Infraestructura»'s alone: the home does not offer it). */
+export type Capa = 'todo' | 'calidad' | 'seguridad' | 'despliegue';
 export const CAPAS: Capa[] = ['todo', 'calidad', 'seguridad'];
 export const capaOf = (hash: string): Capa => {
   const c = queryOf(hash).get('capa');
   return c === 'calidad' || c === 'seguridad' ? c : 'todo';
 };
-/** The address's `?capa=`, none for «Todo». */
-export const capaQuery = (c: Capa) => (c === 'todo' ? '' : `?capa=${c}`);
+/** The address's `?capa=`, none for «Todo» nor for a layer the home does not offer. */
+export const capaQuery = (c: Capa) => (c === 'todo' || !CAPAS.includes(c) ? '' : `?capa=${c}`);
 
 export type GateTone = 'err' | 'run' | 'ok' | 'idle';
 type Row = NodeHealth['threats'][number];
@@ -234,7 +234,7 @@ export function haloNodes(
       .slice(0, 3)
       .map(([id]) => id);
   }
-  if (capa === 'calidad') return [];
+  if (capa === 'calidad' || capa === 'despliegue') return [];
   const failing = (flows ?? [])
     .filter((f) => f.last?.status === 'failed')
     .map((f) => f.last?.failure?.hop?.to)

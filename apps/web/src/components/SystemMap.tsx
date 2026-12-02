@@ -6,10 +6,12 @@
  */
 import { FlaskConical, LayoutDashboard, Network, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import type { EnvSummary, FlowInfo, Indexed, MapNode, Seen, SystemHealth } from '../api.ts';
+import type { DeployMap, EnvSummary, FlowInfo, Indexed, MapNode, Seen, SystemHealth } from '../api.ts';
 import { MapCanvas } from './MapCanvas.tsx';
 import { Edges } from './MapEdges.tsx';
 import { cardModels, type CardModel } from './cards.ts';
+import { deployLines, deployModel } from './deployCards.ts';
+import { DeployLayer, Ports } from './DeployLayer.tsx';
 import { gateLine, NodeCard } from './NodeCard.tsx';
 import { Gates, gatesOf, rowsOut, SEC_ROOM, SecurityLayer, type Gate } from './SecurityLayer.tsx';
 import { Origin, Segmented } from './ui.tsx';
@@ -120,6 +122,14 @@ function Legend({ several, bands }: { several: boolean; bands: boolean }) {
         {tr(
           'esquina roja: algo crítico (una librería crítica, suplantación o escalada abierta sin mitigación, o un flujo que falla)',
         )}
+      </span>
+      <span className="ly ly-d">{tr('Muro: lo que se despliega junto, con el fichero que lo declara y el pipeline que lo despliega')}</span>
+      <span className="ly ly-d">
+        {tr('etiqueta bajo la pieza: el puerto que publica; roja, por su zona no debería; a trazos, solo en esta máquina')}
+      </span>
+      <span className="ly ly-d">
+        <i className="mc-lg-flag" />
+        {tr('esquina roja: un fallo crítico de configuración')}
       </span>
       {several && (
         <span>
@@ -244,6 +254,8 @@ export interface SystemMapProps {
   onCapa?: (c: Capa) => void;
   sel?: MapNode;
   sys?: SystemHealth | null;
+  /** how each piece is deployed: the layer «despliegue» draws it */
+  deploy?: DeployMap;
   flows?: FlowInfo[];
   seen?: Seen;
   envs?: EnvSummary[];
@@ -315,11 +327,23 @@ function useCards(p: SystemMapProps, lay: Lay) {
     return m;
   }, [gates, g]);
   const several = severalOf(p);
-  const models = useMemo(
-    () => cardModels({ g, sys, flows, envs: p.envs, seen: p.seen, several, exits }),
-    [g, sys, flows, p.envs, p.seen, several, exits],
+  const shown = capa === 'despliegue' ? p.deploy : undefined;
+  const models = useMemo(() => {
+    const all = cardModels({ g, sys, flows, envs: p.envs, seen: p.seen, several, exits });
+    return shown ? new Map([...all].map(([id, m]) => [id, deployModel(m, shown.nodes[id])])) : all;
+  }, [g, sys, flows, p.envs, p.seen, several, exits, shown]);
+  const halos = useMemo(
+    () =>
+      new Set(
+        shown
+          ? Object.entries(shown.nodes)
+              .filter(([, d]) => d.issues.some((i) => i.severity === 'CRITICAL'))
+              .slice(0, 3)
+              .map(([id]) => id)
+          : haloNodes(sys, flows, g, capa),
+      ),
+    [sys, flows, g, capa, shown],
   );
-  const halos = useMemo(() => new Set(haloNodes(sys, flows, g, capa)), [sys, flows, g, capa]);
   const gateTo = useMemo(
     () => new Map(gates.filter((x) => x.from !== 'internet').map((x) => [`${x.from}>${x.to}`, x.tone])),
     [gates],
@@ -400,6 +424,7 @@ function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
       overlay={overlay}
     >
       {p.capa === 'seguridad' && <SecurityLayer lay={lay} gates={guarded} />}
+      {p.capa === 'despliegue' && p.deploy && <DeployLayer lay={lay} deploy={p.deploy} />}
       <Edges
         g={p.g}
         lay={lay}
@@ -414,6 +439,7 @@ function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
         apps={v.apps}
       />
       {p.capa === 'seguridad' && <Gates gates={guarded} />}
+      {p.capa === 'despliegue' && p.deploy && <Ports lay={lay} deploy={p.deploy} />}
     </MapCanvas>
   );
 }
@@ -438,7 +464,12 @@ export function SystemMap(p: SystemMapProps) {
     halos,
     lit,
     onSpot: setFocus,
-    lines: (id) => linesOf(g, id, all.filter(visible), gates, sys, capa),
+    lines: (id) =>
+      capa === 'despliegue'
+        ? p.deploy?.nodes[id]
+          ? deployLines(p.deploy.nodes[id])
+          : []
+        : linesOf(g, id, all.filter(visible), gates, sys, capa),
   };
   const card = (n: Lay['nodes'][number], list?: boolean) => cardOf(ctx, n, list);
   const view: View = { lay, order, card, gates, shown, gateTo, lit, hot, drawing, apps };
