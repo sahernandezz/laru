@@ -21,7 +21,7 @@ test('the sheet note is the contrast: what the class owes, accepted with a reaso
   assert.ok(n.owed.some((o) => o.kind === 'structure'), 'the document owes too');
 
   const item = n.owed.find((o) => o.key === 'test-plan')!;
-  acceptFinding(ws, item.accept!, { reason: 'Se prueba desde el flujo del proceso', until: '2026-12-01' });
+  acceptFinding(ws, item.accept!, { reason: 'Se prueba desde el flujo del proceso', owner: 'Equipo de pagos', until: '2026-12-01' }, '2026-11-20');
   const after = note();
   assert.ok(!after.owed.some((o) => o.key === 'test-plan'));
   assert.equal(after.items.find((o) => o.key === 'test-plan')?.accepted?.reason, 'Se prueba desde el flujo del proceso');

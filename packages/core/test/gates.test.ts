@@ -73,8 +73,8 @@ test('each policy declared is a gate, measured now: what fails it is said, and a
     { ecosystem: 'Maven', name: 'commons-text', version: '1.9', direct: true, vulns: [{ id: 'GHSA-d', summary: '', severity: 'MEDIUM' }] },
   ] } } };
   writeFileSync(join(sd, 'vulnerabilities.json'), JSON.stringify(audit));
-  acceptFinding(ws, r.secretos.failures[0].match(/\((secret-in-code:[^)]+)\)$/)![1], { reason: 'Es la contraseña de la base de datos local' });
-  acceptFinding(ws, 'flow-unstable:flow:pagar', { reason: 'En cuarentena hasta arreglar la pasarela simulada' });
+  acceptFinding(ws, r.secretos.failures[0].match(/\((secret-in-code:[^)]+)\)$/)![1], { reason: 'Es la contraseña de la base de datos local', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
+  acceptFinding(ws, 'flow-unstable:flow:pagar', { reason: 'En cuarentena hasta arreglar la pasarela simulada', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   r = await by();
   assert.deepEqual(r.vulnerabilidades.failures, ['svc:billing-api: jackson-databind 2.9.0: GHSA-a HIGH, fixed in 2.9.10', 'svc:billing-api: snakeyaml 1.0 (transitive): GHSA-c UNKNOWN'], 'above medium: only what is above, an unknown severity as high');
   assert.ok(r.secretos.ok && r.inestables.ok && !r.inestables.skipped, 'accepted with a reason: quarantined');
@@ -330,8 +330,8 @@ test('every other policy is a gate over what Laru last measured here: mutation, 
   fx.sh(ws.root, 'add', '-A');
   fx.sh(ws.root, 'commit', '--quiet', '-m', 'docs: channel');
   fx.sh(ws.root, 'tag', 'v2.0.0');
-  for (const f of r.dast.failures) acceptFinding(ws, f.match(/\((dast-[^)]+)\)$/)![1], { reason: 'El gateway las pone en producción' });
-  acceptFinding(ws, 'contract-broken:ctr:returns-api:POST /returns', { reason: 'El entorno local no tiene la pasarela' });
+  for (const f of r.dast.failures) acceptFinding(ws, f.match(/\((dast-[^)]+)\)$/)![1], { reason: 'El gateway las pone en producción', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
+  acceptFinding(ws, 'contract-broken:ctr:returns-api:POST /returns', { reason: 'El entorno local no tiene la pasarela', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   ws.policies = { ...ws.policies, mutacion: 60, imagenes: 'none' };
   r = await by();
   assert.deepEqual([r.mutacion.ok, r.mutacion.summary], [true, 'mutants killed: shop 60% (minimum 60%)']);

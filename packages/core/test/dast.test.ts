@@ -111,7 +111,7 @@ test('findings: the services\' DAST, an env by URL over https, accepted with a r
   assert.deepEqual(dast.filter((f) => f.subject === 'env:qa').map((f) => f.key).sort(), ['dast-cookie:env:qa:SESSION:Secure', 'dast-hsts:env:qa'], 'over https: Secure and HSTS; never the CDN');
   assert.equal(dast.find((f) => f.key === 'dast-hsts:env:qa')!.message, 'env:qa answers GET / over HTTPS without Strict-Transport-Security');
 
-  acceptFinding(ws, 'dast-cors:svc:billing-api', { reason: 'Solo en local: el gateway la cierra en producción' });
+  acceptFinding(ws, 'dast-cors:svc:billing-api', { reason: 'Solo en local: el gateway la cierra en producción', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   assert.equal((await computeFindings(ws, g, k)).find((f) => f.key === 'dast-cors:svc:billing-api')?.accepted?.reason, 'Solo en local: el gateway la cierra en producción');
   const ctx = context(g, ws, 'svc:billing-api', 20000);
   assert.match(ctx, /## What the browser received from it in the last runs \(passive DAST\)[^#]*dast-stacktrace \(warning\): svc:billing-api answered GET \/refunds\/\{id\} 500/);

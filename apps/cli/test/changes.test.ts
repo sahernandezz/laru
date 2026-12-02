@@ -33,7 +33,7 @@ test('the pulse\'s changes move when an agent writes in the workspace, not for r
   writeFileSync(join(stateDir(w), 'load', 'carga.json'), '{}');
   await sleep(1000);
   assert.equal(await n(), base + 3, 'so do the results a load test kept: the plan\'s page shows them');
-  await api['POST /api/findings/accept']({} as never, new URL('http://x'), { key: 'k', reason: 'probado' });
+  await api['POST /api/findings/accept']({} as never, new URL('http://x'), { key: 'k', reason: 'probado', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   await sleep(1000);
   assert.equal(await n(), base + 3, 'the page\'s own save does not');
 });

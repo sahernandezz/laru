@@ -46,6 +46,7 @@ type Sec = ReturnType<typeof useSecurity>;
 
 /** What each part of the menu counts. */
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
+  accepted: (x) => (x.ctx?.accepted ?? []).filter((r) => r.state === 'expired' || r.state === 'incomplete').length,
   asvs: (x) => (x.ctx?.asvs?.requirements ?? []).filter((r) => r.state === 'failing' || r.state === 'expired').length,
   libs: (x) => x.vulnerable,
   infra: (x) => (x.ctx?.infra?.issues ?? []).filter((i) => i.severity === 'CRITICAL' || i.severity === 'HIGH').length,
@@ -66,6 +67,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
     if (at === 'infra') return <Infra x={x} />;
     if (at === 'asvs') return <Asvs x={x} />;
+    if (at === 'accepted') return <Accepted x={x} />;
     if (at === 'threats') return <Threats x={x} />;
     if (at === 'authz') return <Authz x={x} />;
     if (at === 'zones') return <Zones g={g} x={x} />;
@@ -488,6 +490,42 @@ function Asvs({ x }: { x: Sec }) {
           ); })}</ul></div>
         </section>
       ))}
+    </>
+  );
+}
+
+type RiskState = SecurityContext['accepted'][number]['state'];
+const RISK_WORD: Record<RiskState, string> = { active: tr('vigente'), expired: tr('caducado'), incomplete: tr('incompleto'), gone: tr('ya no se ve') };
+const RISK_TONE: Record<RiskState, string> = { active: 't-ok', expired: 't-err', incomplete: 't-warn', gone: 't-idle' };
+/**
+ * Riesgos aceptados: each security finding accepted on purpose, with why, who answers for it and until when; an expired
+ * one is open again and fails the gate, one with no owner or date too.
+ */
+function Accepted({ x }: { x: Sec }) {
+  const rs = x.ctx?.accepted;
+  if (!rs) return <Skeleton lines={8} />;
+  const n = (st: RiskState) => rs.filter((r) => r.state === st).length;
+  return (
+    <>
+      <div className="head"><div><h1>{tr('Riesgos aceptados')}</h1><Lead short={tr('Cada hallazgo aceptado, con su responsable y su fecha')}>{tr('Un hallazgo de seguridad se acepta con su motivo, quién responde por él (un equipo o un rol) y hasta cuándo, un año como mucho. Pasada la fecha vuelve a abrirse, y la política aceptados de laru.yaml hace fallar la quality gate hasta que se arregla o se acepta de nuevo.')}</Lead></div></div>
+      <div className="fh-band sec-band">
+        <div className="fh-card sec-card"><span className="k">{tr('Vigentes')}</span><span className="v"><b className="num">{n('active')}</b></span><span className="s">{tr('{n} caducan en 14 días', { n: rs.filter((r) => r.state === 'active' && (r.days ?? 99) <= 14).length })}</span></div>
+        <div className={`fh-card sec-card${n('expired') ? ' bad' : ''}`}><span className="k">{tr('Caducados')}</span><span className="v"><b className="num">{n('expired')}</b></span><span className="s">{tr('abiertos de nuevo')}</span></div>
+        <div className={`fh-card sec-card${n('incomplete') ? ' warn' : ''}`}><span className="k">{tr('Incompletos')}</span><span className="v"><b className="num">{n('incomplete')}</b></span><span className="s">{tr('sin responsable o sin fecha')}</span></div>
+      </div>
+      <section className="panel sec-block">
+        <header><h3>{tr('Aceptados')}</h3><div className="meta faint">{tr('en findings.yaml, el primero el que antes caduca')}</div></header>
+        <div className="body">
+          {!rs.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ningún hallazgo de seguridad aceptado.')}</p>
+            : <ul className="sec-items">{rs.map((r) => (
+              <li key={r.key} className={RISK_TONE[r.state]}>
+                <span className="sec-sev">{RISK_WORD[r.state]}</span><span>{FINDING[r.type] ?? r.type}</span><span className="grow" />
+                <span className="faint">{r.until ? (r.state === 'active' ? tr('hasta el {until} ({n} días)', { until: r.until, n: r.days ?? 0 }) : tr('hasta el {until}', { until: r.until })) : tr('sin fecha')}</span>
+                <span className="sec-text faint">{r.reason}{` · ${r.owner ? tr('responde {owner}', { owner: r.owner }) : tr('sin responsable')}`}{r.by ? ` · ${tr('aceptado por {by}', { by: r.by })}` : ''}<span className="mono">{` · ${r.key}`}</span></span>
+              </li>
+            ))}</ul>}
+        </div>
+      </section>
     </>
   );
 }

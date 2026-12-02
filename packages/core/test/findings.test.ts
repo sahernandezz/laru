@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { acceptFinding, addRepo, computeFindings, Graph, initWorkspace, knowledgeWrite, loadGraph, loadKnowledge, refreshMap } from '../src/index.ts';
+import { acceptFinding, addRepo, computeFindings, Graph, initWorkspace, knowledgeWrite, loadGraph, loadKnowledge, refreshMap, type WorkspaceError } from '../src/index.ts';
 import { makeFixture } from './fixture.ts';
 
 test('findings: one seeded case per type, accepted with a reason, reopened when it expires', async () => {
@@ -48,7 +48,12 @@ test('findings: one seeded case per type, accepted with a reason, reopened when 
 
   // Accepted with a reason it is silenced; once `until` passes it is open again.
   assert.throws(() => acceptFinding(ws, flaky.key, { reason: ' ' }), /why/);
-  acceptFinding(ws, flaky.key, { reason: 'ClamAV se recarga a medianoche', until: '2026-11-01', by: 'sergio' });
+  // with who answers for it and until when, a year at most
+  assert.throws(() => acceptFinding(ws, flaky.key, { reason: 'x', until: '2026-11-01' }, '2026-10-22'), (e: WorkspaceError) => e.at === 'owner');
+  assert.throws(() => acceptFinding(ws, flaky.key, { reason: 'x', owner: 'Plataforma' }, '2026-10-22'), (e: WorkspaceError) => e.at === 'until');
+  assert.throws(() => acceptFinding(ws, flaky.key, { reason: 'x', owner: 'Plataforma', until: '2027-10-23' }, '2026-10-22'), /a date from today to 2027-10-22: a risk is accepted for a year at most/);
+  assert.throws(() => acceptFinding(ws, flaky.key, { reason: 'x', owner: 'Plataforma', until: '2026-10-21' }, '2026-10-22'), (e: WorkspaceError) => e.at === 'until');
+  acceptFinding(ws, flaky.key, { reason: 'ClamAV se recarga a medianoche', owner: 'Plataforma', until: '2026-11-01', by: 'sergio' }, '2026-10-22');
   const before = (await computeFindings(ws, g, k, { vaultIssues, today: '2026-10-22' })).find((x) => x.key === flaky.key);
   assert.equal(before?.accepted?.reason, 'ClamAV se recarga a medianoche');
   const after = (await computeFindings(ws, g, k, { vaultIssues, today: '2026-11-02' })).find((x) => x.key === flaky.key);

@@ -382,6 +382,13 @@ export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<Ch
     const gone = runbookCheck(ws, k, g, rb).missing.map((m) => m.name).join(', ');
     if (gone) out.push({ level: 'warning', at: 'fields', key: 'runbook-stale', message: `it names what no longer exists: ${gone}. Bring it to what the map and Laru have now`, params: { list: gone }, path: rb.path, id: rb.id, block: 'contrast' });
   }
+  // A postmortem leaves a flow that replays what happened, named as the evidence of the threat it proves.
+  const proving = new Set(k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).flatMap((r) => String(r.evidence ?? '').split(/[\s,;]+/).map((x) => x.replace(/^\[\[|\]\]$/g, '').trim()))));
+  for (const pm of k.pieces.filter((p) => p.type === 'postmortem' && p.status !== 'deprecated')) {
+    const flows = ((pm.fields.regression ?? []) as string[]).map(String);
+    if (!flows.length) out.push({ level: 'warning', at: 'fields.regression', key: 'postmortem-no-regression', message: 'no flow replays what happened: write a regression flow (an abuse case if it was an attack) and name it in «Regression»', path: pm.path, id: pm.id, block: 'contrast' });
+    for (const f of flows.filter((x) => !proving.has(x))) out.push({ level: 'warning', at: 'fields.regression', key: 'postmortem-regression-unlinked', message: `${f} is named by no threat: add it to the «Evidence» of the threat it proves in the threat model`, params: { flow: f }, path: pm.path, id: pm.id, block: 'contrast' });
+  }
   for (const pm of k.pieces.filter((p) => p.type === 'postmortem')) for (const a of postmortemActions(ws, k, pm)) {
     if (a.overdue) out.push({ level: 'warning', at: 'fields.actions', key: 'postmortem-action-overdue', message: `"${a.action}" was due on ${a.due} and is not done${a.spec ? ` (${a.link} is ${a.spec})` : ''}`, params: { action: a.action, due: a.due ?? '', ...(a.spec ? { spec: a.link ?? '', state: a.spec } : {}) }, path: pm.path, id: pm.id, block: 'contrast' });
     else if (a.spec && a.spec !== 'done') out.push({ level: 'warning', at: 'fields.actions', key: 'postmortem-action-spec', message: `"${a.action}": ${a.link} ${a.spec === 'missing' ? 'is not written' : `is ${a.spec}, not done`}`, params: { action: a.action, spec: a.link ?? '', state: a.spec }, path: pm.path, id: pm.id, block: 'contrast' });

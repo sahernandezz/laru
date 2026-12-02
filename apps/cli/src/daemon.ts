@@ -1080,7 +1080,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'POST /api/mail/sms-status': async (_req, url, b: { env?: string; id: string; status: 'sent' | 'delivered' | 'undelivered' | 'failed'; code?: number }) => mail.smsStatus(ws(), envName(url, b), b.id, b.status, b.code),
     'POST /api/mail/sms-reply': async (_req, url, b: { env?: string; from: string; body: string }) => mail.smsReply(ws(), envName(url, b), b.from, b.body),
     'GET /api/findings': async (_req, url) => { const w = ws(), env = url.searchParams.get('env') ?? undefined; return keep(`findings:${env ?? ''}`, w, () => screenFindings(w, env)); },
-    'POST /api/findings/accept': async (_req, _url, b: { key: string; reason: string; until?: string }) => { acceptFinding(ws(), b.key, { reason: b.reason, until: b.until, by: process.env.USER }); return { ok: true }; },
+    'POST /api/findings/accept': async (_req, _url, b: { key: string; reason: string; owner?: string; until?: string }) => { acceptFinding(ws(), b.key, { reason: b.reason, owner: b.owner, until: b.until, by: process.env.USER }); return { ok: true }; },
     'GET /api/impact': async () => affected(ws()),
     // how each piece of the system stands, for the architecture's home: the same findings /api/overview counts
     // ponytail: computed per request; cache with keep() once sigOf stats vulnerabilities.json, images.json and the coverage/test reports.

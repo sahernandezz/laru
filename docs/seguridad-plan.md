@@ -270,8 +270,15 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
     - en la web, la parte «Nivel ASVS» de Seguridad, por capítulo;
     - la parte `asvs` de `security_context` y de `laru security --part asvs`;
     - la política `asvs: 2` en `laru.yaml`: la puerta falla con cada requisito de nivel 2 o menos que no se cumple.
-- **25. Riesgos aceptados.** Cada hallazgo aceptado con responsable, motivo y caducidad; la puerta falla al caducar.
-  Cada Postmortem deja su caso de abuso o flujo de regresión enlazado a su amenaza.
+- **25. Riesgos aceptados.** Un hallazgo se acepta con motivo, responsable y caducidad.
+  - **Al aceptar:** el responsable es un equipo o un rol; la fecha, de hoy a un año como mucho. Lo piden
+    `laru findings accept <clave> --reason … --owner … --until AAAA-MM-DD` y el diálogo «Aceptar» de la web.
+  - **Al caducar:** el hallazgo vuelve a abrirse. Con la política `aceptados: true` en `laru.yaml`, la puerta falla con
+    cada aceptación caducada y con cada una sin responsable o sin fecha (las escritas antes de pedirlos).
+  - **Dónde se ve:** la parte «Riesgos aceptados» de Seguridad en la web y la parte `accepted` de `security_context`.
+    Cada uno sale vigente, caducado, incompleto o «ya no se ve» (su hallazgo desapareció: la aceptación sobra).
+  - **Postmortem:** su campo «Regresión» nombra el flujo que repite lo que pasó (un caso de abuso si fue un ataque).
+    `laru check` avisa del postmortem que no tiene ninguno, y del flujo que ninguna amenaza nombra en su «Evidencia».
 
 ## Orden
 

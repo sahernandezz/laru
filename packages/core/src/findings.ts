@@ -1,7 +1,7 @@
 /**
  * Findings: where the code, the documentation and what runs disagree. Computed on demand from the map (with what
  * runs observed), the documentation, the runs index and the last traces; never stored. A finding is accepted in
- * the versioned findings.yaml with a reason and, optionally, an expiry that reopens it.
+ * the versioned findings.yaml with a reason, who answers for it and an expiry (a year at most) that reopens it.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,12 +39,15 @@ export interface Finding {
   severity: 'error' | 'warning' | 'info';
   message: string;
   evidence?: string;
-  accepted?: { reason: string; until?: string; by?: string };
+  accepted?: Acceptance;
   /** with several projects: the subject's (`audit`), or both ends of a call across (`audit → vaultflow`) */
   project?: string;
 }
 
-export interface Acceptance { reason: string; until?: string; by?: string }
+/** A finding accepted on purpose: why, who answers for it (a team or a role), until when, and who accepted it. */
+export interface Acceptance { reason: string; owner?: string; until?: string; by?: string }
+/** The longest an acceptance lasts: past it, the risk is looked at again. */
+export const ACCEPT_MAX_DAYS = 365;
 export const findingsFile = (ws: Workspace) => join(ws.root, 'findings.yaml');
 
 export function loadAccepted(ws: Workspace): Record<string, Acceptance> {
@@ -55,12 +58,30 @@ export function loadAccepted(ws: Workspace): Record<string, Acceptance> {
   return doc.accepted ?? {};
 }
 
-/** Accepts a finding; `flow-unstable` accepted is the flow's quarantine. */
-export function acceptFinding(ws: Workspace, key: string, a: Acceptance): void {
+/**
+ * Accepts a finding: why, who answers for it and until when (a year at most); `flow-unstable` accepted is the flow's
+ * quarantine. Past its date the finding opens again and the `aceptados` gate fails.
+ */
+export function acceptFinding(ws: Workspace, key: string, a: Acceptance, today = new Date().toISOString().slice(0, 10)): void {
   if (!a.reason?.trim()) throw new WorkspaceError('say why it is accepted', 'reason');
-  if (a.until && !/^\d{4}-\d\d-\d\d$/.test(a.until)) throw new WorkspaceError('a date YYYY-MM-DD', 'until');
-  const accepted = { ...loadAccepted(ws), [key]: { reason: a.reason.trim(), ...(a.until ? { until: a.until } : {}), ...(a.by ? { by: a.by } : {}) } };
-  writeFileSync(findingsFile(ws), `# Findings accepted on purpose, with the reason. An expired \`until\` reopens the finding.\n${stringify({ accepted }, { lineWidth: 0 })}`);
+  if (!a.owner?.trim()) throw new WorkspaceError('say who answers for it: a team or a role', 'owner');
+  if (!a.until || !/^\d{4}-\d\d-\d\d$/.test(a.until)) throw new WorkspaceError('until when it is accepted: a date YYYY-MM-DD', 'until');
+  const last = new Date(Date.parse(today) + ACCEPT_MAX_DAYS * 86_400_000).toISOString().slice(0, 10);
+  if (a.until < today || a.until > last) throw new WorkspaceError(`a date from today to ${last}: a risk is accepted for a year at most`, 'until');
+  const accepted = { ...loadAccepted(ws), [key]: { reason: a.reason.trim(), owner: a.owner.trim(), until: a.until, ...(a.by ? { by: a.by } : {}) } };
+  writeFileSync(findingsFile(ws), `# Findings accepted on purpose: why, who answers for it (owner) and until when. An expired \`until\` reopens the finding and fails the aceptados gate.\n${stringify({ accepted }, { lineWidth: 0 })}`);
+}
+
+/** An acceptance and how it stands: `expired` its finding open again, `incomplete` with no owner or date, `gone` its finding no longer seen. */
+export interface AcceptedRisk extends Acceptance { key: string; type: string; state: 'active' | 'expired' | 'incomplete' | 'gone'; days?: number }
+/** Each acceptance against the findings seen now (`findings`, accepted ones marked), the soonest to expire first. */
+export function acceptedRisks(accepted: Record<string, Acceptance>, findings: Array<Pick<Finding, 'key'>>, today = new Date().toISOString().slice(0, 10)): AcceptedRisk[] {
+  const seen = new Set(findings.map((f) => f.key));
+  return Object.entries(accepted).map(([key, a]): AcceptedRisk => ({
+    key, type: key.split(':')[0], ...a,
+    ...(a.until ? { days: Math.round((Date.parse(a.until) - Date.parse(today)) / 86_400_000) } : {}),
+    state: !seen.has(key) ? 'gone' : a.until && a.until < today ? 'expired' : !a.owner || !a.until ? 'incomplete' : 'active',
+  })).sort((x, y) => (x.until ?? '9999').localeCompare(y.until ?? '9999') || x.key.localeCompare(y.key));
 }
 
 interface RunIndexRow { run: string; flow: string; status: string; at: string; fixed?: string[] }

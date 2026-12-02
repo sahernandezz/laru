@@ -9,7 +9,7 @@ import { changeText, openApiChanges, pieceChanges, type ContractDiff } from './b
 import { diffCoverage, laruCoverage, pct, repoCoverage } from './codecoverage.ts';
 import { junitXml, readHistory } from './codetests.ts';
 import { contractReports } from './contracttests.ts';
-import { computeFindings, lastTraces, runIndex, type Finding } from './findings.ts';
+import { acceptedRisks, computeFindings, lastTraces, loadAccepted, runIndex, type Finding } from './findings.ts';
 import { git } from './git.ts';
 import type { Graph } from './graph.ts';
 import type { Row } from './knowledge/piece.ts';
@@ -105,7 +105,8 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
   // What the findings say (the last runs' traces, their screenshots, the contracts tested, the secrets in the code), computed
   // once when a policy asks; a type ending in - is a family (dast-).
   let found: Finding[] | undefined, played: ReturnType<typeof lastTraces> | undefined;
-  const open = async (...types: string[]) => (found ??= (await computeFindings(ws, g, k)).filter((f) => !f.accepted)).filter((f) => types.some((t) => (t.endsWith('-') ? f.type.startsWith(t) : f.type === t))).map((f) => `${f.message} (${f.key})`);
+  const every = async () => (found ??= await computeFindings(ws, g, k));
+  const open = async (...types: string[]) => (await every()).filter((f) => !f.accepted && types.some((t) => (t.endsWith('-') ? f.type.startsWith(t) : f.type === t))).map((f) => `${f.message} (${f.key})`);
   const traces = () => (played ??= lastTraces(ws));
   if (p.secretos) { const s = await open('secret-in-code'); add('secretos', s, 'no secret written in the code', `${s.length} secrets written in the code`); }
   if (p.inestables) {
@@ -153,10 +154,14 @@ export async function gates(ws: Workspace, g: Graph | null): Promise<Gate[]> {
     else { const d = await open('dast-'); add('dast', d, 'nothing the browser received from the application\'s services is a DAST finding', `${d.length} DAST findings`); }
   }
   if (p.asvs) {
-    await open();
-    const a = securityContext(k, g, lastAudit(ws), found!, undefined, await securityInputs(ws, k)).asvs!;
+    const a = securityContext(k, g, lastAudit(ws), await every(), undefined, await securityInputs(ws, k)).asvs!;
     const short = a.requirements.filter((r) => r.level <= p.asvs! && !['met', 'declared', 'not-applicable'].includes(r.state)).map((r) => `${r.id} (L${r.level}) ${r.title}: ${r.state === 'unknown' ? 'no evidence' : r.state}: ${r.why}`);
     add('asvs', short, `OWASP ASVS level ${a.level} reached among the ${a.requirements.length} requirements Laru checks or you declared`, `${short.length} requirements of ASVS level ${p.asvs} not met (level ${a.level} reached)`);
+  }
+  if (p.aceptados) {
+    const risks = acceptedRisks(loadAccepted(ws), await every()), soon = risks.filter((r) => r.state === 'active' && (r.days ?? 99) <= 14);
+    const bad = risks.filter((r) => r.state === 'expired' || r.state === 'incomplete').map((r) => `${r.key}: ${r.state === 'expired' ? `its acceptance expired on ${r.until}` : `accepted with no ${r.owner ? 'date' : r.until ? 'owner' : 'owner nor date'}`} (${r.reason})`);
+    add('aceptados', bad, `${risks.filter((r) => r.state === 'active').length} risks accepted, each with its owner and date${soon.length ? `; ${soon.length} expire within 14 days` : ''}`, `${bad.length} accepted risks expired or with no owner or date`);
   }
   return out;
 }

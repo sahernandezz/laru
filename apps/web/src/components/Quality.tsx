@@ -240,6 +240,7 @@ function gateLabel(name: string, p: GatesData['policies']): string {
     case 'slo': return tr('Cada SLO se cumple en los últimos runs');
     case 'contratos': return tr('Cada operación probada contra un entorno responde como dice su contrato');
     case 'dast': return tr('Ningún hallazgo del DAST pasivo sin aceptar');
+    case 'aceptados': return tr('Ningún riesgo aceptado caducado ni sin responsable o fecha');
     case 'asvs': return tr('El nivel {n} de OWASP ASVS, en la parte que Laru comprueba o se declara a mano', { n: p.asvs });
     default: return name;
   }
@@ -251,7 +252,7 @@ const FAILS: Record<string, [string, string]> = {
   check: [tr('error'), tr('errores')], documento: [tr('documento'), tr('documentos')], hoja: [tr('hoja'), tr('hojas')], vulnerabilidades: [tr('librería'), tr('librerías')],
   imagenes: [tr('imagen'), tr('imágenes')], secretos: [tr('secreto'), tr('secretos')], dast: [tr('hallazgo'), tr('hallazgos')], incompatibles: [tr('cambio'), tr('cambios')],
   carga: [tr('fila'), tr('filas')], slo: ['SLO', 'SLO'], contratos: [tr('operación'), tr('operaciones')], visual: [tr('flujo'), tr('flujos')], a11y: [tr('flujo'), tr('flujos')],
-  lcp: [tr('flujo'), tr('flujos')], cls: [tr('flujo'), tr('flujos')], inp: [tr('flujo'), tr('flujos')], asvs: [tr('requisito'), tr('requisitos')],
+  lcp: [tr('flujo'), tr('flujos')], cls: [tr('flujo'), tr('flujos')], inp: [tr('flujo'), tr('flujos')], asvs: [tr('requisito'), tr('requisitos')], aceptados: [tr('riesgo aceptado'), tr('riesgos aceptados')],
 };
 const failsText = (gate: string, n: number) => { const [one, many] = FAILS[gate] ?? [tr('cosa'), tr('cosas')]; return n === 1 ? tr('{what} lo incumple', { what: plural(n, one, many) }) : tr('{what} lo incumplen', { what: plural(n, one, many) }); };
 /** A gate «not measured» because there is nothing to measure (no line changed, no row declared): nothing to act on. */
@@ -273,7 +274,7 @@ const gapsOf = (g: Gate, all: Gap[]) => all.filter((x) => (x.key === 'gate' && x
 const GATE_WORD: Record<string, string> = {
   check: tr('documentación'), documento: tr('documentos'), hoja: tr('hojas'), cobertura: tr('cobertura'), mutacion: tr('mutación'), vulnerabilidades: tr('vulnerabilidades'), imagenes: tr('imágenes'),
   secretos: tr('secretos'), inestables: tr('inestables'), visual: tr('visual'), a11y: tr('accesibilidad'), lcp: 'LCP', cls: 'CLS', inp: 'INP', incompatibles: tr('incompatibles'),
-  carga: tr('carga'), slo: 'SLO', contratos: tr('contratos'), dast: 'DAST', asvs: 'ASVS',
+  carga: tr('carga'), slo: 'SLO', contratos: tr('contratos'), dast: 'DAST', asvs: 'ASVS', aceptados: tr('aceptados'),
 };
 
 /**

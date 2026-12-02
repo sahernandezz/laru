@@ -106,6 +106,8 @@ const ISSUE: Record<string, (p: P) => string> = {
   'runbook-stale': (p) => `Nombra lo que ya no existe: ${p?.list}. Ponlo al día con lo que tienen ahora el mapa y Laru.`,
   'moved-on-map': (p) => `El mapa lo lee ahora como ${pieceLabel(String(p?.type)).toLowerCase()}, ${p?.to}: escríbelo de nuevo con ese tipo y ese id, y borra ${p?.id}. Hasta entonces documenta ${p?.to}.`,
   'postmortem-action-overdue': (p) => `«${p?.action}» vencía el ${p?.due} y no está hecha${p?.spec ? ` (${p.spec}: ${p.state === 'missing' ? 'sin escribir' : PROGRESS[String(p.state)]?.toLowerCase()})` : ''}.`,
+  'postmortem-no-regression': () => 'Ningún flujo repite lo que pasó: escribe un flujo de regresión (un caso de abuso si fue un ataque) y nómbralo en «Regresión».',
+  'postmortem-regression-unlinked': (p) => `Ninguna amenaza nombra ${p?.flow}: añádelo a la «Evidencia» de la amenaza que prueba en el modelo de amenazas.`,
   'postmortem-action-spec': (p) => `«${p?.action}»: ${p?.spec} ${p?.state === 'missing' ? 'no está escrita' : `está ${PROGRESS[String(p?.state)]?.toLowerCase()}, no hecha`}.`,
   'pipeline-env-undocumented': (p) => `Un pipeline despliega a ${p?.env} y esta pieza no lo nombra entre sus entornos.`,
   'flag-undocumented': (p) => `${p?.services} lee el feature flag ${p?.flag} y ninguna pieza Versionamiento lo documenta: añádelo a «Feature flags» con para qué es, su responsable y cuándo quitarlo.`,
@@ -207,7 +209,7 @@ export const buildName = (b: unknown) => String(b ?? '').replace(/^[^:]+:/, '');
 export const GATE_NAME: Record<string, string> = {
   a11y: tr('de accesibilidad'), lcp: tr('del LCP'), cls: tr('del CLS'), inp: tr('del INP'), visual: tr('de regresión visual'), carga: tr('de carga'), imagenes: tr('de las imágenes'),
   mutacion: tr('de mutación'), contratos: tr('de contratos'), incompatibles: tr('de cambios incompatibles'), cobertura: tr('de cobertura'), slo: tr('de los SLO'), dast: tr('del DAST'),
-  inestables: tr('de pruebas inestables'), secretos: tr('de secretos'), vulnerabilidades: tr('de vulnerabilidades'), check: tr('de la documentación'), asvs: tr('de OWASP ASVS'),
+  inestables: tr('de pruebas inestables'), secretos: tr('de secretos'), vulnerabilidades: tr('de vulnerabilidades'), check: tr('de la documentación'), asvs: tr('de OWASP ASVS'), aceptados: tr('de riesgos aceptados'),
 };
 const libs = (p: GapParams) => (p.n === 1 ? tr('La versión de 1 librería ({libraries})', { libraries: p.libraries }) : tr('La versión de {n} librerías ({libraries})', { n: p.n, libraries: p.libraries }));
 /** What each kind of gap says, in Spanish: what Laru could not work out, and why. */

@@ -31,20 +31,23 @@ export function fixPrompt(f: Finding, app: string, env?: string): string {
 export interface Acceptable { key: string; title: string; text: string }
 export function Accept({ f, onClose, onDone, remaining }: { f: Acceptable; onClose: () => void; onDone: () => void; remaining?: number }) {
   const [reason, setReason] = useState('');
+  const [owner, setOwner] = useState('');
   const [until, setUntil] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const ids = useId();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10), last = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     if (!reason.trim()) { setError(tr('Di por qué se acepta: quien lo lea en findings.yaml tiene que entenderlo.')); return; }
+    if (!owner.trim()) { setError(tr('Di quién responde por este riesgo: un equipo o un rol.')); return; }
+    if (!until || until < today || until > last) { setError(tr('Di hasta cuándo se acepta: una fecha de hoy a un año.')); return; }
     setBusy(true);
     setError('');
     try {
-      await api('/api/findings/accept', { method: 'POST', body: { key: f.key, reason: reason.trim(), until: until || undefined } });
-      toast(tr('Aceptado{p0}{p1}', { p0: until ? tr(' hasta el {until}', { until }) : '', p1: remaining === undefined ? '' : tr('. Quedan {n}', { n: plural(remaining, tr('hallazgo abierto'), tr('hallazgos abiertos')) }) }));
+      await api('/api/findings/accept', { method: 'POST', body: { key: f.key, reason: reason.trim(), owner: owner.trim(), until } });
+      toast(tr('Aceptado{p0}{p1}', { p0: tr(' hasta el {until}', { until }), p1: remaining === undefined ? '' : tr('. Quedan {n}', { n: plural(remaining, tr('hallazgo abierto'), tr('hallazgos abiertos')) }) }));
       onClose();
       onDone();
     } catch (err) { setError((err as Error).message); setBusy(false); }
@@ -61,9 +64,14 @@ export function Accept({ f, onClose, onDone, remaining }: { f: Acceptable; onClo
             <span className="h" id={`${ids}-rh`}>{tr('Queda en findings.yaml con tu usuario. Un hallazgo aceptado no vuelve a aparecer como abierto.')}</span>
           </div>
           <div className="fld">
-            <label className="l" htmlFor={`${ids}-u`}>{tr('Hasta, si caduca')}</label>
-            <input id={`${ids}-u`} type="date" min={today} value={until} onChange={(e) => setUntil(e.target.value)} aria-describedby={`${ids}-uh`} />
-            <span className="h" id={`${ids}-uh`}>{tr('Pasada esa fecha el hallazgo vuelve a abrirse solo. Sin fecha, se acepta hasta que alguien lo quite.')}</span>
+            <label className="l" htmlFor={`${ids}-o`}>{tr('Responsable')}</label>
+            <input id={`${ids}-o`} value={owner} onChange={(e) => setOwner(e.target.value)} aria-describedby={`${ids}-oh`} aria-invalid={Boolean(error && reason.trim() && !owner.trim()) || undefined} />
+            <span className="h" id={`${ids}-oh`}>{tr('Quién responde por este riesgo: un equipo o un rol, nunca una persona.')}</span>
+          </div>
+          <div className="fld">
+            <label className="l" htmlFor={`${ids}-u`}>{tr('Hasta')}</label>
+            <input id={`${ids}-u`} type="date" min={today} max={last} value={until} onChange={(e) => setUntil(e.target.value)} aria-describedby={`${ids}-uh`} aria-invalid={Boolean(error && owner.trim() && !until) || undefined} />
+            <span className="h" id={`${ids}-uh`}>{tr('Un año como mucho. Pasada esa fecha el hallazgo vuelve a abrirse y la quality gate de aceptados falla.')}</span>
           </div>
           {error && <p className="form-err" role="alert">{error}</p>}
         </div>

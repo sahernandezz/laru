@@ -51,7 +51,7 @@ test('laru gate and laru ci exit 1 on a failing gate, say what fails it, and wri
   assert.deepEqual(parseJunit(readFileSync(join(root, 'out', 'gates.xml'), 'utf8')).cases.map((c) => `${c.classname}.${c.name} ${c.status}`), ['gates.check passed', 'gates.inestables failed']);
   assert.match(readFileSync(join(root, 'out', 'summary.md'), 'utf8'), /^## Laru · Comercio: passed\n[\s\S]*\| ✓ \| map \|[\s\S]*\n\n## Laru · Comercio · gates: failed\n[\s\S]*\| ✕ \| inestables \|[\s\S]*### inestables\n/, 'laru ci\'s steps, then the gates');
 
-  acceptFinding(loadWorkspace(root), 'flow-unstable:flow:pagar', { reason: 'En cuarentena' });
+  acceptFinding(loadWorkspace(root), 'flow-unstable:flow:pagar', { reason: 'En cuarentena', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   const green = capture();
   assert.equal(await run(['ci'], green.io, root), 0);
   assert.equal(green.out.at(-1), '\nlaru ci passed');

@@ -106,7 +106,7 @@ export { E2E_GUIDE, E2E_RULES } from './knowledge/e2e.ts';
 export { changesFromWorktrees, impact, renderImpact, workspaceChanges, type Change, type Impact } from './impact.ts';
 export { codeReview, parsePatch, reviewText, type CodeReview, type DiffHunk, type DiffLine, type FileDiff, type ReviewSide } from './review.ts';
 export { queueContracts, type TopicContract } from './queues.ts';
-export { acceptFinding, computeFindings, findingsFile, loadAccepted, type Acceptance, type Finding, type FindingType } from './findings.ts';
+export { acceptFinding, acceptedRisks, ACCEPT_MAX_DAYS, computeFindings, findingsFile, loadAccepted, type Acceptance, type AcceptedRisk, type Finding, type FindingType } from './findings.ts';
 export { lastVisual, VISUAL_POLICY, visualDiffOf, visualLines, type VisualDiff, type VisualStep } from './visual.ts';
 export { onPrompt, preEdit, postEdit, preBash, stopCheck, type HookInput } from './hooks.ts';
 export { runsDocker } from './shell.ts';

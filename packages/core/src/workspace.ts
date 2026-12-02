@@ -61,11 +61,12 @@ export interface Workspace {
    * vulnerability allowed, and no open secret in the code (`secretos`) nor unstable test or flow (`inestables`); the
    * highest severity of an env image's (`imagenes`); and, each true, no breaking contract change since the last tag
    * (`incompatibles`), no load row over its budget (`carga`), no SLO breached (`slo`), no operation breaking its contract
-   * against an env (`contratos`) nor open passive DAST finding (`dast`); the OWASP ASVS level to reach (`asvs`)
+   * against an env (`contratos`) nor open passive DAST finding (`dast`) nor accepted risk expired or with no owner or date (`aceptados`); the OWASP ASVS
+   * level to reach (`asvs`)
    */
   policies?: {
     documento?: number; hoja?: number; cobertura?: number; mutacion?: number; visual?: number; a11y?: A11yImpact | 'none'; lcp?: number; cls?: number; inp?: number; vulnerabilidades?: VulnLevel; secretos?: boolean; inestables?: boolean;
-    imagenes?: VulnLevel; incompatibles?: boolean; carga?: boolean; slo?: boolean; contratos?: boolean; dast?: boolean;
+    imagenes?: VulnLevel; incompatibles?: boolean; carga?: boolean; slo?: boolean; contratos?: boolean; dast?: boolean; aceptados?: boolean;
     /** the libraries' licences: those refused, and (when listed) the only ones allowed, by SPDX id or as their files write them */
     licencias?: { prohibidas?: string[]; permitidas?: string[] };
     /** the OWASP ASVS level the application must reach, among the requirements Laru checks and those declared by hand */
@@ -201,7 +202,7 @@ export function loadWorkspace(root: string): Workspace {
   const policies = (raw.policies ?? undefined) as Workspace['policies'];
   for (const [name, v] of Object.entries(policies ?? {})) {
     if ((name === 'vulnerabilidades' || name === 'imagenes') && !VULN_LEVELS.includes(v as VulnLevel)) throw new WorkspaceError('the highest severity allowed: none, low, medium or high', `policies.${name}`);
-    if (['secretos', 'inestables', 'incompatibles', 'carga', 'slo', 'contratos', 'dast'].includes(name) && typeof v !== 'boolean') throw new WorkspaceError('true or false', `policies.${name}`);
+    if (['secretos', 'inestables', 'incompatibles', 'carga', 'slo', 'contratos', 'dast', 'aceptados'].includes(name) && typeof v !== 'boolean') throw new WorkspaceError('true or false', `policies.${name}`);
     if (name === 'asvs' && ![1, 2, 3].includes(v as number)) throw new WorkspaceError('the OWASP ASVS level to reach: 1, 2 or 3', 'policies.asvs');
     if (name === 'licencias') {
       const l = v as Record<string, unknown> | null;

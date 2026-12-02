@@ -6,14 +6,13 @@
  * it consider). Each part says what is missing to know it, and the command that fills it in.
  */
 import type { Graph } from './graph.ts';
-import type { Finding } from './findings.ts';
+import { acceptedRisks, lastTraces, loadAccepted, runIndex, type Acceptance, type AcceptedRisk, type Finding } from './findings.ts';
 import { abuseCases, authzMatrix, classifyColumns, openEndpoints, proofOf, securityDecisions, threatProof, threatsToConsider, trustZones, zoneCrossings, type AbuseCase, type AuthzOp, type ClassifiedColumn, type Crossing, type Proof, type ProofData, type SecurityDecision, type Stride, type ZoneOf } from './knowledge/security.ts';
 import type { Row } from './knowledge/piece.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { SEVERITIES, type Audit } from './vulns.ts';
 import { readDdl, type DdlTable } from './knowledge/ddl.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
-import { lastTraces, runIndex } from './findings.ts';
 import { canaries, excessExposure, type Canaries, type Overexposed } from './canary.ts';
 import { hashLines, readHashes, type HashRun } from './hashes.ts';
 import { iacLines, readIac, type IacRun } from './iac.ts';
@@ -31,7 +30,7 @@ import { brokenBy, chaosOf, readChaos, type ChaosResult } from './chaostests.ts'
 import { WorkspaceError, type Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain' || f.type === 'iac-misconfig' || f.type === 'supply-chain';
+export const isSecurityFinding = (f: { type: string }) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain' || f.type === 'iac-misconfig' || f.type === 'supply-chain';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -80,6 +79,8 @@ export interface SecurityContext {
   audit: { at: string } | null;
   /** the OWASP ASVS level, as far as the requirements Laru checks and those declared by hand say */
   asvs?: AsvsResult;
+  /** the security findings accepted on purpose: why, who answers for each, until when, and how each stands */
+  accepted: AcceptedRisk[];
   /** how many flows have a trace of their newest run: the passive checks (headers, cookies, URLs) read them */
   traced?: number;
   /** what is missing to know the rest, each with the command that fills it in */
@@ -93,7 +94,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; redTeams?: RedTeam[]; imports?: Map<string, Array<[string, number]>>; traces?: Array<{ flow: string; participants?: Array<{ node?: string }> }> } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; redTeams?: RedTeam[]; imports?: Map<string, Array<[string, number]>>; traces?: Array<{ flow: string; participants?: Array<{ node?: string }> }>; accepted?: Record<string, Acceptance> } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -149,6 +150,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
     traced: o.traces?.length ?? 0,
+    accepted: acceptedRisks(o.accepted ?? {}, findings).filter((r) => isSecurityFinding(r) && (!service || r.key.includes(service.replace(/^svc:/, '')))),
     missing,
   };
   return { ...c, asvs: asvsOf(k, c) };
@@ -167,10 +169,10 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; redTeams: RedTeam[]; imports: Map<string, Array<[string, number]>>; traces: Array<{ flow: string; participants?: Array<{ node?: string }> }> }> {
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; redTeams: RedTeam[]; imports: Map<string, Array<[string, number]>>; traces: Array<{ flow: string; participants?: Array<{ node?: string }> }>; accepted: Record<string, Acceptance> }> {
   const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws), infra: readIac(ws), supply: readSupply(ws), redTeams: redTeams(ws), imports: codeImports(ws), traces };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws), infra: readIac(ws), supply: readSupply(ws), redTeams: redTeams(ws), imports: codeImports(ws), traces, accepted: loadAccepted(ws) };
 }
 
 const OUTCOME = { held: 'held: every flow passed without it', broke: 'broke', skipped: 'not taken down' };
@@ -327,6 +329,12 @@ function securityLines(c: SecurityContext): string[] {
     out.push('', '## Suggested by the map, not modeled');
     for (const t of c.threats.suggested) out.push(`- ${t.stride} on ${t.element}: ${t.text}`);
   }
+  if (c.accepted.length) {
+    const n = (st: string) => c.accepted.filter((r) => r.state === st).length;
+    out.push('', `## Accepted risks: ${c.accepted.length} findings accepted on purpose, ${n('expired')} expired (open again), ${n('incomplete')} with no owner or date, ${n('gone')} no longer seen (the acceptance can go)`);
+    for (const r of c.accepted) out.push(`- ${r.key} [${r.state}]: ${r.reason}; owner ${r.owner ?? 'none'}, until ${r.until ?? 'no date'}${r.days !== undefined && r.state === 'active' ? ` (${r.days} days left)` : ''}${r.by ? `, accepted by ${r.by}` : ''}`);
+    if (n('expired') || n('incomplete')) out.push('- fix it, or accept it again with its owner and a date: laru findings accept <key> --reason "…" --owner "<team>" --until YYYY-MM-DD');
+  }
   if (c.asvs) out.push('', ...asvsLines(c.asvs));
   if (c.missing.length) out.push('', '## Missing', ...c.missing.map((m) => `- ${m}`));
   return out;
@@ -337,7 +345,7 @@ const PARTS: Array<[string, RegExp]> = [
   ['surface', /^## Attack surface/], ['libraries', /^## Libraries/], ['reach', /^## Vulnerable libraries by reach/], ['supply', /^## Supply chain/],
   ['zones', /^## Trust zones/], ['data', /^## (?:Sensitive data|Canaries|Excess data exposure|Stored secrets)/], ['authz', /^## Authorization/],
   ['injection', /^## Injection/], ['sessions', /^## Sessions/], ['fuzz', /^## Invalid inputs/], ['zap', /^## Active DAST/], ['infra', /^## Infrastructure/],
-  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['asvs', /^## OWASP ASVS/], ['missing', /^## Missing/],
+  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['accepted', /^## Accepted risks/], ['asvs', /^## OWASP ASVS/], ['missing', /^## Missing/],
 ];
 export const SECURITY_PARTS = PARTS.map(([p]) => p);
 const SEV_RANK = { error: 0, warning: 1, info: 2 } as const;

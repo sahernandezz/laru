@@ -29,7 +29,7 @@ test('each declared aspect of production gets a verdict against the env, and an 
   assert.equal(gap(await findingsOf(w)), 1);
   assert.equal(gap(await screenFindings(w)), 1);
 
-  acceptFinding(w, 'fidelity-gap:env:local:external:stripe:mode', { reason: 'Se imita para no cobrar de verdad' });
+  acceptFinding(w, 'fidelity-gap:env:local:external:stripe:mode', { reason: 'Se imita para no cobrar de verdad', owner: 'Plataforma', until: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) });
   assert.equal(mode().verdict, 'aceptado');
   assert.equal(mode().accepted?.reason, 'Se imita para no cobrar de verdad');
   assert.equal(gap((await screenFindings(w)).filter((f) => !f.accepted)), 0);

@@ -76,7 +76,7 @@ test('a runbook is verified against the map and Laru, and a postmortem against w
         { action: 'Probar el límite', owner: 'Comercio', due: '2099-01-01', done: 'yes', link: '[[sp:reintentos]]' },
       ],
     } });
-    const said = async () => (await checkWorkspace(ws, g)).issues.filter((i) => i.key.startsWith('postmortem-')).map((i) => `${i.key} ${i.params?.action}${i.params?.state ? ` ${i.params.state}` : ''}`);
+    const said = async () => (await checkWorkspace(ws, g)).issues.filter((i) => i.key.startsWith('postmortem-action')).map((i) => `${i.key} ${i.params?.action}${i.params?.state ? ` ${i.params.state}` : ''}`);
     assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola', 'postmortem-action-spec Reintentar con espera missing', 'postmortem-action-overdue Documentar el límite missing', 'postmortem-action-spec Probar el límite missing'], 'a Spec carries an action: its Done column says nothing');
 
     w({ type: 'specification', in: 'mod:devoluciones', title: 'Reintentos', status: 'active', summary: 'El worker reintenta contra Stripe con espera exponencial.', fields: {
@@ -89,6 +89,13 @@ test('a runbook is verified against the map and Laru, and a postmortem against w
     mkdirSync(join(stateDir(ws), 'runs'), { recursive: true });
     writeFileSync(join(stateDir(ws), 'runs', 'index.jsonl'), `${JSON.stringify({ run: '3', flow: 'reintentar', status: 'passed', at: new Date(Date.now() + 1000).toISOString() })}\n`);
     assert.deepEqual(await said(), ['postmortem-action-overdue Alertar la cola'], 'its Spec is done, so are the actions it carries');
+
+    // what it leaves so it cannot come back unseen: a flow that replays it, named by the threat it proves
+    const replay = async () => (await checkWorkspace(ws, g)).issues.filter((i) => i.key === 'postmortem-no-regression' || i.key === 'postmortem-regression-unlinked').map((i) => `${i.key}${i.params?.flow ? ` ${i.params.flow}` : ''}`);
+    assert.deepEqual(await replay(), ['postmortem-no-regression']);
+    const pm = loadKnowledge(ws).byId.get('pm:reembolsos-atascados')!;
+    w({ type: 'postmortem', id: pm.id, in: 'svc:billing-api', title: pm.title, status: 'active', summary: pm.summary, fields: { ...pm.fields, regression: ['flow:reintentar'] } });
+    assert.deepEqual(await replay(), ['postmortem-regression-unlinked flow:reintentar'], 'no threat names it as its evidence');
 
     const k = loadKnowledge(ws), actions = postmortemActions(ws, k, k.byId.get('pm:reembolsos-atascados')!, '2026-06-01');
     assert.deepEqual(actions.map((a) => [a.action, a.done, a.overdue, a.spec]), [['Alertar la cola', false, true, undefined], ['Reintentar con espera', true, false, 'done'], ['Revisar el límite', true, false, undefined], ['Documentar el límite', true, false, 'done'], ['Probar el límite', true, false, 'done']]);

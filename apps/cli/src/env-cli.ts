@@ -872,16 +872,16 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'findings': {
       const w = ws();
       if (args[0] === 'accept' && args[1]) {
-        if (!o.reason) { io.err('usage: laru findings accept <key> --reason "<why>" [--until YYYY-MM-DD]'); return 2; }
-        acceptFinding(w, args[1], { reason: String(o.reason), until: o.until as string | undefined, by: process.env.USER });
-        io.log(`${args[1]} accepted in findings.yaml`);
+        if (!o.reason || !o.owner || !o.until) { io.err('usage: laru findings accept <key> --reason "<why>" --owner "<team or role>" --until YYYY-MM-DD (a year at most)'); return 2; }
+        acceptFinding(w, args[1], { reason: String(o.reason), owner: String(o.owner), until: String(o.until), by: process.env.USER });
+        io.log(`${args[1]} accepted in findings.yaml until ${String(o.until)}, owned by ${String(o.owner)}`);
         return 0;
       }
       const list = await findingsOf(w, o.env as string | undefined);
       if (o.json) { io.log(JSON.stringify(list, null, 2)); return 0; }
       const open = list.filter((f) => !f.accepted);
       for (const f of open) io.log(`${f.severity === 'error' ? '✕' : f.severity === 'warning' ? '!' : '·'} ${f.type.padEnd(19)} ${f.message}${f.evidence ? `  (${f.evidence})` : ''}`);
-      io.log(`\n${open.length} open, ${list.length - open.length} accepted. Accept one: laru findings accept <key> --reason "…"`);
+      io.log(`\n${open.length} open, ${list.length - open.length} accepted. Accept one: laru findings accept <key> --reason "…" --owner "<team>" --until YYYY-MM-DD`);
       return open.some((f) => f.severity === 'error') ? 1 : 0;
     }
     case 'hook': {
