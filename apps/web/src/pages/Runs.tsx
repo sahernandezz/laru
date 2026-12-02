@@ -26,7 +26,7 @@ import { filterRuns, filtersOf, flowsOf, NO_FILTERS, queryString, type RunFilter
 import { at as atMs, say, sayCtx } from '../lib/say.ts';
 import { clock, curl, ends, failTime, layoutSeq, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, walk, type SeqLayout, type Stop } from '../lib/seq.ts';
 import { archGraph, NO_MAP, type FlowEdge, type Lit } from '../lib/sysmap.ts';
-import { actName, Said, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
+import { actName, Said, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
@@ -483,7 +483,7 @@ function useClock(video: HTMLVideoElement | null, duration: number) {
   return { now, playing, toggle, play, pause, seek, speed, setSpeed, duration };
 }
 
-type Tab = 'msg' | 'journey' | 'chain' | 'net' | 'logs' | 'data' | 'spans' | 'visual' | 'files';
+type Tab = 'msg' | 'journey' | 'net' | 'logs' | 'data' | 'spans' | 'visual' | 'files';
 type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"], [role="menu"], [aria-haspopup="menu"]';
@@ -704,7 +704,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   };
   const enter = (s?: Stop) => {
     c.pause();
-    if (modeRef.current !== 'step' && !studio) { before.current = tab; if (tab !== 'chain') setTab('journey'); }
+    if (modeRef.current !== 'step' && !studio) { before.current = tab; setTab('journey'); }
     setMode('step');
     modeRef.current = 'step';
     const to = s ?? landing();
@@ -893,7 +893,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             { key: 'journey', label: tr('Recorrido'), n: stepsTotal || actNo.size },
             // out of the studio the message is beside
             ...(studio ? [{ key: 'msg' as const, label: tr('Mensaje') }] : []),
-            { key: 'chain', label: tr('Cadena'), n: actNo.size },
             { key: 'net', label: tr('Red'), n: trace.exchanges.filter((e) => e.kind !== 'sql').length },
             { key: 'logs', label: tr('Logs'), n: trace.logs.length },
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
@@ -904,9 +903,8 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
           ]} />
           <div role="tabpanel" id={`run-${run.id}-${slug}-panel`} aria-labelledby={`run-${run.id}-${slug}-tab-${tab}`} className="run-tab">
             {tab === 'msg' && inspector}
-            {tab === 'chain' && <ChainTab ctx={ctx} layout={layout} steps={trace.steps} cur={cur} go={go} hot={hot} showAll={showAll} setShowAll={setShowAll} unfolded={unfolded} toggleFold={toggleFold} actNo={actNo}
-              failAct={layout.bad >= 0 ? ch.actOf.get(layout.rows[layout.bad].ex.id) : failAt !== null ? ch.acts.findLast((a) => a.t0 <= failAt)?.id : undefined} onWalk={(a) => enter({ kind: 'act', act: a })} />}
-            {tab === 'journey' && <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} act={cur?.kind === 'act' ? cur.act.id : undefined} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} beside={!studio}
+            {tab === 'journey' && <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} beside={!studio}
+              walk={{ act: cur?.kind === 'act' ? cur.act.id : undefined, actNo, showAll, setShowAll, unfolded, toggleFold, onAct: (a) => { c.pause(); go({ kind: 'act', act: a }); }, onWalk: (a) => enter({ kind: 'act', act: a }), ...(failAt !== null ? { fail: { at: cur?.kind === 'fail', onPick: () => { c.pause(); go({ kind: 'fail' }); } } } : {}) }}
               steps={stepsTotal ? {
                 cur: step?.n,
                 before: run.kind !== 'session' && trace.steps.length > 0 && <WebSummary steps={trace.steps} budget={budget} going={run.status === 'running' && !run.results[slug]} />,

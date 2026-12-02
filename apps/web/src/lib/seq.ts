@@ -211,17 +211,6 @@ export function walk(layout: SeqLayout, c: Pick<Chain, 'acts' | 'noise'>, trace:
 }
 /** Where a Pasos step goes: its first stop that the card places in that step; a step with none has no stop. */
 export const stepStop = (stops: WalkStop[], steps: Step[], step: Step) => stops.find((w) => stepOf(steps, w.t)?.n === step.n);
-/**
- * How far a scrolling box scrolls (negative: up) to show a row in the part of the box that is on screen, the box cut by
- * `view` (a row taller than that part, its top); with none of the box on screen, in the box's own view. The page itself
- * never moves.
- */
-export function revealBy(box: Span, view: Span, row: Span): number {
-  let top = Math.max(box.top, view.top), bottom = Math.min(box.bottom, view.bottom);
-  if (bottom <= top) [top, bottom] = [box.top, box.bottom];
-  return row.top < top ? row.top - top : row.bottom > bottom ? Math.min(row.bottom - bottom, row.top - top) : 0;
-}
-interface Span { top: number; bottom: number }
 /** Two stops are the same place. */
 export const sameStop = (a: Stop | null | undefined, b: Stop | null | undefined) => Boolean(a && b && a.kind === b.kind && (a.kind === 'fail' || (a.kind === 'act' ? a.act.id === (b as typeof a).act.id : a.i === (b as typeof a).i)));
 

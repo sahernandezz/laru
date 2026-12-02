@@ -1,5 +1,5 @@
 /**
- * What «Paso a paso» and «Cadena» say: one sentence per act, per Secuencia row and for the failure, and why each hop
+ * What «Paso a paso» and «Recorrido» say: one sentence per act, per Secuencia row and for the failure, and why each hop
  * happened. Pure. The map and the knowledge (contracts, data models) only add names; without them a sentence falls
  * back to the code's handler, then to the table. A typed value is never said: marks do not carry it.
  */
@@ -484,7 +484,7 @@ function sayFail(ctx: SayCtx): string {
 }
 
 /**
- * A hop in a few words, for a row of «Cadena»: what travels (`GET /api/files/stats`, `lee «Fichero»`, `publica file.clean`) and,
+ * A hop in a few words, for a row of «Recorrido»: what travels (`GET /api/files/stats`, `lee «Fichero»`, `publica file.clean`) and,
  * when the contract names it, what it is for. The whole sentence is the card's.
  */
 export function brief(e: Exchange, ctx: SayCtx): { what: string; note?: string } {

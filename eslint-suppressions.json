@@ -127,11 +127,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/Chain.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 4
-    }
-  },
   "apps/web/src/pages/Data.tsx": {
     "@typescript-eslint/no-floating-promises": {
       "count": 1

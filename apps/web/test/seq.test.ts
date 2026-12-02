@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Exchange, LogLine, Participant, Trace } from '@laru/trace';
 import { chain } from '@laru/trace/chain';
-import { actSpan, CH, curl, expectedTrace, failTime, fit, hopLogs, labelRoom, laneOrder, layoutSeq, revealBy, route, rowState, sameStop, stepAt, stepOf, stepStop, stopId, stopOf, walk } from '../src/lib/seq.ts';
+import { actSpan, CH, curl, expectedTrace, failTime, fit, hopLogs, labelRoom, laneOrder, layoutSeq, route, rowState, sameStop, stepAt, stepOf, stepStop, stopId, stopOf, walk } from '../src/lib/seq.ts';
 
 const P: Participant[] = [
   { id: 'postgres', name: 'postgres', type: 'datastore', kind: 'postgres' },
@@ -206,25 +206,6 @@ test('a Pasos step goes to its own first stop: «Recibir el aviso» has none, so
   for (const [i, g] of goal.entries()) if (g?.s.kind === 'act') assert.equal(g.s.act.step, limpio.steps[i].n, 'an act of that step');
   // after the last step, its moments are the last step’s, as the card says
   assert.equal(stepOf(limpio.steps, limpio.steps.at(-1)!.t1 + 500)?.n, 5);
-});
-
-test('«Cadena» shows a node in the part of the tree on screen: the tree scrolls when it runs past the page', () => {
-  // 1440×900, story 42: the tree at 723–1147 inside a page shown from 48 to 900; ↓ put the node at 943–1001
-  assert.equal(revealBy({ top: 723, bottom: 1147 }, { top: 48, bottom: 900 }, { top: 943, bottom: 1001 }), 101);
-  // 375×812: the tree at 400–860, the node at 734–860
-  assert.equal(revealBy({ top: 400, bottom: 860 }, { top: 48, bottom: 812 }, { top: 734, bottom: 860 }), 48);
-  // a node taller than what shows: its top first
-  assert.equal(revealBy({ top: 723, bottom: 1147 }, { top: 48, bottom: 900 }, { top: 880, bottom: 1060 }), 157);
-  // the tree's top under the page's edge: up to the first line on screen
-  assert.equal(revealBy({ top: -100, bottom: 324 }, { top: 48, bottom: 900 }, { top: 0, bottom: 58 }), -48);
-  // what the tree could not cover at its end: the scroller moves by the rest (the review's End on 42 «limpio»)
-  assert.equal(revealBy({ top: -Infinity, bottom: Infinity }, { top: 48, bottom: 900 }, { top: 1121, bottom: 1179 }), 279);
-  assert.equal(revealBy({ top: -Infinity, bottom: Infinity }, { top: 328, bottom: 812 }, { top: 207, bottom: 285 }), -121, 'under the sheet\'s top, not #main\'s');
-  assert.equal(revealBy({ top: 723, bottom: 1147 }, { top: 48, bottom: 900 }, { top: 760, bottom: 818 }), 0);
-  assert.equal(revealBy({ top: 870, bottom: 1330 }, { top: 48, bottom: 900 }, { top: 1000, bottom: 1058 }), 130);
-  // none of the tree on screen: the tree's own view, for when the page comes to it
-  assert.equal(revealBy({ top: 950, bottom: 1410 }, { top: 48, bottom: 900 }, { top: 1000, bottom: 1058 }), 0);
-  assert.equal(revealBy({ top: 950, bottom: 1410 }, { top: 48, bottom: 900 }, { top: 1400, bottom: 1458 }), 48);
 });
 
 test('the failure stop comes after the rows of its moment, and an act header before them', () => {
