@@ -36,7 +36,7 @@ export interface Gate { name: string; ok: boolean; summary: string; failures: st
 const RANK: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3, UNKNOWN: 3, CRITICAL: 4, MALICIOUS: 5 };
 
 /** Whether a flow or a test file has the 3 results that 2 changes of result take: a fresh CI machine has none to tell. */
-const enoughHistory = (ws: Workspace) => {
+export const enoughHistory = (ws: Workspace) => {
   const n = new Map<string, number>(), third = (k: string) => n.set(k, (n.get(k) ?? 0) + 1).get(k)! >= 3;
   return runIndex(ws).some((r) => (r.status === 'passed' || r.status === 'failed') && third(`flow ${r.flow}`)) || readHistory(ws).some((r) => third(`${r.file} ${r.hash}`));
 };

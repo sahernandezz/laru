@@ -1,5 +1,6 @@
 /** The parts of «Seguridad» in the order of its menu, each with its icon and group: the area's page and the tab's title read them. */
 import { BadgeCheck, CalendarClock, Code2, Database, Gauge, Layers, Package, Server, ShieldAlert, Users, type LucideIcon } from 'lucide-react';
+import type { FeatureWords } from '../components/FeatureList.tsx';
 import { tr } from './i18n.ts';
 
 export const SEC_PARTS: Array<{ key: string; label: string; icon: LucideIcon; group: string }> = [
@@ -16,21 +17,21 @@ export const SEC_PARTS: Array<{ key: string; label: string; icon: LucideIcon; gr
 ];
 
 /** Each thing Laru does about security (core's secfeatures.ts): its name, what it looks at, what is missing while it has nothing to tell, and the part of «Seguridad» that has it. */
-export const SEC_FEATURES: Record<string, { name: string; what: string; todo?: string; part?: string }> = {
+export const SEC_FEATURES: Record<string, FeatureWords> = {
   zones: { name: tr('Zonas de confianza'), what: tr('Dónde está cada pieza y qué llamadas saltan una zona'), todo: tr('piezas con la zona solo propuesta por Laru'), part: 'zones' },
   network: { name: tr('Exposición de red'), what: tr('Qué publica un puerto hacia fuera sin deber'), todo: tr('lee el código: laru map'), part: 'zones' },
   classes: { name: tr('Clasificación de datos'), what: tr('Qué columnas son personales, financieras o secretas'), todo: tr('columnas con la clase solo propuesta por Laru'), part: 'data' },
   authz: { name: tr('Matriz de autorización'), what: tr('Quién puede llamar cada operación, y si el código lo pide'), todo: tr('operaciones sin «Auth» en su contrato'), part: 'authz' },
-  threats: { name: tr('Modelo de amenazas con evidencia'), what: tr('Cada amenaza mitigada, probada por su evidencia'), todo: tr('amenazas sin evidencia todavía, o sin modelo escrito'), part: 'threats' },
+  threats: { name: tr('Modelo de amenazas con evidencia'), what: tr('Cada amenaza mitigada, probada por su evidencia'), todo: tr('amenazas sin evidencia todavía'), none: tr('sin modelo escrito'), part: 'threats' },
   decisions: { name: tr('Decisiones de seguridad que se cumplen'), what: tr('Cada decisión, con una convención que la comprueba'), todo: tr('ninguna decisión de seguridad escrita'), part: 'threats' },
   'authz-tests': { name: tr('Pruebas de autorización'), what: tr('Cada operación, como nadie y como cada identidad'), part: 'authz' },
-  abuse: { name: tr('Casos de abuso'), what: tr('Ataques jugados que la app debe rechazar'), todo: tr('casos sin jugar, o amenazas que ninguno intenta'), part: 'threats' },
+  abuse: { name: tr('Casos de abuso'), what: tr('Ataques jugados que la app debe rechazar'), todo: tr('casos sin jugar o amenazas que ninguno intenta'), none: tr('ninguno escrito'), part: 'threats' },
   injection: { name: tr('Inyección guiada por las trazas'), what: tr('SQL, URL salientes y plantillas'), part: 'code' },
   sessions: { name: tr('Sesiones y tokens'), what: tr('Firma, caducidad, cierre de sesión y fuerza bruta'), part: 'code' },
   fuzz: { name: tr('Fuzzing desde los contratos'), what: tr('Entradas inválidas en cada operación'), part: 'code' },
   zap: { name: tr('DAST activo (OWASP ZAP)'), what: tr('Un escáner que ataca cada entrada'), part: 'code' },
   dast: { name: tr('DAST pasivo'), what: tr('Cabeceras, cookies y errores que recibió el navegador'), todo: tr('juega un flujo: se leen sus trazas'), part: 'code' },
-  chaos: { name: tr('Caos que verifica amenazas'), what: tr('Cada pieza caída mientras se juegan sus flujos'), todo: tr('amenazas de denegación sin probar, o ninguna escrita'), part: 'threats' },
+  chaos: { name: tr('Caos que verifica amenazas'), what: tr('Cada pieza caída mientras se juegan sus flujos'), todo: tr('amenazas de denegación sin probar'), none: tr('ninguna amenaza de denegación escrita'), part: 'threats' },
   redteam: { name: tr('Equipo rojo'), what: tr('El agente ataca la app contra el reloj'), todo: tr('ninguna ronda todavía: redteam_start por MCP'), part: 'threats' },
   canaries: { name: tr('Datos canario'), what: tr('Si un dato sensible llega a un log, una URL o un externo'), todo: tr('ningún flujo envía un campo sensible todavía'), part: 'data' },
   exposure: { name: tr('Exposición de datos de más'), what: tr('Campos que el API manda y ninguna pantalla usa'), todo: tr('juega un flujo: vigila su página'), part: 'data' },

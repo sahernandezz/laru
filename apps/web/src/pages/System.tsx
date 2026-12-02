@@ -1,8 +1,7 @@
 /**
  * «Mapa y estado», Laru's home: one living view of the architecture. On top, what to do today and six numbers of the
- * layer shown; then the drawing of the system, where every piece says how it stands; then the day: the environments
- * with their addresses, the last runs, what the changes touch and what disagrees. Choosing a piece opens its sheet under
- * the same drawing (`#/map/<id>`), which keeps its layer, zoom and scroll.
+ * layer shown; then the drawing of the system, where every piece says how it stands. Choosing a piece opens its sheet
+ * under the same drawing (`#/map/<id>`), which keeps its layer, zoom and scroll.
  */
 import { AppWindow, ChevronRight, CircleX, Container, Network, Play, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -23,7 +22,6 @@ import {
 } from '../api.ts';
 import { openStudio } from './Live.tsx';
 import { Components, NodeSheet } from './Service.tsx';
-import { DayStrip } from '../components/DayStrip.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
 import { KpiBand } from '../components/KpiBand.tsx';
 import { GapButton, jobSpec, LiveAction, useJob } from '../components/Live.tsx';
@@ -253,12 +251,11 @@ interface Below {
   heading: RefObject<HTMLHeadingElement | null>;
   close: () => void;
   onOpen: () => void;
-  affected: string[];
 }
 
-/** Under the drawing: the open piece's sheet; or the day, where each service runs, and every piece as a list. */
-function BelowMap({ g, whole, sel, selected, tabArg, home, heading, close, onOpen, affected }: Below) {
-  const { ov, flows, envs, seen, kd } = home;
+/** Under the drawing: the open piece's sheet; or where each service runs, and every piece as a list. */
+function BelowMap({ g, whole, sel, selected, tabArg, home, heading, close, onOpen }: Below) {
+  const { flows, envs, seen, kd } = home;
   if (sel && g)
     return (
       <NodeSheet
@@ -289,7 +286,6 @@ function BelowMap({ g, whole, sel, selected, tabArg, home, heading, close, onOpe
     );
   return (
     <>
-      {ov.data && <DayStrip d={ov.data} envs={envs.data} g={g} k={kd.data} affected={affected} studio={openStudio} />}
       <section className="panel mc-below">
         <header>
           <h3>{tr('Servicios por entorno')}</h3>
@@ -497,7 +493,6 @@ export function System({
         heading={heading}
         close={close}
         onOpen={onOpen}
-        affected={affected}
       />
     </div>
   );

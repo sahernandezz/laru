@@ -15,6 +15,7 @@ import { frontNodes } from './lib/fronts.ts';
 import { appMenuOf, iconOf, TABS_OF } from './lib/pieceMenu.ts';
 import { homeOf } from './lib/sysmap.ts';
 import { SEC_PARTS } from './lib/securityParts.ts';
+import { TEST_PARTS } from './lib/testParts.ts';
 import { tr } from './lib/i18n.ts';
 
 /**
@@ -49,6 +50,7 @@ const DiagramsManual = page(() => import('./pages/Standard.tsx'), 'DiagramsManua
 const Standard = page(() => import('./pages/Standard.tsx'), 'Standard');
 const FlowList = page(() => import('./pages/FlowList.tsx'), 'FlowList');
 const Storage = page(() => import('./pages/Storage.tsx'), 'Storage');
+const Tests = page(() => import('./pages/Tests.tsx'), 'Tests');
 const Vars = page(() => import('./pages/Vars.tsx'), 'Vars');
 const Docs = page(() => import('./pages/Docs.tsx'), 'Docs');
 const RunData = page(() => import('./pages/RunData.tsx'), 'RunData');
@@ -84,6 +86,7 @@ export function App() {
   const said = screen === 'docs' && parts[0] === 'new' ? [tr('Nueva pieza'), pieceLabel(parts[1] ?? ''), ...parts.slice(2).filter((p) => p !== '-').map((p) => titles.get(p) ?? p)]
     : screen === 'standard' || screen === 'diagrams' ? parts.map(pieceLabel)
     : screen === 'security' ? parts.map((p) => SEC_PARTS.find((x) => x.key === p)?.label ?? p)
+    : screen === 'tests' ? parts.map((p) => TEST_PARTS.find((x) => x.key === p)?.label ?? p)
     : parts[1] === 't' ? [thing, sectionName(section)]
     : screen === 'docs' && parts[1] === 'edit' ? [thing, tr('Editar')]
     : screen === 'flowdata' ? [parts[0], ({ data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), mail: tr('Correo y mensajes'), vars: tr('Variables y secretos') } as Record<string, string>)[parts[1] ?? 'data'] ?? parts[1]]
@@ -125,6 +128,7 @@ export function App() {
   else if (screen === 'standard') body = <SettingsLayout active={screen}><Standard parts={route.slice(1)} /></SettingsLayout>;
   else if (screen === 'diagrams') body = <SettingsLayout active={screen}><DiagramsManual parts={route.slice(1)} /></SettingsLayout>;
   else if (screen === 'security') body = <Security g={g} parts={route.slice(1)} />;
+  else if (screen === 'tests') body = <Tests g={g} parts={route.slice(1)} />;
   else if (screen === 'gc') body = <SettingsLayout active={screen}><Gc /></SettingsLayout>;
   else if (screen === 'flows') body = <FlowList />;
   else if (screen === 'envs') body = <Envs selected={arg} g={g} />;

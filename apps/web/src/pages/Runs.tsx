@@ -1734,7 +1734,7 @@ function CompareView({ a, b, flows, onClose }: { a: string; b: string; flows: st
  * What the working copies changed and which flows it reaches, with «Recargar y repetir»: rebuild the changed services
  * from the copy, then play what the change reaches and what failed unexpectedly last time.
  */
-function ChangesBar() {
+export function ChangesBar() {
   const im = useApi<Impact>('/api/impact');
   const i = im.data;
   if (!i || !i.changes.length) return null;

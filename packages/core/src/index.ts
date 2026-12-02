@@ -75,6 +75,7 @@ export { auditSupply, DEFAULT_DENY, licenseBreaks, lockIntegrity, pomLicense, re
 export { abuseDraft, minutesLeft, readRedTeam, redTeamBrief, redTeamLines, redTeams, saveRedTeam, type RedFinding, type RedRequest, type RedTeam } from './redteam.ts';
 export { securityNote, securityTouch, type SecurityTouch } from './sechooks.ts';
 export { securityImpact, securityImpactLines, type SecurityImpact } from './secimpact.ts';
+export { testFeatures, type TestFeature, type TestGroup } from './testfeatures.ts';
 export { featureLines, securityFeatures, type FeatureGroup, type FeatureState, type SecurityFeature } from './secfeatures.ts';
 export { ASVS_CHAPTERS, ASVS_IDS, asvsLines, asvsOf, type AsvsRequirement, type AsvsResult, type AsvsState } from './asvs.ts';
 export { importsLibrary, libraryReach, reachLines, type LibReach, type Reach } from './libreach.ts';

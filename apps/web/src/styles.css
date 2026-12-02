@@ -1423,7 +1423,6 @@ a.stat { color: inherit; }
 a.stat:hover { background: var(--bg-200); }
 .stat:first-child { border-radius: var(--r-lg) 0 0 var(--r-lg); }
 .stat:last-child { border-radius: 0 var(--r-lg) var(--r-lg) 0; }
-.impact-sum { margin: 0; padding: 12px 16px; font-size: var(--t-13); color: var(--ink-2); border-bottom: 1px solid var(--line-1); }
 .feed li.feed-2 { display: grid; gap: 2px; }
 .feed li.feed-2 .main { white-space: normal; overflow-wrap: anywhere; }
 .feed .why-list { font-size: var(--t-12); color: var(--ink-3); }
@@ -3125,18 +3124,6 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .pg-rows td { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 
 /* ---------- Mapa y estado: the envs as cards, each with how many of its services are up ---------- */
-.ov-env { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line-1); border-radius: var(--r-lg); background: var(--bg-100); }
-.ov-env.on { border-color: color-mix(in srgb, var(--ok-ink) 35%, var(--line-1)); }
-.ov-env-h { display: flex; align-items: center; gap: 8px; font-size: var(--t-14); }
-.ov-env-h .faint { margin-left: auto; font-size: var(--t-12); }
-.ov-health { display: flex; gap: 3px; }
-.ov-health i { flex: 1; height: 6px; border-radius: 2px; background: var(--fill-1); }
-.ov-health i.ok { background: var(--ok-ink); }
-.ov-health i.bad { background: var(--err-ink); }
-.ov-env-f { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-12); flex-wrap: wrap; }
-.ov-env .btn { justify-self: start; }
-.ov-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ov-chips .chip b { margin-left: 6px; font-weight: 600; }
 
 /* ---------- Workspaces: a card each, the machine with its memory ---------- */
 .ws-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
@@ -3736,11 +3723,6 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .mc-gate .mk-bg { fill: none; stroke: var(--bg-100); stroke-width: 4; stroke-linecap: round; }
 .mc-gate .mk.mk-x { stroke: var(--err); stroke-width: 1.75; }
 
-/* the day, under the drawing: the environments, the last runs, the changes and what disagrees */
-.mc-day { margin-top: 20px; display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr) minmax(260px, 340px); align-items: start; gap: 16px; }
-.mc-day-c { display: grid; gap: 16px; min-width: 0; }
-.mc-envs { display: grid; gap: 10px; padding: 12px; }
-.mc-env-act { display: flex; flex-wrap: wrap; gap: 6px; }
 .mc-below { margin: 20px 0 16px; }
 
 /* a phone: the cards as a list under their column's name, and the drawing behind a button */
@@ -3755,8 +3737,6 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 
 @media (max-width: 1179px) {
   .mc-band { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .mc-day { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .mc-day-c { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
   /* the tiles say their figure and words only, so the drawing starts on the first screen */
   .mc-tile { min-height: 0; grid-template-rows: auto auto auto; }
   .mc-tile-viz, .mc-tile-act:empty { display: none; }
@@ -3771,7 +3751,6 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 @media (max-width: 860px) {
   .mc-diagram { margin-inline: -16px; }
   .mc-toolbar, .mc .map-foot, .mc-foot { padding-inline: 16px; }
-  .mc-day { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .mc-title h1 { font-size: var(--t-20); line-height: 26px; }

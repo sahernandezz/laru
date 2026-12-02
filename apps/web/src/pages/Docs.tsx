@@ -1458,7 +1458,7 @@ function TestPlanLive({ k, id }: { k: KnowledgeData; id: string }) {
 }
 
 /** A test plan's «Carga»: each row with what k6 measured last against its budgets, or why it has not run. Absent without one. */
-function TestPlanLoad({ id }: { id: string }) {
+export function TestPlanLoad({ id }: { id: string }) {
   const rows = useApi<LoadRowContrast[]>(`/api/testplan-load?id=${encodeURIComponent(id)}`).data;
   // the command as the person types it: with the one env the workspace declares (a flow's own is not one), by its name
   const envs = useApi<EnvSummary[]>('/api/envs').data?.filter((e) => !/^f-/.test(e.env)), env = envs?.length === 1 ? envs[0].env : '<env>';

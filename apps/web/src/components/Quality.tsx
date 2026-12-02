@@ -389,7 +389,7 @@ const SLO_ASPECTS = [['p95', 'p95', ms], ['p99', 'p99', ms], ['errors', tr('Erro
 const Meters = ({ children }: { children: ReactNode }) => <span className="chips-inline" style={{ gap: '6px 20px' }}>{children}</span>;
 
 /** Each SLO of an infrastructure piece against what the last runs measured: a bar per aspect, its mark what it asks. */
-function SloMeters({ id }: { id: string }) {
+export function SloMeters({ id }: { id: string }) {
   const rows = useApi<SloResult[]>(`/api/slo?id=${encodeURIComponent(id)}`).data;
   if (!rows?.length) return null;
   return (

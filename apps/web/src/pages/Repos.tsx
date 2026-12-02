@@ -219,7 +219,7 @@ const commonDir = (files: string[]) => {
  * here as the job goes (each build a step, its output folded), then each build's lines and branches as rings and its least
  * covered files against the minimum; what it changed against the same minimum; the builds Laru cannot measure and why.
  */
-function CoveragePanel({ cov, repo, job }: { cov?: RepoCoverage; repo: string; job: LiveJob }) {
+export function CoveragePanel({ cov, repo, job }: { cov?: RepoCoverage; repo: string; job: LiveJob }) {
   const diff = useApi<DiffCoverage>(`/api/diff-coverage?repo=${encodeURIComponent(repo)}`).data;
   const on = job.phase?.key === 'build' ? job.phase.name : undefined, has = Boolean(cov?.reports.length);
   return (
@@ -280,7 +280,7 @@ type MutationAsked = { skipped: CoverageSkip[]; unplanned: string[] };
  * the job goes (each build a step, its output folded), each build's ring and every mutant its tests let live; the builds
  * Laru cannot mutate and why.
  */
-function MutationPanel({ repo }: { repo: string }) {
+export function MutationPanel({ repo }: { repo: string }) {
   const { data: m, reload } = useApi<RepoMutation>(`/api/mutation?repo=${encodeURIComponent(repo)}`);
   const gaps = useApi<Gap[]>('/api/gaps').data;
   const job = useJob(jobSpec('mutation', { repo }), reload);

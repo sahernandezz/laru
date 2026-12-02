@@ -1,7 +1,11 @@
-/** Every security feature the core tells has its words and its group in the Summary of «Seguridad», and its part exists. */
+/** Every security feature and every kind of test the core tells has its words and its group in the Summary of its section, and its part exists. */
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { securityContext } from '../../../packages/core/src/index.ts';
+import { initWorkspace, loadKnowledge, securityContext, testFeatures } from '../../../packages/core/src/index.ts';
+import { TEST_FEATURE_GROUP, TEST_FEATURES, TEST_PARTS } from '../src/lib/testParts.ts';
 import { SEC_FEATURE_GROUP, SEC_FEATURES, SEC_PARTS } from '../src/lib/securityParts.ts';
 
 test('each feature of the core is named in the Summary, in a group it draws, leading to a part of the menu', () => {
@@ -9,4 +13,12 @@ test('each feature of the core is named in the Summary, in a group it draws, lea
   assert.deepEqual(fs.map((f) => f.key).sort(), Object.keys(SEC_FEATURES).sort());
   assert.deepEqual(fs.filter((f) => !SEC_FEATURE_GROUP[f.group]), []);
   assert.deepEqual(Object.values(SEC_FEATURES).filter((f) => f.part && !SEC_PARTS.some((p) => p.key === f.part)), []);
+});
+
+test('each kind of test of the core is named in «Pruebas», in a group it draws, leading to a part of its menu', () => {
+  const ws = initWorkspace(join(mkdtempSync(join(tmpdir(), 'laru-tp-')), 'ws'), { app: 'shop' });
+  const fs = testFeatures(ws, loadKnowledge(ws), null, []);
+  assert.deepEqual(fs.map((f) => f.key).sort(), Object.keys(TEST_FEATURES).sort());
+  assert.deepEqual(fs.filter((f) => !TEST_FEATURE_GROUP[f.group]), []);
+  assert.deepEqual(Object.values(TEST_FEATURES).filter((f) => !TEST_PARTS.some((p) => p.key === f.part)), []);
 });
