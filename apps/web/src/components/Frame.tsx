@@ -52,6 +52,8 @@ export interface FrameProps {
   onFound?: (ids: string[]) => void;
   /** it goes where something else is (a flow's player): the frame follows it and says what happens, with no controls of its own */
   follow?: Follow;
+  /** false: no mini map when part of it is out of sight */
+  mini?: boolean;
   /** a click on the drawing, not the end of a drag */
   onPress?: (e: RPointerEvent) => void;
   onOver?: (e: RPointerEvent) => void;
@@ -198,7 +200,7 @@ export function Frame(p: FrameProps) {
         onPointerOver={(e) => { if (!pan.busy()) p.onOver?.(e); }} onPointerLeave={p.onLeave}
         onDoubleClick={(e) => { if ((e.target as Element).closest('a, button')) return; const id = p.idAt?.(e.target); if (id) look([id], true); else zoom(1.5, { x: e.clientX, y: e.clientY }); }}>
         <div ref={stage} className={`ds-stage${glide ? ' glide' : ''}`} style={{ width: size.w, height: size.h, transform: `translate(${t.x}px, ${t.y}px) scale(${t.s})` }}>{p.children}</div>
-        {larger && frame.w > 480 && <MiniMap {...{ drawn, size, t, frame }} spot={seenAt} onMove={(x, y) => go((v) => ({ ...v, x: frame.w / 2 - x * v.s, y: frame.h / 2 - y * v.s }), false)} />}
+        {larger && p.mini !== false && frame.w > 480 && <MiniMap {...{ drawn, size, t, frame }} spot={seenAt} onMove={(x, y) => go((v) => ({ ...v, x: frame.w / 2 - x * v.s, y: frame.h / 2 - y * v.s }), false)} />}
         {told && (
           <div className="ds-tale" role="status" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
             {toolButton(tr('Anterior'), ChevronLeft, () => jump(step - 1))}

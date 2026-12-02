@@ -1749,7 +1749,6 @@ export const EN: Record<string, string> = {
   'aviso recibido': 'notice received',
   'avisos recibidos': 'notices received',
   '{n} con error': '{n} with errors',
-  'barras de una tarjeta: cuándo trabajó esa pieza': "a card's bars: when that piece was working",
   '{title}: arrastra para moverlo, +/− para acercar': '{title}: drag to move it, +/− to zoom',
   'Cómo verlo': 'How to see it',
   'Sobre el mapa': 'Over the map',

@@ -30,7 +30,6 @@ test('a piece says what reached it and what it sent, how long it took to answer,
 test('a store says what it read and wrote and its tables; an external, that a mock answered for it', () => {
   const pg = runs.get('ds:pg')!;
   assert.deepEqual([pg.reads, pg.writes, pg.top], [1, 1, [['orders', 2]]]);
-  assert.deepEqual(pg.marks.map((m) => m.t), [12, 55], 'when it was busy, in order');
   assert.equal(runs.get('ext:mail')!.mock, 'mailpit');
 });
 

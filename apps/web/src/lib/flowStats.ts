@@ -1,6 +1,6 @@
 /**
  * What each piece of the system did in one test, from its trace: what it was asked and what it asked, how long it took to
- * answer, what it stored, and when it was busy. Pure: the map of a flow shows it on its cards.
+ * answer and what it stored. Pure: the map of a flow shows it on its cards.
  */
 import type { Exchange, Participant } from '@laru/trace/trace';
 import { nodeIdOf } from './sysmap.ts';
@@ -20,8 +20,6 @@ export interface PieceRun {
   top: Array<[string, number]>;
   /** what Laru answered in its place, when it was a mock */
   mock?: string;
-  /** when each message happened, its kind, and whether it went wrong */
-  marks: Array<{ t: number; kind: Exchange['kind']; bad: boolean; id: string }>;
 }
 
 const WRITES = /^\s*(?:insert|update|delete|merge|upsert|replace|create|alter|drop|truncate)\b/i;
@@ -30,13 +28,11 @@ const at = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, M
 /** Each piece's part in the test, by its node's id. */
 export function pieceRuns(trace: { participants: Participant[]; exchanges: Exchange[] }): Map<string, PieceRun> {
   const parts = new Map(trace.participants.map((p) => [p.id, p])), out = new Map<string, PieceRun>(), took = new Map<string, number[]>(), tops = new Map<string, Map<string, number>>();
-  const of = (id: string) => { const n = nodeIdOf(id, parts.get(id)); return [n, out.get(n) ?? out.set(n, { got: 0, sent: 0, errors: 0, reads: 0, writes: 0, top: [], marks: [] }).get(n)!] as const; };
+  const of = (id: string) => { const n = nodeIdOf(id, parts.get(id)); return [n, out.get(n) ?? out.set(n, { got: 0, sent: 0, errors: 0, reads: 0, writes: 0, top: [] }).get(n)!] as const; };
   for (const e of trace.exchanges) {
     const [from, a] = of(e.from), [to, b] = of(e.to);
     if (from === to) continue;
     a.sent++; b.got++;
-    const mark = { t: e.t0, kind: e.kind, bad: !e.ok, id: e.id };
-    a.marks.push(mark); b.marks.push(mark);
     if (!e.ok) { a.errors++; b.errors++; }
     if (e.kind === 'sql') { if (WRITES.test(e.label)) b.writes++; else b.reads++; }
     if (e.mock) b.mock = e.mock;
@@ -49,7 +45,6 @@ export function pieceRuns(trace: { participants: Participant[]; exchanges: Excha
     const ms = (took.get(id) ?? []).sort((x, y) => x - y);
     if (ms.length) { r.p50 = Math.round(at(ms, 0.5)); r.p95 = Math.round(at(ms, 0.95)); }
     r.top = [...(tops.get(id) ?? [])].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
-    r.marks.sort((x, y) => x.t - y.t);
   }
   return out;
 }

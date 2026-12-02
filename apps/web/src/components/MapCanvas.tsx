@@ -20,7 +20,7 @@ const READS = 0.6;
  * the search of its pieces. `overlay`: HTML drawn over the drawing in map units (the architecture's cards).
  * `onTell`: its connections can be told one by one.
  */
-export function MapCanvas({ lay, label, keep, onBackground, className, legend, overlay, onTell, onFound, onRoom, follow, floor = READS, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; overlay?: ReactNode; children: ReactNode } & Pick<FrameProps, 'onTell' | 'onFound' | 'onRoom' | 'floor' | 'follow'>) {
+export function MapCanvas({ lay, label, keep, onBackground, className, legend, overlay, onTell, onFound, onRoom, follow, mini, floor = READS, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; overlay?: ReactNode; children: ReactNode } & Pick<FrameProps, 'onTell' | 'onFound' | 'onRoom' | 'floor' | 'follow' | 'mini'>) {
   const drawn = useMemo(() => ({
     nodes: lay.nodes.map((n) => ({ id: n.node.id, name: n.node.name, x: n.x, y: n.y, w: lay.nw, h: lay.nh })), edges: lay.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, label: e.label })),
     groups: lay.bands.map((b) => ({ id: `band:${b.title}`, name: b.title, x: 6, y: b.y, w: lay.width - 12, h: b.h })),
@@ -31,7 +31,7 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
       <Frame drawn={drawn} size={size} name={label} label={tr('{title}: arrastra para moverlo, +/− para acercar', { title: label })} className={`mapcanvas${className ? ` ${className}` : ''}`} floor={floor} keep={keep} foot={legend ?? <span />}
         // the page's styles cap it; a panel that fills its room ignores it
         height={(w) => (w ? Math.round(lay.height * Math.min(1, Math.max(floor, w / lay.width))) : undefined)}
-        onTell={onTell} onFound={onFound} onRoom={onRoom} follow={follow} idAt={(target) => (target as Element | null)?.closest?.<SVGElement>('[data-node]')?.dataset.node ?? null}
+        onTell={onTell} onFound={onFound} onRoom={onRoom} follow={follow} mini={mini} idAt={(target) => (target as Element | null)?.closest?.<SVGElement>('[data-node]')?.dataset.node ?? null}
         onPress={(e) => { if (!(e.target as Element).closest('a, button, [role="button"]')) onBackground?.(); }}>
         <svg className="sysmap dg" width={lay.width} height={lay.height} viewBox={`0 0 ${lay.width} ${lay.height}`} role="group" aria-label={label}>
           <style>{STYLE}</style>
