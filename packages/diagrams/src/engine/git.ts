@@ -39,7 +39,8 @@ export function gitScene(code: string): Scene {
   // each branch's name at the start of its lane
   const head = Math.max(0, ...lanes.map((b) => textWidth(b, 14, true))) + 44;
   const names: SceneNode[] = lanes.map((b, i) => ({ id: `b-${b}`, form: 'pill', tone: tone(b), name: b, lines: [b], x: 0, y: i * LANE - 1, w: textWidth(b, 14, true) + 36, h: 36 }));
-  for (const c of nodes) c.x += head - 30;
+  const first = nodes[0];
+  for (const c of nodes) c.x += head + Math.max(26, first.w / 2);
   const all = [...names, ...nodes], by = new Map(all.map((c) => [c.id, c])), center = (c: SceneNode) => ({ x: c.x + c.w / 2, y: c.y + 17 });
   for (const b of lanes) { const own = nodes.find((c) => c.y === lanes.indexOf(b) * LANE); if (own) edges.push({ id: `b-${b}`, from: `b-${b}`, to: own.id, points: [], head: 'none', dashed: true }); }
   for (const e of edges) {

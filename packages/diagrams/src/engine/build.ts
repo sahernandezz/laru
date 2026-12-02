@@ -41,6 +41,8 @@ function lookOf(kind: DiagramKind, n: DiagramNode): Look {
   if (n.icon === 'internet') return { form: 'card', tone: 'external', icon: 'internet' };
   let form: Form = role ? FORM[role.form] : 'card';
   if (kind === 'state' && n.shape === 'state') form = 'pill';
+  // what is not a store is never drawn as one, whatever its class has for a box with an icon
+  if (form === 'cylinder' && /^pd:(application|process|module|service|domain|external)$/.test(n.icon ?? '')) return { form: 'card', tone: 'subject', icon: n.icon };
   const icon = n.icon && iconOf(n.icon) ? n.icon : n.icon ?? (kind === 'state' || kind === 'process' || kind === 'value-stream' || kind === 'lifecycle' || form === 'diamond' || form === 'dot' || form === 'table' ? undefined
     : form === 'person' ? 'user' : role?.icon ?? guess(n.technology, n.name) ?? DEFAULT_GLYPH[tone]);
   return { form, tone, icon, dashed: tone === 'external' };

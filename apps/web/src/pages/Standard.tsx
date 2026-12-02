@@ -133,7 +133,7 @@ export function DiagramsManual({ parts }: { parts: string[] }) {
           <header><h3>{c.label}</h3><span className="chip">{c.origin === 'derived' ? tr('se calcula') : tr('se escribe')}</span><span className="faint dia-q">{c.question}</span></header>
           <p className="dia-purpose">{c.purpose}</p>
           <div className="dia-body">
-            <div><h4>{tr('Reglas')}</h4><ul className="rules">{c.rules.map((r) => <li key={r.id}><b>{r.id}</b> {r.text} <span className="faint">({r.severity === 'error' ? tr('error') : tr('aviso')})</span></li>)}</ul></div>
+            <div><h4>{tr('Reglas')}</h4><ul className="rules">{c.rules.map((r) => <li key={r.id}><b>{r.id}</b> <Inline text={r.text} /> <span className="faint">({r.severity === 'error' ? tr('error') : tr('aviso')})</span></li>)}</ul></div>
             <div><h4>{tr('Plantilla')}{' '}<button className="btn sm" onClick={() => copy(c.template, tr('Plantilla copiada'))}><Copy />{tr('Copiar plantilla')}</button></h4>
               <Lazy height={240}>{c.template.trimStart().startsWith('{') ? <Markdown text={'```json\n' + c.template + '\n```'} /> : <Diagram code={c.template} kind={c.kind as DiagramKind} />}</Lazy></div>
           </div>

@@ -7,7 +7,7 @@ import { Check, CircleAlert, Code2, FileText, TriangleAlert, Waypoints, X } from
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { DIAGRAM_STANDARDS, dialectOf, emptyModel, emptySequence, FAMILY, fromMermaid, inSpanish, kindOfDialect, lintDiagramOfKind, parseSequence, toMermaid, toSequence, type DiagramKind, type DiagramModel, type SequenceModel } from '@laru/diagrams';
 import { ask } from '../lib/ask.ts';
-import { Diagram } from '../lib/md.tsx';
+import { Diagram, Inline } from '../lib/md.tsx';
 import { DiagramCanvas } from './DiagramCanvas.tsx';
 import { SequenceEditor } from './SequenceEditor.tsx';
 import { tr } from '../lib/i18n.ts';
@@ -18,6 +18,8 @@ const onCanvas = (k?: DiagramKind) => Boolean(k && (k === 'sequence' || FAMILY[k
 /** The drawing of a text for a class, or why it cannot be one. */
 function drawingOf(code: string, kind: DiagramKind): { drawing?: Drawing; why?: string } {
   if (kind === 'sequence') {
+    // a text of another class is not a list of messages
+    if (code.trim() && dialectOf(code) !== 'sequenceDiagram') return { why: tr('este texto no es de esta clase') };
     const r = parseSequence(code.trim() || 'sequenceDiagram');
     return r.model ? { drawing: { ...(code.trim() ? r.model : emptySequence()), kind: 'sequence' } } : { why: tr('la secuencia no se pudo leer') };
   }
@@ -119,7 +121,7 @@ export function DiagramEditor({ code: initial, kinds, onApply, onClose }: { code
           <ul>
             {std.rules.map((r) => {
               const bad = failing.has(r.id);
-              return <li key={r.id} className={bad ? (r.severity === 'error' ? 'err' : 'warn') : r.check ? 'ok' : 'todo'} title={r.check ? undefined : tr('Esta regla no se comprueba sola: léela tú')}>{bad ? <X /> : r.check ? <Check /> : <span className="dg-dot">·</span>}{r.text}</li>;
+              return <li key={r.id} className={bad ? (r.severity === 'error' ? 'err' : 'warn') : r.check ? 'ok' : 'todo'} title={r.check ? undefined : tr('Esta regla no se comprueba sola: léela tú')}>{bad ? <X /> : r.check ? <Check /> : <span className="dg-dot">·</span>}<span><Inline text={r.text} /></span></li>;
             })}
           </ul>
         </footer>

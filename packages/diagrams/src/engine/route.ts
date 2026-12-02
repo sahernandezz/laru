@@ -26,6 +26,8 @@ function sides(a: Box, b: Box, dir: 'TB' | 'LR'): [Side, Side] {
 /** Every arrow's two ends: spread along the side they leave by, in the order of where they go, so they do not cross at the piece. */
 export function ports(wires: Wire[], boxes: Map<string, Box>, dir: 'TB' | 'LR', faces?: Map<string, Box>): Map<string, [Point, Side, Point, Side]> {
   const faceOf = (id: string) => faces?.get(id) ?? boxes.get(id)!;
+  // a tile's words are under it: an arrow down leaves from them, not through them
+  const foot = (id: string, face: Box) => { const b = boxes.get(id)!; return face.y === b.y ? b.y + b.h : face.y + face.h; };
   const ends: Array<{ wire: string; end: 0 | 1; id: string; side: Side; other: Point }> = [];
   for (const w of wires) {
     const a = boxes.get(w.from), b = boxes.get(w.to);
@@ -43,7 +45,7 @@ export function ports(wires: Wire[], boxes: Map<string, Box>, dir: 'TB' | 'LR', 
       // one arrow alone leaves opposite where it goes when that is still on its side: a straight line, not a step
       const c = upright ? b.y + b.h / 2 : b.x + b.w / 2, o = upright ? e.other.y : e.other.x, reach = (upright ? b.h : b.w) * 0.3;
       const t = n === 1 ? (Math.abs(o - c) <= reach ? o : c) : c + (i - (n - 1) / 2) * step;
-      const p = side === 'left' ? { x: b.x, y: t } : side === 'right' ? { x: b.x + b.w, y: t } : side === 'top' ? { x: t, y: b.y } : { x: t, y: b.y + b.h };
+      const p = side === 'left' ? { x: b.x, y: t } : side === 'right' ? { x: b.x + b.w, y: t } : side === 'top' ? { x: t, y: b.y } : { x: t, y: foot(group[0].id, b) };
       at.set(`${e.wire} ${e.end}`, { p, side });
     });
   }
