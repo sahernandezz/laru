@@ -227,8 +227,21 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   - **Una sola parte:** `part` (en la CLI, `--part`) devuelve solo esa parte, sin el resumen, para no cargar todo:
     surface, libraries, reach, supply, zones, data, authz, injection, sessions, fuzz, zap, infra, findings, threats,
     missing.
-- **22. Modo equipo rojo.** El agente explora la app en marcha como atacante desde una sesión en vivo, con un
-  presupuesto de tiempo; lo que logra queda grabado y se convierte en un caso de abuso (punto 7).
+- **22. Modo equipo rojo.** El agente ataca la app en marcha dentro de una sesión en vivo, con un tiempo límite (de 5
+  a 120 minutos, 30 por defecto), y solo en el entorno de un flujo o en uno desechable. Va por MCP:
+  - **`redteam_start`:** abre la sesión y le da el plan de ataque desde lo que Laru sabe (amenazas abiertas o con la
+    evidencia en rojo, endpoints que no piden nada, operaciones sin «Auth», lo que dejó pasar la prueba de
+    autorización, entradas que llegan a una consulta, amenazas sin caso de abuso), las direcciones del entorno y
+    quién puede entrar, sin contraseñas.
+  - **Durante la ronda:** el agente ataca con sus propias herramientas, solo ese entorno, y marca cada intento con
+    `session_mark`.
+  - **`redteam_found`:** apunta cada ataque que funciona con las peticiones que lo hicieron. Con el tiempo agotado,
+    se niega.
+  - **`redteam_stop`:** guarda la sesión como run y escribe cada hallazgo como borrador de un caso de abuso: un flujo
+    `kind: abuse` cuyo spec repite las peticiones y pasa cuando la app las rechaza (un 4xx o 5xx, o un GraphQL con
+    errores). Nunca pisa uno que exista.
+  - **Dónde se ve:** las rondas, con lo que lograron, en `laru security redteam` y en la parte «threats» de
+    `security_context`.
 - **23. Avisos al editar.** El hook de edición avisa al agente cuando toca autenticación, criptografía o configuración
   de seguridad y le pide actualizar el ADR o la amenaza que corresponde.
 

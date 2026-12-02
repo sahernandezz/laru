@@ -19,6 +19,7 @@ import { hashLines, readHashes, type HashRun } from './hashes.ts';
 import { iacLines, readIac, type IacRun } from './iac.ts';
 import { libraryReach, reachLines, type LibReach } from './libreach.ts';
 import { readSupply, supplyLines, type SupplyRun } from './supply.ts';
+import { redTeamLines, redTeams, type RedTeam } from './redteam.ts';
 import { codeImports } from './quality.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
@@ -71,6 +72,8 @@ export interface SecurityContext {
   libReach: LibReach[];
   /** the newest supply chain check: licences against the policy, lockfiles' integrity, names close to well-known ones */
   supply?: SupplyRun;
+  /** the red-team rounds, the newest first: what each attack that worked did, and its abuse case */
+  redTeams?: RedTeam[];
   /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
   abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
   audit: { at: string } | null;
@@ -85,7 +88,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; imports?: Map<string, Array<[string, number]>>; traces?: Array<{ flow: string; participants?: Array<{ node?: string }> }> } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; redTeams?: RedTeam[]; imports?: Map<string, Array<[string, number]>>; traces?: Array<{ flow: string; participants?: Array<{ node?: string }> }> } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -134,6 +137,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     ...(o.sessions ? { sessions: o.sessions } : {}),
     ...(o.fuzz ? { fuzz: { ...o.fuzz, hits: o.fuzz.hits.filter((h) => !service || h.service === service) } } : {}),
     ...(o.infra ? { infra: o.infra } : {}),
+    ...(o.redTeams?.length ? { redTeams: o.redTeams.slice(0, 5) } : {}),
     ...(o.supply ? { supply: { ...o.supply, issues: o.supply.issues.filter((i) => !service || i.service === service) } } : {}),
     libReach: libraryReach(audit, g, o.imports ?? new Map(), o.traces ?? []).filter((l) => !service || l.service === service),
     ...(o.zap ? { zap: { ...o.zap, alerts: o.zap.alerts.filter((a) => !service || a.at.some((x) => x.service === service)) } } : {}),
@@ -156,10 +160,10 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; imports: Map<string, Array<[string, number]>>; traces: Array<{ flow: string; participants?: Array<{ node?: string }> }> }> {
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun; supply?: SupplyRun; redTeams: RedTeam[]; imports: Map<string, Array<[string, number]>>; traces: Array<{ flow: string; participants?: Array<{ node?: string }> }> }> {
   const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws), infra: readIac(ws), supply: readSupply(ws), imports: codeImports(ws), traces };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws), infra: readIac(ws), supply: readSupply(ws), redTeams: redTeams(ws), imports: codeImports(ws), traces };
 }
 
 const OUTCOME = { held: 'held: every flow passed without it', broke: 'broke', skipped: 'not taken down' };
@@ -306,6 +310,8 @@ function securityLines(c: SecurityContext): string[] {
     const not = dos.filter((r) => !r.chaos);
     if (not.length && not.length < dos.length) out.push(`- not taken down yet: ${not.map((r) => r.element).join(', ')}`);
   }
+  // the red-team rounds: what each attack that worked did, and the abuse case it became
+  for (const r of c.redTeams ?? []) out.push('', ...redTeamLines(r));
   if (c.decisions.length) {
     out.push('', `## Security decisions: ${c.decisions.length}, ${c.decisions.filter((d) => !d.checked).length} no convention with a check keeps`);
     for (const d of c.decisions) out.push(`- ${d.id} (${d.status}): ${d.checked ? `kept by ${d.conventions.join(', ')}` : d.conventions.length ? `named by ${d.conventions.join(', ')}, none with a check` : 'no convention names it'}`);
@@ -323,7 +329,7 @@ const PARTS: Array<[string, RegExp]> = [
   ['surface', /^## Attack surface/], ['libraries', /^## Libraries/], ['reach', /^## Vulnerable libraries by reach/], ['supply', /^## Supply chain/],
   ['zones', /^## Trust zones/], ['data', /^## (?:Sensitive data|Canaries|Excess data exposure|Stored secrets)/], ['authz', /^## Authorization/],
   ['injection', /^## Injection/], ['sessions', /^## Sessions/], ['fuzz', /^## Invalid inputs/], ['zap', /^## Active DAST/], ['infra', /^## Infrastructure/],
-  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Security decisions|Suggested by the map)/], ['missing', /^## Missing/],
+  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['missing', /^## Missing/],
 ];
 export const SECURITY_PARTS = PARTS.map(([p]) => p);
 const SEV_RANK = { error: 0, warning: 1, info: 2 } as const;
