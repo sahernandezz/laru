@@ -73,6 +73,7 @@ export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus,
 export { abuseCases, arrow, authCell, authMismatches, authText, authzMatrix, classifyColumns, proofOf, securityDecisions, threatProof, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AbuseCase, type AuthMismatch, type AuthzOp, type ClassifiedColumn, type Crossing, type DataClass, type SecurityDecision, type Proof, type ProofData, type ProofState, type Stride, type ThreatHint, type Zone, type ZoneOf, type ZoneWhy } from './knowledge/security.ts';
 export { auditSupply, DEFAULT_DENY, licenseBreaks, lockIntegrity, pomLicense, readSupply, saveSupply, spdx, supplyLines, typosquatOf, type SupplyIssue, type SupplyKind, type SupplyRun } from './supply.ts';
 export { abuseDraft, minutesLeft, readRedTeam, redTeamBrief, redTeamLines, redTeams, saveRedTeam, type RedFinding, type RedRequest, type RedTeam } from './redteam.ts';
+export { securityNote, securityTouch, type SecurityTouch } from './sechooks.ts';
 export { securityImpact, securityImpactLines, type SecurityImpact } from './secimpact.ts';
 export { importsLibrary, libraryReach, reachLines, type LibReach, type Reach } from './libreach.ts';
 export { composeFilesIn, composeIssues, k8sIssues, IAC_SKIP, iacLines, readIac, readTrivyConfig, saveIac, type IacIssue, type IacRun, type IacSeverity } from './iac.ts';

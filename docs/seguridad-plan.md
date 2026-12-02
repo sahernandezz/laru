@@ -242,8 +242,16 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
     errores). Nunca pisa uno que exista.
   - **Dónde se ve:** las rondas, con lo que lograron, en `laru security redteam` y en la parte «threats» de
     `security_context`.
-- **23. Avisos al editar.** El hook de edición avisa al agente cuando toca autenticación, criptografía o configuración
-  de seguridad y le pide actualizar el ADR o la amenaza que corresponde.
+- **23. Avisos al editar.** Antes de editar un fichero, el hook de edición mira su ruta y lo que contiene.
+  - **Qué detecta:**
+    - autenticación o autorización: Spring Security, `@PreAuthorize`, JWT, passport, `PasswordEncoder`…;
+    - criptografía: `Cipher`, `MessageDigest`, `createHash`, `SecretKeySpec`…;
+    - configuración de seguridad: CORS, CSRF, cabeceras, TLS.
+  - **Qué dice al agente:** qué toca el fichero, el servicio que es su dueño, las amenazas del modelo sobre ese
+    servicio y las decisiones de seguridad. Le pide que, si el cambio altera cómo se autentica, se autoriza o se
+    protegen los datos, actualice en la misma tarea la amenaza (mitigación, estado, «Evidencia») o la decisión.
+  - **Cuándo:** una vez por fichero y sesión, también en ficheros a los que no hay ninguna pieza anclada.
+  - **Límite:** se detecta por las palabras de los frameworks habituales; uno hecho a mano con otras palabras no se ve.
 
 ## Fase 6 — Medir el nivel
 

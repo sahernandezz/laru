@@ -19,6 +19,8 @@ import { momentsOf, rulesFor, rulesForText, ruleText } from './work.ts';
 import { runsDocker } from './shell.ts';
 import { playbooksFor, playbookText } from './playbooks.ts';
 import { stateDir, type Workspace } from './workspace.ts';
+import { loadGraph } from './graph.ts';
+import { securityNote, securityTouch } from './sechooks.ts';
 
 export interface HookInput { session_id?: string; cwd?: string; prompt?: string; tool_name?: string; tool_input?: { file_path?: string; path?: string; command?: string }; stop_hook_active?: boolean }
 
@@ -71,8 +73,14 @@ export function preEdit(ws: Workspace, input: HookInput): Record<string, unknown
   const key = `${at.repo}:${at.path}`;
   if (seen.includes(key)) return null;
   const { pieces, conventions } = rulers(ws, at);
-  if (!pieces.length && !conventions.length) return null;
-  const lines = [`Laru on ${key}:`];
+  // a file that handles security says so, with its service's threats and the decisions about security (what it holds now)
+  let src = '';
+  try { if (file && existsSync(file) && statSync(file).size < 1_000_000) src = readFileSync(file, 'utf8'); } catch { /* a file it cannot read is judged by its path */ }
+  const touch = securityTouch(at.path, src);
+  let security: string[] = [];
+  if (touch.length) { let g = null; try { g = loadGraph(ws); } catch { /* no map: no service named */ } security = securityNote(knowledgeFor(ws), g, at, touch); }
+  if (!pieces.length && !conventions.length && !security.length) return null;
+  const lines = [`Laru on ${key}:`, ...security];
   for (const c of conventions) lines.push(`- convention ${c.id} «${c.title}»: ${String(c.fields.rule ?? c.summary)}${(c.fields.check as string[] | undefined)?.length ? ` (checked: ${(c.fields.check as string[]).join('; ')})` : ''}`);
   for (const p of pieces.filter((x) => x.type !== 'convention')) lines.push(`- ${p.id} «${p.title}»: ${p.summary}${freshness(ws, p) === 'stale' ? ' — STALE: review and update it in this task, then knowledge_verify' : ''}`);
   lines.push('Call `context` on this file before a non-trivial change; after it, `impact` says which flows to run and what it touches in security (threats, operations, the attack surface): when the surface changes, update the threat model with it.');
