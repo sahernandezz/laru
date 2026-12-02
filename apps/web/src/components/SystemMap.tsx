@@ -16,6 +16,7 @@ import { gateLine, NodeCard } from './NodeCard.tsx';
 import { Gates, gatesOf, rowsOut, SEC_ROOM, SecurityLayer, type Gate } from './SecurityLayer.tsx';
 import { Origin, Segmented } from './ui.tsx';
 import { plural } from '../lib/es.ts';
+import { stillness } from '../lib/panZoom.ts';
 import { href } from '../lib/route.ts';
 import { edgesOf, groupsOf, layout, type EdgeKind, type Layout, type MapEdge } from '../lib/sysmap.ts';
 import { capaQuery, edgeProtocol, haloNodes, speaks, type Capa, type GateTone } from '../lib/system.ts';
@@ -406,6 +407,13 @@ interface View {
 /** The drawing: the canvas with its cards over it, the security layer under them in «Seguridad», and the edges. */
 function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
   const { lay, gates, shown } = v;
+  const [told, setTold] = useState<string | null>(null);
+  const seen = useMemo(() => ({ ...lay, edges: shown }), [lay, shown]);
+  const onTell = (id: string | null) => {
+    const e = shown.find((x) => x.id === id);
+    setTold(e?.id ?? null);
+    p.onSpot(e ? { nodes: new Set([e.from, e.to]) } : null);
+  };
   const label = tr('Mapa del sistema, {plural}', { plural: plural(lay.nodes.length, tr('pieza'), tr('piezas')) });
   const overlay = (
     <ul className="mc-cards" role="list">
@@ -415,10 +423,12 @@ function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
   const guarded = gates.filter((x) => x.from === 'internet' || shown.some((e) => e.from === x.from && e.to === x.to));
   return (
     <MapCanvas
-      lay={lay}
+      lay={seen}
       label={label}
       keep={p.sel?.id}
       onBackground={p.onClose}
+      onTell={onTell}
+      onFound={(ids) => p.onSpot(ids.length ? { nodes: new Set(ids) } : null)}
       className={p.sel ? 'with-sheet' : undefined}
       legend={<Legend several={severalOf(p)} bands={lay.bands.length > 0} />}
       overlay={overlay}
@@ -438,6 +448,11 @@ function Drawing({ p, v }: { p: SystemMapProps; v: View }) {
         drawing={v.drawing}
         apps={v.apps}
       />
+      {(stillness() ? [] : shown.filter((e) => e.id === told)).map((e) => (
+        <circle key={e.id} className="packet" r={6} style={{ '--c': 'var(--accent)' } as CSSProperties}>
+          <animateMotion dur="1.15s" repeatCount="indefinite" path={e.d} />
+        </circle>
+      ))}
       {p.capa === 'seguridad' && <Gates gates={guarded} />}
       {p.capa === 'despliegue' && p.deploy && <Ports lay={lay} deploy={p.deploy} />}
     </MapCanvas>
@@ -453,7 +468,7 @@ export function SystemMap(p: SystemMapProps) {
     { drawing, root } = useMotion(p.intro);
   const { all, lay, apps } = useArchitecture(g, sys, sel);
   const visible = (e: MapEdge) => show[e.kind] && (derived || e.origin !== 'derived');
-  const shown = lay.edges.filter(visible);
+  const shown = useMemo(() => lay.edges.filter((e) => show[e.kind] && (derived || e.origin !== 'derived')), [lay, show, derived]);
   const { gates, models, halos, gateTo } = useCards(p, lay);
   const { lit, hot, setFocus } = useLight(shown, p.spot, sel, p.onSpot);
   const order = readingOrder(lay);

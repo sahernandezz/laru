@@ -3,7 +3,7 @@ import { SKINS, type DiagramKind, type SkinRole } from '../kinds.ts';
 import { isGroupShape, type DiagramModel, type DiagramNode } from '../model.ts';
 import { iconOf, type Provider } from './icons.ts';
 import { arrange, type Item, type Link } from './layout.ts';
-import { labelSpot, routeAll, type Wire } from './route.ts';
+import { wired } from './route.ts';
 import type { Box, Form, GroupStyle, Point, Scene, SceneEdge, SceneGroup, SceneNode, Tone } from './scene.ts';
 import { textWidth, wrap } from './text.ts';
 
@@ -151,22 +151,15 @@ const extent = (kids: Array<{ id: string; w: number }>, at: Map<string, Point>) 
 export const LABEL = 11.5;
 export const labelSize = (s: string) => { const lines = wrap(s, 190, LABEL, false, 3); return { lines, w: Math.max(...lines.map((l) => textWidth(l, LABEL))) + 16, h: lines.length * 15 + 7 }; };
 
-/** The arrows of a placed scene, wired again: after a layout, or while a piece is dragged. */
-export function wire(scene: Scene, dir: 'TB' | 'LR'): void {
+/** The arrows of a placed scene, wired again: after a layout, or while a piece is dragged. The ones whose label found no place of its own. */
+export function wire(scene: Scene, dir: 'TB' | 'LR'): Set<string> {
   const boxes = new Map<string, Box>(scene.nodes.map((n) => [n.id, n])), faces = new Map<string, Box>(scene.nodes.flatMap((n) => (n.face ? [[n.id, { x: n.x + n.face.x, y: n.y + n.face.y, w: n.face.w, h: n.face.h }] as const] : [])));
   // an arrow to a frame meets its edge
   for (const g of scene.groups) if (scene.edges.some((e) => e.from === g.id || e.to === g.id)) boxes.set(g.id, g);
-  const wires: Wire[] = scene.edges.map((e) => ({ id: e.id, from: e.from, to: e.to }));
-  const paths = routeAll(wires, boxes, { dir, faces, through: new Set(scene.groups.map((g) => g.id)), soft: scene.groups.map((g) => ({ x: g.x, y: g.y, w: Math.min(g.w, textWidth(g.name, 11.5, true) + 50), h: 34 })) });
-  const taken: Box[] = [...scene.nodes];
-  for (const e of scene.edges) {
-    e.points = paths.get(e.id) ?? [];
-    delete e.at;
-    if (!e.label || !e.points.length) continue;
-    const s = labelSize(e.label), p = labelSpot(e.points, s, taken, scene.edges.filter((x) => x !== e).map((x) => x.points));
-    e.at = { x: Math.round(p.x), y: Math.round(p.y) };
-    taken.push({ x: p.x - s.w / 2, y: p.y - s.h / 2, w: s.w, h: s.h });
-  }
+  const wires = scene.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, ...(e.label ? { words: labelSize(e.label) } : {}) }));
+  const r = wired(wires, boxes, { dir, faces, through: new Set(scene.groups.map((g) => g.id)), soft: scene.groups.map((g) => ({ x: g.x, y: g.y, w: Math.min(g.w, textWidth(g.name, 11.5, true) + 50), h: 34 })) }, scene.nodes);
+  for (const e of scene.edges) { e.points = r.paths.get(e.id) ?? []; delete e.at; const at = r.at.get(e.id); if (at) e.at = at; }
+  return r.crowded;
 }
 export function fit(scene: Scene, margin = 28): void {
   const xs: number[] = [], ys: number[] = [];
@@ -189,10 +182,21 @@ function rowOf(kind: DiagramKind, text: string): { name: string; right?: string;
   return { name: m[2], right: m[1], ...(key ? { key } : {}) };
 }
 
-/** A model placed and wired. */
+/** A model placed and wired: again with more room for the labels that found no place of their own, while that leaves fewer. */
 export function sceneOf(model: DiagramModel, o: BuildOptions = {}): Scene {
   // from a corner a long strip is lost: the way that makes the squarest ground
   if (o.iso && !o.dir) { const [a, b] = (['LR', 'TB'] as const).map((dir) => sceneOf(model, { ...o, dir })), long = (s: Scene) => Math.abs(Math.log(s.w / s.h)); return long(a) <= long(b) ? a : b; }
+  let best = placed(model, o, new Map(), 0), more = new Map<string, number>();
+  for (let n = 0; n < 3 && best.crowded.size && !o.iso; n++) {
+    more = new Map(more);
+    for (const id of best.crowded) more.set(id, (more.get(id) ?? 0) + 34);
+    const next = placed(model, o, more, n + 1);
+    if (next.crowded.size < best.crowded.size) best = next;
+  }
+  return best.scene;
+}
+
+function placed(model: DiagramModel, o: BuildOptions, more: Map<string, number>, tries: number): { scene: Scene; crowded: Set<string> } {
   const dir = o.dir ?? (model.direction === 'LR' || model.direction === 'RL' ? 'LR' : 'TB');
   const provider = providerIn(model), known = new Set(model.nodes.map((n) => n.id));
   const groups: SceneGroup[] = model.nodes.filter((n) => isGroupShape(n.shape)).map((n) => {
@@ -222,14 +226,14 @@ export function sceneOf(model: DiagramModel, o: BuildOptions = {}): Scene {
   const many = (e: SceneEdge) => Math.max(edges.filter((x) => x.from === e.from).length, edges.filter((x) => x.to === e.to).length) - 1;
   const links: Link[] = edges.map((e) => {
     const s = e.label ? labelSize(e.label) : undefined, n = Math.min(3, many(e));
-    return { from: e.from, to: e.to, room: (o.iso ? 92 : s ? (dir === 'LR' ? s.w + 46 : s.h * (1 + Math.min(1, n)) + 56) : 70) + n * 12 };
+    return { from: e.from, to: e.to, room: (o.iso ? 92 : s ? (dir === 'LR' ? s.w + 46 : s.h * (1 + Math.min(1, n)) + 56) : 70) + n * 12 + (more.get(e.id) ?? 0) };
   });
-  const r = place(nodes, groups, links, dir, o.iso ? { gap: 56, rank: 92, pad: GROUND_PADDING } : { gap: model.kind === 'data-model' ? 56 : 34, rank: model.kind === 'data-model' ? 84 : dir === 'LR' ? 78 : 70 });
+  const r = place(nodes, groups, links, dir, o.iso ? { gap: 56, rank: 92, pad: GROUND_PADDING } : { gap: (model.kind === 'data-model' ? 56 : 34) + tries * (dir === 'TB' ? 30 : 12), rank: model.kind === 'data-model' ? 84 : dir === 'LR' ? 78 : 70 });
   scene.w = r.w; scene.h = r.h;
   if (model.direction === 'RL' || model.direction === 'BT') for (const b of [...nodes, ...groups]) { if (dir === 'LR') b.x = scene.w - b.x - b.w; else b.y = scene.h - b.y - b.h; }
-  wire(scene, dir);
+  const crowded = wire(scene, dir);
   fit(scene);
-  return scene;
+  return { scene, crowded };
 }
 
 const GROUP_ICON: Partial<Record<GroupStyle, string>> = {

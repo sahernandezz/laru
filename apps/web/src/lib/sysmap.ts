@@ -1,10 +1,9 @@
 /**
- * The system map, laid out in columns: who is called by nobody first, then whom they call, and data stores and
- * externals last. Edges are orthogonal, always: right-angled elbows, a lane each; one that skips columns crosses them
- * above or below their nodes when it can, and anything that goes backwards runs under the whole drawing instead of
- * across it.
- * Known limit: one barycentre pass orders each column; real crossing minimisation belongs to the diagram engine.
+ * The system map: which column each piece stands in — who is called by nobody first, then whom they call, and messaging,
+ * data stores and externals last — and, when it holds several applications, its band. Where each one goes, how the edges
+ * get there and where their labels sit is the diagram engine's (a board).
  */
+import { board, ordering } from '@laru/diagrams';
 import { causes, isConsume } from '@laru/trace/chain';
 import type { Exchange, Fact, FlowInfo, Indexed, MapNode, Trace } from '../api.ts';
 import { tr } from './i18n.ts';
@@ -12,23 +11,20 @@ import { tr } from './i18n.ts';
 export type EdgeKind = 'call' | 'event' | 'store';
 export interface MapEdge { id: string; from: string; to: string; kind: EdgeKind; label: string; origin: Fact['origin']; facts: Fact[] }
 export interface Placed { node: MapNode; x: number; y: number; col: number }
-/** An edge comes with its path and its label's box: centred on `lx`, `lw` wide, from LABEL_BASE above its baseline `ly`, LABEL_H tall. */
-/** `end`: the point where an edge meets its target (its last stretch is horizontal); `nw` and `nh`: a node's size. */
+/**
+ * An edge comes with its corners, its path and its label's box, when it has a label. `end`: the point where it meets its
+ * target (its last stretch is horizontal); `nw` and `nh`: a node's size.
+ */
 export interface Layout<E extends MapEdge = MapEdge> {
-  nodes: Placed[]; edges: Array<E & { d: string; lx: number; ly: number; lw: number; end: [number, number] }>; width: number; height: number; columns: Array<{ x: number; title: string }>;
+  nodes: Placed[]; edges: Array<E & { d: string; points: Array<{ x: number; y: number }>; box?: { x: number; y: number; w: number; h: number }; end: [number, number] }>; width: number; height: number; columns: Array<{ x: number; title: string }>;
   nw: number; nh: number;
   /** a band per application, top to bottom, when the map holds more than one; none otherwise */
   bands: Array<{ y: number; h: number; title: string }>;
 }
 
-export const NODE_W = 200, NODE_H = 56;
+export const NODE_W = 216, NODE_H = 60;
 const NODE_BOX = { w: NODE_W, h: NODE_H }, GAP = 120, EDGE = 24;
-const ROW_GAP = 26, TOP = 44, UNDER = 18, BAND_HEAD = 26, BAND_GAP = 14;
-/** An edge's label: 12px of a monospace font is 0.6em a character, 12px above its baseline and under 4px below; its box keeps 3px each side. */
-const LABEL_CH = 7.2;
-export const LABEL_H = 16,
-  LABEL_BASE = 12;
-const labelW = (s: string) => (s ? Math.ceil(s.length * LABEL_CH) + 6 : 0);
+const ROW_GAP = 26, TOP = 44, BAND_HEAD = 26, BAND_GAP = 14, BELOW = 26;
 
 const serviceOf = (g: Indexed, id: string): string | undefined => {
   const n = g.nodes.get(id);
@@ -176,187 +172,37 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
   const cols: MapNode[][] = [];
   for (const n of [...services, ...stores]) (cols[rank.get(n.id)!] ??= []).push(n);
   for (const c of cols) c?.sort((a, b) => a.name.localeCompare(b.name));
-  // One barycentre pass, left to right, then right to left.
-  let pos = () => new Map(cols.flatMap((c) => (c ?? []).map((n, i) => [n.id, i] as const)));
-  for (const dir of [1, -1]) {
-    const order = dir === 1 ? cols.map((_, i) => i) : cols.map((_, i) => cols.length - 1 - i);
-    for (const ci of order) {
-      const p = pos();
-      const bary = (id: string) => {
-        const ns = edges.filter((e) => e.from === id || e.to === id).map((e) => (e.from === id ? e.to : e.from)).filter((o) => rank.get(o) !== ci).map((o) => p.get(o) ?? 0);
-        return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : p.get(id) ?? 0;
-      };
-      cols[ci]?.sort((a, b) => bary(a.id) - bary(b.id));
-    }
-  }
+  // the same links whatever the order they came in, so the same map is laid out the same
+  const links = edges.filter((e) => rank.has(e.from) && rank.has(e.to)).map((e) => ({ id: e.id, from: e.from, to: e.to, label: e.label })).sort((a, b) => a.id.localeCompare(b.id));
 
   /*
    * A column holds at most MAX_ROWS pieces: past that it splits into columns of the same level, side by side, each piece
-   * staying with what it connects to (the order the barycentre left). A browser that calls nine services directly made
-   * one column nine boxes tall, which nobody reads at a glance.
+   * staying with what it connects to (the engine's order). A browser that calls nine services directly made one column
+   * nine boxes tall, which nobody reads at a glance.
    */
   const MAX_ROWS = 5;
   const titleOf: number[] = [];
   const split: MapNode[][] = [];
-  cols.forEach((c, ci) => {
-    const list = c ?? [];
-    const parts = Math.max(1, Math.ceil(list.length / MAX_ROWS));
-    const per = Math.ceil(list.length / parts);
-    for (let k = 0; k < parts; k++) { split.push(list.slice(k * per, (k + 1) * per)); titleOf.push(k === 0 ? ci : -1); }
+  ordering(cols.map((c) => c.map((n) => n.id)), links).forEach((ids, ci) => {
+    const parts = Math.max(1, Math.ceil(ids.length / MAX_ROWS)), per = Math.ceil(ids.length / parts);
+    for (let k = 0; k < parts; k++) { split.push(ids.slice(k * per, (k + 1) * per).map((id) => g.nodes.get(id) ?? cols[ci].find((n) => n.id === id)!)); titleOf.push(k === 0 ? ci : -1); }
   });
-  cols.length = 0;
-  cols.push(...split);
-  for (const [i, c] of cols.entries()) for (const n of c) rank.set(n.id, i);
-  pos = () => new Map(cols.flatMap((c) => (c ?? []).map((n, i) => [n.id, i] as const)));
-
-  const step = NODE_H + ROW_GAP;
-  const rowY = new Map<string, number>();
   const grp = o.bands && namedGroups(g).length > 1 ? groupsOf(g, edges) : undefined;
-  const bands: Layout['bands'] = [];
-  let bottom: number;
-  if (grp) {
-    // each band as tall as its fullest column, the columns centred in it as they are on a map without bands
-    let y = TOP - 10;
-    for (const title of grp.order) {
-      const per = cols.map((c) => (c ?? []).filter((n) => grp.of.get(n.id) === title));
-      const rows = Math.max(...per.map((c) => c.length));
-      if (!rows) continue;
-      per.forEach((c) => c.forEach((node, i) => rowY.set(node.id, y + BAND_HEAD + ((rows - c.length) * step) / 2 + i * step)));
-      bands.push({ y, h: BAND_HEAD + rows * step - ROW_GAP + 10, title });
-      y += bands.at(-1)!.h + BAND_GAP;
-    }
-    bottom = y - BAND_GAP + 12;
-  } else {
-    const tallest = Math.max(...cols.map((c) => c?.length ?? 0));
-    cols.forEach((c) => (c ?? []).forEach((node, i) => rowY.set(node.id, TOP + ((tallest - c.length) * step) / 2 + i * step)));
-    bottom = TOP + tallest * step;
-  }
-
-  // Each edge gets its own vertical lane in a gap: from the left for whoever turns there, from the right for an edge
-  // that comes back from under the drawing. One within a column takes the rightmost, so its label, right of its lane,
-  // crosses no other. A gap is as wide as its labels need: between the last lane from the left and the first from the
-  // right, where only the lines into the next column run, each at its own port.
-  const laneCount = new Map<string, number>();
-  const lane = (key: string) => { const n = laneCount.get(key) ?? 0; laneCount.set(key, n + 1); return n; };
-  const lanesW = (key: string) => { const n = laneCount.get(key) ?? 0; return n ? 14 + (n - 1) * 11 : 0; };
-  const plan = edges.filter((e) => rowY.has(e.from) && rowY.has(e.to)).map((e) => {
-    const ca = rank.get(e.from)!, cb = rank.get(e.to)!;
-    // a long edge also turns right after it leaves, to cross the columns between at a height of its own
-    return { e, ca, cb, w: labelW(e.label), l: cb > ca ? lane(`gap${cb - 1}`) : cb < ca ? lane(`gap${ca}`) : 0, li: cb < ca ? lane(`gin${cb}`) : 0, lo: cb > ca + 1 ? lane(`gap${ca}`) : 0, pts: [] as number[][] };
-  });
-  for (const p of plan) if (p.cb === p.ca) p.l = lane(`gap${p.ca}`);
-  const gap = cols.map(() => COL_GAP);
-  const room = (i: number) => Math.max(lanesW(`gin${i + 1}`) + 6, 16);
-  // Labels into one node sit by their arrowheads, a port apart; when ports are closer than a label is tall (a store many
-  // services use, on the full map), its labels need room side by side.
-  const ins = Map.groupBy(plan.filter((p) => p.cb > p.ca && p.w), (p) => p.e.to);
-  const into = (id: string) => edges.filter((e) => e.to === id && rowY.has(e.from)).length;
-  for (const p of plan) {
-    const side = ins.get(p.e.to) ?? [];
-    const w = side.length > 1 && NODE_H / (into(p.e.to) + 1) < LABEL_H + 4 ? side.reduce((s, q) => s + q.w + 8, 0) : p.w;
-    if (p.cb > p.ca) gap[p.cb - 1] = Math.max(gap[p.cb - 1], lanesW(`gap${p.cb - 1}`) + 6 + w + room(p.cb - 1));
-    else if (p.cb === p.ca) gap[p.ca] = Math.max(gap[p.ca], 14 + p.l * 11 + 5 + p.w + room(p.ca));
-  }
-  const colX = cols.map((_, ci) => LEFT + gap.slice(0, ci).reduce((s, x) => s + NODE_W + x, 0));
-  // after the last column, only the room its own lanes need (an edge back or within it), never an empty gap
-  const width = (colX.at(-1) ?? LEFT) + NODE_W + (laneCount.get(`gap${cols.length - 1}`) ? gap.at(-1) ?? COL_GAP : 0) + EDGE;
-
-  const placed = new Map<string, Placed>();
-  cols.forEach((c, ci) => (c ?? []).forEach((node) => placed.set(node.id, { node, col: ci, x: colX[ci], y: rowY.get(node.id)! })));
-
-  // Ports: each side spreads its edges.
-  const portY = (id: string, edgeId: string, side: 'out' | 'in') => {
-    const p = placed.get(id)!;
-    const mine = edges.filter((e) => (side === 'out' ? e.from === id : e.to === id) && placed.has(e.from) && placed.has(e.to));
-    const i = mine.findIndex((e) => e.id === edgeId);
-    return p.y + ((i + 1) * NODE_H) / (mine.length + 1);
-  };
-  // `from` first, then a pixel at a time either way within [lo, hi].
-  const near = (from: number, lo: number, hi: number) => {
-    const out = [from];
-    for (let d = 1; d <= hi - lo; d++) for (const v of [from - d, from + d]) if (v >= lo && v <= hi) out.push(v);
-    return out;
-  };
-  type Box = { x: number; y: number; w: number; h: number };
-  const segments = (pts: number[][]) => pts.slice(1).map(([x, y], i): Box => ({ x: Math.min(x, pts[i][0]), y: Math.min(y, pts[i][1]), w: Math.abs(x - pts[i][0]), h: Math.abs(y - pts[i][1]) }));
-
-  // Every path first, as its corners; backwards, under the whole drawing, a lane each. Long edges go last: across the
-  // columns between they run at the height nearest their port that keeps 9px from every other line there, so none
-  // lies on another's line or under its label, and clear of the nodes they pass when there is such a height.
-  const between = (p: (typeof plan)[number]) => [...placed.values()].filter((n) => n.col > p.ca && n.col < p.cb);
-  let under = 0;
-  for (const p of [...plan].sort((p, q) => Number(p.cb > p.ca + 1) - Number(q.cb > q.ca + 1))) {
-    const a = placed.get(p.e.from)!, b = placed.get(p.e.to)!, sx = a.x + NODE_W, sy = portY(p.e.from, p.e.id, 'out'), ty = portY(p.e.to, p.e.id, 'in');
-    if (p.cb > p.ca) {
-      const mx = colX[p.cb - 1] + NODE_W + 14 + p.l * 11, ox = sx + 14 + p.lo * 11;
-      const lines = plan.flatMap((q) => segments(q.pts)).filter((s) => !s.h && s.x < mx && s.x + s.w > ox);
-      const free = (v: number) => lines.every((s) => Math.abs(s.y - v) >= 9), ys = near(sy, TOP - 12, bottom - 12);
-      const passed = p.cb > p.ca + 1 ? between(p) : [];
-      const y = p.cb > p.ca + 1 ? ys.find((v) => free(v) && passed.every((n) => v < n.y - 6 || v > n.y + NODE_H + 6)) ?? ys.find(free) ?? sy : sy;
-      p.pts = [[sx, sy], ...(y === sy ? [] : [[ox, sy], [ox, y]]), [mx, y], [mx, ty], [b.x, ty]];
-    } else if (p.cb === p.ca) {
-      const mx = sx + 14 + p.l * 11;
-      p.pts = [[sx, sy], [mx, sy], [mx, ty], [b.x + NODE_W, ty]];
-    } else {
-      const y = bottom + 12 + (under++) * UNDER, ox = sx + 14 + p.l * 11, ix = b.x - 14 - p.li * 11;
-      p.pts = [[sx, sy], [ox, sy], [ox, y], [ix, y], [ix, ty], [b.x, ty]];
-    }
-  }
-  const segs = plan.map((p) => segments(p.pts));
-  const meets = (a: Box, b: Box, m = 0) => a.x - m < b.x + b.w && b.x < a.x + a.w + m && a.y - m < b.y + b.h && b.y < a.y + a.h + m;
-  /** the distance between two boxes, 0 when they touch */
-  const dist = (a: Box, b: Box) => {
-    const dx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w)), dy = Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h));
-    return dx && dy ? Math.hypot(dx, dy) : dx + dy; // the same value, without hypot's cost when it is along one axis
-  };
-  // A label sits on its own line, which stops at its edges: forward, by the arrowhead, sliding back along the last
-  // stretch; backwards, on its lane under the drawing, from the middle out. Within a column it sits right of its lane,
-  // from the middle out, as far as just past either corner. It takes the first spot clear of every node, every label
-  // placed and every other edge's line, so it never reads as a neighbour's; failing that, on the lane. Forward labels go
-  // first: least room.
-  const spots = ({ ca, cb, w, pts }: (typeof plan)[number]) => {
-    const [[mx], [x2, y2]] = pts.slice(-2);
-    if (cb > ca) return near(x2 - 16 - w, mx + 6, x2 - 16 - w).map((x) => ({ x, y: y2 - LABEL_H / 2 }));
-    if (cb === ca) {
-      // right of its lane first; then on the lane itself, as other labels sit on their lines
-      const ys = near((pts[1][1] + y2) / 2, Math.min(pts[1][1], y2) - 9, Math.max(pts[1][1], y2) + 9);
-      return [...ys.map((y) => ({ x: pts[1][0] + 5, y: y - LABEL_H / 2 })), ...ys.map((y) => ({ x: pts[1][0] - w / 2, y: y - LABEL_H / 2 }))];
-    }
-    const [[ox, uy], [ix]] = pts.slice(2, 4);
-    return near((ox + ix) / 2, ix + 6 + w / 2, ox - 6 - w / 2).map((x) => ({ x: x - w / 2, y: uy - LABEL_H / 2 }));
-  };
-  // Known limit: a label with no clear spot keeps its first one; a bundle of labelled edges within one column can need it.
-  // Widening that column's gap per label is the upgrade.
-  // A spot is clear when no node or label is in it and its own line is strictly the nearest: every other line at least
-  // 2px farther than its own, so a label never reads as the caption of another edge.
-  const nodes: Box[] = [...placed.values()].map((p) => ({ x: p.x, y: p.y, w: NODE_W, h: NODE_H }));
-  const label: Box[] = [];
-  for (const i of plan.map((_, i) => i).sort((i, j) => Math.sign(plan[j].cb - plan[j].ca) - Math.sign(plan[i].cb - plan[i].ca))) {
-    const r = plan[i], all = spots(r).map((s): Box => ({ ...s, w: r.w, h: LABEL_H }));
-    if (!r.w) { label[i] = all[0]; continue; }
-    const own = all.map((b) => { let m = Infinity; for (const s of segs[i]) m = Math.min(m, dist(b, s)); return m; });
-    // Only what comes near the spots can rule one out: a line farther from all of them than any spot's own line plus 2px
-    // never does. Weeded once per label, not once per spot: on a large map that is most of the drawing.
-    const x0 = Math.min(...all.map((b) => b.x)), y0 = Math.min(...all.map((b) => b.y));
-    const area: Box = { x: x0, y: y0, w: Math.max(...all.map((b) => b.x + b.w)) - x0, h: Math.max(...all.map((b) => b.y + b.h)) - y0 };
-    const reach = Math.max(2, Math.max(...own) + 2);
-    const lines = segs.flatMap((ss, j) => (j === i ? [] : ss.filter((s) => dist(area, s) < reach)));
-    const boxes = [...nodes, ...label.filter(Boolean)].filter((n) => meets(area, n));
-    const k = all.findIndex((b, k) => !boxes.some((n) => meets(b, n)) && lines.every((s) => dist(b, s) >= Math.max(2, own[k] + 2)));
-    label[i] = all[k] ?? all[0];
-  }
-  const routed = plan.map(({ e, w, pts }, i) => ({
-    ...e, d: pts.map(([x, y], k) => (!k ? `M${x} ${y}` : y === pts[k - 1][1] ? `H${x}` : `V${y}`)).join(' '), lx: label[i].x + w / 2, ly: label[i].y + LABEL_BASE, lw: w, end: pts.at(-1) as [number, number],
-  }));
-
-  // titled by the rank each column stands for, not by its place once the empty ones are gone; a column split in parts
-  // is titled once, over its first
+  const title = (x: number, t: string) => ({ x, y: 10, w: t.length * 7 + 8, h: 20 });
   const TITLE: Record<number, string> = { [lastService + 1]: tr('Mensajería'), [lastService + 2]: tr('Datos'), [lastService + 3]: tr('Sistemas externos') };
-  const columns = cols.map((c, ci) => {
+  const titles = split.map((_, ci) => {
+    // titled by the rank each column stands for, not by its place once the empty ones are gone; a column split in parts
+    // is titled once, over its first
     const r = titleOf[ci] < 0 ? undefined : taken[titleOf[ci]];
-    return { x: colX[ci], title: r === undefined ? '' : TITLE[r] ?? (r === 0 ? tr('Entrada') : tr('Servicios, nivel {r}', { r })) };
-  }).filter((_, ci) => cols[ci]?.length);
-  return { nodes: [...placed.values()], edges: routed, width, height: bottom + 24 + under * UNDER, columns, bands, nw: NODE_W, nh: NODE_H };
+    return r === undefined ? '' : TITLE[r] ?? (r === 0 ? tr('Entrada') : tr('Servicios, nivel {r}', { r }));
+  });
+  const b = board(split.map((c) => c.map((n) => ({ id: n.id, w: NODE_W, h: NODE_H }))), links, {
+    gap: COL_GAP, row: ROW_GAP, left: LEFT, top: TOP, edge: EDGE, kept: (xs) => xs.flatMap((x, i) => (titles[i] ? [title(x, titles[i])] : [])),
+    ...(grp ? { bandOf: (id: string) => grp.order.indexOf(grp.of.get(id)!), band: { head: BAND_HEAD, foot: 10, gap: BAND_GAP } } : {}),
+  });
+  const placed = split.flatMap((c, col) => c.map((node): Placed => ({ node, col, ...b.at.get(node.id)! })));
+  const routed = edges.flatMap((e) => { const r = b.edges.get(e.id); return r?.points.length ? [{ ...e, d: r.d, points: r.points, ...(r.label ? { box: r.label } : {}), end: [r.points.at(-1)!.x, r.points.at(-1)!.y] as [number, number] }] : []; });
+  return { nodes: placed, edges: routed, width: b.w, height: b.h + BELOW, columns: split.map((_, i) => ({ x: b.x[i], title: titles[i] })), bands: b.bands.map((x) => ({ y: x.y, h: x.h, title: grp!.order[x.n] })), nw: NODE_W, nh: NODE_H };
 }
 
 /** An edge of a flow's map: the exchanges it folds, how many went wrong, and whether the code knows it. */

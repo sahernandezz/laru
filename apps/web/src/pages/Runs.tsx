@@ -23,9 +23,8 @@ import { ago, KIND, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, 
 import { href, leaveFor, liveHref, partsOf, queryOf, splitStop, stopIn, withStop } from '../lib/route.ts';
 import { filterRuns, filtersOf, flowsOf, NO_FILTERS, queryString, type RunFilters } from '../lib/runsFilter.ts';
 import { at as atMs, say, sayCtx } from '../lib/say.ts';
-import { CH, clock, curl, ends, failTime, fit, HEAD_H, LANE_W, labelRoom, layoutSeq, PROJECT_H, ROW_H, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, walk, type Row, type SeqLayout, type Stop } from '../lib/seq.ts';
+import { clock, curl, ends, failTime, layoutSeq, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, walk, type SeqLayout, type Stop } from '../lib/seq.ts';
 import { archGraph, layout as mapLayout, NO_MAP, type FlowEdge, type Layout, type Lit, type MapEdge } from '../lib/sysmap.ts';
-import { langOf, statusClass } from '../lib/syntax.ts';
 import { actName, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
@@ -573,7 +572,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   const match = useMemo(() => endpointMatcher(g?.map.nodes ?? []), [g]);
   const [tab, setTab] = useState<Tab>(() => (studio ? 'msg' : 'chain'));
   const before = useRef<Tab>('chain');
-  const wrap = useRef<HTMLDivElement>(null);
   const step = stepAt(trace.steps, c.now);
   const src = trace.video ? fileUrl(run.id, `flows/${slug}/${trace.video}`) : null;
   // a flow's video carries its step caption already (flow.ts draws it on the page it records); a session's does not
@@ -581,13 +579,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // a test without video keeps the side-by-side stage, whatever was chosen for videos
   const large = big && Boolean(src);
 
-  const scrollTo = useCallback((i: number, always = false) => {
-    const w = wrap.current, r = layout.rows[i];
-    if (!w || !r) return;
-    const top = w.scrollTop, h = w.clientHeight - HEAD_H, y = r.y;
-    if (always || y < top + 24 || y > top + h - 48) w.scrollTop = Math.max(0, y - h / 2);
-  }, [layout]);
-  const pickRow = useCallback((i: number) => { setSel(i); c.seek(layout.rows[i].t); scrollTo(i); }, [c.seek, layout, scrollTo]);
+  const pickRow = useCallback((i: number) => { setSel(i); c.seek(layout.rows[i].t); }, [c.seek, layout]);
   const seek = c.seek;
 
   // «Seguimiento»: one message after another, each held long enough to read it; the speed shortens or lengthens the stay.
@@ -629,10 +621,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     else {
       setPin(s);
       setSel(s.kind === 'fail' ? layout.bad : -1);
-      const t = s.kind === 'act' ? s.act.t0 : failAt ?? c.now;
-      seek(t);
-      const i = s.kind === 'act' && s.act.roots.length ? layout.rows.findIndex((r) => r.ex.id === s.act.roots[0]) : layout.rows.findLastIndex((r) => r.t <= t);
-      if (i >= 0) requestAnimationFrame(() => scrollTo(i, true));
+      seek(s.kind === 'act' ? s.act.t0 : failAt ?? c.now);
     }
     if (modeRef.current === 'step') mark(s);
   };
@@ -726,14 +715,8 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   useEffect(() => {
     const s = askedStop ? stopOf(askedStop, layout, ch, failAt !== null) : undefined;
     if (s) { enter(s); return; }
-    if (layout.bad >= 0) { seek(layout.rows[layout.bad].t); requestAnimationFrame(() => scrollTo(layout.bad, true)); } else toFail();
+    if (layout.bad >= 0) seek(layout.rows[layout.bad].t); else toFail();
   }, []);
-  // Every move of the clock (playing, a key, the scrubber, a step, a log line) keeps the current row in view.
-  const current = layout.rows.findLastIndex((r) => r.t <= c.now);
-  // Before the first row (0:00), the first one.
-  useEffect(() => scrollTo(Math.max(0, current)), [c.now, current, scrollTo]);
-  // Back in Secuencia, the selection is in view.
-  useEffect(() => { if (view === 'seq' && sel >= 0) requestAnimationFrame(() => scrollTo(sel, true)); }, [view]);
 
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -969,52 +952,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   );
 }
 
-/** The sequence diagram. `still` is a drawing with no clock behind it (what a flow that never ran should do). */
-export const SeqView = memo(function SeqView({ layout, now, sel, onPick, wrap, still, onStep, folded }: {
-  layout: SeqLayout; now: number; sel: number; onPick: (i: number) => void; wrap: RefObject<HTMLDivElement | null>; still?: boolean;
-  /** «Paso a paso»: the arrows walk its stops instead of the rows */
-  onStep?: (d: 1 | -1) => void;
-  /** «Paso a paso»: the rows folded away, dimmed and skipped */
-  folded?: Set<string>;
-}) {
-  const W = layout.width;
-  // The pick is announced once, by the inspector.
-  const move = (e: KeyboardEvent) => {
-    const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (!d || !layout.rows.length || (onStep && e.shiftKey)) return;
-    e.preventDefault();
-    if (onStep) onStep(d);
-    else onPick(Math.max(0, Math.min(layout.rows.length - 1, (sel < 0 ? -1 : sel) + d)));
-  };
-  return (
-    <div className="seq-wrap" ref={wrap} tabIndex={0} role="group" onKeyDown={move}
-      aria-label={tr('Diagrama de secuencia, {plural}. {p1}.', { plural: plural(layout.rows.length, tr('mensaje'), tr('mensajes')), p1: onStep ? tr('Paso a paso: las flechas arriba y abajo recorren los mensajes sin los plegados, con mayúsculas las acciones') : tr('Las flechas arriba y abajo recorren los mensajes{p0}', { p0: still ? '' : tr(' y llevan el vídeo a cada uno') }) })}>
-      <div className="seq-head" style={{ width: W }}>
-        <svg className="seq" width={W} height={HEAD_H + (layout.projects.length ? PROJECT_H : 0)} aria-hidden="true">
-          {layout.projects.map((b) => <g key={`${b.project}${b.x1}`} className="proj-band"><line x1={b.x1 + 6} x2={b.x2 - 6} y1={PROJECT_H - 3} y2={PROJECT_H - 3} /><text x={b.x1 + 8} y={PROJECT_H - 7}>{fit(b.project, b.x2 - b.x1 - 16)}</text></g>)}
-          <g transform={layout.projects.length ? `translate(0 ${PROJECT_H})` : undefined}>
-            {layout.lanes.map((l) => (
-              <g key={l.id}>
-                <line className="life" x1={l.x} x2={l.x} y1={44} y2={HEAD_H} />
-                <g className="lane-h"><rect x={l.x - LANE_W / 2 + 6} y={8} width={LANE_W - 12} height={36} rx={6} /><text x={l.x - LANE_W / 2 + 15} y={23}>{fit(l.name, LANE_W - 24)}</text><text className="sub" x={l.x - LANE_W / 2 + 15} y={37}>{fit(l.sub, LANE_W - 24)}</text></g>
-              </g>
-            ))}
-          </g>
-        </svg>
-      </div>
-      <svg className="seq" width={W} height={layout.height} aria-hidden="true">
-        {layout.lanes.map((l) => <line key={l.id} className="life" x1={l.x} x2={l.x} y1={0} y2={layout.height - 8} />)}
-        {layout.items.map((it) => it.type === 'band' ? (
-          <g key={`b${it.step.n}`} className={`step-band${it.step.status === 'failed' ? ' failed' : ''}`}>
-            <line x1={12} x2={W - 12} y1={it.y + 4} y2={it.y + 4} />
-            <text x={14} y={it.y + 19}>{it.step.n}. {it.step.title}{it.step.status === 'failed' ? tr(' · falló') : ''}</text>
-          </g>
-        ) : <Msg key={it.i} r={it} w={W} state={rowState(it, now)} sel={it.i === sel} fold={Boolean(folded?.has(it.ex.id))} onPick={onPick} />)}
-      </svg>
-    </div>
-  );
-});
-
 const KIND_LEGEND: Array<[string, string]> = [['call', tr('llamada')], ['event', tr('evento')], ['store', tr('almacén')], ['observed', tr('no está en el código')]];
 /** The dash patterns of a map's edges, said in words: colour never says it alone. */
 export const EdgeLegend = ({ extra }: { extra?: ReactNode }) => (
@@ -1041,8 +978,8 @@ export function FlowMap({ lay, pieces, lit, sel, hot, path, onPick, expected, g 
   const name = (id: string) => lay.nodes.find((p) => p.node.id === id)?.node.name ?? id;
   const col = new Map(lay.nodes.map((p) => [p.node.id, p]));
   // Column by column, top to bottom: the order they are seen is the order the keyboard takes.
-  const all = [...lay.edges].sort((a, b) => (col.get(a.from)?.col ?? 0) - (col.get(b.from)?.col ?? 0) || (col.get(a.from)?.y ?? 0) - (col.get(b.from)?.y ?? 0) || a.ly - b.ly);
-  const edges = all.flatMap((e) => { const f = lit.edges.get(e.id); return f ? [{ ...e, ...f, d: e.d, lx: e.lx, ly: e.ly, lw: e.lw }] : []; });
+  const all = [...lay.edges].sort((a, b) => (col.get(a.from)?.col ?? 0) - (col.get(b.from)?.col ?? 0) || (col.get(a.from)?.y ?? 0) - (col.get(b.from)?.y ?? 0) || a.end[1] - b.end[1]);
+  const edges = all.flatMap((e) => { const f = lit.edges.get(e.id); return f ? [{ ...e, ...f, d: e.d, box: e.box }] : []; });
   const dim = all.filter((e) => !lit.edges.has(e.id));
   const selEdge = sel ? edges.find((e) => e.ex.includes(sel)) : undefined;
   const bad = edges.filter((e) => e.bad).length;
@@ -1082,33 +1019,6 @@ export function FlowMap({ lay, pieces, lit, sel, hot, path, onPick, expected, g 
     </div>
   );
 }
-
-/** The label with its masks boxed, as everywhere else: odd pieces are marks, each on a box drawn under it. */
-function Label({ text, x, y, className }: { text: string; x: number; y: number; className?: string }) {
-  const parts = text.split(/(…[\w-]{4})/);
-  let at = 0;
-  const boxes = parts.map((p, i) => { const box = i % 2 ? <rect key={i} className="mask" x={x + at * CH - 2} y={y - 10} width={p.length * CH + 4} height={13} rx={2} /> : null; at += p.length; return box; });
-  return <>{boxes}<text x={x} y={y} className={className}>{parts.map((p, i) => (i % 2 ? <tspan key={i} className="mask">{p}</tspan> : p))}</text></>;
-}
-
-const Msg = memo(function Msg({ r, w, state, sel, fold, onPick }: { r: Row; w: number; state: string; sel: boolean; fold: boolean; onPick: (i: number) => void }) {
-  const { x1, x2, y } = r;
-  const dir = x2 >= x1 ? 1 : -1;
-  const cls = ['msg', `k-${r.ex.kind}`, state, r.bad ? 'bad' : '', r.fault ? 'fault' : '', sel ? 'sel' : '', fold ? 'fold' : ''].filter(Boolean).join(' ');
-  const dash = r.reply ? 'ret' : r.async ? 'async' : r.derived ? 'derived' : undefined;
-  const self = x1 === x2;
-  return (
-    <g className={cls} onClick={() => onPick(r.i)}>
-      <title>{`${clock(r.t)} ${r.ex.kind} ${r.label}${r.ex.origin === 'derived' ? tr(' (derivado)') : ''}${fold ? tr(' (plegado)') : ''}`}</title>
-      <rect className="hit" x={8} y={y - ROW_H / 2 + 1} width={w - 16} height={ROW_H - 2} rx={4} />
-      <rect className="tick" x={2} y={y - ROW_H / 2 + 1} width={3} height={ROW_H - 2} rx={1.5} />
-      {self ? <path className={dash} d={`M${x1} ${y - 6} h22 v12 h-22`} /> : <line className={dash} x1={x1} x2={x2} y1={y} y2={y} />}
-      {state !== 'future' && <path d={self ? `M${x1 + 6} ${y + 2} L${x1} ${y + 6} L${x1 + 6} ${y + 10}` : `M${x2 - dir * 7} ${y - 4} L${x2} ${y} L${x2 - dir * 7} ${y + 4}`} />}
-      <Label text={fit(r.label, labelRoom(r, w))} x={Math.min(x1, x2) + 8} y={y - 5} className={r.reply && r.ex.status !== undefined ? `st-${statusClass(r.ex.status)}` : undefined} />
-      {r.fault && <text className="f" x={Math.max(x1, x2) - 8} y={y - 5} textAnchor="end">{faultLabel(r.fault)}</text>}
-    </g>
-  );
-});
 
 interface Walking {
   where: Where; pos: number; total: number;

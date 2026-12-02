@@ -37,7 +37,7 @@ export function related(scene: Scene, id: string): Set<string> {
 }
 
 /** The arrows in the order they are told: the scene's own, else from where nothing arrives, following them. */
-export function playOrder(scene: Scene): string[] {
+export function playOrder(scene: { nodes: Array<{ id: string }>; edges: Array<{ id: string; from: string; to: string }>; order?: string[] }): string[] {
   if (scene.order?.length) return scene.order;
   const into = new Set(scene.edges.map((e) => e.to)), out: string[] = [], seen = new Set<string>();
   const queue = [...scene.nodes.filter((n) => !into.has(n.id)), ...scene.nodes].map((n) => n.id), done = new Set<string>();
@@ -72,10 +72,10 @@ export function cardOf(scene: Scene, id: string): Card | undefined {
 export interface View { s: number; x: number; y: number }
 /** The scale the names of a drawing still read at. */
 export const READABLE = 0.75;
-/** Where a drawing opens: whole and in the middle, never cut. */
-export function fitted(w: number, h: number, frame: { width: number; height: number }): View {
-  const s = Math.min(frame.width / w, frame.height / h, 1.25);
-  return { s, x: (frame.width - w * s) / 2, y: (frame.height - h * s) / 2 };
+/** Where a drawing opens: whole and in the middle, never cut. With a `floor`, one that would not read past it opens at it, from where it starts. */
+export function fitted(w: number, h: number, frame: { width: number; height: number }, floor = 0): View {
+  const whole = Math.min(frame.width / w, frame.height / h, 1.25), s = Math.max(whole, Math.min(floor, 1));
+  return { s, x: w * s > frame.width ? 0 : (frame.width - w * s) / 2, y: h * s > frame.height ? 0 : (frame.height - h * s) / 2 };
 }
 /** The height a drawing asks of the page: its own at the width there is, up to `max`, or past it while it would not read. */
 export const heightFor = (size: { w: number; h: number }, width: number, max: number): number => Math.round(Math.max(160, Math.min(size.h * Math.min(1, (width || size.w) / size.w), Math.max(max, size.h * READABLE))));

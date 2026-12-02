@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { draw, DIAGRAM_STANDARDS, drawMermaid, readDiagram, sceneOf, type DiagramKind, type Scene } from '../src/index.ts';
+import { board, draw, DIAGRAM_STANDARDS, drawMermaid, readDiagram, sceneOf, wire, type DiagramKind, type Scene } from '../src/index.ts';
 
 const FLOW = '---\ntitle: Order\n---\nflowchart TD\n  subgraph a["Customer"]\n    p[Place the order]\n  end\n  subgraph b["Platform"]\n    c[Charge the card]\n  end\n  p --> c';
 const err = (code: string) => drawMermaid(code).error ?? '';
@@ -49,7 +49,11 @@ test('the template of every class is drawn so it reads: nothing on anything, and
     if (kind !== 'sequence' && kind !== 'versioning') assert.deepEqual(faults(r.scene!), [], kind);
     for (const n of r.scene!.nodes) assert.ok(draw(r.scene!).includes(`data-id="${n.id}"`), `${kind}: ${n.id} can be lit`);
     if (r.model) {
-      for (const dir of ['TB', 'LR'] as const) assert.deepEqual(faults(sceneOf(r.model, { dir })), [], `${kind} turned ${dir}`);
+      for (const dir of ['TB', 'LR'] as const) {
+        const s = sceneOf(r.model, { dir });
+        assert.deepEqual(faults(s), [], `${kind} turned ${dir}`);
+        assert.deepEqual([...wire(s, dir)], [], `${kind} turned ${dir}: every label has a place of its own`);
+      }
       const iso = sceneOf(r.model, { iso: true });
       assert.match(draw(iso, { iso: true }), /class="dg dg-iso/, `${kind} from a corner`);
       assert.deepEqual(faults(iso), [], `${kind} from a corner`);
@@ -185,4 +189,17 @@ test('a chain of stages points the way it goes', () => {
 test('pieces whose arrows all leave their frame stand in one line across the way', () => {
   const s = readDiagram('flowchart TB\n  subgraph f["Frame"]\n    a[A]\n    b[B]\n  end\n  a --> c[C]\n  b --> c', { kind: 'process' }).scene!, at = (name: string) => s.nodes.find((n) => n.name === name)!;
   assert.equal(at('A').y, at('B').y, 'side by side: no arrow passes the other');
+});
+
+test('a board keeps its columns and its bands, and what it holds reads', () => {
+  const box = (id: string) => ({ id, w: 160, h: 60 }), bandOf = (id: string) => (id.startsWith('b') ? 1 : 0);
+  const b = board([[box('a1'), box('b1')], [box('a2'), box('b2')], [box('a3')]], [
+    { id: 'x', from: 'a1', to: 'a2', label: 'GraphQL' }, { id: 'y', from: 'a2', to: 'a3', label: 'SQL · writes' }, { id: 'z', from: 'a1', to: 'a3' }, { id: 'w', from: 'b1', to: 'b2', label: 'events' }, { id: 'v', from: 'a2', to: 'b2' }, { id: 'u', from: 'a2', to: 'a1', label: 'back' },
+  ], { gap: 64, row: 26, left: 24, top: 44, edge: 24, bandOf, band: { head: 26, foot: 10, gap: 14 } });
+  assert.deepEqual(b.crowded, []);
+  assert.deepEqual(['a1', 'a2', 'a3'].map((id) => b.at.get(id)!.x), b.x);
+  assert.deepEqual(b.bands.map((x) => x.n), [0, 1]);
+  for (const [id, p] of b.at) { const band = b.bands[bandOf(id)]; assert.ok(p.y >= band.y && p.y + 60 <= band.y + band.h, `${id} is in its band`); }
+  for (const [id, e] of b.edges) e.points.slice(1).forEach((p, i) => assert.ok(p.x === e.points[i].x || p.y === e.points[i].y, `${id} goes at right angles`));
+  assert.ok(b.edges.get('y')!.points.at(-1)!.x === b.x[2], 'forward, an arrow ends on the left of its target');
 });

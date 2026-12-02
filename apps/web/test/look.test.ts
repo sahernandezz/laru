@@ -89,5 +89,5 @@ test('motion and depth (D5): scroll-driven only where supported and allowed, a t
   // and the global rule that shortens every animation and transition stays
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \*, \*::before, \*::after \{ animation-duration: \.001ms !important;/);
   // the grid under a map moves at half the speed of what scrolls on it
-  assert.match(readFileSync(new URL('../src/components/MapCanvas.tsx', import.meta.url), 'utf8'), /--gx.*-b\.scrollLeft \/ 2/);
+  assert.match(readFileSync(new URL('../src/components/Frame.tsx', import.meta.url), 'utf8'), /--gx.*t\.x \/ 2/);
 });

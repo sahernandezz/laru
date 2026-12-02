@@ -250,6 +250,12 @@ const markOf = (m: Mark): string => {
   return `<path class="dg-m ${m.cls}" d="${m.d}"/>`;
 };
 
+/** One piece on its own, for a page that places it itself (the map of a flow). */
+export function piece(n: SceneNode, o: PaintOptions = {}): string {
+  const p = new Painter(o.id ?? 'dg', o), body = nodeOf(p, n);
+  return `${p.defs.size ? `<defs>${[...p.defs.values()].join('')}</defs>` : ''}${body}${badgeOf(n)}`;
+}
+
 /** The whole drawing. */
 export function paint(scene: Scene, o: PaintOptions = {}): string {
   const p = new Painter(o.id ?? 'dg', o), top = o.titled && scene.title ? 52 : 0;

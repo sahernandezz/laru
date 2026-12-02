@@ -70,11 +70,6 @@
       "count": 3
     }
   },
-  "apps/web/src/components/MapCanvas.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/MountAll.tsx": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -254,10 +249,10 @@
       "count": 8
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 6
+      "count": 5
     },
     "react-hooks/exhaustive-deps": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/web/src/pages/Scenarios.tsx": {

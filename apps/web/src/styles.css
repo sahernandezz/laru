@@ -758,39 +758,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; fon
 .screen-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: var(--t-12); color: var(--ink-3); }
 .screen-meta > :first-child { margin-right: auto; }
 
-.seq-wrap { position: relative; overflow: auto; background: var(--bg-100); height: 440px; }
-.seq-head { position: sticky; top: 0; z-index: 2; background: var(--bg-100); border-bottom: 1px solid var(--line-1); width: max-content; min-width: 100%; }
-.seq text { font-family: var(--sans); }
-.seq .lane-h rect { fill: var(--bg-100); stroke: var(--line-2); }
-.seq .lane-h text { font-size: 12px; font-weight: 500; fill: var(--ink-1); }
-.seq .lane-h .sub { font-size: 10.5px; font-weight: 400; fill: var(--ink-3); font-family: var(--mono); }
-.seq .proj-band line { stroke: var(--line-2); }
-.seq .proj-band text { font-size: 10.5px; fill: var(--ink-3); font-family: var(--mono); }
-.seq .life { stroke: var(--line-2); stroke-dasharray: 2 4; }
-.seq .msg line, .seq .msg path { stroke: var(--k, var(--ink-2)); stroke-width: 1.25; fill: none; }
-.seq .msg text { font-size: 11px; fill: var(--k, var(--ink-2)); font-family: var(--mono); }
-.seq .msg .ret { stroke-dasharray: 4 3; }
-/* the current moment: an accent tick in the left margin and the arrow and label at full strength, in their own colours.
-   No band: a burst of current rows reads as one rail, not a block. A failed row keeps its red line and label. */
-.seq .msg .tick { fill: transparent; }
-.seq .msg.now .tick { fill: var(--accent); }
-.seq .msg.now line, .seq .msg.now path { stroke-width: 2; }
-.seq .msg.now text { fill: var(--ink-1); font-weight: 500; }
-.seq .msg text.st-2xx { fill: var(--ok-ink); }
-.seq .msg text.st-3xx { fill: var(--accent-ink); }
-.seq .msg text.st-4xx, .seq .msg text.st-5xx { fill: var(--err-ink); }
-.seq .msg rect.mask { fill: var(--mask-bg); stroke: var(--ink-3); stroke-dasharray: 2 2; }
-.seq .msg tspan.mask { fill: var(--ink-1); }
-.seq .msg.future { opacity: .65; } /* still AA: a row not yet played is quieter, never unreadable */
-.seq .msg.bad.past line, .seq .msg.bad.past path, .seq .msg.bad.now line, .seq .msg.bad.now path { stroke: var(--err); }
-.seq .msg.bad.past text, .seq .msg.bad.now text { fill: var(--err-ink); }
-.seq .msg.fault text.f { fill: var(--run-ink); }
-.seq .msg.sel rect.hit, .seq .msg.sel:hover rect.hit { fill: var(--fill-2); }
-.seq .msg rect.hit { fill: transparent; cursor: pointer; }
-.seq .msg:hover rect.hit { fill: var(--fill-1); }
-.seq .step-band text { font-size: 11px; fill: var(--ink-3); font-weight: 500; }
-.seq .step-band line { stroke: var(--line-1); }
-.seq .packet { fill: var(--accent); }
 
 .transport { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line-1); grid-column: 1 / -1; background: var(--bg-100); flex-wrap: wrap; }
 .transport .time { font: 500 12px/1 var(--mono); color: var(--ink-2); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -959,35 +926,22 @@ html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top:
 
 .map-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .map-top .crumbs { margin: 0; flex: 1; min-width: 0; }
-/* no overscroll-behavior: a drawing that has nothing more to scroll hands the wheel to the page */
-.mapcanvas { overflow: auto; max-height: 460px; background-color: var(--bg-100); }
-/* depth: the grid under a map moves at half the speed of what is drawn on it (the box sets --gx and --gy as it scrolls) */
+.mapcanvas { max-height: 460px; background-color: var(--bg-100); }
+/* depth: the grid under a map moves at half the speed of what is drawn on it (the frame sets --gx and --gy as it moves) */
 .mapcanvas { background-image: linear-gradient(var(--line-1) 1px, transparent 1px), linear-gradient(90deg, var(--line-1) 1px, transparent 1px); background-size: 40px 40px; background-position: var(--gx, 0) var(--gy, 0); }
 .mapcanvas.with-sheet { max-height: 360px; }
-.mapcanvas { display: flex; }
-/* margin: auto centres a drawing smaller than its box and, unlike centring the flex line, never cuts off one that is larger */
-.mapcanvas > .mapstage { position: relative; flex: none; margin: auto; }
-.mapstage > svg { display: block; }
+.ds-frame.mapcanvas { border-radius: 0; }
 /* the cards take the pointer, the space between them lets it through to the edges and gates drawn under it */
-.mapnodes { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.mapnodes { position: absolute; left: 0; top: 0; pointer-events: none; }
 .mapnodes .mc-card { pointer-events: auto; }
 .mapwrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.flow-map > .mapwrap { flex: 1; }
+.flow-map > .mapwrap { flex: 1; } .mapwrap > .ds { flex: 1; min-height: 0; border-radius: 0; background: none; }
 .expected .flow-map > .mapwrap { flex: none; }
-/* the zoom sits in the row under the drawing, at the end of its legend: it never covers a node, however short the map */
+/* the tools sit in the row under a map, at the end of its legend: they never cover a piece, however short the map */
 .map-foot { align-items: center; padding-top: 5px; padding-bottom: 5px; }
-.mapzoom { margin-left: auto; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--bg-200); border: 1px solid var(--line-1); border-radius: var(--r-md, 8px); }
-.mapzoom-v { min-width: 48px; height: 28px; padding: 0 4px; font: inherit; font-size: var(--t-12); color: var(--ink-2); background: none; border: 0; border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; }
-.mapzoom-v:hover { background: var(--fill-1); color: var(--ink-1); }
+.map-foot .ds-tools { margin-left: auto; padding: 0; flex: none; } .map-foot .ds-tools .grow { display: none; }
 .sysmap text { font-family: var(--sans); }
 .sysmap .col-h { font-size: 12px; fill: var(--ink-3); font-weight: 500; }
-.sysmap .n rect { fill: var(--bg-200); stroke: var(--line-2); }
-.sysmap .n:hover rect { stroke: var(--line-3); }
-.sysmap .n.sel rect { stroke: var(--accent); stroke-width: 1.5; }
-.sysmap .n.dim { opacity: .3; }
-.sysmap .n .t { font-size: 13px; font-weight: 500; fill: var(--ink-1); }
-.sysmap .n .s { font-size: 11px; fill: var(--ink-3); font-family: var(--mono); }
-.sysmap .n { cursor: pointer; }
 .sysmap .e { fill: none; stroke: var(--line-3); stroke-width: 1.25; }
 .sysmap .e.call { stroke: var(--ink-3); }
 .sysmap .e.event { stroke-dasharray: 5 4; }
@@ -1000,12 +954,10 @@ html[data-pending] body::after { content: ''; position: fixed; z-index: 70; top:
 .sysmap .e.derived { opacity: .55; }
 .sysmap .e.hot { stroke: var(--accent); stroke-width: 2; opacity: 1; }
 .sysmap .e.dim { opacity: .12; }
-.sysmap .el { font-size: 12px; fill: var(--ink-3); font-family: var(--mono); }
+.sysmap .el { font-size: 11.5px; fill: var(--ink-2); }
 .sysmap .el.hot { fill: var(--ink-1); }
-/* a label's backdrop: its own line stops at its edges; the layout keeps every other line out of it */
-.sysmap .el-bg { fill: var(--bg-100); }
-.sysmap .n:focus-visible { outline: none; }
-.sysmap .n:focus-visible rect { stroke: var(--ink-1); stroke-width: 2; }
+/* a label's pill: its own line stops at its edges; the layout keeps every other line out of it */
+.sysmap .el-bg { fill: var(--dg-label); stroke: var(--line-2); }
 .panel > header h2 { margin: 0; font-size: var(--t-14); font-weight: 600; }
 .verdict { margin: 0 0 16px; font-size: var(--t-13); }
 .verdict .status { white-space: normal; align-items: flex-start; }
@@ -1217,7 +1169,7 @@ dialog.dlg.wide { width: min(760px, calc(100vw - 32px)); }
 .seg :focus-visible, .choose :focus-visible, .tabs :focus-visible, .doc-tabs :focus-visible,
 .env-list :focus-visible, .scroll-x :focus-visible, .stage-run :focus-visible, .panel.clip :focus-visible, .grid-wrap :focus-visible,
 .pick-list :focus-visible, .chips :focus-visible, .schema :focus-visible, .sql-box :focus-visible, .run-tab :focus-visible,
-.seq-wrap:focus-visible, .grid-wrap:focus-visible, .logs:focus-visible, .json:focus-visible, pre.ctx:focus-visible { outline-offset: -2px; }
+.grid-wrap:focus-visible, .logs:focus-visible, .json:focus-visible, pre.ctx:focus-visible { outline-offset: -2px; }
 
 /* segmented controls as filter chips, when the choices wrap */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -1299,10 +1251,6 @@ ol.phases { list-style: none; padding: 0; margin: 0 0 16px; }
   .stage-run.big .transport { border-top: 0; border-bottom: 1px solid var(--line-1); }
   .stage-run.big .player .caption { font-size: 14px; }
 }
-.seq .msg .async { stroke-dasharray: 1 3; }
-.seq .msg .derived { stroke-dasharray: 6 3; }
-.seq .step-band.failed text { fill: var(--err-ink); }
-.seq .step-band.failed line { stroke: color-mix(in srgb, var(--err) 45%, transparent); }
 .scrub .bands span { position: absolute; top: 0; }
 .scrub:focus-visible { outline-offset: 2px; }
 .run-bottom { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
@@ -1535,7 +1483,6 @@ a.stat:hover { background: var(--bg-200); }
   .mq { grid-template-columns: minmax(0, 1fr); }
   .stat:first-child, .stat:last-child { border-radius: 0; }
   .t.findings td.what { min-width: 240px; }
-  .seq-wrap { height: 360px; }
 }
 
 /* ---------- code and the colour language ---------- */
@@ -1635,7 +1582,7 @@ details.passing[open] > summary { border-bottom: 1px solid var(--line-1); }
 .last-note { margin: -4px 0 12px; font-size: var(--t-12); }
 .expected > header h3.status { white-space: normal; flex-wrap: wrap; font-weight: 500; }
 /* nothing plays here: the drawing takes the room it needs, up to the player's height */
-.expected .seq-wrap, .expected .flow-map { height: auto; max-height: 440px; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.expected .flow-map { height: auto; max-height: 440px; border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .expected .flow-map .mapcanvas { flex: none; max-height: 380px; }
 
 /* the flow's two views: the same slot, a bar to switch */
@@ -1664,8 +1611,8 @@ p.flow-map { margin: 0; justify-content: center; }
 .legend .lg .e.observed { stroke-dasharray: 2 2; }
 @media (max-width: 860px) { .flow-map { height: 360px; } }
 @media (max-width: 600px) {
-  .flow-map, .diagram .seq-wrap { height: min(360px, 60vh); }
-  .expected .seq-wrap, .expected .flow-map { height: auto; max-height: 60vh; }
+  .flow-map { height: min(360px, 60vh); }
+  .expected .flow-map { height: auto; max-height: 60vh; }
   .t.flows .c-where, .t.flows .c-spark, .t.flows .c-dur, .t.flows .c-last { display: none; }
   .estado-row { grid-template-columns: minmax(0, 1fr); }
   .estado-verdict { grid-template-columns: auto minmax(0, 1fr); }
@@ -2002,13 +1949,9 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .walk-where { margin-left: auto; font-size: var(--t-13); font-weight: 500; color: var(--ink-1); }
 .transport kbd { font-size: 10px; padding: 1px 4px; }
 /* a folded row: there, dimmed, and skipped by the walk */
-.seq .msg.fold { opacity: .22; }
 .sysmap .e.path { stroke: var(--accent-ink); stroke-width: 2; opacity: 1; }
 /* a piece the test did not use: the box and icon dim, its name stays readable and a word says it */
-.sysmap .n.untouched rect { fill: var(--bg-100); stroke: var(--line-2); stroke-dasharray: 4 3; }
-.sysmap .n.untouched foreignObject svg { stroke: var(--ink-3); }
-.sysmap .n.untouched .t { fill: var(--ink-2); font-weight: 400; }
-.sysmap .n.untouched .s { fill: var(--ink-2); }
+.sysmap .n.untouched { --c: var(--ink-4) !important; } .sysmap .n.untouched .face { stroke-dasharray: 4 3; fill: var(--bg-100); } .sysmap .n.untouched :is(.wash, .shade) { display: none; } .sysmap .n.untouched .nm { fill: var(--ink-2); font-weight: 500; } .sysmap .n.untouched .tech-logo { opacity: .6; }
 
 .ct-bar { justify-content: space-between; }
 .chain-tree { max-height: 460px; overflow: auto; padding: 4px 0; font-size: var(--t-13); container-type: inline-size; }
@@ -2182,9 +2125,8 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .places button.on { background: var(--accent-soft); }
 .live-bar .live-tabs { margin: 0; border-bottom: 0; }
 .live-bar .live-tabs button { height: 38px; }
-.live-main .seq-wrap { height: 560px; }
 .live-map { overflow: auto; height: 560px; }
-@media (max-width: 1100px) { .live-main .seq-wrap, .live-map { height: 420px; } }
+@media (max-width: 1100px) { .live-map { height: 420px; } }
 /* ---------- Escenarios ---------- */
 .scn-list { display: grid; gap: 12px; }
 .scn { container-type: inline-size; }
@@ -2438,7 +2380,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .ds-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
 .ds-tools .grow { flex: 1; } .ds-tools h3 { margin: 0 8px 0 4px; font-size: var(--t-14); }
 /* over the drawing, never on it */
-.ds:not(.ds-full):not(.ds-screen) .ds-tools { justify-content: flex-end; padding: 4px 0; gap: 2px; opacity: .55; transition: opacity .18s; }
+.ds:not(.ds-full, .ds-screen, .ds-foot) .ds-tools { justify-content: flex-end; padding: 4px 0; gap: 2px; opacity: .55; transition: opacity .18s; }
 .ds:is(:hover, :focus-within) > .ds-tools { opacity: 1 !important; }
 @media (hover: none) { .ds > .ds-tools { opacity: 1 !important; } }
 .ds-tools .btn.icon, .ed-tools .btn.icon { width: 28px; padding: 0; justify-content: center; }
@@ -2451,12 +2393,13 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .ds-frame:active { cursor: grabbing; } .ds-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ds-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .ds-stage.glide { transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
-.ds-stage svg.dg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ds-stage > div:not(.mapnodes) { height: 100%; } .ds-stage svg.dg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ds-tools .ds-pct { min-width: 46px; justify-content: center; padding: 0 4px; border-color: transparent; background: none; }
 .ds-stage .dg-n, .ds-stage .dg-e, .ds-stage .dg-g { cursor: pointer; }
-.ds-stage .packet { fill: #fff; stroke: var(--c); stroke-width: 3; filter: drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 12px var(--c)); pointer-events: none; }
+:is(.ds-stage, .sysmap) .packet { fill: #fff; stroke: var(--c); stroke-width: 3; filter: drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 12px var(--c)); pointer-events: none; }
 .ds-screen { background: var(--bg-100); border-radius: 0; } .ds-screen .ds-frame { flex: 1; height: auto !important; touch-action: none; }
 .ds-card { position: absolute; z-index: 4; top: 52px; right: 12px; width: min(290px, calc(100% - 24px)); max-height: max(calc(100% - 64px), 320px); overflow: auto; padding: 12px 14px; border-radius: var(--r-md); background: color-mix(in srgb, var(--raised) 94%, transparent); backdrop-filter: blur(10px); box-shadow: var(--shadow-float); font-size: var(--t-13); animation: ds-card .24s cubic-bezier(.2, .9, .3, 1); }
-.ds:not(.ds-full):not(.ds-screen) .ds-card { top: 46px; }
+.ds:not(.ds-full, .ds-screen) .ds-card { top: 46px; }
 @keyframes ds-card { from { opacity: 0; transform: translateX(14px); } }
 .ds-card header { display: flex; align-items: flex-start; gap: 10px; padding: 0; border: 0; } .ds-card header b { flex: 1; min-width: 0; overflow-wrap: anywhere; } .ds-card header small, .ds-links small { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--t-12); }
 .ds-ico { flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--fill-2); color: var(--accent-ink); display: grid; place-items: center; } .ds-ico svg { width: 22px; height: 22px; }
@@ -2987,7 +2930,7 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .st-stage { grid-area: stage; display: grid; grid-template-rows: minmax(0, 1fr); }
 .st-stage .diagram { grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 .st-stage .diagram-panel { min-height: 0; display: grid; }
-.studio .seq-wrap, .studio .flow-map { height: 100% !important; min-height: 0; }
+.studio .flow-map { height: 100% !important; min-height: 0; }
 .st-side { grid-area: side; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .st-side .tabs { margin: 0; padding: 0 8px; }
 .st-side .run-tab { overflow: auto; min-height: 0; }
@@ -3096,7 +3039,7 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 .live-studio.st-resizable { grid-template-rows: auto minmax(160px, 1fr) 6px minmax(0, var(--st-tracks)); grid-template-areas: "bar bar bar bar bar" "video vs stage ss side" "ts ts ts ts ts" "tracks tracks tracks tracks tracks"; }
 .live-studio .st-bar .status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-13); }
 .live-studio .st-stage .live-main { height: 100%; min-height: 0; }
-.live-studio .live-main .seq-wrap, .live-studio .live-map, .live-studio .journey { height: auto; min-height: 0; }
+.live-studio .live-map, .live-studio .journey { height: auto; min-height: 0; }
 /* the session's evidence in tabs, the studio's side and the page's panel alike */
 .live-studio .st-side .panel, .live-evidence .panel { border: 0; border-radius: 0; }
 .live-studio .st-side .live-logs, .live-evidence .live-logs { max-height: none; }
@@ -3819,7 +3762,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
   .mc-filters > * { flex: none; scroll-snap-align: start; }
   /* the zoom on a short row of its own, the keys under it across the whole width */
   .mc .map-foot { flex-wrap: wrap; }
-  .mc .map-foot .mapzoom { order: -1; }
+  .mc .map-foot .ds-tools { order: -1; }
   .mc-keys { flex-basis: 100%; }
 }
 
