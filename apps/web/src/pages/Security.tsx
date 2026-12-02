@@ -32,7 +32,7 @@ function useSecurity() {
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
   // what the runs showed: passive DAST and the canaries
-  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz');
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -163,6 +163,7 @@ function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
       {x.ctx && <Injection i={x.ctx.injection} />}
       {x.ctx && <Sessions r={x.ctx.sessions} />}
       {x.ctx && <Fuzz r={x.ctx.fuzz} />}
+      {x.ctx && <Zap r={x.ctx.zap} />}
     </>
   );
 }
@@ -223,6 +224,28 @@ function Fuzz({ r }: { r?: SecurityContext['fuzz'] }) {
             <li key={`${h.op}|${h.field}|${h.kind}`} className={h.kind === 'slips' ? 't-warn' : 't-err'}>
               <span className="sec-sev">{FUZZ_KIND[h.kind]}</span><code>{h.field}</code><span className="faint">{h.op}</span><span className="grow" /><span className="faint num">{h.status}</span>
               <span className="sec-text faint">{tr('Con {what}.', { what: FUZZ_WHAT[h.what] ?? h.what })} <code>{h.evidence.slice(0, 160)}</code></span>
+            </li>
+          ))}</ul>}
+      </div>
+    </section>
+  );
+}
+
+const RISK: Record<string, string> = { High: tr('alto'), Medium: tr('medio'), Low: tr('bajo'), Informational: tr('informativo') };
+/** DAST activo con ZAP: its alerts, the gravest first, each where it saw it and what it sent. */
+function Zap({ r }: { r?: SecurityContext['zap'] }) {
+  const code = r?.error && /\(exit (\d+)\)/.exec(r.error)?.[1];
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('DAST activo con ZAP')}</h3><div className="meta faint">{r ? tr('{ops} operaciones en {env}, {who}, {ago}', { ops: r.ops, env: r.env, who: r.as ? tr('con la sesión de {as}', { as: r.as }) : tr('sin sesión'), ago: ago(r.at) }) : tr('sin probar: laru security zap f-…')}</div></header>
+      <div className="body">
+        {!r ? <p className="faint">{tr('OWASP ZAP, en un contenedor fijado en la red del entorno, envía cada operación de los contratos, lee sus respuestas y ataca cada entrada: inyecciones, recorrido de rutas, ejecución de órdenes…')}</p>
+          : r.error ? <p className="t-err">{code ? tr('ZAP no devolvió su informe (salida {code}).', { code }) : r.error}</p>
+          : !r.alerts.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('ZAP no levantó ninguna alerta.')}</p>
+          : <ul className="sec-items">{r.alerts.map((a) => (
+            <li key={a.ref} className={a.risk === 'High' ? 't-err' : a.risk === 'Medium' ? 't-warn' : undefined}>
+              <span className="sec-sev">{RISK[a.risk] ?? a.risk}</span><span>{a.name}</span>{a.cwe && <span className="faint">{`CWE-${a.cwe}`}</span>}{a.confidence === 'Low' && <span className="faint" title={tr('ZAP no está seguro: no cuenta como hallazgo')}>{tr('confianza baja')}</span>}<span className="grow" /><span className="faint num">{a.count}×</span>
+              {a.at[0] && <span className="sec-text faint">{a.at[0].op ?? `${a.at[0].method} ${a.at[0].path}`}{a.at[0].param && <> · <code>{a.at[0].param}</code></>}{a.at[0].attack && <> · <code>{a.at[0].attack}</code></>}</span>}
             </li>
           ))}</ul>}
       </div>

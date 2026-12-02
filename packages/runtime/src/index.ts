@@ -45,3 +45,4 @@ export * from './authz.ts';
 export * from './inject.ts';
 export * from './sessiontests.ts';
 export * from './fuzz.ts';
+export * from './zap.ts';

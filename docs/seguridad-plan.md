@@ -85,8 +85,20 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   de pila, el nombre de una excepción del framework) o una entrada errónea que da por buena (texto donde va un número,
   el campo de más que vuelve en la respuesta) es el hallazgo `fuzz`, con la entrada y lo que respondió. Solo en el
   entorno de un flujo o uno desechable.
-- **11. DAST activo con OWASP ZAP** en un contenedor fijado, contra el entorno, guiado por los contratos y con la
-  sesión de un flujo. Solo hosts del entorno.
+- **11. DAST activo con OWASP ZAP.** `laru security zap <env>` (y `security_zap`) corre ZAP 2.17.0, fijado por su
+  digest, en un contenedor en la red del propio entorno. Le da la petición de cada operación de los contratos (su
+  ejemplo, o lo que le mandó un flujo) y ZAP la envía, lee las respuestas con sus reglas pasivas y ataca cada entrada
+  con las activas: inyecciones, recorrido de rutas, ejecución de órdenes… Las operaciones que comparten ruta (las de
+  GraphQL) se distinguen con un parámetro estructural, `laruOp`; la app nunca lo lee, así que lo que ZAP diga de
+  él se descarta.
+  - Lleva la sesión de un flujo (la de un admin si alguno entra), pasada por su entorno y nunca por la línea de
+    órdenes.
+  - Su alcance son solo las direcciones de los servicios del entorno, y con `-silent` no pide nada a nadie más.
+  - El escaneo activo tiene 15 minutos de tope.
+  - Una alerta de riesgo medio o alto, con confianza de ZAP media o alta, es el hallazgo `zap`. Las demás (riesgo
+    bajo, informativo, o una conjetura de confianza baja) se ven en «Código y ejecución». ZAP adivina desde fuera y da falsos positivos: uno que se comprueba en el código se acepta como
+    cualquier hallazgo, con su porqué.
+  - Solo en el entorno de un flujo o uno desechable.
 - **12. Caos que verifica amenazas.** Una amenaza de disponibilidad («si cae la réplica…») se comprueba tumbando esa
   pieza con los mocks y la inyección de fallos y corriendo los flujos que la usan.
 

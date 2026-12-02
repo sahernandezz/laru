@@ -77,9 +77,10 @@ export const laruBuilder = (): Promise<boolean> => (builderReady ??= inspectBuil
 /** A build Laru's builder cannot do and Docker's own can: an image only on this machine, a registry behind its own certificate or network. */
 export const BUILDER_REACH = /failed to resolve source metadata|pull access denied|x509|certificate|no such host|failed to do request|i\/o timeout|connection refused|no builder/i;
 
-export function dockerStream(args: string[], onLine: (line: string) => void, opts: { env?: Record<string, string>; cwd?: string; signal?: AbortSignal } = {}): Promise<number> {
+export function dockerStream(args: string[], onLine: (line: string) => void, opts: { env?: Record<string, string>; cwd?: string; signal?: AbortSignal; input?: string } = {}): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn('docker', args, { env: dockerEnv(opts.env), cwd: opts.cwd, signal: opts.signal });
+    if (opts.input !== undefined) child.stdin.end(opts.input);
     let buf = '';
     const feed = (c: Buffer) => { buf += c.toString(); const lines = buf.split('\n'); buf = lines.pop()!; lines.forEach(onLine); };
     child.stdout.on('data', feed);

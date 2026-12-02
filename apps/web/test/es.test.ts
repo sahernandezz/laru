@@ -85,6 +85,14 @@ test('every passive DAST finding reads in Spanish', () => {
   assert.equal(f('dast-stacktrace', 'svc:api', 'GET /refunds/{id}', 'svc:api answered GET /refunds/{id} 500 with a stack trace (Java) in its body'), 'api respondió GET /refunds/{id} con un 500 y un stack trace (Java) en su cuerpo.');
 });
 
+test('a ZAP alert reads in Spanish, its rule\'s name and its proposal as ZAP words them', () => {
+  const f = (message: string) => findingText({ key: 'zap:svc:api:40018', type: 'zap', subject: 'svc:api', message });
+  assert.equal(f("ZAP: SQL Injection (High risk, CWE-89), 1 place, first mutation rate in name with «Mug' AND '1'='1» on f-comprar: Use prepared statements."),
+    "ZAP: SQL Injection (riesgo alto, CWE-89), en 1 sitio, el primero mutation rate en name con «Mug' AND '1'='1», en f-comprar. ZAP propone: «Use prepared statements.»");
+  assert.equal(f('ZAP: Application Error Disclosure (Medium risk), 2 places, first POST /orders on f-comprar: '), 'ZAP: Application Error Disclosure (riesgo medio), en 2 sitios, el primero POST /orders, en f-comprar.');
+  assert.equal(f('something else'), 'something else');
+});
+
 test('what fails a gate reads in Spanish: a finding as the findings say it, a library by its vulnerabilities counted', () => {
   assert.equal(gateFailureText('svc:frontend answers GET / (an HTML page) without Content-Security-Policy (dast-csp:svc:frontend)'), 'frontend responde GET / (una página HTML) sin `Content-Security-Policy`.');
   assert.equal(gateFailureText('svc:frontend says what it runs in x-powered-by: Next.js (GET /) (dast-version:svc:frontend:x-powered-by)'), 'frontend dice lo que corre en `x-powered-by: Next.js` (GET /).');

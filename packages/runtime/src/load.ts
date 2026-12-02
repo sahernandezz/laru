@@ -50,7 +50,7 @@ export function parseK6Summary(out: string): Required<Pick<LoadResult, 'p95' | '
 }
 
 /** The routes the env's tap was last given: its HTTP services and where each really listens. */
-function tapConfig(ws: Workspace, env: string): TapConfig {
+export function tapConfig(ws: Workspace, env: string): TapConfig {
   const f = join(envDir(ws, env), 'tap', 'routes.json');
   if (!existsSync(f)) throw new WorkspaceError(`${env} has not been started: laru up ${env}`);
   return JSON.parse(readFileSync(f, 'utf8')) as TapConfig;
@@ -64,7 +64,7 @@ const httpRoute = (cfg: TapConfig, svc: string) => cfg.routes.find((x) => x.svc 
  * hybrid, the person's machine. None for what is not one: an external host, or a mock, which the tap answers or forwards
  * to its real host outside the env (in record or spy mode, or when its script lets a request through).
  */
-function addressOf(cfg: TapConfig, svc: string, port?: number): Address | undefined {
+export function addressOf(cfg: TapConfig, svc: string, port?: number): Address | undefined {
   const r = httpRoute(cfg, svc), own = r?.upstream === `${svc}-real`;
   if (!r?.ports.length || !(own || r.upstream === 'host.docker.internal')) return undefined;
   const p = port && r.ports.includes(port) ? port : r.ports.includes(80) ? 80 : r.ports[0];

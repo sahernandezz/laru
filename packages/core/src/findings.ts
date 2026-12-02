@@ -22,10 +22,11 @@ import { openCalls, readAuthz } from './authztests.ts';
 import { injectionHits, readInjection } from './injecttests.ts';
 import { readSessions } from './sessiontests.ts';
 import { readFuzz } from './fuzztests.ts';
+import { readZap, zapFindings } from './zaptests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz' | 'zap';
 
 export interface Finding {
   key: string;
@@ -258,6 +259,13 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   const fz = readFuzz(ws), SAID = { 'server-error': 'fails with a server error', internals: 'shows its insides', slips: 'takes it as good' };
   for (const h of fz?.hits ?? [])
     add({ type: 'fuzz', subject: h.service || h.contract, detail: `${h.op}:${h.field}:${h.kind}`, severity: h.kind === 'slips' ? 'warning' : 'error', message: `${h.op}: with ${h.what} in ${h.field}, it ${SAID[h.kind]} (${h.status} on ${fz!.env}): ${h.evidence}`, evidence: `fuzzing, ${fz!.at.slice(0, 16)}` });
+
+  // What ZAP's active scan raised of medium or high risk, one finding per alert, where it saw it first.
+  const zap = readZap(ws);
+  for (const a of zapFindings(zap)) {
+    const x = a.at[0];
+    add({ type: 'zap', subject: x?.service ?? 'app', detail: a.ref, severity: a.risk === 'High' ? 'error' : 'warning', message: `ZAP: ${a.name} (${a.risk} risk${a.cwe ? `, CWE-${a.cwe}` : ''}), ${a.count} ${a.count === 1 ? 'place' : 'places'}${x ? `, first ${x.op ?? `${x.method} ${x.path}`}${x.param ? ` in ${x.param}` : ''}${x.attack ? ` with «${x.attack}»` : ''}` : ''} on ${zap!.env}: ${a.solution.slice(0, 160)}`, evidence: `ZAP scan, ${zap!.at.slice(0, 16)}` });
+  }
 
   // An abuse case no threat's «Evidence» names: what it proves is not on the threat model.
   const ran = new Map(idx.map((r) => [`flow:${r.flow}`, r.status]));
