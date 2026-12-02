@@ -3,10 +3,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { VERSION } from './version.ts';
-import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testInjectionOn, testSessionsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
+import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setDown, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testInjectionOn, testSessionsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { visualLines } from '@laru/core';
-import { authzLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { authzLines, chaosLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -454,11 +454,12 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   // ---------- mocks and faults ----------
   const fault = z.object({ latency: z.number().int().min(0).optional(), status: z.number().int().min(100).max(599).optional(), abort: z.boolean().optional(), timeout: z.boolean().optional(), bandwidth: z.number().int().min(1).optional(), slowAfter: z.number().int().min(0).optional(), p: z.number().min(0).max(1).optional(), from: z.string().optional(), path: z.string().optional(), method: z.string().optional(), code: z.number().int().min(1).max(99999).optional().describe('provider code (e.g. Twilio 30003) with method DELIVERY on a sink') });
   server.registerTool('fault_set', {
-    description: 'Inject live faults into a service\'s traffic: latency, status, abort, timeout, bandwidth; by caller, path regex, method, probability. Empty rules clear it.',
+    description: 'Inject live faults into a service\'s traffic: latency, status, abort, timeout, bandwidth; by caller, path regex, method, probability. Empty rules clear it, and bring it back if a chaos run left it down.',
     inputSchema: { env: envArg, service: z.string(), rules: z.array(fault) }, annotations: { destructiveHint: true },
   }, async ({ env, service: svc, rules }) => {
     const w = ws(), name = pickEnv(w, env);
-    if (!rules.length) { clearFaults(w, name, svc); return text(`faults of ${svc} cleared`); }
+    // empty rules also bring back a piece a chaos run left down
+    if (!rules.length) { clearFaults(w, name, svc); if (readRules(w, name).down?.includes(svc)) setDown(w, name, svc, false); return text(`faults of ${svc} cleared`); }
     const r = setFaults(w, name, svc, rules, false);
     return text(`${svc}: ${JSON.stringify(r.faults[svc])} (live until the next env_up; laru fault save keeps them)`);
   });
@@ -634,6 +635,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     description: 'Fuzzing from the contracts against an env that runs: each contract operation\'s request (its example, or what a flow sent it) sent again with one input changed at a time (the wrong type, null, a very long text, an extreme or negative number, a field it does not declare), as the first caller the app lets in. It sends writes too, so it runs only on a flow\'s env (f-<flow>, from flow_env) unless disposable says the env can be thrown away. A server error, an answer that shows the app\'s insides or a wrong input taken as good becomes a fuzz finding.',
     inputSchema: { env: z.string().describe('a flow\'s env, f-<flow>'), disposable: z.boolean().optional().describe('true only when the user said this env can be thrown away') }, annotations: { destructiveHint: true },
   }, async ({ env, disposable }) => text(fuzzLines(await testFuzzOn(ws(), env, { disposable })).join('\n')));
+
+  server.registerTool('security_chaos', {
+    description: 'Chaos that verifies the threat model\'s threats of denial of service, on an env that runs: for each one (or the one on element), the piece it fears falling (the element, or the far end of its flow: svc:api -> ext:stripe takes stripe down) is taken down in the tap (every connection cut, new ones refused, whatever a scenario\'s faults say) while the flows whose last run used it and passed play again, then it is brought back. Every flow passing says the app holds without it; one failing says how far its fall reaches, a chaos finding unless the threat\'s risk is accepted. «chaos» in a threat\'s «Evidence» asks for this to hold. Its run is kept apart: each flow\'s last result stays its last normal run. It plays flows that write, so it runs only on a flow\'s env (f-<flow>, from flow_env) unless disposable says the env can be thrown away.',
+    inputSchema: { env: z.string().describe('a flow\'s env, f-<flow>'), element: z.string().optional().describe('only the threat on this element or piece (ds:replica)'), disposable: z.boolean().optional().describe('true only when the user said this env can be thrown away') }, annotations: { destructiveHint: true },
+  }, async ({ env, element, disposable }) => text(chaosLines(await testChaosOn(ws(), env, { disposable, element })).join('\n')));
 
   server.registerTool('security_zap', {
     description: 'Active DAST with OWASP ZAP (a pinned container on the env\'s own network, nothing outside the env in its scope) against an env that runs: each contract operation\'s request (its example, or what a flow sent it) sent, read by ZAP\'s passive rules, then every input attacked by its active rules (injections, path traversal, command execution…), with a flow\'s session (an admin\'s when one signs in). It takes up to about 20 minutes and sends writes, so it runs only on a flow\'s env (f-<flow>, from flow_env) unless disposable says the env can be thrown away. An alert of medium or high risk becomes a zap finding.',

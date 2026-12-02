@@ -221,6 +221,8 @@ export interface RunInfo {
   waiting?: string;
   /** what the person should know about where or when it runs (it waits, or went to the flow's own env) */
   note?: string;
+  /** a chaos run: what was taken down while it played (`ds:replica`); it is not a flow's last result */
+  chaos?: string;
   env: string;
   ephemeral: boolean;
   flows: string[];

@@ -250,6 +250,7 @@ function Run({ id, slug: slugArg, test, g }: { id: string; slug?: string; test?:
       </div>
 
       {run.error && <div className="notice" role="alert"><CircleX /><div><b>{run.status === 'error' ? tr('No llegó a terminar.') : tr('Aviso.')}</b> <span className="mono pre-line">{fromService(run.error)}</span></div></div>}
+      {run.chaos && <div className="notice warn" role="status"><Zap /><div>{tr('Run de caos: {piece} estaba caída mientras se jugaba (laru security chaos). No cuenta como el último resultado de sus flujos.', { piece: run.chaos })}</div></div>}
       {run.note && <div className="notice info" role="status"><Info /><div>{run.note}{run.waiting && <> <a className="rowlink" href={href('live', run.waiting)}>{tr('Ver la sesión')}</a></>}</div></div>}
       {run.kind !== 'session' && <Phases run={run} />}
       {run.flows.length > 1 && (
@@ -1779,7 +1780,7 @@ function RunCard({ r }: { r: RunInfo }) {
           <Status state={RUN_DOT[r.status] ?? 'idle'}>{done ? RUN_STATUS[r.status] : `${RUN_PHASE[r.phase]}…`}</Status>
           {known && <span className="faint" title={tr('Pasó: solo fallan las desviaciones que la aplicación tiene a propósito documentadas (// app:)')}>{tr('con desviaciones conocidas')}</span>}
           <span className="grow" />
-          <span className="mono faint">{r.env}{r.ephemeral ? tr(' · efímero') : ''}</span>
+          <span className="mono faint">{r.env}{r.ephemeral ? tr(' · efímero') : ''}{r.chaos ? tr(' · caos: {piece}', { piece: r.chaos }) : ''}</span>
           <span className="faint" title={new Date(r.startedAt).toLocaleString(LOCALE)}>{ago(r.startedAt)}</span>
           <span className="num">{took(r) ?? <span className="faint">—</span>}</span>
         </header>

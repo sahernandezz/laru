@@ -20,10 +20,11 @@ import { injectionHits, readInjection, taintedParams, type InjectRun, type Taint
 import { readSessions, type SessionRun } from './sessiontests.ts';
 import { readFuzz, type FuzzRun } from './fuzztests.ts';
 import { readZap, type ZapRun } from './zaptests.ts';
+import { brokenBy, chaosOf, readChaos, type ChaosResult } from './chaostests.ts';
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -42,7 +43,9 @@ export interface SecurityContext {
   /** the threat model, and what the map suggests it consider */
   threats: { open: Array<{ element: string; stride: Stride; threat: string; mitigation?: string }>; mitigated: number; accepted: number; suggested: Array<{ element: string; stride: Stride; text: string }>;
     /** every row with how its evidence stands */
-    rows: Array<{ architecture: string; index: number; element: string; stride: Stride; threat: string; mitigation?: string; status: string; proof: Proof[]; proven: 'proven' | 'failing' | 'unproven' }> };
+    rows: Array<{ architecture: string; index: number; element: string; stride: Stride; threat: string; mitigation?: string; status: string; proof: Proof[]; proven: 'proven' | 'failing' | 'unproven';
+      /** a denial of service: its piece taken down while the flows that use it played, the newest time */
+      chaos?: ChaosResult }> };
   /** the decisions about security, and whether a convention with a rule keeps each */
   decisions: SecurityDecision[];
   /** the parameters the traces show reaching a query, an outgoing URL or the answer (`reach`), and the newest injection tests (`tested`) */
@@ -93,8 +96,9 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   if (!k.pieces.some((p) => p.type === 'architecture' && ((p.fields.threats ?? []) as Row[]).length)) missing.push('No threat model yet: write the «threats» table of the Architecture piece (knowledge_write, type architecture); `suggested` below is where to start.');
   if (!g) missing.push('No map yet: `laru map` reads the code (map_refresh).');
   const threatRows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ p, r, index }))).filter(({ r }) => mine(String(r.element ?? '').trim())).map(({ p, r, index }) => {
-    const proof = threatProof(r, { flows: o.proof?.flows ?? new Map(), conventions: o.proof?.conventions ?? new Map(), findings });
-    return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof) };
+    const proof = threatProof(r, { flows: o.proof?.flows ?? new Map(), conventions: o.proof?.conventions ?? new Map(), findings, chaos: o.proof?.chaos });
+    const chaos = r.stride === 'denial-of-service' ? chaosOf(o.proof?.chaos, p.id, index, String(r.element ?? '')) : undefined;
+    return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof), ...(chaos ? { chaos } : {}) };
   });
   return {
     surface,
@@ -137,7 +141,20 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun }> {
   const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k) }, canaries: canaries(traces), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws) };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws) };
+}
+
+const OUTCOME = { held: 'held: every flow passed without it', broke: 'broke', skipped: 'not taken down' };
+/** Each threat of denial of service with what its piece's fall did to the flows that use it. */
+export function chaosLines(results: ChaosResult[] | undefined): string[] {
+  if (!results?.length) return ['## Chaos: not run yet: laru security chaos <env> (a flow\'s env) takes down what each threat of denial of service fears and plays the flows that use it'];
+  const out = [`## Chaos: ${results.length} threats of denial of service, ${results.filter((r) => r.outcome === 'broke').length} whose fall breaks flows`];
+  for (const r of results) {
+    const broke = brokenBy(r);
+    out.push(`- ${r.piece} down (${r.element}): ${r.outcome === 'broke' ? `${broke.length} of ${r.tested.length} flows fail: ${broke.map((x) => `${x.flow}${x.failedStep ? ` at «${x.failedStep}»` : ''}`).join(', ')}` : r.outcome === 'held' ? `${OUTCOME.held} (${r.tested.map((x) => x.flow).join(', ')})` : `${OUTCOME.skipped}: ${r.skipped}`}${r.run ? `; run ${r.run} on ${r.env}` : ''}`);
+    if (r.left.length) out.push(`  not played: ${r.left.map((x) => `${x.flow} (${x.why})`).join(', ')}`);
+  }
+  return out;
 }
 
 /** What the newest authorization tests got, a line each for who could not sign in and what let in who it should not. */
@@ -243,7 +260,7 @@ export function securityText(c: SecurityContext): string {
   out.push('', `## Threats (the design): ${c.threats.open.length} open, ${c.threats.mitigated} mitigated, ${c.threats.accepted} accepted`);
   for (const t of c.threats.open) out.push(`- ${t.stride} on ${t.element}: ${t.threat}${t.mitigation ? ` (mitigation written: ${t.mitigation})` : ' (no mitigation)'}`);
   const mit = c.threats.rows.filter((r) => r.status === 'mitigated');
-  if (mit.length) out.push(`- mitigated: ${mit.filter((r) => r.proven === 'proven').length} proven by their evidence, ${mit.filter((r) => r.proven === 'failing').length} whose evidence fails, ${mit.filter((r) => r.proven === 'unproven').length} with none (write «evidence»: flow:x, conv:x or a finding type)`);
+  if (mit.length) out.push(`- mitigated: ${mit.filter((r) => r.proven === 'proven').length} proven by their evidence, ${mit.filter((r) => r.proven === 'failing').length} whose evidence fails, ${mit.filter((r) => r.proven === 'unproven').length} with none (write «evidence»: flow:x, conv:x, a finding type, or chaos for a denial of service)`);
   const ab = c.abuse, refused = (a: AbuseCase) => (a.last === 'passed' ? 'the app refuses it' : a.last === 'failed' ? 'NOT refused in its last run: the attack may work' : 'not run yet');
   if (ab.cases.length || ab.uncovered.length) {
     out.push('', `## Abuse cases (flows of kind abuse: the attack played, passing when the app refuses it): ${ab.cases.length}, ${ab.cases.filter((a) => a.last === 'failed').length} not refused, ${ab.cases.filter((a) => !a.threats.length).length} no threat names`);
@@ -253,6 +270,13 @@ export function securityText(c: SecurityContext): string {
       for (const t of ab.uncovered.slice(0, 10)) out.push(`  - ${t.stride} on ${t.element} (${t.status}): ${t.threat.length > 140 ? `${t.threat.slice(0, 140)}…` : t.threat}`);
       if (ab.uncovered.length > 10) out.push(`  - and ${ab.uncovered.length - 10} more`);
     }
+  }
+  // the threats of denial of service: what taking their piece down did to the flows that use it
+  const dos = c.threats.rows.filter((r) => r.stride === 'denial-of-service');
+  if (dos.length) {
+    out.push('', ...chaosLines(dos.flatMap((r) => (r.chaos ? [r.chaos] : []))));
+    const not = dos.filter((r) => !r.chaos);
+    if (not.length && not.length < dos.length) out.push(`- not taken down yet: ${not.map((r) => r.element).join(', ')}`);
   }
   if (c.decisions.length) {
     out.push('', `## Security decisions: ${c.decisions.length}, ${c.decisions.filter((d) => !d.checked).length} no convention with a check keeps`);

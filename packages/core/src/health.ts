@@ -16,7 +16,7 @@ import type { Graph } from './graph.ts';
 import type { MapNode } from './model.ts';
 import { serviceTests } from './knowledge/live.ts';
 import type { Row } from './knowledge/piece.ts';
-import { arrow, authCell, threatsToConsider, type Stride } from './knowledge/security.ts';
+import { authCell, elementOf, threatsToConsider, type Stride } from './knowledge/security.ts';
 import type { Knowledge } from './knowledge/store.ts';
 import { lastAudit, lastImageAudit, SEVERITIES, type ServiceAudit } from './vulns.ts';
 import type { Workspace } from './workspace.ts';
@@ -73,17 +73,6 @@ export interface SystemHealth {
 
 const PIECE = new Set(['service', 'datastore', 'external']);
 const GRAVEST = 3;
-
-/** A threat's element as the map's id: written by hand, it may name a piece by the kind it had (`svc:` read now as `ds:`). */
-function elementOf(g: Graph, raw: string): string | undefined {
-  const parts = arrow(raw).split(' -> ');
-  const ids = parts.map((p) => {
-    if (g.nodes.has(p)) return p;
-    const m = /^(?:svc|ds|ext):(.+)$/.exec(p);
-    return m ? ['svc', 'ds', 'ext'].map((k) => `${k}:${m[1]}`).find((x) => g.nodes.has(x)) : undefined;
-  });
-  return ids.every(Boolean) && ids.length <= 2 ? ids.join(' -> ') : undefined;
-}
 
 /** The report of a repo that covers a folder: the one built there, or the nearest above it ('' covers the whole repo). */
 function reportFor(reports: CoverageReport[], dir: string): CoverageReport | undefined {

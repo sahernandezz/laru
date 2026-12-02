@@ -594,6 +594,36 @@ test('the tap, in process with fake upstreams', async (t) => {
   });
 });
 
+test('a Postgres route takes faults too: taken down (chaos), it cuts the connections a pool holds open and refuses new ones; latency waits before the upstream', async (t) => {
+  const out = mkdtempSync(join(tmpdir(), 'ks-tap-pg-'));
+  let accepted = 0;
+  const up = createTcpServer((s) => { accepted++; s.on('error', () => {}); });
+  const upPort = await listen(up);
+  const [P, ENT] = await freePorts(2);
+  const tap = await startTap({ config: { app: 'a', env: 'e', entrance: ENT, routes: [route('db', P, upPort, { proto: 'pg' })] }, rules: NO_RULES, masker: createMasker([]), out, host: '127.0.0.1' });
+  t.after(async () => { await tap.close(); up.close(); });
+  const open = () => new Promise<{ sock: ReturnType<typeof connect>; closed: Promise<number> }>((ok) => {
+    const t0 = Date.now(), sock = connect(P, '127.0.0.1');
+    sock.on('error', () => {});
+    const closed = new Promise<number>((done) => sock.on('close', () => done(Date.now() - t0)));
+    sock.on('connect', () => ok({ sock, closed }));
+  });
+  const held = await open();
+  await waitFor('the upstream connection', () => (accepted === 1 ? true : undefined));
+  tap.setRules({ ...NO_RULES, down: ['db'] }); // chaos takes it down whole, whatever faults a scenario sets
+  await held.closed; // the pool's connection is cut, as the store's fall would
+  const refused = await open();
+  assert.ok((await refused.closed) < 1000, 'a new one is cut at once');
+  assert.equal(accepted, 1, 'the upstream never saw it');
+  const r = await waitFor('the fault record', () => readRecords(out).find((x) => x.svc === 'db' && x.fault));
+  assert.deepEqual([r.kind, r.fault], ['tcp', 'abortado']);
+  tap.setRules({ ...NO_RULES, faults: { db: [{ latency: 300 }] } });
+  const t0 = Date.now(), late = await open();
+  await waitFor('the late upstream connection', () => (accepted === 2 ? true : undefined), 3000);
+  assert.ok(Date.now() - t0 >= 300, `${Date.now() - t0} ms`);
+  late.sock.destroy();
+});
+
 test('the journal: rotation keeps one previous file, a slow disk drops lines, a failing one never crashes', async (t) => {
   const rec = (i: number): TrafficRecord => ({ v: 1, id: String(i), kind: 'http', t0: 0, from: '', svc: 's', port: 1, error: 'x'.repeat(10_000) });
 

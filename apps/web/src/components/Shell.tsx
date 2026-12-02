@@ -172,8 +172,9 @@ function useService() {
         noticeCleanups(last.cleanup, p.cleanup, href('files'));
         // a run that ended: how it ended is read from the run itself
         for (const r of last.running ?? []) if (!p.running?.some((x) => x.id === r.id)) {
-          const what = r.kind === 'session' ? tr('Sesión #{id}', { id: r.id }) : `Run #${r.id}`, to = r.kind === 'session' ? liveHref(r) : href('runs', r.id);
-          const detail = r.kind === 'session' ? r.title ?? r.env : r.flows.length === 1 ? r.flows[0] : tr('{length} flujos en {env}', { length: r.flows.length, env: r.env });
+          const what = r.kind === 'session' ? tr('Sesión #{id}', { id: r.id }) : r.chaos ? tr('Run de caos #{id}', { id: r.id }) : `Run #${r.id}`, to = r.kind === 'session' ? liveHref(r) : href('runs', r.id);
+          // a chaos run fails when the piece's fall breaks its flows: it says which piece was down
+          const detail = (r.kind === 'session' ? r.title ?? r.env : r.flows.length === 1 ? r.flows[0] : tr('{length} flujos en {env}', { length: r.flows.length, env: r.env })) + (r.chaos ? tr(', con {piece} caída', { piece: r.chaos }) : '');
           void api<RunInfo>(`/api/run?id=${encodeURIComponent(r.id)}`).then(
             (done) => notify({ kind: 'run', title: `${what} ${RUN_END[done.status] ?? tr('terminó')}`, detail, state: done.status === 'passed' ? 'ok' : done.status === 'failed' || done.status === 'error' ? 'err' : 'idle', to }),
             () => notify({ kind: 'run', title: tr('{what} terminó', { what }), detail, state: 'idle', to }));

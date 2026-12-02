@@ -123,6 +123,17 @@ test('smtp: a message is kept with its envelope, codes, links and original; AUTH
   await s.close();
 });
 
+test('smtp taken down (chaos): the mailbox is gone too, its connection cut at the door and the cut recorded', async () => {
+  const port = await free();
+  const s = await sinkTap({ mocks: { smtp: { mode: 'sink', sink: 'smtp' } }, routes: [smtpRoute(port)] });
+  s.tap.setRules({ seed: 1, faults: {}, mocks: { smtp: { mode: 'sink', sink: 'smtp' } }, peers: {}, down: ['smtp'] });
+  const closed = await new Promise<string>((ok) => { let got = ''; connect(port, '127.0.0.1').on('data', (d) => { got += d; }).on('error', () => {}).on('close', () => ok(got)); });
+  assert.equal(closed, '', 'no greeting: nothing answers');
+  await wait(() => s.traffic().some((r: TrafficRecord) => r.svc === 'smtp' && r.fault));
+  assert.equal(s.traffic().find((r: TrafficRecord) => r.svc === 'smtp')?.fault, 'abortado');
+  await s.close();
+});
+
 test('smtp: STARTTLS and implicit TLS, and what arrives after STARTTLS before the handshake is not read', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ks-cert-'));
   const tls = cert(dir);

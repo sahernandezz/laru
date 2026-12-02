@@ -151,6 +151,8 @@ export interface TapRules {
   mocks: Record<string, MockSpec>;
   /** container IP → service name, written after `up` */
   peers: Record<string, string>;
+  /** services taken down whole (chaos): every connection to them is cut, whatever `faults` say; a scenario's faults leave it */
+  down?: string[];
 }
 
 /** One line of `traffic.jsonl`: the trace's input, so it is the trace's type. */

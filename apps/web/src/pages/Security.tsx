@@ -48,7 +48,7 @@ type Sec = ReturnType<typeof useSecurity>;
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
-  threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing').length + x.ctx.decisions.filter((d) => !d.checked).length + x.ctx.abuse.cases.filter((a) => a.last === 'failed').length : 0),
+  threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing' || r.chaos?.outcome === 'broke').length + x.ctx.decisions.filter((d) => !d.checked).length + x.ctx.abuse.cases.filter((a) => a.last === 'failed').length : 0),
   data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched + (x.ctx.authz.tested?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length : 0),
@@ -288,6 +288,7 @@ const PROOF_WHY: Record<string, string> = {
   'flow-passed': tr('el flujo pasa'), 'flow-failed': tr('el flujo falla'), 'flow-not-run': tr('el flujo no se ha ejecutado'),
   'conv-kept': tr('la convención se cumple'), 'conv-broken': tr('la convención se incumple'), 'conv-unchecked': tr('la convención no se pudo comprobar'),
   'finding-open': tr('hay uno abierto'), 'finding-none': tr('ninguno abierto'), 'unknown-ref': tr('no es un flujo, una convención ni un tipo de hallazgo'),
+  'chaos-held': tr('los flujos pasan con la pieza caída'), 'chaos-broke': tr('con la pieza caída fallan flujos'), 'chaos-not-run': tr('sin probar el caos'),
 };
 const PROOF_TONE: Record<string, string> = { ok: 't-ok', failing: 't-err', unknown: 't-idle' };
 const refHref = (ref: string) => (/^(flow|conv):/.test(ref) ? pageOf(ref) : undefined);
@@ -306,7 +307,7 @@ function Threats({ x }: { x: Sec }) {
   const model = s.architecture;
   return (
     <>
-      <div className="head"><div><h1>{tr('Amenazas')}</h1><Lead short={tr('Se arregla en tu diseño')}>{tr('El modelo de amenazas de la Arquitectura (STRIDE). Una amenaza mitigada cuenta solo con evidencia: un flujo de abuso que la app rechaza, una convención que el código cumple o un tipo de hallazgo que no está abierto (su columna «Evidencia»). Si la evidencia falla, vuelve a contar como abierta.')}</Lead></div>
+      <div className="head"><div><h1>{tr('Amenazas')}</h1><Lead short={tr('Se arregla en tu diseño')}>{tr('El modelo de amenazas de la Arquitectura (STRIDE). Una amenaza mitigada cuenta solo con evidencia: un flujo de abuso que la app rechaza, una convención que el código cumple, un tipo de hallazgo que no está abierto o, en una denegación de servicio, sus flujos pasando con la pieza caída (su columna «Evidencia»). Si la evidencia falla, vuelve a contar como abierta.')}</Lead></div>
         {model && <div className="actions"><a className="btn" href={pageOf(model)}>{tr('Abrir el modelo')}</a></div>}</div>
       {!rows.length ? <section className="panel"><div className="empty">{tr('Sin modelo de amenazas escrito todavía.')}{model ? <> <a className="rowlink" href={pageOf(model)}>{tr('Escribirlo')}</a></> : null}</div></section> : <>
         <div className="fh-band sec-band">
@@ -346,6 +347,7 @@ function Threats({ x }: { x: Sec }) {
           ))}</ul></div>
         </section>
       )}
+      <Chaos rows={rows.filter((r) => r.stride === 'denial-of-service')} />
       {(c.abuse.cases.length > 0 || c.abuse.uncovered.length > 0) && (
         <section className="panel sec-block">
           <header><h3>{tr('Casos de abuso')}</h3><div className="meta faint">{tr('el ataque jugado como un flujo: pasa si la app lo rechaza')}</div></header>
@@ -363,6 +365,38 @@ function Threats({ x }: { x: Sec }) {
       )}
       {x.suggested.length > 0 && <p className="faint">{plural(x.suggested.length, tr('amenaza sugerida por el mapa sin modelar'), tr('amenazas sugeridas por el mapa sin modelar'))}{model ? <> · <a className="rowlink" href={pageOf(model)}>{tr('verlas en la Arquitectura')}</a></> : null}</p>}
     </>
+  );
+}
+
+type ThreatRow = SecurityContext['threats']['rows'][number];
+/**
+ * Caos: each threat of denial of service with what taking its piece down did to the flows that use it (laru security
+ * chaos): they all passed, or the ones that failed and where; a threat not tested yet says how to test it.
+ */
+function Chaos({ rows }: { rows: ThreatRow[] }) {
+  if (!rows.length) return null;
+  const broke = rows.filter((r) => r.chaos?.outcome === 'broke').length;
+  return (
+    <section className="panel sec-block">
+      <header><h3>{tr('Caos')}</h3><div className="meta faint">{tr('cada amenaza de denegación de servicio: su pieza caída mientras se juegan los flujos que la usan')}</div></header>
+      <div className="body"><ul className="sec-items">{rows.map((t) => {
+        const c = t.chaos, failed = (c?.tested ?? []).filter((x) => x.status !== 'passed' && x.status !== 'cached');
+        return (
+          <li key={`${t.architecture}${t.index}`} className={!c || c.outcome === 'skipped' ? 't-idle' : c.outcome === 'held' ? 't-ok' : 't-err'}>
+            <code>{c?.piece ?? t.element}</code><span className="grow" />
+            <span className="faint">{!c ? tr('sin probar') : c.outcome === 'held' ? (c.tested.length === 1 ? tr('aguanta: su único flujo pasa sin ella') : tr('aguanta: los {n} flujos pasan sin ella', { n: c.tested.length })) : c.outcome === 'broke' ? (c.tested.length === 1 ? tr('su único flujo falla sin ella') : tr('{n} de {all} flujos fallan sin ella', { n: failed.length, all: c.tested.length })) : tr('sin tumbar')}</span>
+            {c?.run && <a className="rowlink faint" href={href('runs', c.run)}>{`run ${c.run}`}</a>}
+            <span className="sec-text faint"><Inline text={t.threat} /></span>
+            {c?.outcome === 'broke' && <span className="sec-text">{failed.map((x) => (x.failedStep ? tr('{flow} falla en «{step}»', { flow: x.flow, step: x.failedStep }) : tr('{flow} falla', { flow: x.flow }))).join('; ')}</span>}
+            {c?.skipped && <span className="sec-text faint">{c.skipped}</span>}
+            {c && c.left.length > 0 && <span className="sec-text faint">{tr('Sin jugar: {f}', { f: c.left.map((x) => x.flow).join(', ') })}</span>}
+            {!c && <span className="sec-text faint">{tr('laru security chaos f-… la tumba y juega los flujos que la usan.')}</span>}
+          </li>
+        );
+      })}</ul>
+      {broke > 0 && <p className="faint" style={{ margin: '10px 0 0' }}>{tr('Una pieza cuya caída rompe flujos es un hallazgo, salvo que el riesgo esté aceptado. Escribe «chaos» en la «Evidencia» de la amenaza para que su mitigación dependa de que aguante.')}</p>}
+      </div>
+    </section>
   );
 }
 

@@ -93,6 +93,13 @@ test('a ZAP alert reads in Spanish, its rule\'s name and its proposal as ZAP wor
   assert.equal(f('something else'), 'something else');
 });
 
+test('a chaos finding reads in Spanish: the piece taken down, the flows it broke and where', () => {
+  const f = (message: string) => findingText({ key: 'chaos:ds:replica:arq:architecture#3', type: 'chaos', subject: 'ds:replica', message });
+  assert.equal(f('with ds:replica down, 2 of 3 flows that use it fail: comprar at «Paga», ver-panel (run 41 on f-comprar); the threat: Si cae la réplica, fallan las lecturas.'),
+    'Al tumbar ds:replica, fallan 2 de 3 flujos que la usan: comprar en «Paga», ver-panel (run 41 en f-comprar). La amenaza: Si cae la réplica, fallan las lecturas.');
+  assert.equal(f('with ds:replica down, 1 of 1 flows that use it fail: comprar (run 7 on f-x); the threat: t'), 'Al tumbar ds:replica, falla 1 de 1 flujo que la usa: comprar (run 7 en f-x). La amenaza: t');
+});
+
 test('what fails a gate reads in Spanish: a finding as the findings say it, a library by its vulnerabilities counted', () => {
   assert.equal(gateFailureText('svc:frontend answers GET / (an HTML page) without Content-Security-Policy (dast-csp:svc:frontend)'), 'frontend responde GET / (una página HTML) sin `Content-Security-Policy`.');
   assert.equal(gateFailureText('svc:frontend says what it runs in x-powered-by: Next.js (GET /) (dast-version:svc:frontend:x-powered-by)'), 'frontend dice lo que corre en `x-powered-by: Next.js` (GET /).');

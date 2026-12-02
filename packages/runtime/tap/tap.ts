@@ -141,6 +141,9 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
     resolver.resolve4(host, (e, addrs) => (e ? cb(e, undefined) : opts.all ? cb(null, addrs.map((address) => ({ address, family: 4 }))) : cb(null, addrs[0], 4)));
   const sockets = new Set<Duplex>();
   const track = (s: Duplex) => { sockets.add(s); s.once('close', () => sockets.delete(s)); };
+  /** the connections open to each service over tcp and pg: a fault that takes it down cuts them, as its fall would (a pool keeps them) */
+  const live = new Map<string, Set<Duplex>>();
+  const hold = (svc: string, s: Duplex) => { const set = live.get(svc) ?? live.set(svc, new Set()).get(svc)!; set.add(s); s.once('close', () => set.delete(s)); };
 
   const byPort = new Map<number, TapRoute[]>();
   for (const r of config.routes) for (const p of r.ports) byPort.set(p, [...(byPort.get(p) ?? []), r]);
@@ -182,7 +185,7 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
    * A tcp connection has no method or path, so a rule that filters on them never applies to it.
    */
   const faultsFor = (svc: string, from: string, method?: string, path?: string): FaultRule[] => {
-    const list = rules.faults?.[svc] ?? [];
+    const list = [...(rules.faults?.[svc] ?? []), ...(rules.down?.includes(svc) ? [{ abort: true }] : [])];
     if (!list.length) return [];
     const n = counters.get(svc) ?? 0;
     counters.set(svc, n + 1);
@@ -221,7 +224,7 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
       journal.write(rec);
     });
 
-    const p = plan(mocks.get(hit.route.svc)?.sink ? [] : faultsFor(hit.route.svc, from, method, path));
+    const p = plan(mocks.get(hit.route.svc)?.sink && !rules.down?.includes(hit.route.svc) ? [] : faultsFor(hit.route.svc, from, method, path));
     if (p.latency) {
       labels.push(FAULT.latency(p.latency));
       await new Promise((r) => setTimeout(r, p.latency));
@@ -331,6 +334,7 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
    * on the way down, and a status for an upgrade. `open` connects upstream once the faults let it.
    */
   async function tunnel(client: Duplex, open: () => Socket, rec: TrafficRecord, faults: FaultRule[]) {
+    if (rec.kind === 'tcp' && rec.svc) hold(rec.svc, client);
     const p = plan(faults);
     const labels: string[] = [];
     const upPeek = peeker(masker.margin);
@@ -440,7 +444,8 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
       const hit = pick(port, undefined, client.localAddress);
       if (!hit) { log(`tcp on ${port} from ${peer(client)}: no route on that network`); return void client.destroy(); }
       const mock = mocks.get(hit.route.svc);
-      if (mock?.tcp) return answerTcp(client, hit, mock, implicit);
+      // a piece taken down (chaos) is gone, a mailbox too: its connection is cut at the door, and the cut is recorded
+      if (mock?.tcp && !rules.down?.includes(hit.route.svc)) return answerTcp(client, hit, mock, implicit);
       pass(client, hit);
     };
     // A sink's port that starts encrypted (465): TLS ends here, with the certificate of the sink's name, and the protocol runs inside.
@@ -463,6 +468,16 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
       const hit = pick(port, undefined, client.localAddress);
       if (!hit) { log(`pg on ${port} from ${peer(client)}: no route on that network`); return void client.destroy(); }
       const from = peer(client);
+      hold(hit.route.svc, client);
+      // a fault shapes the connection as a tunnel's: it is cut, never answered, or answered late
+      const p = plan(faultsFor(hit.route.svc, from));
+      if (p.abort || p.timeout) {
+        const now = Date.now();
+        journal.write({ v: 1, id: randomUUID(), kind: 'tcp', t0: now, t1: now, from, svc: hit.route.svc, port: hit.port, fault: p.abort ? FAULT.abort : FAULT.timeout });
+        if (p.abort) return void client.destroy();
+        client.on('error', () => {});
+        return void client.resume();
+      }
       const w = pgWatcher((r: PgResult) => {
         const hide = r.cols.map((c) => masker.on && MASK_KEYS.test(c));
         const now = Date.now();
@@ -470,13 +485,18 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
           ...r, stmt: masker.text(r.stmt), rows: r.rows.map((row) => row.map((v, i) => (hide[i] && v !== 'NULL' ? '••••' : masker.text(v)))), ...(r.error ? { error: masker.text(r.error) } : {}),
         } });
       });
-      const up = connect({ ...target(hit), allowHalfOpen: true, noDelay: true });
-      track(up);
-      client.on('data', (b: Buffer) => { try { w.up(b); } catch (e) { log(`pg ${hit.route.svc}: ${(e as Error).message}`); } });
-      up.on('data', (b: Buffer) => { try { w.down(b); } catch (e) { log(`pg ${hit.route.svc}: ${(e as Error).message}`); } });
-      client.pipe(up); up.pipe(client);
-      const end = () => { client.destroy(); up.destroy(); };
-      client.on('error', end); up.on('error', end); client.on('close', end); up.on('close', end);
+      // what the client sends meanwhile waits in its buffer: nothing reads it until the upstream is opened
+      const go = () => {
+        if (client.destroyed) return;
+        const up = connect({ ...target(hit), allowHalfOpen: true, noDelay: true });
+        track(up);
+        client.on('data', (b: Buffer) => { try { w.up(b); } catch (e) { log(`pg ${hit.route.svc}: ${(e as Error).message}`); } });
+        up.on('data', (b: Buffer) => { try { w.down(b); } catch (e) { log(`pg ${hit.route.svc}: ${(e as Error).message}`); } });
+        client.pipe(up); up.pipe(client);
+        const end = () => { client.destroy(); up.destroy(); };
+        client.on('error', end); up.on('error', end); client.on('close', end); up.on('close', end);
+      };
+      if (p.latency) { client.on('error', () => {}); setTimeout(go, p.latency); } else go();
     });
   }
   /** A tcp mock speaks the protocol itself; the record keeps byte counts and a masked peek of its answer, as a tunnel's. */
@@ -583,6 +603,9 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
       rules = r;
       counters.clear();
       void loadMocks(r);
+      // a service taken down whole (`down`, or a fault that cuts or leaves unanswered every connection) loses the ones it had
+      const whole = (fs: FaultRule[] = []) => fs.some((f) => (f.abort || f.timeout) && (f.p ?? 1) >= 1 && !f.from && !f.method && !f.path);
+      for (const [svc, set] of live) if (r.down?.includes(svc) || whole(r.faults?.[svc])) for (const c of set) c.destroy();
     },
     setMasker(m) {
       masker = m;

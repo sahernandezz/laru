@@ -99,8 +99,23 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
     bajo, informativo, o una conjetura de confianza baja) se ven en «Código y ejecución». ZAP adivina desde fuera y da falsos positivos: uno que se comprueba en el código se acepta como
     cualquier hallazgo, con su porqué.
   - Solo en el entorno de un flujo o uno desechable.
-- **12. Caos que verifica amenazas.** Una amenaza de disponibilidad («si cae la réplica…») se comprueba tumbando esa
-  pieza con los mocks y la inyección de fallos y corriendo los flujos que la usan.
+- **12. Caos que verifica amenazas.** `laru security chaos <env> [elemento]` (y la herramienta MCP `security_chaos`)
+  toma cada amenaza de denegación de servicio del modelo («si cae la réplica…»). La pieza que cae es su elemento, o el
+  extremo lejano de su flecha (`svc:api -> ext:stripe` tumba Stripe). Laru la tumba en el tap del entorno: corta las
+  conexiones que tenía abiertas (un pool las guarda) y rechaza las nuevas, en HTTP, TCP y Postgres. Así, sin parar
+  ningún contenedor, vuelve a jugar los flujos cuyo último run la usó y pasó; los que fallaron antes se dejan fuera,
+  porque no dirían nada. Después la devuelve.
+  - **Resultado:** si todos pasan, la app aguanta sin ella. Si alguno falla, el hallazgo `chaos` dice cuáles y en qué
+    paso, salvo que el riesgo esté aceptado. Con «chaos» en la «Evidencia» de la amenaza, su mitigación depende de
+    que aguante. Si en el run no hubo ninguna conexión cortada a la pieza, no cuenta: queda «sin tumbar» con el
+    motivo (los flujos ya no la usan, o el tap del entorno corre código anterior).
+  - **Escenarios y último resultado:** la caída va por un canal propio de las reglas del tap (`down`), que los fallos
+    de un escenario no borran. El run de caos queda en el historial con su etiqueta, pero no es el último resultado
+    de sus flujos.
+  - **Dónde corre:** solo en el entorno de un flujo, o en uno que se declara desechable.
+  - **Lo que hizo falta antes:** dos servicios TCP en el mismo puerto (un maestro y su réplica en el 5432) no se
+    distinguían, y el tráfico de la réplica llegaba al maestro. Ahora cada uno que comparte puerto tiene su propia red
+    en el entorno, donde el tap responde solo por él.
 
 ## Fase 3 — Los datos en ejecución
 

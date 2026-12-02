@@ -23,10 +23,11 @@ import { injectionHits, readInjection } from './injecttests.ts';
 import { readSessions } from './sessiontests.ts';
 import { readFuzz } from './fuzztests.ts';
 import { readZap, zapFindings } from './zaptests.ts';
+import { brokenBy, chaosFindings, readChaos } from './chaostests.ts';
 import { byIndex } from './lastruns.ts';
 import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 
-export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz' | 'zap';
+export type FindingType = DastType | 'contract-broken' | 'a11y-violation' | 'web-vital-over-budget' | 'secret-in-code' | 'test-unstable' | 'undeclared-call' | 'dead-declaration' | 'contract-drift' | 'untested-endpoint' | 'stale-fact' | 'convention-violated' | 'missing-var' | 'unused-var' | 'table-multi-writer' | 'flow-unstable' | 'flow-env-missing' | 'scenario-broken' | 'behavior-drift' | 'visual-drift' | 'deviation-fixed' | 'fidelity-gap' | 'zone-exposed' | 'zone-skip' | 'threat-evidence-failing' | 'security-adr-unchecked' | 'canary-leak' | 'authz-open' | 'abuse-unlinked' | 'injection' | 'session-weak' | 'fuzz' | 'zap' | 'chaos';
 
 export interface Finding {
   key: string;
@@ -267,6 +268,13 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
     add({ type: 'zap', subject: x?.service ?? 'app', detail: a.ref, severity: a.risk === 'High' ? 'error' : 'warning', message: `ZAP: ${a.name} (${a.risk} risk${a.cwe ? `, CWE-${a.cwe}` : ''}), ${a.count} ${a.count === 1 ? 'place' : 'places'}${x ? `, first ${x.op ?? `${x.method} ${x.path}`}${x.param ? ` in ${x.param}` : ''}${x.attack ? ` with «${x.attack}»` : ''}` : ''} on ${zap!.env}: ${a.solution.slice(0, 160)}`, evidence: `ZAP scan, ${zap!.at.slice(0, 16)}` });
   }
 
+  // A threat of denial of service whose piece, taken down, broke flows that use it: how far its fall reaches.
+  const chaos = readChaos(ws);
+  for (const r of chaosFindings(k, chaos)) {
+    const broke = brokenBy(r);
+    add({ type: 'chaos', subject: r.piece, detail: `${r.architecture}#${r.index}`, severity: r.status === 'mitigated' ? 'error' : 'warning', message: `with ${r.piece} down, ${broke.length} of ${r.tested.length} flows that use it fail: ${broke.map((x) => `${x.flow}${x.failedStep ? ` at «${x.failedStep}»` : ''}`).join(', ')} (run ${r.run} on ${r.env}); the threat: ${r.threat.slice(0, 160)}`, evidence: `chaos run ${r.run}, ${r.at.slice(0, 16)}` });
+  }
+
   // An abuse case no threat's «Evidence» names: what it proves is not on the threat model.
   const ran = new Map(idx.map((r) => [`flow:${r.flow}`, r.status]));
   for (const a of abuseCases(k, ran).filter((x) => !x.threats.length))
@@ -363,7 +371,7 @@ export async function computeFindings(ws: Workspace, g: Graph | null, k: Knowled
   for (const p of k.pieces.filter((x) => x.type === 'architecture'))
     ((p.fields.threats ?? []) as Row[]).forEach((r, i) => {
       if (r.status !== 'mitigated' || !r.evidence) return;
-      const failing = threatProof(r, { flows: lastOf, conventions, findings: out }).filter((x) => x.state === 'failing');
+      const failing = threatProof(r, { flows: lastOf, conventions, findings: out, chaos }).filter((x) => x.state === 'failing');
       if (failing.length) add({ type: 'threat-evidence-failing', subject: p.id, detail: `threats[${i}]`, severity: 'error', message: `the threat on ${r.element} (${r.stride}) is marked mitigated but its evidence fails: ${failing.map((x) => `${x.ref} (${x.why})`).join(', ')}` });
     });
 

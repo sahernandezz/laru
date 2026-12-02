@@ -199,6 +199,8 @@ export interface RunOptions {
   workers?: number;
   /** the person agreed to what applying the scenarios of these flows deletes on a persistent env (`confirmRun` says what) */
   confirm?: boolean;
+  /** a chaos run (security chaos): what is down while it plays; kept apart from the flows' results, so their last one stays the last normal run */
+  chaos?: string;
   onEvent?: (e: RunnerEvent | { e: 'phase'; phase: RunInfo['phase']; t: number }) => void;
 }
 
@@ -539,7 +541,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   const all = listFlows(ws);
   const picked = o.flows?.length ? o.flows.map((f) => all.find((x) => x.slug === f || x.id === f) ?? (() => { throw new Error(`no flow ${f}; flows are ${all.map((x) => x.slug).join(', ')}`); })()) : all.filter((f) => f.exists);
   const missing = picked.filter((f) => !f.exists);
-  const run: RunInfo = { id, env: o.env, ephemeral: Boolean(o.ephemeral), flows: picked.map((f) => f.slug), phase: 'queued', status: 'running', startedAt: new Date().toISOString(), pid: process.pid, results: {}, videoOffsetMs: readConfig().videoOffsetMs };
+  const run: RunInfo = { id, env: o.env, ephemeral: Boolean(o.ephemeral), flows: picked.map((f) => f.slug), phase: 'queued', status: 'running', startedAt: new Date().toISOString(), pid: process.pid, results: {}, videoOffsetMs: readConfig().videoOffsetMs, ...(o.chaos ? { chaos: o.chaos } : {}) };
   const hold = readConfig().stepHoldMs; // a recorded story's pause at the end of each step
   const pace = readConfig().storyPaceMs; // and before each action; unset, the runner's own
   const save = () => writeFileSync(join(dir, 'run.json'), JSON.stringify(run, null, 2));
@@ -815,7 +817,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         // a flow with Variantes passes when every one of them does; each says how it went
         const played = traces.filter((t) => t.variant).map((t) => ({ name: t.variant!, status: isGreen(t) ? 'passed' as const : t.status, ms: t.durationMs, ...(t.failure ? { failedStep: t.failure.step } : {}) }));
         run.results[f.slug] = { status: !traces.length ? 'error' : traces.every(isGreen) ? 'passed' : 'failed', ...(played.length ? { variants: played } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}), ms: traces.reduce((s, t) => s + t.durationMs, 0), steps: story?.steps.length, failedStep: story?.failure?.step, trace: story ? `flows/${f.slug}/trace.json` : undefined, video: story?.video ? `flows/${f.slug}/${story.video}` : undefined, ...(drift ? { drift: drift.drifts.length } : {}), ...(visual ? { visual: visual.steps.filter((x) => x.drift).length } : {}) };
-        appendFileSync(join(runsDir(ws), 'index.jsonl'), JSON.stringify({ run: id, flow: f.slug, status: run.results[f.slug].status, ms: run.results[f.slug].ms, at: run.startedAt, key: keys[f.slug], env: o.env, ...(msg ? { msg } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}) }) + '\n');
+        if (!o.chaos) appendFileSync(join(runsDir(ws), 'index.jsonl'), JSON.stringify({ run: id, flow: f.slug, status: run.results[f.slug].status, ms: run.results[f.slug].ms, at: run.startedAt, key: keys[f.slug], env: o.env, ...(msg ? { msg } : {}), ...(known ? { known } : {}), ...(fixed.length ? { fixed } : {}) }) + '\n');
       }
       recordObserved(ws, id, observed);
       // What the runner leaves of media is never served (/api/run-file serves flows/ and raw/ only): it goes.

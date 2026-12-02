@@ -4,6 +4,7 @@
  * that take calls with no auth in their code, calls to external systems, stores holding secrets as the Secrets piece
  * says, endpoints that take files. A suggestion a row of the Architecture's «Modelo de amenazas» covers says so.
  */
+import type { ChaosResult } from '../chaostests.ts';
 import { normalizePath, type Auth } from '@laru/detect';
 import type { Graph } from '../graph.ts';
 import type { MapNode } from '../model.ts';
@@ -116,6 +117,17 @@ export function authzMatrix(k: Pick<Knowledge, 'pieces'>, g: Graph | null): { ro
     }
   const roles = [...new Set(ops.flatMap((x) => (x.declared?.roles ?? []).map((r) => r.toLowerCase().replace(/^role_/, ''))))].sort();
   return { roles, ops };
+}
+
+/** A threat's element as the map's id: written by hand, it may name a piece by the kind it had (`svc:` read now as `ds:`). */
+export function elementOf(g: Graph, raw: string): string | undefined {
+  const parts = arrow(raw).split(' -> ');
+  const ids = parts.map((p) => {
+    if (g.nodes.has(p)) return p;
+    const m = /^(?:svc|ds|ext):(.+)$/.exec(p);
+    return m ? ['svc', 'ds', 'ext'].map((k) => `${k}:${m[1]}`).find((x) => g.nodes.has(x)) : undefined;
+  });
+  return ids.every(Boolean) && ids.length <= 2 ? ids.join(' -> ') : undefined;
 }
 
 /** A threat the map suggests: the element it threatens, its STRIDE category, and why, with a stable key and its values for the interface. */
@@ -349,15 +361,16 @@ export function classifyColumns(ddl: Map<string, DdlTable>, k: Pick<Knowledge, '
 
 /** How a piece of a threat's evidence stands: it holds, it fails, or nothing says yet. */
 export type ProofState = 'ok' | 'failing' | 'unknown';
-export interface Proof { ref: string; state: ProofState; why: 'flow-passed' | 'flow-failed' | 'flow-not-run' | 'conv-kept' | 'conv-broken' | 'conv-unchecked' | 'finding-open' | 'finding-none' | 'unknown-ref' }
-/** What a threat's evidence is read against: each flow's last result, each convention's evaluation, the open findings. */
-export interface ProofData { flows: Map<string, string>; conventions: Map<string, Pick<ConventionResult, 'violations' | 'unchecked' | 'checked'>>; findings: Array<{ type: string; subject: string; accepted?: unknown }> }
+export interface Proof { ref: string; state: ProofState; why: 'flow-passed' | 'flow-failed' | 'flow-not-run' | 'conv-kept' | 'conv-broken' | 'conv-unchecked' | 'finding-open' | 'finding-none' | 'chaos-held' | 'chaos-broke' | 'chaos-not-run' | 'unknown-ref' }
+/** What a threat's evidence is read against: each flow's last result, each convention's evaluation, the open findings, the chaos results. */
+export interface ProofData { flows: Map<string, string>; conventions: Map<string, Pick<ConventionResult, 'violations' | 'unchecked' | 'checked'>>; findings: Array<{ type: string; subject: string; accepted?: unknown }>; chaos?: ChaosResult[] }
 /** The refs a threat row's «Evidence» names, by commas or spaces, a [[link]] as its id. */
 const refsOf = (row: Row) => String(row.evidence ?? '').split(/[\s,;]+/).map((x) => x.replace(/^\[\[|\]\]$/g, '').trim()).filter(Boolean);
 /**
  * A threat row's «Evidencia», each reference with how it stands: a flow (`flow:x`, an abuse case that the attack fails)
  * by its last run, a convention (`conv:x`, a rule the code keeps) by its evaluation, a finding type (`dast-csp`) by
- * whether one is open on the threat's element or one of its endpoints. Separated by commas or spaces.
+ * whether one is open on the threat's element or one of its endpoints, `chaos` (a denial of service) by the flows played
+ * with its piece down. Separated by commas or spaces.
  */
 export function threatProof(row: Row, d: ProofData): Proof[] {
   const element = arrow(String(row.element ?? ''));
@@ -365,6 +378,11 @@ export function threatProof(row: Row, d: ProofData): Proof[] {
     if (ref.startsWith('flow:')) {
       const st = d.flows.get(ref);
       return { ref, state: st === 'passed' ? 'ok' : st ? 'failing' : 'unknown', why: st === 'passed' ? 'flow-passed' : st ? 'flow-failed' : 'flow-not-run' };
+    }
+    if (ref === 'chaos') {
+      // its piece taken down while the flows that use it play (laru security chaos): they all passed, or one failed
+      const c = d.chaos?.find((x) => x.element === element && x.threat === String(row.threat ?? ''));
+      return c?.outcome === 'held' ? { ref, state: 'ok', why: 'chaos-held' } : c?.outcome === 'broke' ? { ref, state: 'failing', why: 'chaos-broke' } : { ref, state: 'unknown', why: 'chaos-not-run' };
     }
     if (ref.startsWith('conv:')) {
       const c = d.conventions.get(ref);

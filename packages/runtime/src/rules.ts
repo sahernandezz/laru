@@ -63,6 +63,16 @@ export function clearFaults(ws: Workspace, env: string, svc?: string): TapRules 
   return r;
 }
 
+/** Takes a service down whole (chaos), or brings it back: the tap cuts every connection to it until then; a scenario's faults leave it. */
+export function setDown(ws: Workspace, env: string, svc: string, down: boolean): TapRules {
+  route(ws, env, svc);
+  const r = readRules(ws, env);
+  r.down = [...new Set([...(r.down ?? []).filter((x) => x !== svc), ...(down ? [svc] : [])])];
+  if (!r.down.length) delete r.down;
+  writeRules(ws, env, r);
+  return r;
+}
+
 /** Copies the live faults into envs/<env>.yaml (comments and the rest of the file kept). */
 export function saveFaults(ws: Workspace, env: string): void {
   const r = readRules(ws, env);
