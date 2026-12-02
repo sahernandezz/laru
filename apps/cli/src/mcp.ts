@@ -6,7 +6,7 @@ import { VERSION } from './version.ts';
 import { vaultServices, brokersOf, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setDown, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testHashesOn, auditInfra, testInjectionOn, testSessionsOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { visualLines } from '@laru/core';
-import { auditSupply, saveSupply, supplyLines, authzLines, chaosLines, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { SECURITY_PARTS, auditSupply, saveSupply, supplyLines, authzLines, chaosLines, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -618,12 +618,12 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   }, async ({ budget: b }) => text(renderImpact(await affected(ws()), b)));
 
   server.registerTool('security_context', {
-    description: 'The application\'s security in one read, or one service\'s: its attack surface (endpoints with no auth in their code, external systems it calls), its libraries\' known vulnerabilities (others\' code: fixed by upgrading), what its code and its running app showed (secrets written in the code, what the runs saw: fixed by changing the code), the threat model and what the map suggests it consider, and what is missing with the command that fills it in. Read it before changing anything about authentication, authorization, data or an external call.',
-    inputSchema: { service: z.string().optional().describe('svc:x; the whole application when omitted') }, annotations: { readOnlyHint: true },
-  }, async ({ service }) => {
+    description: 'The application\'s security in one read, or one service\'s. It opens with a summary: the open findings by severity and the gravest, and each test against the running app (authz, injection, sessions, fuzz, ZAP, chaos, stored secrets) and each check of the code and its build (libraries, infrastructure, supply chain), when it last ran or the command that runs it. Then every part: attack surface, libraries and their reach, supply chain, trust zones, sensitive data (canaries, excess exposure, stored secrets), authorization, injection, sessions, fuzzing, ZAP, infrastructure, what the code and the runs showed, the threat model (abuse cases, chaos, decisions, suggestions) and what is missing. Ask one part alone (part) to keep it short. Read it before changing anything about authentication, authorization, data or an external call.',
+    inputSchema: { service: z.string().optional().describe('svc:x; the whole application when omitted'), part: z.enum(SECURITY_PARTS as [string, ...string[]]).optional().describe('only this part, without the summary') }, annotations: { readOnlyHint: true },
+  }, async ({ service, part }) => {
     const w = ws();
     const k = loadKnowledge(w);
-    return text(securityText(securityContext(k, graphOrNull(w), lastAudit(w), await findingsOf(w), service, await securityInputs(w, k))));
+    return text(securityText(securityContext(k, graphOrNull(w), lastAudit(w), await findingsOf(w), service, await securityInputs(w, k)), part));
   });
 
   server.registerTool('security_authz', {

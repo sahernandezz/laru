@@ -638,7 +638,7 @@ test("canaries: what a flow's actors send by a sensitive name is followed throug
   assert.ok(!f.some((x) => x.message.includes(pw)), 'a finding never repeats the value');
   const ctx = securityContext(k, null, null, f, 'svc:api', await securityInputs(ws, k));
   assert.deepEqual(ctx.data.canaries.leaks.map((l) => l.where).sort(), ['log', 'response', 'url'], 'one service asks for its own');
-  assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: canaries([]) })), /^## Attack surface/);
+  assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: canaries([]) })), /^## Summary[\s\S]*?\n\n## Attack surface/, 'the summary, then the surface');
   assert.match(securityText(ctx), /## Canaries: 3 sensitive fields the flows send \(email, password, card_number\), followed through 1 flows' traces; 3 turn up/);
   assert.match(securityText(securityContext(k, null, null, [], undefined, { canaries: { followed: c.followed, leaks: [] } })), /- none in a log, a URL/);
 });

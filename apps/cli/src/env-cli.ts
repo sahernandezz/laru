@@ -860,7 +860,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
       let g = null; try { g = loadGraph(w); } catch { /* no map yet: the context says so */ }
       const k = loadKnowledge(w);
       const ctx = securityContext(k, g, lastAudit(w), await findingsOf(w), args[0], await securityInputs(w, k));
-      io.log(o.json ? JSON.stringify(ctx, null, 2) : securityText(ctx));
+      io.log(o.json ? JSON.stringify(ctx, null, 2) : securityText(ctx, o.part as string | undefined));
       return 0;
     }
     case 'findings': {

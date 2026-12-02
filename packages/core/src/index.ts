@@ -76,7 +76,7 @@ export { securityImpact, securityImpactLines, type SecurityImpact } from './seci
 export { importsLibrary, libraryReach, reachLines, type LibReach, type Reach } from './libreach.ts';
 export { composeFilesIn, composeIssues, k8sIssues, IAC_SKIP, iacLines, readIac, readTrivyConfig, saveIac, type IacIssue, type IacRun, type IacSeverity } from './iac.ts';
 export { hashFindings, hashLines, hashShape, readHashes, saveHashes, type HashRun, type HashShape, type StoredSecret } from './hashes.ts';
-export { authzLines, chaosLines, fuzzLines, zapLines, injectionLines, sessionLines, isSecurityFinding, securityContext, securityInputs, securityText, type SecurityContext } from './security.ts';
+export { authzLines, chaosLines, fuzzLines, zapLines, injectionLines, sessionLines, isSecurityFinding, securityContext, securityInputs, securitySummary, securityText, SECURITY_PARTS, type SecurityContext } from './security.ts';
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
 export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';

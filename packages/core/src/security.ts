@@ -26,7 +26,7 @@ import { readSessions, type SessionRun } from './sessiontests.ts';
 import { readFuzz, type FuzzRun } from './fuzztests.ts';
 import { readZap, type ZapRun } from './zaptests.ts';
 import { brokenBy, chaosOf, readChaos, type ChaosResult } from './chaostests.ts';
-import type { Workspace } from './workspace.ts';
+import { WorkspaceError, type Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
 export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain' || f.type === 'iac-misconfig' || f.type === 'supply-chain';
@@ -227,7 +227,7 @@ export function zapLines(r: ZapRun | undefined): string[] {
 }
 
 /** The context as the agent and the CLI read it: a few lines per part, the gravest first. */
-export function securityText(c: SecurityContext): string {
+function securityLines(c: SecurityContext): string[] {
   const out: string[] = [];
   out.push('## Attack surface');
   for (const s of c.surface) out.push(`- ${s.name}: ${s.endpoints} endpoints${s.open.length ? `, ${s.open.length} with no auth in their code (${s.open.slice(0, 8).join(', ')}${s.open.length > 8 ? ', …' : ''})` : ''}${s.externals.length ? `; calls ${s.externals.join(', ')}` : ''}`);
@@ -315,5 +315,46 @@ export function securityText(c: SecurityContext): string {
     for (const t of c.threats.suggested) out.push(`- ${t.stride} on ${t.element}: ${t.text}`);
   }
   if (c.missing.length) out.push('', '## Missing', ...c.missing.map((m) => `- ${m}`));
-  return out.join('\n');
+  return out;
+}
+
+/** Each section's part, by its heading: what `part` asks for. */
+const PARTS: Array<[string, RegExp]> = [
+  ['surface', /^## Attack surface/], ['libraries', /^## Libraries/], ['reach', /^## Vulnerable libraries by reach/], ['supply', /^## Supply chain/],
+  ['zones', /^## Trust zones/], ['data', /^## (?:Sensitive data|Canaries|Excess data exposure|Stored secrets)/], ['authz', /^## Authorization/],
+  ['injection', /^## Injection/], ['sessions', /^## Sessions/], ['fuzz', /^## Invalid inputs/], ['zap', /^## Active DAST/], ['infra', /^## Infrastructure/],
+  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Security decisions|Suggested by the map)/], ['missing', /^## Missing/],
+];
+export const SECURITY_PARTS = PARTS.map(([p]) => p);
+const SEV_RANK = { error: 0, warning: 1, info: 2 } as const;
+
+/** What to look at first: the open findings by severity and the gravest of them, and each test and check, when it last ran or how to run it. */
+export function securitySummary(c: SecurityContext): string[] {
+  const n = (s: keyof typeof SEV_RANK) => c.findings.filter((f) => f.severity === s).length;
+  const out = ['## Summary', `- open findings: ${n('error')} errors, ${n('warning')} warnings, ${n('info')} notes${c.findings.length ? '; the gravest:' : ''}`];
+  for (const f of [...c.findings].sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity]).slice(0, 8)) {
+    // a message that opens with its subject says it once
+    const m = f.message.startsWith(f.subject) ? f.message.slice(f.subject.length).replace(/^:?\s*/, '') : f.message;
+    out.push(`  - [${f.severity}] ${f.type} ${f.subject}: ${m.length > 140 ? `${m.slice(0, 140)}…` : m}`);
+  }
+  const ran = (what: string, r: { at: string; env?: string } | undefined, how: string) => `${what} ${r ? `${r.at.slice(0, 16)}${r.env ? ` on ${r.env}` : ''}` : `not run (${how})`}`;
+  const chaos = c.threats.rows.flatMap((r) => (r.chaos ? [r.chaos] : [])).sort((a, b) => b.at.localeCompare(a.at))[0];
+  out.push(`- against the running app: ${[ran('authz', c.authz.tested, 'laru security authz f-…'), ran('injection', c.injection.tested, 'laru security inject f-…'), ran('sessions', c.sessions, 'laru security session f-…'), ran('fuzz', c.fuzz, 'laru security fuzz f-…'), ran('zap', c.zap, 'laru security zap f-…'), ran('chaos', chaos, 'laru security chaos f-…'), ran('hashes', c.data.hashes, 'laru security hashes <env>')].join('; ')}`);
+  out.push(`- of the code and its build: ${[ran('libraries', c.audit ?? undefined, 'laru deps audit'), ran('infra', c.infra, 'laru security infra'), ran('supply', c.supply, 'laru security supply')].join('; ')}`);
+  out.push(`- parts (one alone: part): ${SECURITY_PARTS.join(', ')}`);
+  return out;
+}
+
+/** The context as text: the summary, then every part; or only the part asked for. */
+export function securityText(c: SecurityContext, part?: string): string {
+  if (part && !SECURITY_PARTS.includes(part)) throw new WorkspaceError(`a part is one of ${SECURITY_PARTS.join(', ')}`, 'part');
+  const lines = securityLines(c);
+  if (!part) return [...securitySummary(c), '', ...lines].join('\n');
+  const out: string[] = [];
+  let keep = false;
+  for (const l of lines) {
+    if (l.startsWith('## ')) keep = PARTS.find(([, re]) => re.test(l))?.[0] === part;
+    if (keep) out.push(l);
+  }
+  return out.join('\n').trim() || `## ${part}: nothing to say yet`;
 }

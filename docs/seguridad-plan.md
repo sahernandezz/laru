@@ -218,7 +218,15 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   - **Dónde más aparece:** en la descripción del pull request que Laru escribe desde una Spec (sección «Seguridad»,
     en el idioma de la documentación). La guía que el hook da al agente le pide actualizar el modelo cuando la
     superficie cambia.
-- **21. `security_context`** (fase 0.2) enriquecido con lo de cada fase.
+- **21. `security_context`** (fase 0.2) enriquecido con lo de cada fase. Junta las partes de las fases 1 a 5, cada
+  una con lo último que se corrió, y abre con un resumen:
+  - los hallazgos abiertos por gravedad, los ocho más graves con su tipo y sujeto;
+  - cada prueba contra la app en marcha (autorización, inyección, sesiones, fuzzing, ZAP, caos, secretos guardados) y
+    cada revisión del código y su construcción (librerías, infraestructura, cadena de suministro), con cuándo se
+    corrió y en qué entorno, o el comando que la corre.
+  - **Una sola parte:** `part` (en la CLI, `--part`) devuelve solo esa parte, sin el resumen, para no cargar todo:
+    surface, libraries, reach, supply, zones, data, authz, injection, sessions, fuzz, zap, infra, findings, threats,
+    missing.
 - **22. Modo equipo rojo.** El agente explora la app en marcha como atacante desde una sesión en vivo, con un
   presupuesto de tiempo; lo que logra queda grabado y se convierte en un caso de abuso (punto 7).
 - **23. Avisos al editar.** El hook de edición avisa al agente cuando toca autenticación, criptografía o configuración

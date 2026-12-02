@@ -366,6 +366,7 @@ export const SERVICE_ES: Record<string, string> = {
   '{0} runs no relational store (Postgres, MySQL, SQL Server, Oracle) whose columns Laru can read': '{0} no tiene ninguna base relacional (Postgres, MySQL, SQL Server, Oracle) cuyas columnas Laru pueda leer',
   'no project checked out on this machine: laru repos sync': 'ningún proyecto está descargado en esta máquina: laru repos sync',
   'prohibidas and permitidas: lists of licences (MIT, Apache-2.0, GPL-3.0…)': 'prohibidas y permitidas: listas de licencias (MIT, Apache-2.0, GPL-3.0…)',
+  'a part is one of {0}': 'una parte es una de estas: {0}',
   '{0} is {1}; bring it up first: laru up {2}': '{0} no está listo: levántalo antes con laru up {2}',
   '{0} is {1}; chaos needs it ready, every service up: laru up {2}': '{0} no está listo: el caos lo necesita entero, con cada servicio en marcha (laru up {2})',
   "{0} is not a flow's env: fuzzing sends every operation with wrong and extreme inputs, writes included. Run it on a flow's env (laru flow env <flow>), or say {1} can be thrown away (--disposable)": '{0} no es el entorno de un flujo: el fuzzing envía cada operación con entradas erróneas y extremas, también lo que escribe. Hazlo en el entorno de un flujo (laru flow env <flujo>) o di que {1} se puede tirar (--disposable)',
