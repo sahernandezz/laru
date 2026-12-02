@@ -157,3 +157,32 @@ test('the manual of diagrams is told in Spanish: every class and every rule', as
   }
   assert.match(inSpanish(DIAGRAM_STANDARDS['c4-context']).rules.find((r) => r.id === 'size')!.text, /No más de \d+ elementos/);
 });
+
+test('a flowchart nobody says the class of is never drawn as a chain of stages, and its place decides before anything', () => {
+  const plain = 'flowchart LR\n  a[A] -->|x| b[B]';
+  assert.equal(readDiagram(plain).kind, 'process');
+  assert.equal(readDiagram('flowchart LR\n  a[A] -->|x| b[("B")]').kind, 'integration', 'it keeps things');
+  assert.equal(readDiagram('flowchart LR\n  a@{ icon: "logos:redis", label: "A" }\n  a --> b[B]').kind, 'deployment', 'it wears the icons of what runs');
+  assert.equal(readDiagram(plain, { kinds: ['network', 'deployment'] }).kind, 'network', 'a section of networks');
+  assert.equal(readDiagram(plain, { kinds: ['sequence'] }).kind, 'process', 'none of its classes is a flowchart');
+});
+
+test('on a network each piece is what it is: who uses it, what runs, what guards it and what is outside', () => {
+  const s = readDiagram('flowchart LR\n  subgraph u["Users"]\n    dev["Developer"]\n  end\n  subgraph z["Zone"]\n    api["shop-backend"]\n    gw["API gateway"]\n    db[("postgres")]\n  end\n  subgraph i["Internet"]\n    mail["smtp.gmail.com"]\n  end\n  dev -->|443| gw\n  gw -->|8080| api\n  api -->|5432| db\n  api -->|587| mail', { kind: 'network' }).scene!;
+  const look = (name: string) => { const n = s.nodes.find((x) => x.name === name)!; return [n.form, n.tone, n.icon]; };
+  assert.deepEqual(['Developer', 'shop-backend', 'API gateway', 'postgres', 'smtp.gmail.com'].map(look), [['person', 'actor', 'user'], ['card', 'runtime', 'service'], ['card', 'gate', 'gateway'], ['cylinder', 'store', 'database'], ['card', 'external', 'mail']]);
+  assert.deepEqual(faults(s), []);
+  for (const e of s.edges) { const [p, q] = e.points.slice(-2); assert.ok(p.x === q.x || p.y === q.y, `${e.id} arrives square`); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > 8, `${e.id} arrives with room for its head`); }
+});
+
+test('a chain of stages points the way it goes', () => {
+  const code = DIAGRAM_STANDARDS['value-stream'].template, m = readDiagram(code, { kind: 'value-stream' }).model!;
+  assert.ok(sceneOf(m, { dir: 'TB' }).nodes.every((n) => n.down));
+  assert.ok(sceneOf(m, { dir: 'LR' }).nodes.every((n) => !n.down));
+  assert.deepEqual(faults(sceneOf(m, { dir: 'TB' })), []);
+});
+
+test('pieces whose arrows all leave their frame stand in one line across the way', () => {
+  const s = readDiagram('flowchart TB\n  subgraph f["Frame"]\n    a[A]\n    b[B]\n  end\n  a --> c[C]\n  b --> c', { kind: 'process' }).scene!, at = (name: string) => s.nodes.find((n) => n.name === name)!;
+  assert.equal(at('A').y, at('B').y, 'side by side: no arrow passes the other');
+});

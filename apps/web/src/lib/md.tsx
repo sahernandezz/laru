@@ -2,7 +2,7 @@
  * The Markdown a piece's fields hold, as React elements (see Markdown), and the inline form for one-line texts.
  */
 import { readDiagram, type DiagramKind } from '@laru/diagrams';
-import { isValidElement, useMemo, type ReactNode } from 'react';
+import { createContext, isValidElement, useContext, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { DiagramStage } from '../components/DiagramStage.tsx';
@@ -21,13 +21,18 @@ const Code = ({ text }: { text: string }) => (titles.has(text) ? ref(text, text)
 const urlBreaks = (text: string, key: string): ReactNode[] => text.split(/(https?:\/\/\S+)/).map((x, i) => (i % 2 ? <span key={`${key}-u${i}`}>{broken(x)}</span> : x));
 const parts = (ps: Part[], key = '0'): ReactNode[] => ps.flatMap((p, i): ReactNode[] => (typeof p === 'string' ? urlBreaks(p, `${key}-${i}`) : 'code' in p ? [<Code key={`${key}-${i}`} text={p.code} />] : 'bold' in p ? [<b key={`${key}-${i}`}>{parts(p.bold, `${key}-${i}`)}</b>] : [ref(p.ref, `${key}-${i}`)]));
 
+/** The classes of diagram a text's place takes: a section of a piece says which, and a flowchart in it is read as one of them. */
+const Expected = createContext<string[] | undefined>(undefined);
+/** The classes a section of a piece is drawn with: its own, else the ones its kind of piece suggests. */
+export const drawnIn = (shape: { diagrams: { suggested: Array<{ kind: string }> } }, f: { suggested?: string[] }): string[] => f.suggested ?? shape.diagrams.suggested.map((d) => d.kind);
 /** A written diagram on its stage; what the engine cannot draw shows its text and says why. The source stays one click away. */
-export function Diagram({ code, kind }: { code: string; kind?: DiagramKind }) {
-  const error = useMemo(() => readDiagram(code, kind ? { kind } : {}).error, [code, kind]);
+export function Diagram({ code, kind, kinds }: { code: string; kind?: DiagramKind; kinds?: string[] }) {
+  const here = useContext(Expected), wanted = kinds ?? here;
+  const read = useMemo(() => readDiagram(code, kind ? { kind } : { kinds: wanted as DiagramKind[] | undefined }), [code, kind, wanted]), error = read.error;
   if (error) return <div><p className="faint">{tr('No se puede dibujar:')}{' '}{error}</p><CodeBlock className="md-code" text={code} lang="text" /></div>;
   return (
     <figure className="diagram">
-      <DiagramStage code={code} kind={kind} />
+      <DiagramStage code={code} kind={kind ?? read.kind} />
       <details><summary>{tr('Ver el texto del diagrama')}</summary><CodeBlock className="md-code" text={code} lang="text" /></details>
     </figure>
   );
@@ -73,8 +78,8 @@ const urls = (url: string) => (url.startsWith('laru:') ? url : defaultUrlTransfo
  * React elements: raw HTML in it is never rendered and a link's address is sanitised, so a field cannot carry markup or
  * a script into the page. A mermaid block is drawn; `[[id]]` opens that piece.
  */
-export function Markdown({ text }: { text: string }) {
-  return <div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS} urlTransform={urls}>{wikiLinks(text)}</ReactMarkdown></div>;
+export function Markdown({ text, kinds }: { text: string; kinds?: string[] }) {
+  return <Expected value={kinds}><div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS} urlTransform={urls}>{wikiLinks(text)}</ReactMarkdown></div></Expected>;
 }
 
 export const Inline = ({ text }: { text: string }) => <>{parts(inlineParts(text))}</>;

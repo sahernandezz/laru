@@ -10,7 +10,7 @@ import { api, type DocNote, type DocPiece, type Issue, type KnowledgeData, type 
 import { toast } from '../components/ui.tsx';
 import { issueText, KIND, META, pieceLabel, STATUS } from '../lib/es.ts';
 import { pageOf } from '../lib/route.ts';
-import { Diagram, Inline } from '../lib/md.tsx';
+import { Diagram, drawnIn, Inline } from '../lib/md.tsx';
 import { CELL_WORDS, noteLevel } from './Docs.tsx';
 import { iconOf } from '../lib/pieceMenu.ts';
 import { tr, LANG } from '../lib/i18n.ts';
@@ -121,11 +121,11 @@ export function PieceForm({ k, piece, type, parent, presetId, done }: { k: Knowl
               : <><Area value={(v.fields[f.name] as string | undefined) ?? ''} onChange={(t) => setField(f.name, t)} issues={at(`fields.${f.name}`)} />
                 {mermaidBlocks(String(v.fields[f.name] ?? '')).map((b, n) => (
                   <div key={n} className="dg-inline">
-                    <Diagram code={b.code} />
-                    <button type="button" className="btn sm" onClick={() => setEditing({ field: f.name, kinds: f.suggested ?? shape.diagrams.suggested.map((d) => d.kind), block: b })}><PenTool />{tr('Editar el diagrama')}</button>
+                    <Diagram code={b.code} kinds={drawnIn(shape, f)} />
+                    <button type="button" className="btn sm" onClick={() => setEditing({ field: f.name, kinds: drawnIn(shape, f), block: b })}><PenTool />{tr('Editar el diagrama')}</button>
                   </div>
                 ))}
-                {f.type === 'markdown' && <p className="faint dg-add"><button type="button" className="btn sm" onClick={() => setEditing({ field: f.name, kinds: f.suggested ?? shape.diagrams.suggested.map((d) => d.kind) })}><Plus />{mermaidBlocks(String(v.fields[f.name] ?? '')).length ? tr('Otro diagrama') : tr('Añadir un diagrama')}</button>{f.diagram === 'required' && !mermaidBlocks(String(v.fields[f.name] ?? '')).length ? tr(' Esta sección lo exige.') : ''}</p>}</>}
+                {f.type === 'markdown' && <p className="faint dg-add"><button type="button" className="btn sm" onClick={() => setEditing({ field: f.name, kinds: drawnIn(shape, f) })}><Plus />{mermaidBlocks(String(v.fields[f.name] ?? '')).length ? tr('Otro diagrama') : tr('Añadir un diagrama')}</button>{f.diagram === 'required' && !mermaidBlocks(String(v.fields[f.name] ?? '')).length ? tr(' Esta sección lo exige.') : ''}</p>}</>}
           </div>
         </section>
       ))}

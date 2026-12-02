@@ -121,14 +121,18 @@ export class Painter {
 /* ------------------------------------------------------------------ pieces */
 
 /** The outline of a piece, by its form. */
-export function outline(n: Pick<SceneNode, 'form' | 'x' | 'y' | 'w' | 'h'>): string {
+export function outline(n: Pick<SceneNode, 'form' | 'x' | 'y' | 'w' | 'h' | 'down'>): string {
   const { x, y, w, h } = n, r = x + w, b = y + h;
   const rect = (k: number) => `M${x + k} ${y}H${r - k}Q${r} ${y} ${r} ${y + k}V${b - k}Q${r} ${b} ${r - k} ${b}H${x + k}Q${x} ${b} ${x} ${b - k}V${y + k}Q${x} ${y} ${x + k} ${y}Z`;
   switch (n.form) {
     case 'pill': case 'bar': return rect(Math.min(h / 2, 22));
     case 'diamond': { const cx = x + w / 2, cy = y + h / 2, k = 9; return `M${cx - k} ${y + k * h / w}Q${cx} ${y} ${cx + k} ${y + k * h / w}L${r - k} ${cy - k * h / w}Q${r} ${cy} ${r - k} ${cy + k * h / w}L${cx + k} ${b - k * h / w}Q${cx} ${b} ${cx - k} ${b - k * h / w}L${x + k} ${cy + k * h / w}Q${x} ${cy} ${x + k} ${cy - k * h / w}Z`; }
     case 'hexagon': { const k = 16, cy = y + h / 2; return `M${x + k} ${y}H${r - k}L${r} ${cy}L${r - k} ${b}H${x + k}L${x} ${cy}Z`; }
-    case 'chevron': { const k = 18, cy = y + h / 2; return `M${x + 8} ${y}H${r - k}L${r} ${cy}L${r - k} ${b}H${x + 8}Q${x} ${b} ${x + 3} ${b - 7}L${x + k - 3} ${cy}L${x + 3} ${y + 7}Q${x} ${y} ${x + 8} ${y}Z`; }
+    case 'chevron': {
+      if (n.down) { const k = 12, cx = x + w / 2; return `M${x + 9} ${y + 2}L${cx} ${y + k}L${r - 9} ${y + 2}Q${r} ${y} ${r} ${y + 8}V${b - k}L${cx} ${b}L${x} ${b - k}V${y + 8}Q${x} ${y} ${x + 9} ${y + 2}Z`; }
+      const k = 18, cy = y + h / 2;
+      return `M${x + 8} ${y}H${r - k}L${r} ${cy}L${r - k} ${b}H${x + 8}Q${x} ${b} ${x + 3} ${b - 7}L${x + k - 3} ${cy}L${x + 3} ${y + 7}Q${x} ${y} ${x + 8} ${y}Z`;
+    }
     case 'document': { const k = 16; return `M${x + 10} ${y}H${r - k}L${r} ${y + k}V${b - 10}Q${r} ${b} ${r - 10} ${b}H${x + 10}Q${x} ${b} ${x} ${b - 10}V${y + 10}Q${x} ${y} ${x + 10} ${y}Z`; }
     case 'cylinder': { const k = 10; return `M${x} ${y + k}C${x} ${y - k / 3} ${r} ${y - k / 3} ${r} ${y + k}V${b - k}C${r} ${b + k / 3} ${x} ${b + k / 3} ${x} ${b - k}Z`; }
     case 'pipe': { const k = 12; return `M${x + k} ${y}H${r - k}C${r + k / 3} ${y} ${r + k / 3} ${b} ${r - k} ${b}H${x + k}C${x - k / 3} ${b} ${x - k / 3} ${y} ${x + k} ${y}Z`; }
@@ -177,7 +181,7 @@ function nodeOf(p: Painter, n: SceneNode): string {
     case 'bar': { const t = textWidth(n.name, 12, true), out = t + 20 > w; return `${face}${n.badge ? `<circle cx="${x + 13}" cy="${y + h / 2}" r="4" fill="var(--c)"/>` : ''}${out ? txt(x + w + 9, y + h / 2 + 4, n.name, 12, 'nm') : txt(x + (n.badge ? 24 : 12), y + h / 2 + 4, n.name, 12, 'nm')}`; }
     case 'actor': return `${face}${p.icon(n.icon, x + 12, y + h / 2 - 14, 28)}${words(n, x + 50, y + (h - textHeight(n)) / 2, 'start')}`;
     case 'card': case 'cylinder': case 'pipe': case 'hexagon': case 'chevron': case 'document': case 'host': {
-      const left = n.icon ? 48 : 0, side = n.form === 'chevron' ? 22 : n.form === 'hexagon' ? 16 : n.form === 'pipe' ? 16 : 0, drop = n.form === 'cylinder' ? 8 : 0;
+      const left = n.icon ? 48 : 0, side = n.form === 'chevron' ? (n.down ? 0 : 22) : n.form === 'hexagon' ? 16 : n.form === 'pipe' ? 16 : 0, drop = n.form === 'cylinder' ? 8 : n.down ? 12 : 0;
       const t = y + drop + (h - drop - textHeight(n)) / 2, extra = n.form === 'cylinder' ? `<path d="M${x} ${y + 10}C${x} ${y + 23} ${x + w} ${y + 23} ${x + w} ${y + 10}" fill="none" stroke="var(--c)" stroke-opacity=".45"/>`
         : n.form === 'document' ? `<path d="M${x + w - 16} ${y}V${y + 16}H${x + w}" fill="var(--c)" fill-opacity=".25" stroke="var(--c)" stroke-opacity=".5"/>`
         : n.form === 'pipe' ? `<path d="M${x + w - 12} ${y}C${x + w - 24} ${y} ${x + w - 24} ${y + h} ${x + w - 12} ${y + h}" fill="none" stroke="var(--c)" stroke-opacity=".45"/>`

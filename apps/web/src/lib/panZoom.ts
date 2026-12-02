@@ -1,5 +1,5 @@
 /** Moving in a drawing: drag, pinch, wheel and buttons, over a frame of the page. */
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react';
 import { fitted, type View } from './diagramView.ts';
 
 export const stillness = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -11,11 +11,13 @@ export function usePanZoom(view: RefObject<HTMLDivElement | null>, size: { w: nu
   const pointers = useRef(new Map<number, { x: number; y: number }>()), moved = useRef(false), loose = useRef(free);
   loose.current = free;
   const go = useCallback((to: View | ((v: View) => View), smooth = true) => { setGlide(smooth && !stillness()); setT(to); }, []);
-  const fit = useCallback((whole = false, smooth = true) => { const r = view.current?.getBoundingClientRect(); if (r?.width) go(fitted(size.w, size.h, r, whole), smooth); }, [view, size.w, size.h, go]);
+  const fit = useCallback((smooth = true) => { const r = view.current?.getBoundingClientRect(); if (r?.width) go(fitted(size.w, size.h, r), smooth); }, [view, size.w, size.h, go]);
   const zoom = useCallback((f: number, at?: { x: number; y: number }, smooth = true) => {
     const r = view.current!.getBoundingClientRect(), px = at ? at.x - r.left : r.width / 2, py = at ? at.y - r.top : r.height / 2;
     go((v) => { const s = Math.min(4, Math.max(0.1, v.s * f)); return { s, x: px - ((px - v.x) / v.s) * s, y: py - ((py - v.y) / v.s) * s }; }, smooth);
   }, [view, go]);
+  // known before the first paint: a drawing never opens one way and jumps to another
+  useLayoutEffect(() => setWidth(Math.round(view.current!.getBoundingClientRect().width)), [view]);
   useEffect(() => {
     const el = view.current!, o = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
     o.observe(el);

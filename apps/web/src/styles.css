@@ -2437,8 +2437,8 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .ds { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--bg-100); border-radius: var(--r-lg); }
 .ds-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
 .ds-tools .grow { flex: 1; } .ds-tools h3 { margin: 0 8px 0 4px; font-size: var(--t-14); }
-.ds:not(.ds-full):not(.ds-screen) .ds-tools { position: absolute; z-index: 3; top: 6px; right: 6px; left: auto; padding: 3px; gap: 2px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-float); opacity: 0; transition: opacity .18s; }
-.ds:not(.ds-full):not(.ds-screen) .ds-tools .grow { display: none; }
+/* over the drawing, never on it */
+.ds:not(.ds-full):not(.ds-screen) .ds-tools { justify-content: flex-end; padding: 4px 0; gap: 2px; opacity: .55; transition: opacity .18s; }
 .ds:is(:hover, :focus-within) > .ds-tools { opacity: 1 !important; }
 @media (hover: none) { .ds > .ds-tools { opacity: 1 !important; } }
 .ds-tools .btn.icon, .ed-tools .btn.icon { width: 28px; padding: 0; justify-content: center; }
@@ -2455,7 +2455,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .ds-stage .dg-n, .ds-stage .dg-e, .ds-stage .dg-g { cursor: pointer; }
 .ds-stage .packet { fill: #fff; stroke: var(--c); stroke-width: 3; filter: drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 12px var(--c)); pointer-events: none; }
 .ds-screen { background: var(--bg-100); border-radius: 0; } .ds-screen .ds-frame { flex: 1; height: auto !important; touch-action: none; }
-.ds-card { position: absolute; z-index: 4; top: 52px; right: 12px; width: min(290px, calc(100% - 24px)); max-height: calc(100% - 64px); overflow: auto; padding: 12px 14px; border-radius: var(--r-md); background: color-mix(in srgb, var(--raised) 94%, transparent); backdrop-filter: blur(10px); box-shadow: var(--shadow-float); font-size: var(--t-13); animation: ds-card .24s cubic-bezier(.2, .9, .3, 1); }
+.ds-card { position: absolute; z-index: 4; top: 52px; right: 12px; width: min(290px, calc(100% - 24px)); max-height: max(calc(100% - 64px), 320px); overflow: auto; padding: 12px 14px; border-radius: var(--r-md); background: color-mix(in srgb, var(--raised) 94%, transparent); backdrop-filter: blur(10px); box-shadow: var(--shadow-float); font-size: var(--t-13); animation: ds-card .24s cubic-bezier(.2, .9, .3, 1); }
 .ds:not(.ds-full):not(.ds-screen) .ds-card { top: 46px; }
 @keyframes ds-card { from { opacity: 0; transform: translateX(14px); } }
 .ds-card header { display: flex; align-items: flex-start; gap: 10px; padding: 0; border: 0; } .ds-card header b { flex: 1; min-width: 0; overflow-wrap: anywhere; } .ds-card header small, .ds-links small { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--t-12); }
@@ -2542,6 +2542,7 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .dia-card .dia-q { margin-left: auto; font-size: var(--t-13); }
 .dia-purpose { margin: 0; padding: 12px 16px; color: var(--ink-1); border-bottom: 1px solid var(--line-1); }
 .dia-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px; padding: 16px; }
+.dia-body.dia-wide { grid-template-columns: minmax(0, 1fr); } .dia-wide > :last-child { order: -1; } .dia-wide .rules { columns: 2 420px; column-gap: 32px; } .dia-wide .rules li { break-inside: avoid; }
 .dia-body h4 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; font-size: var(--t-12); font-weight: 500; color: var(--ink-3); }
 @media (max-width: 1100px) { .dia-body { grid-template-columns: minmax(0, 1fr); } }
 .clickrow { cursor: pointer; } .clickrow:hover td { background: var(--fill-1); }

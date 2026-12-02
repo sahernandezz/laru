@@ -11,7 +11,7 @@ import { typeColor } from '../lib/typeColor.ts';
 import { useApi, type KnowledgeData, type Shape, type StandardData } from '../api.ts';
 import { copy, Lead, Skeleton } from '../components/ui.tsx';
 import { pieceLabel, plural, STAGE, STATUS } from '../lib/es.ts';
-import { Diagram, Inline, Markdown } from '../lib/md.tsx';
+import { drawnIn, Diagram, Inline, Markdown } from '../lib/md.tsx';
 import { href } from '../lib/route.ts';
 import { FieldView } from './Docs.tsx';
 import { iconOf } from '../lib/pieceMenu.ts';
@@ -132,7 +132,7 @@ export function DiagramsManual({ parts }: { parts: string[] }) {
         <section key={c.kind} className="panel dia-card" id={c.kind}>
           <header><h3>{c.label}</h3><span className="chip">{c.origin === 'derived' ? tr('se calcula') : tr('se escribe')}</span><span className="faint dia-q">{c.question}</span></header>
           <p className="dia-purpose">{c.purpose}</p>
-          <div className="dia-body">
+          <div className={`dia-body${/^\s*(?:(?:flowchart|graph) (?:LR|RL)|gantt)\b/m.test(c.template) ? ' dia-wide' : ''}`}>
             <div><h4>{tr('Reglas')}</h4><ul className="rules">{c.rules.map((r) => <li key={r.id}><b>{r.id}</b> <Inline text={r.text} /> <span className="faint">({r.severity === 'error' ? tr('error') : tr('aviso')})</span></li>)}</ul></div>
             <div><h4>{tr('Plantilla')}{' '}<button className="btn sm" onClick={() => copy(c.template, tr('Plantilla copiada'))}><Copy />{tr('Copiar plantilla')}</button></h4>
               <Lazy height={240}>{c.template.trimStart().startsWith('{') ? <Markdown text={'```json\n' + c.template + '\n```'} /> : <Diagram code={c.template} kind={c.kind as DiagramKind} />}</Lazy></div>
@@ -188,7 +188,7 @@ function PieceStandard({ t }: { t: Shape }) {
           <div className="body fields">
             <div><b>{input.title}</b><p className="faint">{input.summary}</p></div>
             {t.fields.filter((f) => input.fields[f.name] !== undefined).map((f) => (
-              <section key={f.name} className="field-view"><h3>{f.heading}</h3><FieldView value={input.fields[f.name]} columns={f.columns} /></section>
+              <section key={f.name} className="field-view"><h3>{f.heading}</h3><FieldView value={input.fields[f.name]} columns={f.columns} kinds={drawnIn(t, f)} /></section>
             ))}
           </div>
         </section>

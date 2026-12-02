@@ -71,16 +71,20 @@ export function cardOf(scene: Scene, id: string): Card | undefined {
 
 export interface View { s: number; x: number; y: number }
 /** The scale the names of a drawing still read at. */
-export const READABLE = 0.55;
-/** Where a drawing opens: whole when it reads whole; else at a width that reads, from its top; a model of many tables, at its corner. */
-export function fitted(w: number, h: number, frame: { width: number; height: number }, whole = false): View {
-  const s = Math.min(frame.width / w, frame.height / h, 1.25), across = frame.width / w;
-  if (!whole && s < READABLE) {
-    if (across >= READABLE) { const k = Math.min(across, 1); return { s: k, x: (frame.width - w * k) / 2, y: 0 }; }
-    if (frame.height / h >= READABLE) { const k = Math.min(frame.height / h, 1); return { s: k, x: 0, y: (frame.height - h * k) / 2 }; }
-    return { s: READABLE, x: 12, y: 12 };
-  }
+export const READABLE = 0.75;
+/** Where a drawing opens: whole and in the middle, never cut. */
+export function fitted(w: number, h: number, frame: { width: number; height: number }): View {
+  const s = Math.min(frame.width / w, frame.height / h, 1.25);
   return { s, x: (frame.width - w * s) / 2, y: (frame.height - h * s) / 2 };
+}
+/** The height a drawing asks of the page: its own at the width there is, up to `max`, or past it while it would not read. */
+export const heightFor = (size: { w: number; h: number }, width: number, max: number): number => Math.round(Math.max(160, Math.min(size.h * Math.min(1, (width || size.w) / size.w), Math.max(max, size.h * READABLE))));
+/** Which way round a drawing is shown: as it is written when it reads whole in its frame, else turned when that comes out larger. */
+export function bestWay<T extends { w: number; h: number }>(own: T, turned: () => T, frame: { w: number; h: number }): T {
+  const k = (x: T) => Math.min(frame.w / x.w, frame.h / x.h, 1);
+  if (!frame.w || k(own) >= 0.65) return own;
+  const other = turned();
+  return k(other) > k(own) * 1.15 ? other : own;
 }
 
 /** The name of something known of a piece, in the reader's language; one Laru has no words for is shown as it is. */

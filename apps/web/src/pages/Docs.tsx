@@ -16,7 +16,7 @@ import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
 import { ActionButton, copy, copyLater, CopyButton, Dot, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
-import { Inline, Markdown } from '../lib/md.tsx';
+import { drawnIn, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
 import { fromService } from '../lib/service-es.ts';
 import { flowDot, FlowPage, FlowTable, lastWord, RunFlows, Spark, usePick, walkers } from './Flows.tsx';
@@ -1216,7 +1216,7 @@ export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: 
   const cur = shown.find((f) => f.name === open) ?? shown[0];
   const section = (f: (typeof shown)[number]) => (
     <section key={f.name} id={`f-${f.name}`} className="field-view">{!tabbed && <h3>{f.heading}</h3>}{p.type === 'architecture' && f.name === 'threats' && f.columns
-      ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} />}</section>
+      ? <ThreatModel rows={p.fields.threats as Rows} columns={f.columns} /> : <FieldView value={p.fields[f.name]} columns={f.columns} ordered={f.name === 'steps'} kinds={drawnIn(k.shapes[p.type], f)} />}</section>
   );
   return (
     <>
@@ -1269,8 +1269,8 @@ function Cell({ column, value }: { column: string; value: string }) {
 
 /** A threat model's category and state read under its element, so its prose (the threat, its mitigation) has the room. */
 const UNDER_ELEMENT = ['stride', 'status'];
-export function FieldView({ value, columns, ordered }: { value: unknown; columns?: Array<{ name: string; heading: string }>; ordered?: boolean }) {
-  if (typeof value === 'string') return <Markdown text={value} />;
+export function FieldView({ value, columns, ordered, kinds }: { value: unknown; columns?: Array<{ name: string; heading: string }>; ordered?: boolean; kinds?: string[] }) {
+  if (typeof value === 'string') return <Markdown text={value} kinds={kinds} />;
   if (columns) {
     const rows = value as Array<Record<string, string>>;
     const under = columns.some((c) => c.name === 'element') ? UNDER_ELEMENT.filter((n) => columns.some((c) => c.name === n)) : [];

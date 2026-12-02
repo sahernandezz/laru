@@ -34,7 +34,7 @@ export function DiagramCanvas({ model, kind, onChange }: { model: DiagramModel; 
   const { t, glide, width, fit, zoom, pan } = usePanZoom(view, size, () => true);
   // a drawing that grows or shrinks is brought whole into view again
   const first = useRef(true);
-  useLayoutEffect(() => { if (width) { fit(!first.current, !first.current); first.current = false; } }, [width, fit]);
+  useLayoutEffect(() => { if (width) { fit(!first.current); first.current = false; } }, [width, fit]);
 
   const put = useCallback((m: DiagramModel) => { if (m === model) return; setPast((p) => [...p.slice(-60), model]); setNext([]); onChange(m); }, [model, onChange]);
   const undo = () => { const m = past.at(-1); if (m) { setPast((p) => p.slice(0, -1)); setNext((n) => [...n, model]); onChange(m); } };
@@ -97,7 +97,7 @@ export function DiagramCanvas({ model, kind, onChange }: { model: DiagramModel; 
     else if (e.key === 'Escape' && chosen) { e.preventDefault(); e.stopPropagation(); setChosen(null); }
     else if (e.key === 'F2' && chosen && spot(chosen)) { e.preventDefault(); setRenaming(chosen); }
     else if (e.key === 'Enter') { const id = (e.target as Element).closest<SVGGElement>('.dg-n')?.dataset.id; if (id) { e.preventDefault(); setChosen(id); } }
-    else if (e.key === '0') fit(true); else if (e.key === '+' || e.key === '=') zoom(1.25); else if (e.key === '-') zoom(0.8);
+    else if (e.key === '0') fit(); else if (e.key === '+' || e.key === '=') zoom(1.25); else if (e.key === '-') zoom(0.8);
   };
   const btn = (label: string, I: typeof Plus, on: () => void, off = false) => <button type="button" className="btn sm icon" aria-label={label} title={label} disabled={off} onClick={on}><I /></button>;
   const node = chosen ? model.nodes.find((n) => n.id === chosen) : undefined, edge = chosen ? model.edges.find((e) => e.id === chosen) : undefined;
@@ -128,7 +128,7 @@ export function DiagramCanvas({ model, kind, onChange }: { model: DiagramModel; 
         <div className="ed-tools" role="toolbar" aria-label={tr('Herramientas del lienzo')}>
           {btn(tr('Deshacer (⌘Z)'), Undo2, undo, !past.length)}{btn(tr('Rehacer (⇧⌘Z)'), Redo2, redo, !next.length)}<i />
           {FAMILY[kind] === 'flow' && btn(tr('Girar el sentido'), RotateCw, () => put({ ...model, direction: model.direction === 'LR' ? 'TB' : 'LR' }))}
-          {btn(tr('Alejar'), Minus, () => zoom(0.8))}{btn(tr('Acercar'), Plus, () => zoom(1.25))}{btn(tr('Verlo entero (0)'), ScanSearch, () => fit(true))}
+          {btn(tr('Alejar'), Minus, () => zoom(0.8))}{btn(tr('Acercar'), Plus, () => zoom(1.25))}{btn(tr('Verlo entero (0)'), ScanSearch, () => fit())}
         </div>
       </div>
       <aside className="ed-props" aria-label={tr('Lo elegido')}>

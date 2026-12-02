@@ -1159,6 +1159,8 @@ export function kindOfCode(code: string, expected: DiagramKind[] = []): DiagramK
   const all = (Object.keys(DIALECT_OF) as DiagramKind[]).filter((k) => DIALECT_OF[k] === wanted);
   if (!all.length) return undefined;
   const candidates = all.filter((k) => expected.includes(k));
+  // nobody says what it is, and every class takes a plain flowchart: what it draws tells — services with their icons, stores, or steps
+  if (!candidates.length && wanted === 'flowchart') return /@\{[^}]*\bicon:/.test(code) ? 'deployment' : /\[\(/.test(code) ? 'integration' : 'process';
   const list = candidates.length ? candidates : all;
   if (list.length === 1) return list[0];
   // Several classes share a dialect (every `flowchart`, or the context and the landscape):

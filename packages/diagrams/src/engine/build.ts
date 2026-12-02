@@ -22,13 +22,15 @@ const FORM: Record<SkinRole['form'], Form> = {
   rect: 'card', rounded: 'card', stadium: 'pill', cylinder: 'cylinder', queue: 'pipe', person: 'person', boundary: 'card', class: 'table', terminal: 'dot', entity: 'table',
   diamond: 'diamond', hexagon: 'hexagon', node: 'host', chevron: 'chevron', pipe: 'pipe', document: 'document',
 };
+/** An address out there: smtp.gmail.com. */
+const DOMAIN = /^[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|app|cloud)$/i;
 /** A glyph by what a piece says it is made of. */
 const MADE_OF: Array<[RegExp, string]> = [
   [/kafka|kinesis|event ?hub|stream/i, 'stream'], [/rabbit|sqs|queue|cola|broker|mq\b/i, 'queue'], [/redis|memcached|cache|caché/i, 'cache'], [/mongo|document|firestore|couch/i, 'documentdb'], [/elastic|opensearch|solr|b[uú]squeda/i, 'search'],
   [/postgres|mysql|maria|oracle|sql ?server|database|base de datos|\bbd\b|\bdb\b|aurora|rds/i, 'database'], [/s3|minio|bucket|blob|object stor/i, 'bucket'], [/react|next|vue|angular|svelte|html|browser|navegador|\bweb\b|front/i, 'web'],
   [/android|ios|mobile|m[oó]vil|flutter|swift/i, 'mobile'], [/lambda|function|funci[oó]n/i, 'lambda'], [/kubernetes|k8s/i, 'kubernetes'], [/docker|container|contenedor/i, 'container'], [/nginx|gateway|proxy|traefik|envoy|balanc/i, 'gateway'],
-  [/smtp|mail|correo|email/i, 'mail'], [/jenkins|pipeline|github actions|gitlab|ci\b/i, 'pipeline'], [/auth|oauth|keycloak|identity|login|cognito/i, 'identity'], [/cdn|cloudfront/i, 'cdn'], [/dns/i, 'dns'], [/vault|secret/i, 'vault'],
-  [/grafana|prometheus|monitor|datadog/i, 'monitor'], [/internet/i, 'internet'], [/firewall|waf/i, 'firewall'], [/user|usuario|customer|cliente|person/i, 'user'], [/spring|java|quarkus|node|express|nest|django|flask|fastapi|python|go\b|golang|\.net|rails|api|service|servicio/i, 'service'],
+  [/smtp|mail|correo|email/i, 'mail'], [DOMAIN, 'internet'], [/jenkins|pipeline|github actions|gitlab|ci\b/i, 'pipeline'], [/auth|oauth|keycloak|identity|login|cognito/i, 'identity'], [/cdn|cloudfront/i, 'cdn'], [/dns/i, 'dns'], [/vault|secret/i, 'vault'],
+  [/grafana|prometheus|monitor|datadog/i, 'monitor'], [/internet/i, 'internet'], [/firewall|waf/i, 'firewall'], [/user|usuario|customer|cliente|person|visit(?:or|ante)|developer|desarrollador|operador\b|operator\b/i, 'user'], [/back-?end|servidor|server|spring|java|quarkus|node|express|nest|django|flask|fastapi|python|go\b|golang|\.net|rails|api|service|servicio/i, 'service'],
 ];
 const guess = (...texts: Array<string | undefined>) => { const s = texts.filter(Boolean).join(' '); return MADE_OF.find(([re]) => re.test(s))?.[1]; };
 
@@ -40,6 +42,13 @@ function lookOf(kind: DiagramKind, n: DiagramNode): Look {
   if (n.icon === 'user') return { form: 'person', tone: 'actor', icon: 'user' };
   if (n.icon === 'internet') return { form: 'card', tone: 'external', icon: 'internet' };
   let form: Form = role ? FORM[role.form] : 'card';
+  // on a network only a crossing that is guarded is a gate: who uses it, what runs in it and what is outside are themselves
+  if (kind === 'network' && tone === 'gate') {
+    const icon = guess(n.technology, n.name);
+    if (icon === 'user') return { form: 'person', tone: 'actor', icon };
+    if (icon === 'internet' || DOMAIN.test(n.name)) return { form: 'card', tone: 'external', icon, dashed: true };
+    if (icon !== 'gateway' && icon !== 'firewall' && !/\b(?:balancer|bastion|vpn|dmz|ingress)\b/i.test(n.name)) return { form, tone: 'runtime', icon: icon ?? 'service' };
+  }
   if (kind === 'state' && n.shape === 'state') form = 'pill';
   // what is not a store is never drawn as one, whatever its class has for a box with an icon
   if (form === 'cylinder' && /^pd:(application|process|module|service|domain|external)$/.test(n.icon ?? '')) return { form: 'card', tone: 'subject', icon: n.icon };
@@ -65,17 +74,17 @@ export function sized(n: Omit<SceneNode, 'x' | 'y' | 'w' | 'h' | 'lines'>): Scen
     case 'diamond': { const lines = words(128, 4, 13); const w = Math.max(...lines.map((l) => textWidth(l, 13, true))); return make(Math.max(130, w * 1.55 + 46), Math.max(86, lines.length * 18 * 1.9 + 34), lines); }
     case 'pill': { const lines = words(190, 3); return make(Math.max(96, Math.max(...lines.map((l) => textWidth(l, NAME, true))) + 44 + (n.icon ? 28 : 0)), lines.length * 19 + (sub ? 16 : 0) + 24, lines); }
     case 'service': { const lines = wrap(n.name, 132, 13, true, 2), w = Math.max(112, ...lines.map((l) => textWidth(l, 13, true) + 12), Math.min(150, textWidth(sub ?? '', 11) + 12)); const wide = Math.round(Math.min(158, w)); return { ...make(wide, 56 + 12 + lines.length * 17 + (sub ? 16 : 0) + 8, lines), face: { x: wide / 2 - 33, y: 0, w: 66, h: 56 } }; }
-    case 'person': { const lines = words(168, 2), noteLines = note ? wrap(note, 168, NOTE, false, 2) : []; return make(Math.max(132, Math.min(200, Math.max(...lines.map((l) => textWidth(l, NAME, true)), ...noteLines.map((l) => textWidth(l, NOTE)), 0) + 34)), 40 + 14 + lines.length * 19 + (sub ? 16 : 0) + noteLines.length * 16 + 12, lines, noteLines); }
+    case 'person': { const lines = words(168, 2), noteLines = note ? wrap(note, 168, NOTE, false, 2) : [], p = make(Math.max(132, Math.min(200, Math.max(...lines.map((l) => textWidth(l, NAME, true)), ...noteLines.map((l) => textWidth(l, NOTE)), 0) + 34)), 40 + 14 + lines.length * 19 + (sub ? 16 : 0) + noteLines.length * 16 + 12, lines, noteLines); return { ...p, face: { x: 0, y: 22, w: p.w, h: p.h - 22 } }; }
     case 'table': {
       const rows = n.rows ?? [], w = Math.max(150, textWidth(n.name, NAME, true) + 40, ...rows.map((r) => textWidth(r.name, 12) + textWidth(r.right ?? '', 11) + (r.key ? 34 : 0) + 46));
       return make(Math.min(360, w), 36 + Math.max(1, rows.length) * 24 + 6, [n.name]);
     }
     case 'card': case 'cylinder': case 'pipe': case 'hexagon': case 'chevron': case 'document': case 'host': case 'bar': case 'actor': {
-      const left = n.icon ? TILE + 12 : 0, side = n.form === 'chevron' ? 22 : n.form === 'hexagon' ? 16 : n.form === 'pipe' ? 16 : n.form === 'host' ? 4 : 0;
+      const left = n.icon ? TILE + 12 : 0, side = n.form === 'chevron' ? (n.down ? 0 : 22) : n.form === 'hexagon' ? 16 : n.form === 'pipe' ? 16 : n.form === 'host' ? 4 : 0;
       const room = Math.min(210, Math.max(96, wide)), lines = words(room), noteLines = note ? wrap(note, Math.max(room, 130), NOTE, false, 3) : [];
       const text = Math.max(...lines.map((l) => textWidth(l, NAME, true)), textWidth(sub ?? '', SUB), ...noteLines.map((l) => textWidth(l, NOTE)), 72);
       const h = Math.max(n.icon ? TILE : 0, lines.length * 19 + (sub ? 17 : 0) + (noteLines.length ? noteLines.length * 16 + 4 : 0)) + PAD * 2;
-      return make(text + left + PAD * 2 + side * 2, h + (n.form === 'cylinder' ? 16 : 0), lines, noteLines);
+      return make(text + left + PAD * 2 + side * 2, h + (n.form === 'cylinder' ? 16 : n.down ? 12 : 0), lines, noteLines);
     }
   }
 }
@@ -114,13 +123,15 @@ export function place(nodes: SceneNode[], groups: SceneGroup[], links: Link[], d
   const chain = (id: string) => { const out: string[] = [id]; for (let p = parent.get(id); p && !out.includes(p); p = parent.get(p)) out.push(p); return out; };
   const inside = (id: string | undefined) => [...groups.filter((g) => g.parent === id), ...nodes.filter((n) => n.parent === id)];
   const local = new Map<string, { x: number; y: number }>();
+  // a few pieces whose arrows all leave their frame stand in one line across the way they go: none has to pass another
+  const tied = (id: string): boolean => { const ids = new Set(inside(id).map((k) => k.id)); return ids.size <= 4 && [...ids].every((k) => links.some((l) => (l.from === k) !== (l.to === k) && !(ids.has(l.from) && ids.has(l.to)))); };
   const lay = (id: string | undefined): { w: number; h: number } => {
     const kids = inside(id), items: Item[] = kids.map((k) => { if (!('style' in k)) return k; const r = lay(k.id), title = textWidth(k.name, 11.5, true) + (k.icon ? 34 : 14) + 34; k.w = Math.max(r.w + pad.side * 2, title); k.h = r.h + pad.top + pad.bottom; return k; });
     const here = new Set(kids.map((k) => k.id));
     // an arrow joins, at this level, the two pieces that hold its ends
     const lifted = links.flatMap((l): Link[] => { const a = chain(l.from).find((x) => here.has(x)), b = chain(l.to).find((x) => here.has(x)); return a && b && a !== b ? [{ from: a, to: b, room: l.room }] : []; });
     // what nothing joins inside a frame stacks across the way the arrows go
-    const r = arrange(items, lifted, { dir, ...(id !== undefined ? { ratio: dir === 'LR' ? 0.7 : 2.4 } : {}), ...spread });
+    const r = arrange(items, lifted, { dir, ...(id !== undefined ? { ratio: tied(id) ? (dir === 'LR' ? 0.01 : 100) : dir === 'LR' ? 0.7 : 2.4 } : {}), ...spread });
     for (const [k, p] of r.at) local.set(k, p);
     return r;
   };
@@ -195,7 +206,7 @@ export function sceneOf(model: DiagramModel, o: BuildOptions = {}): Scene {
     const look = lookOf(model.kind, n), tech = n.technology && o.logo?.(n.technology) ? n.technology : undefined;
     return sized({
       id: n.id, form: look.form, tone: look.tone, name: n.name, ...(n.technology ? { sub: n.technology } : {}), ...(n.description ? { note: n.description } : {}),
-      ...(tech && look.form !== 'service' ? { icon: tech } : look.icon ? { icon: look.icon } : {}), ...(tech && iconOf(look.icon)?.provider === 'onprem' ? { logo: tech } : {}), ...(n.facts ? { facts: n.facts } : {}), ...(n.badge ? { badge: n.badge } : {}), ...(look.dashed ? { dashed: true } : {}), ...(n.emphasis ? { emphasis: true } : {}),
+      ...(tech && look.form !== 'service' ? { icon: tech } : look.icon ? { icon: look.icon } : {}), ...(tech && iconOf(look.icon)?.provider === 'onprem' ? { logo: tech } : {}), ...(n.facts ? { facts: n.facts } : {}), ...(n.badge ? { badge: n.badge } : {}), ...(look.dashed ? { dashed: true } : {}), ...(look.form === 'chevron' && dir === 'TB' ? { down: true } : {}), ...(n.emphasis ? { emphasis: true } : {}),
       ...(n.attributes ? { rows: n.attributes.map((a) => rowOf(model.kind, a)) } : {}), ...(n.ref ? { ref: n.ref } : {}), ...(n.parent && frames.has(n.parent) ? { parent: n.parent } : {}),
     });
   });

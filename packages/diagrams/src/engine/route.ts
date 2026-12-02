@@ -28,6 +28,8 @@ export function ports(wires: Wire[], boxes: Map<string, Box>, dir: 'TB' | 'LR', 
   const faceOf = (id: string) => faces?.get(id) ?? boxes.get(id)!;
   // a tile's words are under it: an arrow down leaves from them, not through them
   const foot = (id: string, face: Box) => { const b = boxes.get(id)!; return face.y === b.y ? b.y + b.h : face.y + face.h; };
+  // what stands over a whole face (a person's head) is met from above
+  const head = (id: string, face: Box) => { const b = boxes.get(id)!; return face.w === b.w ? b.y : face.y; };
   const ends: Array<{ wire: string; end: 0 | 1; id: string; side: Side; other: Point }> = [];
   for (const w of wires) {
     const a = boxes.get(w.from), b = boxes.get(w.to);
@@ -45,7 +47,7 @@ export function ports(wires: Wire[], boxes: Map<string, Box>, dir: 'TB' | 'LR', 
       // one arrow alone leaves opposite where it goes when that is still on its side: a straight line, not a step
       const c = upright ? b.y + b.h / 2 : b.x + b.w / 2, o = upright ? e.other.y : e.other.x, reach = (upright ? b.h : b.w) * 0.3;
       const t = n === 1 ? (Math.abs(o - c) <= reach ? o : c) : c + (i - (n - 1) / 2) * step;
-      const p = side === 'left' ? { x: b.x, y: t } : side === 'right' ? { x: b.x + b.w, y: t } : side === 'top' ? { x: t, y: b.y } : { x: t, y: foot(group[0].id, b) };
+      const p = side === 'left' ? { x: b.x, y: t } : side === 'right' ? { x: b.x + b.w, y: t } : side === 'top' ? { x: t, y: head(group[0].id, b) } : { x: t, y: foot(group[0].id, b) };
       at.set(`${e.wire} ${e.end}`, { p, side });
     });
   }
@@ -128,7 +130,9 @@ export function routeAll(wires: Wire[], boxes: Map<string, Box>, o: RouteOptions
     for (let i = 0; i < W; i++) if (xs[i] > x0 && xs[i] < x1) for (let j = 0; j + 1 < H; j++) if (ys[j + 1] > y0 && ys[j] < y1) down[j * W + i] = 1;
   }
   for (const s of o.soft ?? []) for (let j = 0; j < H; j++) if (ys[j] > s.y && ys[j] < s.y + s.h) for (let i = 0; i < W; i++) if (xs[i] > s.x && xs[i] < s.x + s.w) dear[j * W + i] = 1;
-  const usedR = new Uint8Array(W * H), usedD = new Uint8Array(W * H);
+  // what other arrows run along, and the lines so near that two arrows would read as one
+  const usedR = new Uint8Array(W * H), usedD = new Uint8Array(W * H), nearR = new Uint8Array(W * H), nearD = new Uint8Array(W * H);
+  const beside = (arr: number[], i: number): number[] => { const out: number[] = []; for (const s of [-1, 1]) for (let k = i + s; k >= 0 && k < arr.length && Math.abs(arr[k] - arr[i]) < 11; k += s) out.push(k); return out; };
 
   const cost = new Float64Array(W * H * 4), seen = new Uint32Array(W * H * 4), came = new Int32Array(W * H * 4);
   let turn = 0;
@@ -149,7 +153,8 @@ export function routeAll(wires: Wire[], boxes: Map<string, Box>, o: RouteOptions
         ps.reverse();
         for (let x = v, p = came[v]; p >= 0; x = p, p = came[p]) {
           const q = x >> 2, r = p >> 2;
-          if (Math.abs(q - r) === 1) usedR[Math.min(q, r)] = 1; else usedD[Math.min(q, r)] = 1;
+          const m = Math.min(q, r), mi = m % W, mj = (m - mi) / W;
+          if (Math.abs(q - r) === 1) { usedR[m] = 1; for (const y of beside(ys, mj)) nearR[y * W + mi] = 1; } else { usedD[m] = 1; for (const x of beside(xs, mi)) nearD[mj * W + x] = 1; }
         }
         return corners([a, ...ps, b]);
       }
@@ -163,7 +168,7 @@ export function routeAll(wires: Wire[], boxes: Map<string, Box>, o: RouteOptions
         const len = flat ? Math.abs(xs[ni] - xs[i]) : Math.abs(ys[nj] - ys[j]);
         // of two ways as long, the one that turns by the end that fans out: each arrow's label has its own straight stretch
         let c = base + len + (nd === d ? 0 : 46) + (flat === tall ? Math.abs(tall ? ys[j] - bend.y : xs[i] - bend.x) * len * 0.0004 : 0);
-        if (flat ? usedR[seg] : usedD[seg]) c += len * 3 + 40;
+        if (flat ? usedR[seg] : usedD[seg]) c += len * 3 + 40; else if (flat ? nearR[seg] : nearD[seg]) c += len * 1.5;
         // crossing another arrow, and running over a frame's name
         if (flat ? usedD[nj * W + ni] : usedR[nj * W + ni]) c += 34;
         if (dear[nj * W + ni]) c += 60;
@@ -195,13 +200,13 @@ function straighten(ps: Point[]): Point[] {
   const out = ps.map((p) => ({ ...p }));
   for (let i = 1; i + 1 < out.length - 1; i++) {
     const a = out[i], b = out[i + 1];
-    if (a.x === b.x && Math.abs(a.y - b.y) < 5 && out[i - 1].y === a.y) { b.y = a.y; if (i + 2 < out.length - 1) out[i + 2].y = a.y; }
-    else if (a.y === b.y && Math.abs(a.x - b.x) < 5 && out[i - 1].x === a.x) { b.x = a.x; if (i + 2 < out.length - 1) out[i + 2].x = a.x; }
+    if (a.x === b.x && Math.abs(a.y - b.y) < 5 && out[i - 1].y === a.y) { if (Math.abs(out[i + 2].y - b.y) < 1 || i + 2 < out.length - 1) out[i + 2].y = a.y; b.y = a.y; }
+    else if (a.y === b.y && Math.abs(a.x - b.x) < 5 && out[i - 1].x === a.x) { if (Math.abs(out[i + 2].x - b.x) < 1 || i + 2 < out.length - 1) out[i + 2].x = a.x; b.x = a.x; }
   }
   // the first and last segments leave and arrive square
   const n = out.length;
   if (n > 2) {
-    const square = (p: Point, q: Point, r: Point) => { if (p.x !== q.x && p.y !== q.y) { if (q.x === r.x) q.y = p.y; else q.x = p.x; } };
+    const square = (p: Point, q: Point, r: Point) => { if (p.x === q.x || p.y === q.y) return; if (Math.abs(p.y - q.y) < 1) p.y = q.y; else if (Math.abs(p.x - q.x) < 1) p.x = q.x; else if (q.x === r.x) q.y = p.y; else q.x = p.x; };
     square(out[0], out[1], out[2]); square(out[n - 1], out[n - 2], out[n - 3]);
   }
   return corners(out);

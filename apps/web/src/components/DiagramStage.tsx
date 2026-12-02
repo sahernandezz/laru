@@ -6,7 +6,7 @@
 import { Box as Cube, ChevronLeft, ChevronRight, Download, ExternalLink, Maximize2, Minimize2, Minus, Pause, Play, Plus, RotateCw, ScanSearch, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { draw, readDiagram, sceneOf, sequenceScene, iconOf, toMermaid, type BuildOptions, type DiagramKind, type DiagramModel, type Scene, type SequenceModel } from '@laru/diagrams';
-import { cardOf, factName, logoFinder, playOrder, related, type View } from '../lib/diagramView.ts';
+import { bestWay, cardOf, factName, heightFor, logoFinder, playOrder, related, type View } from '../lib/diagramView.ts';
 import { download } from '../lib/download.ts';
 import { tr } from '../lib/i18n.ts';
 import { stillness, usePanZoom } from '../lib/panZoom.ts';
@@ -39,32 +39,38 @@ export interface StageProps {
 
 const STEP = 1900;
 
-export function DiagramStage({ code, kind, model, sequence, title, height, max = 560, iso: from3d = false, head, full = false }: StageProps) {
+export function DiagramStage({ code, kind, model, sequence, title, height, max = 720, iso: from3d = false, head, full = false }: StageProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const logos = useLogos(), logo = useMemo(() => logoFinder(logos), [logos]);
   const [iso, setIso] = useState(from3d), [dir, setDir] = useState<'TB' | 'LR'>();
-  const { scene, error, turns, ground } = useMemo((): { scene?: Scene; error?: string; turns: boolean; ground: boolean } => {
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  const { own, error, drawn, turns, ground } = useMemo((): { own?: Scene; error?: string; drawn?: DiagramModel; turns: boolean; ground: boolean } => {
     const o: BuildOptions = { ...(dir ? { dir } : {}), ...(logo ? { logo: (n: string) => Boolean(logo(n)) } : {}) };
     const solid = (k: DiagramKind) => GROUND.has(k);
     try {
-      if (model) return { scene: sceneOf(model, { ...o, iso: iso && solid(model.kind) }), turns: true, ground: solid(model.kind) };
-      if (sequence) return { scene: sequenceScene(sequence, o), turns: false, ground: false };
+      if (model) return { own: sceneOf(model, { ...o, iso: iso && solid(model.kind) }), drawn: model, turns: true, ground: solid(model.kind) };
+      if (sequence) return { own: sequenceScene(sequence, o), turns: false, ground: false };
       const r = readDiagram(code ?? '', { ...o, ...(kind ? { kind } : {}), now: Date.now(), months: MONTHS() });
-      if (!r.model) return { ...r, turns: r.kind === 'c4-code', ground: false };
-      return { scene: iso && solid(r.model.kind) ? sceneOf(r.model, { ...o, iso: true }) : r.scene, turns: true, ground: solid(r.model.kind) };
+      if (!r.model) return { own: r.scene, error: r.error, turns: r.kind === 'c4-code', ground: false };
+      return { own: iso && solid(r.model.kind) ? sceneOf(r.model, { ...o, iso: true }) : r.scene, drawn: r.model, turns: true, ground: solid(r.model.kind) };
     } catch (e) { return { error: (e as Error).message, turns: false, ground: false }; }
   }, [code, kind, model, sequence, dir, iso, logo]);
   const flat3d = iso && ground;
+  // written to be wide and shown in a column, or tall in a low frame: turned, so it is seen whole and still reads
+  const way = dir ?? (!drawn ? (own && own.w >= own.h ? 'LR' : 'TB') : /^(LR|RL)$/.test(drawn.direction ?? '') ? 'LR' : 'TB');
+  const turned = useMemo(() => { let s: Scene | undefined; return () => (s ??= sceneOf(drawn!, { dir: way === 'LR' ? 'TB' : 'LR', ...(logo ? { logo: (n: string) => Boolean(logo(n)) } : {}) })); }, [drawn, way, logo]);
+  const scene = useMemo(() => (own && drawn && !dir && !flat3d ? bestWay(own, turned, room) : own), [own, drawn, dir, flat3d, turned, room]);
+  const roomIs = useCallback((w: number, h: number) => setRoom((r) => (r.w === w && r.h === h ? r : { w, h })), []);
   const svg = useMemo(() => (scene ? draw(scene, { id: `dg${uid}`, iso: flat3d, ...(logo ? { logo } : {}) }) : ''), [scene, uid, flat3d, logo]);
   if (!scene) return <p className="faint">{tr('No se puede dibujar:')}{' '}{error}</p>;
-  return <Canvas key={`${flat3d}${dir}`} {...{ scene, svg, title: title ?? scene.title, height, max, head, full }} iso={flat3d}
-    onIso={ground ? () => setIso((v) => !v) : undefined} onTurn={turns && !flat3d ? () => setDir((d) => ((d ?? (scene.w >= scene.h ? 'LR' : 'TB')) === 'LR' ? 'TB' : 'LR')) : undefined}
+  return <Canvas key={`${flat3d}${dir}`} {...{ scene, svg, title: title ?? scene.title, height, max, head, full, roomIs }} iso={flat3d}
+    onIso={ground ? () => setIso((v) => !v) : undefined} onTurn={turns && !flat3d ? () => setDir((way === 'LR') === (scene === own) ? 'TB' : 'LR') : undefined}
     file={() => draw(scene, { id: 'dg', iso: flat3d, titled: true, ...(logo ? { logo } : {}) })} mermaid={code ?? (model ? toMermaid(model) : undefined)} />;
 }
 
-interface CanvasProps { scene: Scene; svg: string; title: string; height?: number; max: number; head?: ReactNode; full: boolean; iso: boolean; onIso?: () => void; onTurn?: () => void; file: () => string; mermaid?: string }
+interface CanvasProps { scene: Scene; svg: string; title: string; height?: number; max: number; head?: ReactNode; full: boolean; roomIs: (w: number, h: number) => void; iso: boolean; onIso?: () => void; onTurn?: () => void; file: () => string; mermaid?: string }
 
-function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn, file, mermaid }: CanvasProps) {
+function Canvas({ scene, svg, title, height, max, head, full, roomIs, iso, onIso, onTurn, file, mermaid }: CanvasProps) {
   const box = useRef<HTMLElement>(null), view = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null);
   const size = useMemo(() => { const m = /viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"/.exec(svg)!; return { x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) }; }, [svg]);
   const [screen, setScreen] = useState(false);
@@ -74,9 +80,9 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   const [step, setStep] = useState(-1), [playing, setPlaying] = useState(false);
   const order = useMemo(() => playOrder(scene), [scene]);
 
-  const own = height ?? Math.max(150, Math.min(max, Math.round(size.h * Math.min(1, (width || size.w) / size.w))));
-  // from a corner a drawing is a whole: it opens all in view
-  useLayoutEffect(() => { fit(iso, false); }, [fit, own, screen, width, iso]);
+  const own = height ?? heightFor(size, width, max);
+  useLayoutEffect(() => { fit(false); }, [fit, own, screen, width]);
+  useLayoutEffect(() => { if (width) roomIs(width, screen ? window.innerHeight : height ?? max); }, [roomIs, width, screen, height, max]);
   useEffect(() => {
     const on = () => setScreen(document.fullscreenElement === box.current);
     document.addEventListener('fullscreenchange', on);
@@ -93,8 +99,13 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   const focusOn = useCallback((ids: string[], zoomed = false) => {
     const bs = ids.map(spot).filter((b) => b !== undefined);
     if (!bs.length) return;
-    const x0 = Math.min(...bs.map((b) => b.x)), y0 = Math.min(...bs.map((b) => b.y)), x1 = Math.max(...bs.map((b) => b.x + b.w)), y1 = Math.max(...bs.map((b) => b.y + b.h)), r = view.current!.getBoundingClientRect();
-    go((v) => { const s = zoomed ? Math.min(1.4, Math.max(v.s, Math.min(r.width / (x1 - x0 + 120), r.height / (y1 - y0 + 120), 1.1))) : v.s; return { s, x: r.width / 2 - ((x0 + x1) / 2) * s, y: r.height / 2 - ((y0 + y1) / 2) * s }; });
+    const x0 = Math.min(...bs.map((b) => b.x)), y0 = Math.min(...bs.map((b) => b.y)), x1 = Math.max(...bs.map((b) => b.x + b.w)), y1 = Math.max(...bs.map((b) => b.y + b.h)), r = view.current!.getBoundingClientRect(), tall = zoomed ? Math.max(r.height - 64, r.height / 2) : r.height;
+    go((v) => {
+      const s = zoomed ? Math.min(1.4, Math.max(v.s, Math.min(r.width / (x1 - x0 + 120), tall / (y1 - y0 + 120), 1.1))) : v.s;
+      // what is in sight and reads stays where it is: the rest of the drawing is not pushed out
+      if (zoomed && s <= v.s * 1.15 && x0 * v.s + v.x >= 0 && y0 * v.s + v.y >= 0 && x1 * v.s + v.x <= r.width && y1 * v.s + v.y <= tall) return v;
+      return { s, x: r.width / 2 - ((x0 + x1) / 2) * s, y: tall / 2 - ((y0 + y1) / 2) * s };
+    });
   }, [spot, go]);
 
   // what is lit: the arrow being told, what was chosen, what is under the pointer, or what the search finds
@@ -129,11 +140,11 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   }, [step, order, scene, focusOn, iso, svg]);
   useEffect(() => {
     if (!playing) return;
-    const id = setTimeout(() => { if (step + 1 < order.length) setStep(step + 1); else { setPlaying(false); setStep(-1); fit(iso); } }, step < 0 ? 0 : STEP);
+    const id = setTimeout(() => { if (step + 1 < order.length) setStep(step + 1); else { setPlaying(false); setStep(-1); fit(); } }, step < 0 ? 0 : STEP);
     return () => clearTimeout(id);
-  }, [playing, step, order.length, fit, iso]);
+  }, [playing, step, order.length, fit]);
   const tell = () => { setPicked(null); setQuery(''); setFinding(false); if (playing) setPlaying(false); else { if (step < 0) setStep(0); setPlaying(true); } };
-  const stop = () => { setPlaying(false); setStep(-1); fit(iso); };
+  const stop = () => { setPlaying(false); setStep(-1); fit(); };
   const jump = (n: number) => { setPlaying(false); setStep(Math.min(order.length - 1, Math.max(0, n))); };
 
   const idAt = (target: EventTarget | null) => (target as Element | null)?.closest?.<SVGGElement>('.dg-n, .dg-e, .dg-g')?.dataset.id ?? null;
@@ -146,7 +157,7 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
   const key = (e: RKeyboardEvent) => {
     if ((e.target as Element).closest('input, button, a, menu')) return;
     const id = idAt(e.target), by: Record<string, () => void> = {
-      '+': () => zoom(1.25), '=': () => zoom(1.25), '-': () => zoom(0.8), '0': () => fit(true), ArrowLeft: () => go((v) => ({ ...v, x: v.x + 60 })), ArrowRight: () => go((v) => ({ ...v, x: v.x - 60 })), ArrowUp: () => go((v) => ({ ...v, y: v.y + 60 })), ArrowDown: () => go((v) => ({ ...v, y: v.y - 60 })),
+      '+': () => zoom(1.25), '=': () => zoom(1.25), '-': () => zoom(0.8), '0': () => fit(), ArrowLeft: () => go((v) => ({ ...v, x: v.x + 60 })), ArrowRight: () => go((v) => ({ ...v, x: v.x - 60 })), ArrowUp: () => go((v) => ({ ...v, y: v.y + 60 })), ArrowDown: () => go((v) => ({ ...v, y: v.y - 60 })),
       Enter: () => setPicked(id), ' ': () => (id ? setPicked(id) : tell()), '/': () => setFinding(true),
     };
     if (e.key === 'Escape' && (picked || step >= 0 || finding)) { e.preventDefault(); e.stopPropagation(); setPicked(null); setFinding(false); setQuery(''); if (step >= 0) stop(); return; }
@@ -183,7 +194,7 @@ function Canvas({ scene, svg, title, height, max, head, full, iso, onIso, onTurn
         {order.length > 0 && <button type="button" className="btn sm" aria-pressed={playing} onClick={tell} title={tr('Recorre las flechas una a una (espacio)')}>{playing ? <Pause /> : <Play />}{playing ? tr('Pausar') : tr('Recorrer')}</button>}
         {onIso && <button type="button" className="btn sm" aria-pressed={iso} onClick={onIso} title={iso ? tr('Verlo plano') : tr('Verlo en perspectiva')}><Cube />{tr('3D')}</button>}
         {onTurn && btn(tr('Girar el sentido'), RotateCw, onTurn)}
-        {btn(tr('Alejar'), Minus, () => zoom(0.8))}{btn(tr('Acercar'), Plus, () => zoom(1.25))}{btn(tr('Verlo entero (0)'), ScanSearch, () => fit(true))}
+        {btn(tr('Alejar'), Minus, () => zoom(0.8))}{btn(tr('Acercar'), Plus, () => zoom(1.25))}{btn(tr('Verlo entero (0)'), ScanSearch, () => fit())}
         {btn(screen ? tr('Salir de pantalla completa') : tr('Pantalla completa'), screen ? Minimize2 : Maximize2, () => void (screen ? document.exitFullscreen() : box.current?.requestFullscreen()))}
         <MoreMenu items={items} />
       </div>

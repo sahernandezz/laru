@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fromMermaid, readDiagram, toMermaid } from '@laru/diagrams';
 import { add, change, changeEdge, connect, framesFor, moveInto, piecesOf } from '../src/lib/diagramEdit.ts';
-import { cardOf, factName, fitted, logoFinder, playOrder, READABLE, related } from '../src/lib/diagramView.ts';
+import { bestWay, cardOf, factName, fitted, heightFor, logoFinder, playOrder, READABLE, related } from '../src/lib/diagramView.ts';
 
 const scene = readDiagram('flowchart LR\n  subgraph f["Frame"]\n    a[A] -->|one| b[B]\n  end\n  b --> c[C]\n  x[X] --> a', { kind: 'process' }).scene!;
 const id = (name: string) => [...scene.nodes, ...scene.groups].find((n) => n.name === name)!.id;
@@ -33,12 +33,27 @@ test('a card says what a piece, a frame and an arrow are', () => {
   assert.equal(factName('nothing of ours'), 'nothing of ours');
 });
 
-test('a drawing opens whole when it reads whole; else at a width that reads, or at its corner', () => {
+test('a drawing opens whole and in the middle, whatever its shape', () => {
   assert.equal(fitted(400, 200, { width: 800, height: 400 }).s, 1.25, 'a small one is not blown up');
-  assert.deepEqual(fitted(1000, 4000, { width: 800, height: 400 }), { s: 0.8, x: 0, y: 0 });
-  assert.equal(fitted(4000, 500, { width: 800, height: 400 }).s, 0.8);
-  assert.deepEqual(fitted(4000, 4000, { width: 800, height: 400 }), { s: READABLE, x: 12, y: 12 });
-  assert.equal(fitted(4000, 4000, { width: 800, height: 400 }, true).s, 0.1, 'all of it when it is asked for');
+  for (const [w, h] of [[1000, 4000], [4000, 500], [4000, 4000], [300, 90]]) {
+    const v = fitted(w, h, { width: 800, height: 400 });
+    assert.ok(v.x >= 0 && v.y >= 0 && v.x + w * v.s <= 800.001 && v.y + h * v.s <= 400.001, `${w}x${h} is not cut`);
+  }
+});
+
+test('the page gives a drawing the height it asks for, and more than its limit only while it would not read', () => {
+  assert.equal(heightFor({ w: 1000, h: 500 }, 500, 720), 250, 'at the width there is');
+  assert.equal(heightFor({ w: 300, h: 90 }, 600, 720), 160, 'a low one keeps room for its tools');
+  assert.equal(heightFor({ w: 300, h: 900 }, 600, 720), 720);
+  assert.equal(heightFor({ w: 300, h: 2000 }, 600, 720), 2000 * READABLE);
+});
+
+test('a drawing that does not read in its frame is turned when that comes out larger', () => {
+  const own = { w: 1434, h: 169 }, other = { w: 298, h: 676 };
+  assert.equal(bestWay(own, () => other, { w: 560, h: 720 }), other, 'a chain in a column goes down');
+  assert.equal(bestWay(own, () => other, { w: 1200, h: 720 }), own, 'with room it stays as written');
+  assert.equal(bestWay(own, () => ({ w: 1300, h: 700 }), { w: 560, h: 720 }), own, 'nothing is won by turning it');
+  assert.equal(bestWay(own, () => { throw new Error('not yet'); }, { w: 0, h: 0 }), own, 'before its frame is known');
 });
 
 test('what a piece runs on finds its logo by the most specific thing it says', () => {

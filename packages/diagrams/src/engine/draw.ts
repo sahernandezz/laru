@@ -13,6 +13,8 @@ import { timelineScene } from './timeline.ts';
 export interface ReadOptions extends BuildOptions {
   /** the class the caller knows the text belongs to: several share the `flowchart` dialect */
   kind?: DiagramKind;
+  /** the classes its place takes (a section of a piece), when the exact one is not known */
+  kinds?: DiagramKind[];
   /** today, for a roadmap's line */
   now?: number;
   /** the names of the twelve months */
@@ -27,7 +29,7 @@ export function readDiagram(code: string, o: ReadOptions = {}): Read {
     if (dialect === 'gantt') return { kind: 'roadmap', scene: timelineScene(code, o) };
     if (dialect === 'gitGraph') return { kind: 'versioning', scene: gitScene(code) };
     if (dialect === 'classDiagram') return { kind: 'c4-code', scene: classScene(code, o) };
-    const kind = kindOfCode(code, o.kind ? [o.kind] : []);
+    const kind = kindOfCode(code, o.kind ? [o.kind] : o.kinds);
     if (!kind || !DIAGRAM_KINDS.includes(kind)) return { error: 'unknown class of diagram' };
     if (kind === 'sequence') {
       const { model } = parseSequence(code);

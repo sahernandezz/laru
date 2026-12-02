@@ -35,6 +35,8 @@ export interface SceneNode extends Box {
   /** drawn with a broken line: outside what the diagram is about, or not there yet */
   dashed?: boolean;
   emphasis?: boolean;
+  /** a chevron that points down: its arrows go that way */
+  down?: boolean;
   /** a small mark at its corner: how many, a state */
   badge?: { text: string; tone: 'ok' | 'warn' | 'err' | 'idle' };
   /** what the inspector adds: name and value */
