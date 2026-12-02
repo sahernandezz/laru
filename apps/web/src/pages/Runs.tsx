@@ -508,6 +508,18 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // with several screens, the one shown large ('': the story's own); the others are tiles under it
   const [upFront, setUpFront] = useState('');
   const peers = peerScreens(trace).length > 0;
+  // the screen picked to see large takes the large place at the top of the screens: shown there, the page moved only
+  // when that place is above what the page shows (the browser's own scroll anchoring is off there: it jumped)
+  const screensRef = useRef<HTMLDivElement>(null);
+  const pickScreen = (name: string) => {
+    setUpFront(name);
+    requestAnimationFrame(() => {
+      const f = screensRef.current?.querySelector('.staged');
+      let s = f?.parentElement;
+      while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+      if (f && s && f.getBoundingClientRect().top < s.getBoundingClientRect().top) f.scrollIntoView({ block: 'start' });
+    });
+  };
   const openFloat = (name: string) => setFloats((f) => (f.includes(name) ? f : [...f, name]));
   const stage = useRef<HTMLElement>(null);
   const toggleBig = () => {
@@ -844,7 +856,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
         <div className="screen">
           <div className="screen-meta"><span>{mode === 'step' ? (src ? tr('Fotograma de {atMs} · en pausa', { atMs: atMs(c.now) }) : tr('Sin vídeo: el fotograma no aplica.')) : src ? tr('Grabación de la historia') : tr('Esta prueba no graba vídeo')}</span><span className="mono num">{clock(c.now)}</span><span className="screen-tools">
             {trace.video && <OneVideo run={run.id} slug={slug} video={trace.video} several={(trace.screens ?? []).some((x) => x.video && x.startMs !== undefined)} />}{src && !studio && <button className="icon-btn big-toggle" aria-pressed={big} onClick={toggleBig} aria-label={tr('Vídeo grande')} title={big ? tr('Volver al vídeo junto a la secuencia') : tr('Vídeo a todo el ancho, la secuencia debajo')}>{big ? <Minimize2 /> : <Maximize2 />}</button>}{src && <button className="icon-btn labeled" onClick={() => openFloat('')} title={tr('Abrir el vídeo en una ventana flotante que se mueve y cambia de tamaño')}><ArrowUpRight /><span>{tr('Ventana')}</span></button>}</span></div>
-          <div className={`screens${peers ? ' several' : ''}`} role={peers ? 'group' : undefined} aria-label={peers ? tr('Pantallas de la prueba') : undefined}>
+          <div ref={screensRef} className={`screens${peers ? ' several' : ''}`} role={peers ? 'group' : undefined} aria-label={peers ? tr('Pantallas de la prueba') : undefined}>
           <figure className={peers ? (upFront ? 'tile' : 'staged') : undefined}>
           <div className="player" style={ratio ? ({ '--ar': ratio } as React.CSSProperties) : undefined}>
             {src ? <video ref={setVideo} src={src} muted playsInline preload="auto" aria-label={tr('Vídeo de «{test}»', { test: trace.test })} onClick={mode === 'step' ? () => leave(true) : c.toggle} onLoadedMetadata={(e) => { const v = e.currentTarget; setDims(`${v.videoWidth} × ${v.videoHeight}`); if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); }}
@@ -854,9 +866,9 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             {step && !burned && <div className="caption">{step.n}. {step.title}</div>}
           </div>
           {peers && <figcaption><span>{tr('Pantalla principal')}</span></figcaption>}
-          {peers && upFront && <button type="button" className="tile-pick" onClick={() => setUpFront('')} aria-label={tr('Ver en grande la pantalla principal')} title={tr('Ver en grande')} />}
+          {peers && upFront && <button type="button" className="tile-pick" onClick={() => pickScreen('')} aria-label={tr('Ver en grande la pantalla principal')} title={tr('Ver en grande')} />}
           </figure>
-          <OtherScreens run={run.id} slug={slug} trace={trace} now={c.now} playing={c.playing} speed={c.speed} onOpen={openFloat} stage={upFront} onStage={setUpFront} />
+          <OtherScreens run={run.id} slug={slug} trace={trace} now={c.now} playing={c.playing} speed={c.speed} onOpen={openFloat} stage={upFront} onStage={pickScreen} />
           </div>
           {floats.map((name, i) => {
             const s = name ? (trace.screens ?? []).find((x) => x.name === name) : undefined;

@@ -2768,7 +2768,8 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 
 /* the test's screens, on the same clock: one large, the others as tiles under it, every one in sight; a tile's click brings it up */
 .screens > figure { margin: 0; position: relative; min-width: 0; }
-.screens.several { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.screens.several { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; overflow-anchor: none; }
+.screens.several > .staged { scroll-margin-top: 8px; }
 .screens.several > .tile { flex: 0 0 136px; }
 .screens.several > .staged { order: -1; flex: 1 0 100%; }
 .screens .tile .player { max-height: 84px; max-width: calc(84px * var(--ar, 16 / 9)); }
