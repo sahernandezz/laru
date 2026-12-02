@@ -162,7 +162,7 @@ function useArchitecture(g: Indexed, sys: SystemHealth | null | undefined, sel?:
 
 interface ToolbarProps {
   capa: Capa;
-  onCapa: (c: Capa) => void;
+  onCapa?: (c: Capa) => void;
   show: Record<EdgeKind, boolean>;
   onShow: (k: EdgeKind) => void;
   derived: boolean;
@@ -176,7 +176,9 @@ interface ToolbarProps {
 function Toolbar(p: ToolbarProps) {
   return (
     <div className="mc-toolbar">
-      <Segmented label={tr('Capa')} value={p.capa} onChange={p.onCapa} options={CAPA_OPTIONS} className="seg mc-capa" />
+      {p.onCapa && (
+        <Segmented label={tr('Capa')} value={p.capa} onChange={p.onCapa} options={CAPA_OPTIONS} className="seg mc-capa" />
+      )}
       <div className="mc-filters" role="group" aria-label={tr('Qué conexiones se ven')}>
         {(Object.keys(KIND_LABEL) as EdgeKind[]).map((k) => (
           <button key={k} type="button" className="btn sm" aria-pressed={p.show[k]} onClick={() => p.onShow(k)}>
@@ -238,7 +240,8 @@ const readingOrder = (lay: Lay) => [...lay.nodes].sort((a, b) => a.col - b.col |
 export interface SystemMapProps {
   g: Indexed;
   capa: Capa;
-  onCapa: (c: Capa) => void;
+  /** none: the layer is fixed (the drawing of «Seguridad») */
+  onCapa?: (c: Capa) => void;
   sel?: MapNode;
   sys?: SystemHealth | null;
   flows?: FlowInfo[];

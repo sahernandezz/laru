@@ -18,14 +18,14 @@ export interface AsvsResult { level: 0 | 1 | 2 | 3; requirements: AsvsRequiremen
 export const ASVS_CHAPTERS: Record<string, string> = { V1: 'Architecture', V2: 'Authentication', V3: 'Session management', V4: 'Access control', V5: 'Validation and encoding', V6: 'Stored cryptography', V7: 'Errors and logging', V8: 'Data protection', V9: 'Communication', V10: 'Malicious code', V11: 'Business logic', V12: 'Files and resources', V13: 'API and web service', V14: 'Configuration' };
 
 type Said = { state: 'met' | 'failing' | 'unknown'; why: string; finding?: Seen };
-type Check = (c: Omit<SecurityContext, 'asvs'>, open: (type: string) => SecurityContext['findings']) => Said;
+type Check = (c: Omit<SecurityContext, 'asvs' | 'features'>, open: (type: string) => SecurityContext['findings']) => Said;
 const met = (why: string): Said => ({ state: 'met', why }), failing = (why: string, f?: Seen): Said => ({ state: 'failing', why, ...(f ? { finding: { type: f.type, subject: f.subject, message: f.message } } : {}) }), unknown = (why: string): Said => ({ state: 'unknown', why });
 /** No open finding of `type`, once what produces it has run (`ran`, else said how to run it). */
-const absent = (type: string, ran: (c: Omit<SecurityContext, 'asvs'>) => boolean, how: string): Check => (c, open) => {
+const absent = (type: string, ran: (c: Omit<SecurityContext, 'asvs' | 'features'>) => boolean, how: string): Check => (c, open) => {
   const xs = open(type);
   return xs.length ? failing(`${xs.length} open ${type}: ${xs[0].subject}`) : ran(c) ? met(`no open ${type}`) : unknown(`not checked: ${how}`);
 };
-const traced = (c: Omit<SecurityContext, 'asvs'>) => (c.traced ?? 0) > 0;
+const traced = (c: Omit<SecurityContext, 'asvs' | 'features'>) => (c.traced ?? 0) > 0;
 /** The session tests: failing when one of `checks` came out weak (and is not accepted), met when one held. */
 const session = (...checks: string[]): Check => (c, open) => {
   if (!c.sessions) return unknown('not checked: laru security session f-…');
@@ -83,7 +83,7 @@ const CATALOGUE: Array<[string, 1 | 2 | 3, string, Check]> = [
     return xs.length ? failing(`${xs.length} sensitive values in a URL`) : traced(c) ? met('none in the URLs the runs saw') : unknown('not checked: play a flow');
   }],
   ['V8.3.4', 2, 'Secrets are stored protected', absent('secret-stored-plain', (c) => Boolean(c.data.hashes), 'laru security hashes <env>')],
-  ['V14.2.1', 1, 'No component with a known grave vulnerability', (c) => (!c.audit ? unknown('not checked: laru vulns audit') : c.libraries.some((l) => l.grave) ? failing(`${c.libraries.reduce((n, l) => n + l.grave, 0)} libraries with a high or critical vulnerability`) : met('no high or critical vulnerability'))],
+  ['V14.2.1', 1, 'No component with a known grave vulnerability', (c) => (!c.audit ? unknown('not checked: laru deps audit') : c.libraries.some((l) => l.grave) ? failing(`${c.libraries.reduce((n, l) => n + l.grave, 0)} libraries with a high or critical vulnerability`) : met('no high or critical vulnerability'))],
   ['V14.2.4', 2, 'Components come from trusted, checked sources', (c, open) => {
     if (!c.supply) return unknown('not checked: laru security supply');
     const xs = open('supply-chain').filter((f) => !c.supply!.issues.some((i) => i.kind === 'license' && i.message === f.message));
@@ -106,7 +106,7 @@ function declarations(k: Pick<Knowledge, 'pieces'>): Map<string, Row> {
 }
 
 /** Every requirement here with its state, by chapter, and the level reached (`today`, YYYY-MM-DD, for the declarations' expiry). */
-export function asvsOf(k: Pick<Knowledge, 'pieces'>, c: Omit<SecurityContext, 'asvs'>, today = new Date().toISOString().slice(0, 10)): AsvsResult {
+export function asvsOf(k: Pick<Knowledge, 'pieces'>, c: Omit<SecurityContext, 'asvs' | 'features'>, today = new Date().toISOString().slice(0, 10)): AsvsResult {
   const findings = c.findings, open = (type: string) => findings.filter((f) => f.type === type);
   const said = declarations(k);
   const declared = (id: string, level: 1 | 2 | 3, title: string, chapter: string): AsvsRequirement | undefined => {

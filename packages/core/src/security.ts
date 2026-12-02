@@ -21,6 +21,7 @@ import { readSupply, supplyLines, type SupplyRun } from './supply.ts';
 import { redTeamLines, redTeams, type RedTeam } from './redteam.ts';
 import { codeImports } from './quality.ts';
 import { asvsLines, asvsOf, type AsvsResult } from './asvs.ts';
+import { featureLines, securityFeatures, type SecurityFeature } from './secfeatures.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
 import { readSessions, type SessionRun } from './sessiontests.ts';
@@ -81,6 +82,8 @@ export interface SecurityContext {
   asvs?: AsvsResult;
   /** the security findings accepted on purpose: why, who answers for each, until when, and how each stands */
   accepted: AcceptedRisk[];
+  /** what Laru does about security, and how the application stands on each */
+  features: SecurityFeature[];
   /** how many flows have a trace of their newest run: the passive checks (headers, cookies, URLs) read them */
   traced?: number;
   /** what is missing to know the rest, each with the command that fills it in */
@@ -116,7 +119,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   const zones = trustZones(k, g);
   const matrix = authzMatrix(k, g), ops = matrix.ops.filter((o) => !service || o.service === service);
   const missing: string[] = [];
-  if (!audit) missing.push('No library audit yet: `laru vulns audit` (or «Revisar las librerías» on a service) checks them against OSV, on this machine.');
+  if (!audit) missing.push('No library audit yet: `laru deps audit` (or «Revisar las librerías» on a service) checks them against OSV, on this machine.');
   if (!k.pieces.some((p) => p.type === 'architecture' && ((p.fields.threats ?? []) as Row[]).length)) missing.push('No threat model yet: write the «threats» table of the Architecture piece (knowledge_write, type architecture); `suggested` below is where to start.');
   if (!g) missing.push('No map yet: `laru map` reads the code (map_refresh).');
   const threatRows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ p, r, index }))).filter(({ r }) => mine(String(r.element ?? '').trim())).map(({ p, r, index }) => {
@@ -124,7 +127,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     const chaos = r.stride === 'denial-of-service' ? chaosOf(o.proof?.chaos, p.id, index, String(r.element ?? '')) : undefined;
     return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof), ...(chaos ? { chaos } : {}) };
   });
-  const c: Omit<SecurityContext, 'asvs'> = {
+  const c: Omit<SecurityContext, 'asvs' | 'features'> = {
     surface,
     libraries,
     data: { ...dataOf(o.ddl, k, g, service), canaries: { followed: o.canaries?.followed ?? [], leaks: (o.canaries?.leaks ?? []).filter((l) => !service || l.subject === service) }, exposure: (o.exposure ?? []).filter((x) => !service || x.service === service), ...(o.hashes ? { hashes: o.hashes } : {}) },
@@ -153,7 +156,8 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     accepted: acceptedRisks(o.accepted ?? {}, findings).filter((r) => isSecurityFinding(r) && (!service || r.key.includes(service.replace(/^svc:/, '')))),
     missing,
   };
-  return { ...c, asvs: asvsOf(k, c) };
+  const judged = { ...c, asvs: asvsOf(k, c) };
+  return { ...judged, features: securityFeatures(judged) };
 }
 
 /** The classified columns (of one service's tables, when one is asked), and who reads and writes each table that holds one. */
@@ -336,6 +340,7 @@ function securityLines(c: SecurityContext): string[] {
     if (n('expired') || n('incomplete')) out.push('- fix it, or accept it again with its owner and a date: laru findings accept <key> --reason "…" --owner "<team>" --until YYYY-MM-DD');
   }
   if (c.asvs) out.push('', ...asvsLines(c.asvs));
+  out.push('', ...featureLines(c.features));
   if (c.missing.length) out.push('', '## Missing', ...c.missing.map((m) => `- ${m}`));
   return out;
 }
@@ -345,7 +350,7 @@ const PARTS: Array<[string, RegExp]> = [
   ['surface', /^## Attack surface/], ['libraries', /^## Libraries/], ['reach', /^## Vulnerable libraries by reach/], ['supply', /^## Supply chain/],
   ['zones', /^## Trust zones/], ['data', /^## (?:Sensitive data|Canaries|Excess data exposure|Stored secrets)/], ['authz', /^## Authorization/],
   ['injection', /^## Injection/], ['sessions', /^## Sessions/], ['fuzz', /^## Invalid inputs/], ['zap', /^## Active DAST/], ['infra', /^## Infrastructure/],
-  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['accepted', /^## Accepted risks/], ['asvs', /^## OWASP ASVS/], ['missing', /^## Missing/],
+  ['findings', /^## The application/], ['threats', /^## (?:Threats|Abuse cases|Chaos|Red-team round|Security decisions|Suggested by the map)/], ['accepted', /^## Accepted risks/], ['asvs', /^## OWASP ASVS/], ['features', /^## Security features/], ['missing', /^## Missing/],
 ];
 export const SECURITY_PARTS = PARTS.map(([p]) => p);
 const SEV_RANK = { error: 0, warning: 1, info: 2 } as const;

@@ -70,7 +70,7 @@ export function libraryReach(audit: Audit | null, g: Graph | null, imports: Map<
 const SAID: Record<Reach, string> = { tests: 'only the tests and the build use it (a dev dependency, a tool\'s config): not in what runs', used: 'imported by its code, and its service ran in the flows', imported: 'imported by its code; no flow ran its service', loaded: 'not imported by its code, but its service ran in the flows (a framework brings it)', idle: 'neither imported nor run by a flow' };
 /** The vulnerable libraries by reach, a line each for the first ones. */
 export function reachLines(r: LibReach[], top = 20): string[] {
-  if (!r.length) return ['## Vulnerable libraries by reach: none (or no library audit yet: laru vulns audit)'];
+  if (!r.length) return ['## Vulnerable libraries by reach: none (or no library audit yet: laru deps audit)'];
   const n = (x: Reach) => r.filter((l) => l.reach === x).length;
   const out = [`## Vulnerable libraries by reach: ${r.length}; ${n('used')} used, ${n('imported')} imported only, ${n('loaded')} loaded by a framework, ${n('tests')} tests or tooling only, ${n('idle')} with no sign of use`];
   for (const l of r.slice(0, top)) out.push(`- ${l.reach} · ${l.severity} ${l.name} ${l.version} (${l.service}${l.direct ? '' : `, via ${l.via?.[0] ?? 'another'}`}): ${SAID[l.reach]}${l.imports[0] ? `; ${l.importers} files, first ${l.imports[0].file}:${l.imports[0].line}` : ''}${l.flows.length ? `; flows: ${l.flows.slice(0, 4).join(', ')}${l.flows.length > 4 ? ', …' : ''}` : ''}${l.fixed ? `; fixed in ${l.fixed}` : ''}`);

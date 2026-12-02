@@ -25,6 +25,10 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
 - **0.1 Seguridad con menú propio.** La sección `#/security` pasa de una página a un apartado con su menú interno
   (como Documentación): Resumen, Superficie y zonas, Datos, Autorización, Amenazas, Pruebas activas, Librerías,
   Infraestructura, Nivel ASVS, Riesgos aceptados. El Resumen es la página de hoy (librerías frente a aplicativo).
+  - **El Resumen** dibuja además el diagrama de seguridad (el mapa con su capa «Seguridad») y dice qué tiene Laru y cómo
+    está: cada funcionalidad cumple (corrió y no hay nada abierto), tiene problemas, está pendiente (sin correr o sin
+    declarar) o está disponible (ayuda al agente y no mide la app). También en la parte `features` de
+    `security_context` y en `laru security --part features`.
 - **0.2 `security_context(servicio?)`** (MCP y `laru security`): en una llamada, la superficie de ataque, la
   clasificación de los datos, las zonas, la matriz de autorización, las amenazas y los hallazgos abiertos.
 

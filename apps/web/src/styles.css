@@ -2531,6 +2531,10 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .sec-card .s { display: grid; gap: 6px; }
 .sec-who { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--fill-2); font-size: 11px; color: var(--ink-3); }
 .sec-block { margin-bottom: 16px; scroll-margin-top: 16px; }
+/* Resumen: the security diagram inside the page's own column, and the heads of its two blocks */
+.sec-map h2 { margin: 24px 0 12px; font-size: var(--t-16); line-height: 24px; font-weight: 600; }
+.sec-map .mc-diagram { margin: 0; border: 1px solid var(--line-1); border-radius: var(--r-lg); overflow: hidden; }
+.sec-map .mc-toolbar, .sec-map .map-foot { padding-inline: 16px; }
 .sec-block header h3 { display: inline-flex; align-items: center; gap: 8px; }
 .sec-block header h3 svg { width: 16px; height: 16px; color: var(--accent-ink); }
 .sec-list { list-style: none; margin: 0; padding: 0; }

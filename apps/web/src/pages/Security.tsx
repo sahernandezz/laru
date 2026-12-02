@@ -6,7 +6,7 @@
  */
 import { Check, Code2, FileWarning, KeyRound, Minus, Package, ShieldCheck, Workflow } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
+import { useApi, type EnvSummary, type Finding, type FlowInfo, type Indexed, type SecurityContext, type Seen, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
 import { ago, ASVS_CHAPTER, asvsText, FINDING, findingText, iacText, plural, supplyText, ZONE } from '../lib/es.ts';
@@ -14,7 +14,8 @@ import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
-import { SEC_PARTS } from '../lib/securityParts.ts';
+import { SEC_FEATURE_GROUP, SEC_FEATURES, SEC_PARTS } from '../lib/securityParts.ts';
+import { SystemMap, type Spot } from '../components/SystemMap.tsx';
 
 const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name ?? id.replace(/^\w+:/, '');
 const SEV_TONE: Record<string, Tone> = { MALICIOUS: 'err', CRITICAL: 'err', HIGH: 'err', MEDIUM: 'warn', LOW: 'idle', UNKNOWN: 'idle' };
@@ -72,7 +73,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'authz') return <Authz x={x} />;
     if (at === 'zones') return <Zones g={g} x={x} />;
     if (at === 'data') return <Data g={g} x={x} />;
-    return <Summary x={x} />;
+    return <Summary g={g} x={x} />;
   };
   if (x.error) return <div className="page"><div className="notice" role="alert">{x.error}</div></div>;
   return (
@@ -94,7 +95,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
 }
 
 /** Resumen: whose each problem is, and how each is fixed, in two cards that lead to their part. */
-function Summary({ x }: { x: Sec }) {
+function Summary({ g, x }: { g: Indexed | null; x: Sec }) {
   const appIssues = x.secrets.length + x.dast.length + x.auth.reduce((n, a) => n + a.n, 0) + x.open.length;
   return (
     <>
@@ -111,6 +112,63 @@ function Summary({ x }: { x: Sec }) {
           <span className="s">{[plural(x.secrets.length, tr('secreto'), tr('secretos')), plural(x.dast.length, tr('hallazgo en ejecución'), tr('hallazgos en ejecución')), plural(x.open.length, tr('amenaza abierta'), tr('amenazas abiertas'))].join(' · ')}</span>
         </a>
       </div>
+      {g && x.s && <Diagram g={g} sys={x.s} />}
+      {x.ctx && <Features fs={x.ctx.features} />}
+    </>
+  );
+}
+
+/** The security system of the architecture, as «Mapa y estado» draws it, its layer fixed: a piece opens its sheet there. */
+function Diagram({ g, sys }: { g: Indexed; sys: SystemHealth }) {
+  const flows = useApi<FlowInfo[]>('/api/flows'), seen = useApi<Seen>('/api/seen'), envs = useApi<EnvSummary[]>('/api/envs');
+  const [spot, setSpot] = useState<Spot | null>(null);
+  return (
+    <div className="mc sec-map" data-capa="seguridad">
+      <h2>{tr('El diagrama de seguridad')}</h2>
+      <SystemMap g={g} capa="seguridad" sys={sys} flows={flows.data} seen={seen.data} envs={envs.data} live={NONE} spot={spot} onSpot={setSpot} projects={NO_PROJECTS} project="" onProject={nothing} onClose={nothing} intro={false} />
+    </div>
+  );
+}
+const NONE = new Set<string>(), NO_PROJECTS: string[] = [], nothing = () => undefined;
+
+type Feature = SecurityContext['features'][number];
+const FEATURE_WORD: Record<Feature['state'], string> = { ok: tr('cumple'), problems: tr('con problemas'), pending: tr('pendiente'), available: tr('disponible') };
+const FEATURE_TONE: Record<Feature['state'], string> = { ok: 't-ok', problems: 't-err', pending: 't-warn', available: 't-idle' };
+/** What a feature says beyond its state: what is open, what is missing, or that it holds. */
+function featureSaid(f: Feature): string {
+  const n = f.n === undefined ? '' : f.of ? tr('{n} de {of}', { n: f.n, of: f.of }) : String(f.n);
+  if (f.state === 'problems') return tr('{n} por resolver', { n });
+  const todo = SEC_FEATURES[f.key]?.todo;
+  if (f.state === 'pending') return todo ? `${n} ${todo}`.trim() : tr('sin correr: {how}', { how: f.how ?? '' });
+  return '';
+}
+/** What Laru does about security and how the application stands on each: how many hold, then each by its group. */
+function Features({ fs }: { fs: Feature[] }) {
+  const n = (s: Feature['state']) => fs.filter((f) => f.state === s).length;
+  return (
+    <>
+      <div className="sec-map"><h2>{tr('Qué tiene Laru y cómo está')}</h2></div>
+      <div className="fh-band sec-band">
+        <div className="fh-card sec-card"><span className="k">{tr('Cumplen')}</span><span className="v"><b className="num">{n('ok')}</b><span className="faint">{tr('de {n}', { n: fs.length })}</span></span><span className="s">{tr('corrieron y no hay nada abierto')}</span></div>
+        <div className={`fh-card sec-card${n('problems') ? ' bad' : ''}`}><span className="k">{tr('Con problemas')}</span><span className="v"><b className="num">{n('problems')}</b></span><span className="s">{tr('tienen algo por resolver')}</span></div>
+        <div className={`fh-card sec-card${n('pending') ? ' warn' : ''}`}><span className="k">{tr('Pendientes')}</span><span className="v"><b className="num">{n('pending')}</b></span><span className="s">{tr('sin correr o sin declarar')}</span></div>
+        <div className="fh-card sec-card"><span className="k">{tr('Disponibles')}</span><span className="v"><b className="num">{n('available')}</b></span><span className="s">{tr('ayudan al agente, no miden la app')}</span></div>
+      </div>
+      {Object.entries(SEC_FEATURE_GROUP).map(([key, label]) => {
+        const mine = fs.filter((f) => f.group === key);
+        return (
+          <section key={key} className="panel sec-block">
+            <header><h3>{label}</h3><div className="meta faint">{tr('{ok} de {n} cumplen', { ok: mine.filter((f) => f.state === 'ok').length, n: mine.length })}</div></header>
+            <div className="body"><ul className="sec-items">{mine.map((f) => { const t = SEC_FEATURES[f.key]; return (
+              <li key={f.key} className={FEATURE_TONE[f.state]}>
+                <span className="sec-sev">{FEATURE_WORD[f.state]}</span>{t?.part ? <a className="rowlink" href={href('security', t.part)}>{t.name}</a> : <span>{t?.name ?? f.key}</span>}
+                <span className="grow" />{f.at && <span className="faint">{ago(f.at)}{f.env ? ` · ${f.env}` : ''}</span>}
+                <span className="sec-text faint">{[t?.what, featureSaid(f)].filter(Boolean).join(' · ')}</span>
+              </li>
+            ); })}</ul></div>
+          </section>
+        );
+      })}
     </>
   );
 }
