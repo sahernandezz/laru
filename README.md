@@ -203,8 +203,8 @@ Lo mismo con lo que se ve (regresión visual): al aprobar el comportamiento, las
 
 Todo a la vez, sin hacer scroll:
 - el vídeo de la prueba;
-- el **Recorrido**: cada petición en orden, bajo la acción que la provocó, con su camino por los servicios y lo que llevó y recibió;
-- la secuencia y el mapa;
+- el **mapa**, que enciende lo que pasa a medida que avanza el flujo;
+- el **Recorrido**: los pasos del flujo con lo que esperan y cómo fueron y, dentro de cada uno, cada petición en orden, bajo la acción que la provocó, con su camino por los servicios y lo que llevó y recibió;
 - una línea de tiempo con una pista por servicio.
 
 Para moverte: `Espacio` reproduce, `←` `→` pasan de mensaje en mensaje y `P` recorre paso a paso.

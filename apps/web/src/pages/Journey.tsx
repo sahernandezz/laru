@@ -1,11 +1,12 @@
 /**
- * «Recorrido»: Cadena, Secuencia and the result in one list. Each request is a row in the order it happened, under
- * the act that set it off, with its way drawn across the pieces (a sequence in miniature) and what it carried and got
- * back in a line. The row picked opens in place: the payload and the response first, the SQL rows, the headers folded.
- * The studio of a run and the live studio both show it.
+ * «Recorrido»: the steps of a flow and what happened in each, in one list. A step says what it expects, how it went and
+ * how long it took, and opens on its actions; under each, every request it set off is a row in the order it happened,
+ * with its way drawn across the pieces (a sequence in miniature) and what it carried and got back in a line. The row
+ * picked opens in place, unless its message is shown beside: the payload and the response first, the SQL rows, the
+ * headers folded. A run's page, its studio and the live studio show it (a session has no steps: its actions alone).
  */
 import { ArrowDownLeft, ArrowUpRight, Zap } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Act } from '@laru/trace/chain';
 import type { Exchange, Trace } from '../api.ts';
 import { CodeBlock, HttpStatus } from '../components/ui.tsx';
@@ -124,7 +125,10 @@ export function RouteStrip({ way, at, reply, names }: { way: Exchange[]; at: num
 
 /** A request as a row: its first hop and the forwards it went through (front → gateway → service), and how deep it sits. */
 interface Item { e: Exchange; via: Exchange[]; d: number }
-interface Group { key: string; act?: Act; band?: Trace['steps'][number]; title: string; items: Item[]; hidden: number }
+interface Group { key: string; act?: Act; title: string; items: Item[]; hidden: number }
+type Step = Trace['steps'][number];
+/** A step and what happened in it; what happened before the first one has none. */
+interface Part { step?: Step; groups: Group[] }
 
 /** A body in a line: what it said, without its spaces. */
 const line = (t?: string) => (t ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
@@ -136,7 +140,7 @@ function peek(e: Exchange): { up: string; down: string } {
   return { up: line(e.req?.text), down: line(e.error ?? e.res?.text) };
 }
 
-export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
+export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow, steps, act, beside }: {
   trace: Trace; ctx: SayCtx; lanes: Array<{ id: string; name: string }>;
   /** the exchange picked: its row is open */
   sel?: string; onPick: (id: string) => void;
@@ -145,10 +149,16 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
   time: (t: number) => string;
   /** live: the list keeps its end in view as hops arrive, unless the person scrolled up to read */
   follow?: boolean;
+  /** its steps as the list's headings, each opening what happened in it: the one the player is in, how each is said, and what goes before and after them all */
+  steps?: { cur?: number; head: (s: Step, fold: { open: boolean; toggle: () => void; n: number }) => ReactNode; before?: ReactNode; after?: ReactNode };
+  /** the action the player is at, when it is at no message of it */
+  act?: string;
+  /** the message picked is shown beside: its row does not open */
+  beside?: boolean;
 }) {
-  const ch = ctx.chain;
+  const ch = ctx.chain, headed = Boolean(steps);
   const names = useMemo(() => new Map(lanes.map((l) => [l.id, l.name])), [lanes]);
-  const groups = useMemo(() => {
+  const parts = useMemo(() => {
     const ex = new Map(trace.exchanges.map((e) => [e.id, e]));
     const forwards = (id: string) => (ch.effects.get(id) ?? []).filter((k) => ch.cause.get(k)?.how === 'forward');
     // a forward that is its parent's only one is part of that parent's row
@@ -164,20 +174,24 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
     }
     // what set it off before what it set off, then by time
     for (const l of by.values()) l.sort((x, y) => x.e.t0 - y.e.t0 || x.d - y.d);
-    const out: Group[] = [];
-    let step: number | undefined;
+    // a step is a part, with messages or without any; an action with no step of its own is the one's it happens in
+    const out: Part[] = [{ groups: [] }], at = new Map(trace.steps.map((s) => [s.n, { step: s, groups: [] as Group[] }]));
+    let part = out[0];
     for (const a of ch.acts) {
       const items = by.get(a.id) ?? [];
       if (!items.length && !a.marks.length) continue;
-      const band = a.step !== undefined && a.step !== step ? trace.steps.find((s) => s.n === a.step) : undefined;
-      step = a.step ?? step;
-      out.push({ key: a.id, act: a, band, title: say({ kind: 'act', act: a }, ctx), items, hidden: hidden.get(a.id) ?? 0 });
+      part = (a.step !== undefined && at.get(a.step)) || part;
+      part.groups.push({ key: a.id, act: a, title: say({ kind: 'act', act: a }, ctx), items, hidden: hidden.get(a.id) ?? 0 });
     }
-    if (by.get('')?.length) out.push({ key: '', title: tr('Sin causa visible: nadie de los que se ven lo pidió'), items: by.get('')!, hidden: hidden.get('') ?? 0 });
-    return out;
-  }, [trace, ctx, ch]);
-  const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+    const none: Part = { groups: by.get('')?.length ? [{ key: '', title: tr('Sin causa visible: nadie de los que se ven lo pidió'), items: by.get('')!, hidden: hidden.get('') ?? 0 }] : [] };
+    return [...out, ...at.values(), none].filter((p) => p.groups.length || (p.step && headed));
+  }, [trace, ctx, ch, headed]);
+  const flat = useMemo(() => parts.flatMap((p) => p.groups.flatMap((g) => g.items)), [parts]);
   const open = flat.find((it) => it.via.some((v) => v.id === sel));
+  // a step is open when the player is in it (its message, its action or its clock), or when the person left it so
+  const inStep = parts.find((p) => p.groups.some((g) => (open ? g.items.includes(open) : act !== undefined && g.key === act)))?.step?.n ?? steps?.cur;
+  const [left, setLeft] = useState<Map<number, boolean>>(() => new Map());
+  const opened = (n: number) => left.get(n) ?? n === inStep, allOpen = trace.steps.length > 0 && trace.steps.every((s) => opened(s.n));
 
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -188,14 +202,24 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
   const nearest = (el: Element | null | undefined) => {
     const b = box.current;
     if (!b || !el) return;
-    const r = el.getBoundingClientRect(), o = b.getBoundingClientRect();
-    if (r.top < o.top) b.scrollTop -= o.top - r.top; else if (r.bottom > o.bottom) b.scrollTop += r.bottom - o.bottom;
+    const r = el.getBoundingClientRect(), o = b.getBoundingClientRect(), top = o.top + (b.querySelector('.jr-lanes')?.clientHeight ?? 0);
+    if (r.top < top) b.scrollTop -= top - r.top; else if (r.bottom > o.bottom) b.scrollTop += r.bottom - o.bottom;
   };
+  // the step the player enters, at the top of the list; then its row, in view
+  useEffect(() => {
+    const b = box.current, el = b?.querySelector(`[data-step="${inStep}"]`), lanes = b?.querySelector('.jr-lanes');
+    if (!headed || !b || !el || !lanes) return;
+    // and again if the names over it take another line as the page settles
+    const since = performance.now(), o = new ResizeObserver(() => { if (performance.now() - since < 2000) b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - lanes.clientHeight; });
+    o.observe(lanes);
+    return () => o.disconnect();
+  }, [inStep, headed]);
   useEffect(() => { nearest(box.current?.querySelector('.jr-row.sel')); }, [open?.e.id]);
   // live keeps the end in view itself, and only while the person is there: a row lit must not pull them away from what they read
   useEffect(() => { if (lit && !open && !follow) nearest(box.current?.querySelector(`[data-ex="${CSS.escape(lit)}"]`)); }, [lit]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const LW = Math.max(14, Math.min(26, Math.floor(240 / Math.max(1, lanes.length))));
+  // under its steps it has half a page or a panel: narrower lanes leave the room to the words
+  const LW = Math.max(12, Math.min(headed ? 18 : 26, Math.floor(240 / Math.max(1, lanes.length))));
   const W = lanes.length * LW;
   const lane = new Map(lanes.map((l, i) => [l.id, i * LW + LW / 2]));
 
@@ -209,70 +233,83 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow }: {
     requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('.jr-row.sel .jr-hit')?.focus({ preventScroll: true }));
   };
 
-  if (!groups.length) return <div className="journey"><p className="empty">{tr('Todavía no ha pasado nada: cada acción aparece aquí con todo lo que provoca, de pieza en pieza.')}</p></div>;
+  const group = (g: Group) => (
+    <section key={g.key} className="jr-act">
+      <h4 className="jr-act-h"><span>{g.title}</span>{g.hidden > 0 && <span className="faint" title={tr('Recursos, avisos y saludos plegados')}>+{g.hidden}</span>}{g.act && <span className="faint num">{time(g.act.t0)}</span>}</h4>
+      <ul>
+        {g.items.map((it) => {
+          const { e, via } = it;
+          const last = via.at(-1)!;
+          const isOpen = open === it;
+          const shown = via.find((v) => v.id === sel) ?? e;
+          const ok = via.every((v) => v.ok !== false);
+          const status = [...via].reverse().find((v) => v.status !== undefined)?.status ?? e.status;
+          const ms = e.t1 !== undefined ? e.t1 - e.t0 : undefined;
+          const b = brief(e, ctx);
+          const p = peek(last.res?.text || last.kind === 'sql' ? last : e);
+          const xs = [ends(via[0])[0], ...via.map((v) => ends(v)[1])].map((id) => lane.get(id) ?? 0);
+          return (
+            <li key={e.id} data-ex={e.id} className={`jr-row k-${e.kind}${isOpen ? ' sel' : ''}${via.some((v) => hot?.has(v.id)) ? ' now' : ''}${ok ? '' : ' bad'}`}>
+              <button type="button" className="jr-hit" {...(beside ? { 'aria-pressed': isOpen } : { 'aria-expanded': isOpen })} onClick={() => onPick(e.id)} style={{ ['--d' as string]: Math.min(it.d, 6) }}>
+                <svg className="jr-way" width={W} height={30} aria-hidden="true">
+                  {lanes.map((l, i) => <line key={l.id} x1={i * LW + LW / 2} x2={i * LW + LW / 2} y1={0} y2={30} />)}
+                  {xs.every((x) => x === xs[0]) ?<circle className="jr-self" cx={xs[0] + 5} cy={15} r={5} />
+                    : <polyline points={xs.map((x) => `${x},15`).join(' ')} />}
+                  {xs.map((x, i) => <circle key={i} className={i === 0 ? 'jr-from' : i === xs.length - 1 ? 'jr-to' : 'jr-via'} cx={x} cy={15} r={i === 0 || i === xs.length - 1 ? 3.5 : 2.5} />)}
+                </svg>
+                <span className="jr-text">
+                  <span className="jr-what"><span>{b.what}</span>{b.note && <span className="faint jr-note"><Inline text={b.note} /></span>}</span>
+                  {(p.up || p.down) && <span className="jr-peek mono">{p.up && <span><ArrowUpRight aria-label={tr('llevó')} />{p.up}</span>}{p.down && <span className={ok ? undefined : 'err-ink'}><ArrowDownLeft aria-label={tr('recibió')} />{p.down}</span>}</span>}
+                </span>
+                <span className="jr-end">
+                  {status !== undefined ? <HttpStatus n={status} /> : !ok ? <span className="chip err">{tr('falló')}</span> : null}
+                  {e.fault && <span className="chip run"><Zap />{faultLabel(e.fault)}</span>}{e.mock && <span className="chip">mock</span>}
+                  <span className="faint num">{ms !== undefined ? secs(ms) : time(e.t0)}</span>
+                </span>
+              </button>
+              {isOpen && !beside && (
+                <div className="jr-open">
+                  {via.length > 1 && (
+                    <div className="jr-legs" role="group" aria-label={tr('Tramo')}>
+                      {via.map((v) => <button key={v.id} type="button" className="btn sm" aria-pressed={v === shown} onClick={() => onPick(v.id)}>{route(v, (id) => names.get(id) ?? id)}</button>)}
+                    </div>
+                  )}
+                  <RouteStrip way={via} at={Math.max(0, via.indexOf(shown))} reply={false} names={names} />
+                  <p className="jr-label mono">{shown.method ? <><b>{shown.method}</b> {shown.path ?? '/'}{shown.query ? `?${shown.query}` : ''}</> : shown.label}<span className="faint">{time(shown.t0)}{shown.t1 !== undefined ? ` · ${secs(shown.t1 - shown.t0)}` : ''}</span></p>
+                  <ExchangeIO ex={shown} names={names} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+  if (!parts.length && !steps?.after) return <div className="journey"><p className="empty">{tr('Todavía no ha pasado nada: cada acción aparece aquí con todo lo que provoca, de pieza en pieza.')}</p></div>;
   return (
     <div className="journey" ref={box} onKeyDown={keys} onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}
       role="group" aria-label={tr('Recorrido: {plural} en orden, cada una con lo que llevó y lo que recibió. Las flechas arriba y abajo pasan de una a otra.', { plural: plural(flat.length, tr('petición'), tr('peticiones')) })}>
-      <div className="jr-lanes" aria-hidden="true">
+      {steps?.before}
+      <div className="jr-lanes">
         {/* each lane numbered on its own column, and what each number is, in one line beside: no names standing on end */}
-        <div className="jr-names">
+        <div className="jr-names" aria-hidden="true">
           <svg width={W} height={20} className="jr-nums">{lanes.map((l, i) => <g key={l.id}><circle cx={i * LW + LW / 2} cy={10} r={Math.min(8, LW / 2 - 1)} /><text x={i * LW + LW / 2} y={13.5}>{i + 1}</text></g>)}</svg>
           <span className="jr-legend">{lanes.map((l, i) => <span key={l.id} title={l.name}><b>{i + 1}</b>{midCut(l.name, 24)}</span>)}</span>
         </div>
+        {steps && <button type="button" className="btn sm jr-all" onClick={() => setLeft(new Map(trace.steps.map((s) => [s.n, !allOpen])))}>{allOpen ? tr('Plegar todos') : tr('Abrir todos')}</button>}
       </div>
-      {groups.map((g) => (
-        <section key={g.key} className="jr-act">
-          {g.band && <div className="jr-band"><b>{g.band.n}. {g.band.title}</b>{g.band.status === 'failed' && <span className="chip err">{tr('falló')}</span>}<span className="faint num">{time(g.band.t0)}</span></div>}
-          <h4 className="jr-act-h"><span>{g.title}</span>{g.hidden > 0 && <span className="faint" title={tr('Recursos, avisos y saludos plegados')}>+{g.hidden}</span>}{g.act && <span className="faint num">{time(g.act.t0)}</span>}</h4>
-          <ul>
-            {g.items.map((it) => {
-              const { e, via } = it;
-              const last = via.at(-1)!;
-              const isOpen = open === it;
-              const shown = via.find((v) => v.id === sel) ?? e;
-              const ok = via.every((v) => v.ok !== false);
-              const status = [...via].reverse().find((v) => v.status !== undefined)?.status ?? e.status;
-              const ms = e.t1 !== undefined ? e.t1 - e.t0 : undefined;
-              const b = brief(e, ctx);
-              const p = peek(last.res?.text || last.kind === 'sql' ? last : e);
-              const xs = [ends(via[0])[0], ...via.map((v) => ends(v)[1])].map((id) => lane.get(id) ?? 0);
-              return (
-                <li key={e.id} data-ex={e.id} className={`jr-row k-${e.kind}${isOpen ? ' sel' : ''}${via.some((v) => hot?.has(v.id)) ? ' now' : ''}${ok ? '' : ' bad'}`}>
-                  <button type="button" className="jr-hit" aria-expanded={isOpen} onClick={() => onPick(e.id)} style={{ ['--d' as string]: Math.min(it.d, 6) }}>
-                    <svg className="jr-way" width={W} height={30} aria-hidden="true">
-                      {lanes.map((l, i) => <line key={l.id} x1={i * LW + LW / 2} x2={i * LW + LW / 2} y1={0} y2={30} />)}
-                      {xs.every((x) => x === xs[0]) ?<circle className="jr-self" cx={xs[0] + 5} cy={15} r={5} />
-                        : <polyline points={xs.map((x) => `${x},15`).join(' ')} />}
-                      {xs.map((x, i) => <circle key={i} className={i === 0 ? 'jr-from' : i === xs.length - 1 ? 'jr-to' : 'jr-via'} cx={x} cy={15} r={i === 0 || i === xs.length - 1 ? 3.5 : 2.5} />)}
-                    </svg>
-                    <span className="jr-text">
-                      <span className="jr-what"><span>{b.what}</span>{b.note && <span className="faint jr-note"><Inline text={b.note} /></span>}</span>
-                      {(p.up || p.down) && <span className="jr-peek mono">{p.up && <span><ArrowUpRight aria-label={tr('llevó')} />{p.up}</span>}{p.down && <span className={ok ? undefined : 'err-ink'}><ArrowDownLeft aria-label={tr('recibió')} />{p.down}</span>}</span>}
-                    </span>
-                    <span className="jr-end">
-                      {status !== undefined ? <HttpStatus n={status} /> : !ok ? <span className="chip err">{tr('falló')}</span> : null}
-                      {e.fault && <span className="chip run"><Zap />{faultLabel(e.fault)}</span>}{e.mock && <span className="chip">mock</span>}
-                      <span className="faint num">{ms !== undefined ? secs(ms) : time(e.t0)}</span>
-                    </span>
-                  </button>
-                  {isOpen && (
-                    <div className="jr-open">
-                      {via.length > 1 && (
-                        <div className="jr-legs" role="group" aria-label={tr('Tramo')}>
-                          {via.map((v) => <button key={v.id} type="button" className="btn sm" aria-pressed={v === shown} onClick={() => onPick(v.id)}>{route(v, (id) => names.get(id) ?? id)}</button>)}
-                        </div>
-                      )}
-                      <RouteStrip way={via} at={Math.max(0, via.indexOf(shown))} reply={false} names={names} />
-                      <p className="jr-label mono">{shown.method ? <><b>{shown.method}</b> {shown.path ?? '/'}{shown.query ? `?${shown.query}` : ''}</> : shown.label}<span className="faint">{time(shown.t0)}{shown.t1 !== undefined ? ` · ${secs(shown.t1 - shown.t0)}` : ''}</span></p>
-                      <ExchangeIO ex={shown} names={names} />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      {parts.map((p) => {
+        const n = p.step?.n;
+        if (!steps || !p.step || n === undefined) return <Fragment key={n ?? p.groups[0].key}>{p.step && <div className="jr-band"><b>{p.step.n}. {p.step.title}</b>{p.step.status === 'failed' && <span className="chip err">{tr('falló')}</span>}<span className="faint num">{time(p.step.t0)}</span></div>}{p.groups.map(group)}</Fragment>;
+        const isOpen = opened(n);
+        return (
+          <section key={n} data-step={n} className={`jr-step${n === inStep ? ' cur' : ''}`}>
+            <div className="jr-step-h">{steps.head(p.step, { open: isOpen, toggle: () => setLeft((l) => new Map(l).set(n, !isOpen)), n: p.groups.reduce((x, g) => x + g.items.length, 0) })}</div>
+            {isOpen && (p.groups.length ? p.groups.map(group) : <p className="faint jr-none">{tr('Sin mensajes: la persona no pidió nada en este paso.')}</p>)}
+          </section>
+        );
+      })}
+      {steps?.after}
     </div>
   );
 }

@@ -41,7 +41,7 @@ const BIG = 'laru.run.bigVideo';
 const STUDIO = 'laru.run.studio';
 /** where the studio goes back to, and whether that is a run's page (whose «open in the studio» it then remembers off) */
 const STUDIO_FROM = 'laru.run.studioFrom';
-/** How a flow's run is drawn: the map (the Secuencia was dropped: «Cadena» and «Recorrido» say the order). `seq` in an old address reads as the map. */
+/** How a flow's run is drawn: the map (the Secuencia was dropped: «Recorrido» says the order). `seq` in an old address reads as the map. */
 export type FlowView = 'seq' | 'map';
 export function useFlowView(_asked?: FlowView, onView?: (v: FlowView) => void): [FlowView, (v: FlowView) => void] {
   return ['map', (v) => onView?.(v)];
@@ -483,7 +483,7 @@ function useClock(video: HTMLVideoElement | null, duration: number) {
   return { now, playing, toggle, play, pause, seek, speed, setSpeed, duration };
 }
 
-type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'spans' | 'visual' | 'files';
+type Tab = 'msg' | 'journey' | 'chain' | 'net' | 'logs' | 'data' | 'spans' | 'visual' | 'files';
 type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"], [role="menu"], [aria-haspopup="menu"]';
@@ -565,11 +565,10 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   const cur = useMemo<Stop | null>(() => pin ?? (sel >= 0 ? { kind: 'row', i: sel } : null), [pin, sel]);
   const actNo = useMemo(() => new Map(ch.acts.filter((a) => a.id !== 'preparacion').map((a, i) => [a.id, i + 1])), [ch]);
   // Secuencia or Mapa: the same selection and the same clock, drawn two ways.
-  const [view, pickView] = useFlowView(asked, onView);
-  const [onStage, setStage] = useState<'journey' | 'view'>('journey');
+  const [view] = useFlowView(asked, onView);
   const match = useMemo(() => endpointMatcher(g?.map.nodes ?? []), [g]);
-  const [tab, setTab] = useState<Tab>(() => (studio ? 'msg' : 'chain'));
-  const before = useRef<Tab>('chain');
+  const [tab, setTab] = useState<Tab>('journey');
+  const before = useRef<Tab>('journey');
   const step = stepAt(trace.steps, c.now);
   const src = trace.video ? fileUrl(run.id, `flows/${slug}/${trace.video}`) : null;
   // a flow's video carries its step caption already (flow.ts draws it on the page it records); a session's does not
@@ -705,7 +704,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   };
   const enter = (s?: Stop) => {
     c.pause();
-    if (modeRef.current !== 'step' && !studio) { before.current = tab; setTab('chain'); }
+    if (modeRef.current !== 'step' && !studio) { before.current = tab; if (tab !== 'chain') setTab('journey'); }
     setMode('step');
     modeRef.current = 'step';
     const to = s ?? landing();
@@ -783,7 +782,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // The hop that failed, by name and template: matched against the map now, whatever test, run or age the trace is.
   const hop = layout.bad >= 0 ? layout.rows[layout.bad].ex : undefined;
   const badEdges = lit ? [...lit.edges.values()].filter((e) => e.bad).length : 0;
-  const vid = `view-${run.id}-${slug}`;
   const hot = useMemo(() => (mode === 'clock' ? new Set(layout.rows.filter((r) => rowState(r, c.now) === 'now').map((r) => r.ex.id)) : undefined), [mode, layout, c.now]);
   // In «Paso a paso» the map draws the way the current hop came: its ancestors' edges, or all of an act's.
   const path = useMemo(() => {
@@ -814,27 +812,21 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     if (s) go(s);
   };
   const pickEx = (id: string) => { const s = rowOf(id); if (s) go(s); };
-  // «Recorrido», the studio's own view: the chain, the order and what each request carried and got back, in one list
-  // «Recorrido» first, in the studio and out of it: the chain, the order and what each request carried, with «Pasos» beside it
-  const journey = onStage === 'journey';
-  const shown = journey ? 'journey' : view;
   // in words, under the map: the step, the action and the sentence of the message it is at
   const doing: Stop | null = moving === 'clock' ? (moment ? rowOf(moment.main) ?? null : null) : cur;
   const there = doing === cur ? where : whereOf(doing, ctx, layout, walkRows, actNo, trace.steps, timeOf(doing));
   const happens = doing ? <span className="ds-two">{there.step && <small>{tr('Paso {n}', { n: there.step.n })} · {there.step.title}</small>}<span><b>{actName(there)}</b>{there.m ? tr(', mensaje {m} de {n}', { m: there.m, n: there.n }) : ''}<em><Said text={say(doing, ctx)} /></em></span></span>
     // between messages the person is on the page: the step they are in
     : moving === 'clock' && !ended && step ? <span className="ds-two"><small>{tr('Paso {n}', { n: step.n })}</small><span><b>{step.title}</b></span></span> : undefined;
-  const seqView = (
-    <div key="seq" className="diagram">
+  // the map alone on the stage: what happens, in order and step by step, is «Recorrido» under it
+  const stageView = (
+    <div key="map" className="diagram">
       <div className="view-bar">
-        <Tabs id={vid} className="tabs view-tabs" label={tr('Vista del flujo')} value={shown} onChange={(v) => { setStage(v === 'journey' ? 'journey' : 'view'); if (v !== 'journey') pickView(v); }}
-          tabs={[{ key: 'journey' as const, label: tr('Recorrido') }, { key: 'map', label: tr('Mapa') }]} />
-        {shown === 'seq' && <span className="ex-kinds" aria-label={tr('Tipos de intercambio en el diagrama')}>{[...new Set(trace.exchanges.map((e) => e.kind))].map((k) => <span key={k} className={`k-${k}`}><i aria-hidden="true" />{k}</span>)}</span>}
-        <span className="faint num">{mode === 'step' ? tr('Paso a paso · {p0} de {total}', { p0: pos + 1 || '–', total }) : shown !== 'map' ? plural(trace.exchanges.length, tr('mensaje'), tr('mensajes')) : lit ? `${plural(lit.edges.size, tr('conexión'), tr('conexiones'))}${badEdges ? ` · ${badEdges} ${badEdges === 1 ? tr('falló') : tr('fallaron')}` : ''}` : ''}</span>
+        <b>{tr('Mapa')}</b>
+        <span className="faint num">{mode === 'step' ? tr('Paso a paso · {p0} de {total}', { p0: pos + 1 || '–', total }) : lit ? `${plural(lit.edges.size, tr('conexión'), tr('conexiones'))}${badEdges ? ` · ${badEdges} ${badEdges === 1 ? tr('falló') : tr('fallaron')}` : ''}` : ''}</span>
       </div>
-      <div role="tabpanel" id={`${vid}-panel`} aria-labelledby={`${vid}-tab-${shown}`} className="diagram-panel">
-        {journey ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} />
-          : arch && lit ? <FlowMap arch={arch} lit={lit} trace={trace} sel={row?.ex.id} hot={hot} path={path} onPick={pickEdge} g={g} now={c.now} total={c.duration}
+      <div className="diagram-panel">
+        {arch && lit ? <FlowMap arch={arch} lit={lit} trace={trace} sel={row?.ex.id} hot={hot} path={path} onPick={pickEdge} g={g} now={c.now} total={c.duration}
             follow={followed && { ...followed, say: happens }} />
           : <p className="empty flow-map">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>}
       </div>
@@ -894,15 +886,14 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
           card={<StepCard ctx={ctx} layout={layout} cur={cur} go={go} where={where} logs={trace.logs} onLogs={() => setTab('logs')} onWalk={mode === 'clock' ? (s) => enter(s) : undefined} />}
           contract={selected ? <ExchangeContract ex={selected} exchanges={trace.exchanges} k={k} types={types} g={g} match={match} /> : null} />
   );
-  // a session marks no steps: it opens on what it sent
-  const side = journey && (tab === 'msg' || tab === 'chain') ? (run.kind === 'session' ? 'net' : 'steps') : tab;
   const evidence = (
     <>
-          <Tabs id={`run-${run.id}-${slug}`} label={tr('Evidencia del run')} value={side} onChange={setTab} tabs={[
-            // «Recorrido» already holds the message and the chain: the side keeps the rest
-            ...(studio && !journey ? [{ key: 'msg' as const, label: tr('Mensaje') }] : []),
-            ...(journey ? [] : [{ key: 'chain' as const, label: tr('Cadena'), n: actNo.size }]),
-            { key: 'steps', label: tr('Pasos'), n: stepsTotal },
+          <Tabs id={`run-${run.id}-${slug}`} label={tr('Evidencia del run')} value={tab} onChange={setTab} tabs={[
+            // a session marks no steps: its actions alone
+            { key: 'journey', label: tr('Recorrido'), n: stepsTotal || actNo.size },
+            // out of the studio the message is beside
+            ...(studio ? [{ key: 'msg' as const, label: tr('Mensaje') }] : []),
+            { key: 'chain', label: tr('Cadena'), n: actNo.size },
             { key: 'net', label: tr('Red'), n: trace.exchanges.filter((e) => e.kind !== 'sql').length },
             { key: 'logs', label: tr('Logs'), n: trace.logs.length },
             { key: 'data', label: tr('Datos'), n: trace.exchanges.filter((e) => e.kind === 'sql').length },
@@ -911,17 +902,23 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             ...(story && main && run.kind !== 'session' ? [{ key: 'visual' as const, label: studio ? tr('Visual') : tr('Regresión visual'), n: run.results[slug]?.visual }] : []),
             { key: 'files', label: tr('Evidencias') },
           ]} />
-          <div role="tabpanel" id={`run-${run.id}-${slug}-panel`} aria-labelledby={`run-${run.id}-${slug}-tab-${side}`} className="run-tab">
-            {side === 'msg' && inspector}
-            {side === 'chain' && <ChainTab ctx={ctx} layout={layout} steps={trace.steps} cur={cur} go={go} hot={hot} showAll={showAll} setShowAll={setShowAll} unfolded={unfolded} toggleFold={toggleFold} actNo={actNo}
+          <div role="tabpanel" id={`run-${run.id}-${slug}-panel`} aria-labelledby={`run-${run.id}-${slug}-tab-${tab}`} className="run-tab">
+            {tab === 'msg' && inspector}
+            {tab === 'chain' && <ChainTab ctx={ctx} layout={layout} steps={trace.steps} cur={cur} go={go} hot={hot} showAll={showAll} setShowAll={setShowAll} unfolded={unfolded} toggleFold={toggleFold} actNo={actNo}
               failAct={layout.bad >= 0 ? ch.actOf.get(layout.rows[layout.bad].ex.id) : failAt !== null ? ch.acts.findLast((a) => a.t0 <= failAt)?.id : undefined} onWalk={(a) => enter({ kind: 'act', act: a })} />}
-            {side === 'steps' && <StepsTab run={run} slug={slug} steps={trace.steps} total={stepsTotal} cur={step?.n} flow={flow} go={goStep} to={(s) => stepGoal(s).t} budget={budget} />}
-            {side === 'net' && <NetTab exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
-            {side === 'logs' && <LogsTab logs={trace.logs} seek={logAt} approximate={trace.concurrent} />}
-            {side === 'data' && <DataTab run={run} exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
-            {side === 'spans' && <SpansTab spans={trace.spans ?? []} />}
-            {side === 'visual' && <VisualTab run={run.id} flow={slug} steps={trace.steps} complete={trace.steps.length >= stepsTotal} />}
-            {side === 'files' && <FilesTab id={run.id} detail={'retention' in run ? (run as RunDetail) : undefined} />}
+            {tab === 'journey' && <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} act={cur?.kind === 'act' ? cur.act.id : undefined} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} beside={!studio}
+              steps={stepsTotal ? {
+                cur: step?.n,
+                before: run.kind !== 'session' && trace.steps.length > 0 && <WebSummary steps={trace.steps} budget={budget} going={run.status === 'running' && !run.results[slug]} />,
+                head: (s, fold) => <StepHead s={s} {...fold} run={run} slug={slug} flow={flow} go={goStep} to={stepGoal(s).t} budget={budget} />,
+                after: <Unreached from={trace.steps.length} total={stepsTotal} flow={flow} />,
+              } : undefined} />}
+            {tab === 'net' && <NetTab exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
+            {tab === 'logs' && <LogsTab logs={trace.logs} seek={logAt} approximate={trace.concurrent} />}
+            {tab === 'data' && <DataTab run={run} exchanges={trace.exchanges} sel={selected?.id} pick={pickEx} />}
+            {tab === 'spans' && <SpansTab spans={trace.spans ?? []} />}
+            {tab === 'visual' && <VisualTab run={run.id} flow={slug} steps={trace.steps} complete={trace.steps.length >= stepsTotal} />}
+            {tab === 'files' && <FilesTab id={run.id} detail={'retention' in run ? (run as RunDetail) : undefined} />}
           </div>
     </>
   );
@@ -949,7 +946,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
       </header>
       <div className="st-video" hidden={lay.hide.video}>{screen}</div>
       <Splitter axis="x" area="vs" label={tr('Ancho del vídeo')} onMove={(d) => resize('video', d)} panel={{ name: tr('Vídeo'), hidden: Boolean(lay.hide.video), onFlip: () => flip('video'), side: 'left' }} />
-      <div className="st-stage">{seqView}</div>
+      <div className="st-stage">{stageView}</div>
       <Splitter axis="x" area="ss" label={tr('Ancho del inspector')} onMove={(d) => resize('side', -d)} panel={{ name: tr('Inspector'), hidden: Boolean(lay.hide.side), onFlip: () => flip('side'), side: 'right' }} />
       <aside className="st-side" aria-label={tr('Inspector')} hidden={lay.hide.side}>{evidence}</aside>
       <div className="st-transport">{transport}</div>
@@ -965,7 +962,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
       <section ref={stage} className={`${large ? 'stage-run big' : 'stage-run'}${mode === 'step' ? ' stepping' : ''}`} aria-label={tr('Reproducción')}>
         {screen}
         {/* in the DOM in the order they are seen, so focus and reading follow the screen; keyed, so they move, not remount */}
-        {(large ? [transport, seqView] : [seqView, transport])}
+        {(large ? [transport, stageView] : [stageView, transport])}
       </section>
 
       <div className="run-bottom">
@@ -1110,36 +1107,37 @@ export function Tracks({ layout, trace, noise, now, T, sel, onSeek, onPick, hidd
 
 const STEP_DOT: Record<Step['status'], DotState> = { passed: 'ok', failed: 'err', skipped: 'idle', todo: 'idle' };
 
-function StepsTab({ run, slug, steps, total, cur, flow, go, to, budget }: { run: RunInfo; slug: string; steps: Step[]; total: number; cur?: number; flow?: FlowInfo; go: (s: Step) => void; to: (s: Step) => number; budget?: WebBudget }) {
-  const missing = Array.from({ length: Math.max(0, total - steps.length) }, (_, i) => steps.length + i + 1);
-  if (!steps.length && !missing.length) return <p className="empty">{run.kind === 'session' ? tr('Una sesión no marca pasos: lo que hiciste está en «Recorrido» y «Red».') : <>{tr('Esta prueba no marcó pasos con')}{' '}<code>step()</code>.</>}</p>;
+/** A step as a heading of «Recorrido»: what it expects, how it went and how long it took, with its fold and the way to its moment. */
+function StepHead({ s, open, toggle, n, run, slug, flow, go, to, budget }: { s: Step; open: boolean; toggle: () => void; n: number; run: RunInfo; slug: string; flow?: FlowInfo; go: (s: Step) => void; to: number; budget?: WebBudget }) {
+  const expected = s.expected ?? flow?.steps[s.n - 1]?.expected;
   return (
     <>
-      {run.kind !== 'session' && steps.length > 0 && <WebSummary steps={steps} budget={budget} going={run.status === 'running' && !run.results[slug]} />}
-      <ol className="steps">
-        {steps.map((s) => (
-          <li key={s.n} className={s.n === cur ? 'cur' : undefined}>
-            <Dot state={STEP_DOT[s.status]} />
-            <button className="step-go" onClick={() => go(s)}>
-              <span>{s.n}. {s.title}<span className="sr-only">, {RUN_STATUS[s.status] ?? s.status}{tr('. Ir a')}{' '}{clock(to(s))}</span></span>
-              {(s.expected ?? flow?.steps[s.n - 1]?.expected) ? <span className="exp">{tr('Se espera:')}{' '}{String(s.expected ?? flow?.steps[s.n - 1]?.expected)}</span> : null}
-            </button>
-            <span className="faint num">{secs(Math.max(0, s.t1 - s.t0))}</span>
-            {s.error && <span className="why">{s.error}</span>}
-            {s.screenshot && s.status === 'failed' && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
-            {(s.a11y || s.vitals) && <StepQuality s={s} budget={budget} />}
-          </li>
-        ))}
-        {missing.map((n) => (
-          <li key={n} className="unreached">
-            <Dot state="idle" />
-            <span>{n}. {flow?.steps[n - 1]?.step ?? tr('Paso sin título')}<span className="exp">{tr('No llegó a correr: la prueba se detuvo antes.')}</span></span>
-            <span className="faint">—</span>
-          </li>
-        ))}
-      </ol>
+      <button type="button" className="icon-btn jr-fold" aria-expanded={open} aria-label={open ? tr('Plegar el paso {n}', { n: s.n }) : tr('Abrir el paso {n}', { n: s.n })} onClick={toggle}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
+      <Dot state={STEP_DOT[s.status]} />
+      <button type="button" className="step-go" onClick={() => go(s)}>
+        <span>{s.n}. {s.title}<span className="sr-only">, {RUN_STATUS[s.status] ?? s.status}{tr('. Ir a')}{' '}{clock(to)}</span></span>
+        {expected ? <span className="exp">{tr('Se espera:')}{' '}{String(expected)}</span> : null}
+      </button>
+      <span className="faint num">{n > 0 ? plural(n, tr('mensaje'), tr('mensajes')) : ''}</span>
+      <span className="faint num">{secs(Math.max(0, s.t1 - s.t0))}</span>
+      {s.error && <span className="why">{s.error}</span>}
+      {s.screenshot && s.status === 'failed' && <a className="shot" href={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} target="_blank" rel="noreferrer"><img src={fileUrl(run.id, `flows/${slug}/${s.screenshot}`)} alt={tr('Captura del paso {n} al fallar', { n: s.n })} loading="lazy" /><span className="sr-only">{' '}{tr('(se abre en otra pestaña)')}</span></a>}
+      {(s.a11y || s.vitals) && <StepQuality s={s} budget={budget} />}
     </>
   );
+}
+
+/** The steps a play that stopped never got to. */
+function Unreached({ from, total, flow }: { from: number; total: number; flow?: FlowInfo }) {
+  return <>{Array.from({ length: Math.max(0, total - from) }, (_, i) => from + i + 1).map((n) => (
+    <div key={n} className="jr-step-h unreached">
+      <span />
+      <Dot state="idle" />
+      <span>{n}. {flow?.steps[n - 1]?.step ?? tr('Paso sin título')}<span className="exp">{tr('No llegó a correr: la prueba se detuvo antes.')}</span></span>
+      <span />
+      <span className="faint">—</span>
+    </div>
+  ))}</>;
 }
 
 const IMPACTS = ['minor', 'moderate', 'serious', 'critical'];
