@@ -10,8 +10,9 @@ import { ActionButton, CopyButton, Segmented, Skeleton, Status, Tabs, type DotSt
 import { askFirst } from '../lib/ask.ts';
 import { ago, lastText, plural, RUN_STATUS, secs } from '../lib/es.ts';
 import { href, whereFailed } from '../lib/route.ts';
-import { archGraph, expectedGraph, layout, type FlowEdge } from '../lib/sysmap.ts';
-import { FlowEvidence, FlowMap, useFlowView, type FlowView } from './Runs.tsx';
+import { archGraph, expectedGraph, type FlowEdge } from '../lib/sysmap.ts';
+import { FlowMap } from '../components/FlowMap.tsx';
+import { FlowEvidence, useFlowView, type FlowView } from './Runs.tsx';
 
 /** A flow's glyph: its newest result that says something about the code (a cached one passed). */
 import { flowDot, lastWord } from '../lib/es.ts';
@@ -172,7 +173,7 @@ function Expected({ g, flow, view: asked, onView }: { g: Indexed | null; flow: F
     const eg = expectedGraph(g, flow), a = archGraph(g, []);
     const ids = new Set(eg.edges.map((e) => e.id));
     const edges = new Map(eg.edges.map((e): [string, FlowEdge] => [e.id, { ...e, label: tr('esperado'), ex: [], n: 0, sse: 0, failed: 0, errors: 0, bad: false, tables: [], inMap: true }]));
-    return { lay: layout(a.sub, a.edges.map((e) => (ids.has(e.id) ? { ...e, label: tr('esperado') } : e)), { keep: true, bands: true }), pieces: a.pieces, lit: { edges, nodes: new Set(eg.sub.nodes.keys()), quiet: new Set<string>() } };
+    return { sub: a.sub, edges: a.edges.map((e) => (ids.has(e.id) ? { ...e, label: tr('esperado') } : e)), pieces: a.pieces, lit: { edges, nodes: new Set(eg.sub.nodes.keys()), quiet: new Set<string>() } };
   }, [g, flow]);
   const cmd = `laru flow scaffold ${flow.id}`;
   return (
@@ -188,7 +189,7 @@ function Expected({ g, flow, view: asked, onView }: { g: Indexed | null; flow: F
       </div>
       <div role="tabpanel" id="expected-panel" aria-labelledby={`expected-tab-${view}`} className="diagram-panel">
         {!arch ? <p className="empty">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>
-          : <FlowMap lay={arch.lay} pieces={arch.pieces} lit={arch.lit} expected />}
+          : <FlowMap arch={arch} lit={arch.lit} expected />}
       </div>
     </section>
   );

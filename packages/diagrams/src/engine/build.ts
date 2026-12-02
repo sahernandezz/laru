@@ -149,7 +149,7 @@ export function place(nodes: SceneNode[], groups: SceneGroup[], links: Link[], d
 const extent = (kids: Array<{ id: string; w: number }>, at: Map<string, Point>) => ({ w: kids.length ? Math.max(...kids.map((k) => (at.get(k.id)?.x ?? 0) + k.w)) : 0 });
 
 export const LABEL = 11.5;
-export const labelSize = (s: string) => { const lines = wrap(s, 190, LABEL, false, 3); return { lines, w: Math.max(...lines.map((l) => textWidth(l, LABEL))) + 16, h: lines.length * 15 + 7 }; };
+export const labelSize = (s: string, room = 190) => { const lines = wrap(s, room, LABEL, false, 3); return { lines, w: Math.max(...lines.map((l) => textWidth(l, LABEL))) + 16, h: lines.length * 15 + 7 }; };
 
 /** The arrows of a placed scene, wired again: after a layout, or while a piece is dragged. The ones whose label found no place of its own. */
 export function wire(scene: Scene, dir: 'TB' | 'LR'): Set<string> {

@@ -5,6 +5,7 @@
  */
 import { board, ordering } from '@laru/diagrams';
 import { causes, isConsume } from '@laru/trace/chain';
+import type { Participant } from '@laru/trace/trace';
 import type { Exchange, Fact, FlowInfo, Indexed, MapNode, Trace } from '../api.ts';
 import { tr } from './i18n.ts';
 
@@ -16,7 +17,7 @@ export interface Placed { node: MapNode; x: number; y: number; col: number }
  * target (its last stretch is horizontal); `nw` and `nh`: a node's size.
  */
 export interface Layout<E extends MapEdge = MapEdge> {
-  nodes: Placed[]; edges: Array<E & { d: string; points: Array<{ x: number; y: number }>; box?: { x: number; y: number; w: number; h: number }; end: [number, number] }>; width: number; height: number; columns: Array<{ x: number; title: string }>;
+  nodes: Placed[]; edges: Array<E & { d: string; points: Array<{ x: number; y: number }>; /** how wide its label may be before it breaks into lines */ words?: number; box?: { x: number; y: number; w: number; h: number }; end: [number, number] }>; width: number; height: number; columns: Array<{ x: number; y: number; title: string }>;
   nw: number; nh: number;
   /** a band per application, top to bottom, when the map holds more than one; none otherwise */
   bands: Array<{ y: number; h: number; title: string }>;
@@ -114,10 +115,11 @@ export function appsOf(g: Indexed): Map<string, string> | undefined {
  * `keep`: every store and external has its place, edges or not (the full map), or those it says yes to; else only the
  * ones an edge reaches, and those only the Terraform declares: infrastructure no code uses yet.
  * `bands`: a horizontal band per application when the map holds more than one; the columns stay, each split by band.
- * `size`, `gap` and `left`: a node's box, the least room between two columns and before the first (cards that say more
+ * `dir`: down, each column a row (a narrow frame; a map in bands always goes across). `row`: the least room between two
+ * pieces of a column. `words`: how wide a label may be before it breaks into lines. `size`, `gap` and `left`: a node's box, the least room between two columns and before the first (cards that say more
  * than a name, and room on the left for what comes in from outside).
  */
-export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean | ((n: MapNode) => boolean); bands?: boolean; sel?: string; size?: { w: number; h: number }; gap?: number; left?: number } = {}): Layout<E> {
+export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: boolean | ((n: MapNode) => boolean); bands?: boolean; sel?: string; size?: { w: number; h: number }; gap?: number; left?: number; row?: number; words?: number; dir?: 'LR' | 'TB' } = {}): Layout<E> {
   const NODE_W = o.size?.w ?? NODE_BOX.w, NODE_H = o.size?.h ?? NODE_BOX.h, COL_GAP = o.gap ?? GAP, LEFT = o.left ?? EDGE;
   const kept = (n: MapNode) => (typeof o.keep === 'function' ? o.keep(n) : Boolean(o.keep));
   const services = g.map.nodes.filter((n) => n.type === 'service');
@@ -180,7 +182,7 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
    * staying with what it connects to (the engine's order). A browser that calls nine services directly made one column
    * nine boxes tall, which nobody reads at a glance.
    */
-  const MAX_ROWS = 5;
+  const down = o.dir === 'TB' && !(o.bands && namedGroups(g).length > 1), MAX_ROWS = down ? 3 : 5;
   const titleOf: number[] = [];
   const split: MapNode[][] = [];
   ordering(cols.map((c) => c.map((n) => n.id)), links).forEach((ids, ci) => {
@@ -197,12 +199,12 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
     return r === undefined ? '' : TITLE[r] ?? (r === 0 ? tr('Entrada') : tr('Servicios, nivel {r}', { r }));
   });
   const b = board(split.map((c) => c.map((n) => ({ id: n.id, w: NODE_W, h: NODE_H }))), links, {
-    gap: COL_GAP, row: ROW_GAP, left: LEFT, top: TOP, edge: EDGE, kept: (xs) => xs.flatMap((x, i) => (titles[i] ? [title(x, titles[i])] : [])),
+    gap: COL_GAP, row: o.row ?? ROW_GAP, words: o.words, left: LEFT, top: TOP, edge: EDGE, ...(down ? { dir: 'TB' as const } : {}), kept: (xs) => xs.flatMap((x, i) => (titles[i] ? [down ? { ...title(LEFT, titles[i]), y: x - 24 } : title(x, titles[i])] : [])),
     ...(grp ? { bandOf: (id: string) => grp.order.indexOf(grp.of.get(id)!), band: { head: BAND_HEAD, foot: 10, gap: BAND_GAP } } : {}),
   });
   const placed = split.flatMap((c, col) => c.map((node): Placed => ({ node, col, ...b.at.get(node.id)! })));
-  const routed = edges.flatMap((e) => { const r = b.edges.get(e.id); return r?.points.length ? [{ ...e, d: r.d, points: r.points, ...(r.label ? { box: r.label } : {}), end: [r.points.at(-1)!.x, r.points.at(-1)!.y] as [number, number] }] : []; });
-  return { nodes: placed, edges: routed, width: b.w, height: b.h + BELOW, columns: split.map((_, i) => ({ x: b.x[i], title: titles[i] })), bands: b.bands.map((x) => ({ y: x.y, h: x.h, title: grp!.order[x.n] })), nw: NODE_W, nh: NODE_H };
+  const routed = edges.flatMap((e) => { const r = b.edges.get(e.id); return r?.points.length ? [{ ...e, d: r.d, points: r.points, ...(r.label ? { box: r.label, words: o.words } : {}), end: [r.points.at(-1)!.x, r.points.at(-1)!.y] as [number, number] }] : []; });
+  return { nodes: placed, edges: routed, width: b.w, height: b.h + BELOW, columns: split.map((_, i) => (down ? { x: LEFT, y: b.x[i] - 10, title: titles[i] } : { x: b.x[i], y: 24, title: titles[i] })), bands: b.bands.map((x) => ({ y: x.y, h: x.h, title: grp!.order[x.n] })), nw: NODE_W, nh: NODE_H };
 }
 
 /** An edge of a flow's map: the exchanges it folds, how many went wrong, and whether the code knows it. */
@@ -222,6 +224,8 @@ export interface FlowEdge extends MapEdge {
   inMap: boolean;
 }
 
+/** The node a participant is drawn as. */
+export const nodeIdOf = (id: string, p: Participant | undefined) => (!p ? `service:${id}` : ACTOR[p.type] ? `actor:${p.type}` : p.node ?? `${p.type}:${p.id}`);
 const ACTOR: Record<string, string> = { browser: tr('Navegador'), runner: tr('Prueba'), host: tr('Tu máquina') };
 /**
  * A map with nothing read: a trace is drawn from its own participants. An app by URL has no code Laru reads, and its
@@ -322,7 +326,7 @@ export function litBy(g: Indexed, trace: Pick<Trace, 'participants' | 'exchanges
   const quiet = new Set(fg.edges.filter((e) => e.kind === 'event' && e.ex.some((id) => isConsume(by.get(id)!)) && e.ex.every((id) => !isConsume(by.get(id)!) || idle(by.get(id)))).map((e) => e.id));
   const edges = new Map(fg.edges.map((e) => [e.id, quiet.has(e.id) ? { ...e, label: tr('{label} · sin efecto visible', { label: e.label }) } : e]));
   const parts = new Map(trace.participants.map((p) => [p.id, p]));
-  const nodeOf = (id: string) => { const p = parts.get(id); return !p ? `service:${id}` : ACTOR[p.type] ? `actor:${p.type}` : p.node ?? `${p.type}:${p.id}`; };
+  const nodeOf = (id: string) => nodeIdOf(id, parts.get(id));
   const code = new Set(edgesOf(g).filter((e) => e.kind === 'store').map((e) => e.id));
   for (const e of trace.exchanges) {
     if (idle(e)) continue; // a delivery that caused nothing lights neither its consumer nor the way to it

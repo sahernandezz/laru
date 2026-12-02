@@ -197,12 +197,12 @@ export function ordering(columns: string[][], links: Link[]): string[][] {
 /** The links between two of the given layers, each the way the layers go. */
 const forward = (links: Link[], rank: Map<string, number>): Link[] => links.filter((l) => rank.has(l.from) && rank.has(l.to) && rank.get(l.from) !== rank.get(l.to)).map((l) => (rank.get(l.from)! > rank.get(l.to)! ? { ...l, from: l.to, to: l.from } : l));
 
-/** Pieces whose column is already known, each column in order and each piece beside what it is joined to; with bands, every band its own rows. */
-export function inColumns(columns: Item[][], links: Link[], gap: number, bandOf?: (id: string) => number): { y: Map<string, number>; spans: number[] } {
+/** Pieces whose column (whose row, when it goes `down`) is already known, each one in order and each piece beside what it is joined to; with bands, every band its own rows. */
+export function inColumns(columns: Item[][], links: Link[], gap: number, bandOf?: (id: string) => number, down = false): { y: Map<string, number>; spans: number[] } {
   const rank = new Map(columns.flatMap((c, i) => c.map((x) => [x.id, i] as const))), items = columns.flat(), of = (id: string) => bandOf?.(id) ?? 0;
   const y = new Map<string, number>(), spans: number[] = [];
   for (let b = 0; b <= Math.max(0, ...items.map((i) => of(i.id))); b++) {
-    const mine = items.filter((i) => of(i.id) === b), { layers, edges } = inLayers(mine, forward(links.filter((l) => of(l.from) === b && of(l.to) === b), rank), rank, columns.length, (i) => i.h, (i) => i.w);
+    const mine = items.filter((i) => of(i.id) === b), { layers, edges } = inLayers(mine, forward(links.filter((l) => of(l.from) === b && of(l.to) === b), rank), rank, columns.length, (i) => (down ? i.w : i.h), (i) => (down ? i.h : i.w));
     across(layers, edges, gap);
     const cells = layers.flat().filter((c) => !c.dummy), low = Math.min(...cells.map((c) => c.pos - c.w / 2));
     for (const c of cells) y.set(c.id, Math.round(c.pos - c.w / 2 - low));

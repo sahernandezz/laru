@@ -19,6 +19,8 @@ export interface Drawn {
   /** the order its arrows are told in, when it has one of its own */
   order?: string[];
 }
+/** A tale told from outside: where it is, what it says and looks at, and how it is moved. */
+export interface Tour { on: boolean; playing: boolean; pos: number; total: number; say: ReactNode; look: string[]; toggle: () => void; prev: () => void; next: () => void; stop: () => void }
 /** What whoever draws may ask of the frame: to look at some pieces. */
 export interface FrameHandle { look: (ids: string[], close?: boolean) => void }
 
@@ -48,6 +50,8 @@ export interface FrameProps {
   /** the arrows can be told one by one: which one is, and none when it ends */
   onTell?: (edge: string | null) => void;
   onFound?: (ids: string[]) => void;
+  /** the tale is whoever draws's, told by something else (a flow's player): the frame shows it and follows what it looks at */
+  tour?: Tour;
   /** a click on the drawing, not the end of a drag */
   onPress?: (e: RPointerEvent) => void;
   onOver?: (e: RPointerEvent) => void;
@@ -67,7 +71,7 @@ const STEP = 1900;
 export const toolButton = (label: string, I: typeof Plus, on: () => void, pressed?: boolean) => <button type="button" className="btn sm icon" aria-label={label} title={label} {...(pressed === undefined ? {} : { 'aria-pressed': pressed })} onClick={on}><I /></button>;
 
 export function Frame(p: FrameProps) {
-  const { drawn, size, name, floor = 0, full = false, spot: seenAt, keep, onTell, onFound } = p;
+  const { drawn, size, name, floor = 0, full = false, spot: seenAt, keep, onTell, onFound, tour } = p;
   const box = useRef<HTMLElement>(null), view = useRef<HTMLDivElement>(null), own = useRef<HTMLDivElement>(null), stage = p.stage ?? own;
   const [screen, setScreen] = useState(false);
   const { t, glide, width, height, go, fit, zoom, pan, touched } = usePanZoom(view, size, () => document.fullscreenElement === box.current, floor);
@@ -80,7 +84,8 @@ export function Frame(p: FrameProps) {
   useLayoutEffect(() => { fit(false); }, [fit, screen]);
   useLayoutEffect(() => { if (!touched()) fit(false); }, [fit, touched, width, height]);
   const onRoom = p.onRoom;
-  useLayoutEffect(() => { if (width) onRoom?.(width, screen ? window.innerHeight : height); }, [onRoom, width, height, screen]);
+  // the height it may take, when the page caps it: the one it has follows what is drawn in it
+  useLayoutEffect(() => { if (width) onRoom?.(width, screen ? window.innerHeight : parseFloat(getComputedStyle(view.current!).maxHeight) || height); }, [onRoom, width, height, screen]);
   useEffect(() => {
     const on = () => setScreen(document.fullscreenElement === box.current);
     document.addEventListener('fullscreenchange', on);
@@ -93,9 +98,11 @@ export function Frame(p: FrameProps) {
     if (!bs.length || !r) return;
     const x0 = Math.min(...bs.map((b) => b.x)), y0 = Math.min(...bs.map((b) => b.y)), x1 = Math.max(...bs.map((b) => b.x + b.w)), y1 = Math.max(...bs.map((b) => b.y + b.h)), room = close ? Math.max(r.height - 64, r.height / 2) : r.height;
     go((v) => {
-      const s = close ? Math.min(1.4, Math.max(v.s, Math.min(r.width / (x1 - x0 + 120), room / (y1 - y0 + 120), 1.1))) : v.s;
+      // closer than it was, unless what it looks at does not fit: then as far as it takes
+      const fits = (x1 - x0) * v.s <= r.width && (y1 - y0) * v.s <= room, want = (m: number) => Math.min(r.width / (x1 - x0 + m), room / (y1 - y0 + m), 1.1);
+      const s = close ? Math.min(1.4, fits ? Math.max(v.s, want(120)) : want(40)) : v.s;
       // what already reads is only brought into sight: the rest of the drawing is not pushed out more than that takes
-      if (close && s <= v.s * 1.15 && (x1 - x0) * v.s <= r.width && (y1 - y0) * v.s <= room) {
+      if (close && fits && s <= v.s * 1.15) {
         const into = (a: number, b: number, at: number, len: number) => (a * v.s + at < 0 ? -a * v.s : b * v.s + at > len ? len - b * v.s : at);
         return { s: v.s, x: into(x0, x1, v.x, r.width), y: into(y0, y1, v.y, room) };
       }
@@ -128,6 +135,9 @@ export function Frame(p: FrameProps) {
     const id = setTimeout(() => { if (step + 1 < order.length) setStep(step + 1); else { setPlaying(false); setStep(-1); fit(); } }, step < 0 ? 0 : STEP);
     return () => clearTimeout(id);
   }, [playing, step, order.length, fit]);
+  // a tale of whoever draws: what it looks at is brought into sight, and the whole drawing comes back when it ends
+  const at = tour?.on ? tour.look.join(' ') : '', toured = useRef(false);
+  useEffect(() => { if (at) { toured.current = true; look(at.split(' '), true); } else if (toured.current) { toured.current = false; fit(); } }, [at, look, fit]);
   const tell = () => { setQuery(''); setFinding(false); if (playing) setPlaying(false); else { if (step < 0) setStep(0); setPlaying(true); } };
   const stop = () => { setPlaying(false); setStep(-1); fit(); };
   const jump = (n: number) => { setPlaying(false); setStep(Math.min(order.length - 1, Math.max(0, n))); };
@@ -141,9 +151,9 @@ export function Frame(p: FrameProps) {
     if ((e.target as Element).closest('input, button, menu')) return;
     const by: Record<string, () => void> = {
       '+': () => zoom(1.25), '=': () => zoom(1.25), '-': () => zoom(0.8), '0': () => fit(), ArrowLeft: () => go((v) => ({ ...v, x: v.x + 60 })), ArrowRight: () => go((v) => ({ ...v, x: v.x - 60 })), ArrowUp: () => go((v) => ({ ...v, y: v.y + 60 })), ArrowDown: () => go((v) => ({ ...v, y: v.y - 60 })),
-      ' ': () => { if (order.length) tell(); }, '/': () => setFinding(true),
+      ' ': () => { if (tour) tour.toggle(); else if (order.length) tell(); }, '/': () => setFinding(true),
     };
-    if (e.key === 'Escape' && (step >= 0 || finding)) { e.preventDefault(); e.stopPropagation(); setFinding(false); setQuery(''); if (step >= 0) stop(); return; }
+    if (e.key === 'Escape' && (step >= 0 || finding || tour?.on)) { e.preventDefault(); e.stopPropagation(); setFinding(false); setQuery(''); if (tour?.on) tour.stop(); else if (step >= 0) stop(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || p.onKey?.(e)) return;
     // a link keeps its own keys
     if (!by[e.key] || ((e.target as Element).closest('a') && e.key === ' ')) return;
@@ -151,6 +161,7 @@ export function Frame(p: FrameProps) {
   };
 
   const nameOf = (id: string) => [...drawn.nodes, ...drawn.groups].find((n) => n.id === id)?.name ?? id;
+  const tale: Omit<Tour, 'look'> | undefined = tour ?? (order.length ? { on: Boolean(told), playing, pos: step + 1, total: order.length, toggle: tell, prev: () => jump(step - 1), next: () => jump(step + 1), stop, say: told && <><b>{nameOf(told.from)}</b> → <b>{nameOf(told.to)}</b>{told.label && <em>{told.label}</em>}</> } : undefined);
   const frame = { w: width, h: screen ? window.innerHeight : height }, larger = size.w * t.s > frame.w * 1.02 || size.h * t.s > frame.h * 1.02;
   const tools = (
     <div className="ds-tools" role="toolbar" aria-label={tr('Herramientas del diagrama')}>
@@ -159,7 +170,7 @@ export function Frame(p: FrameProps) {
       {finding && <label className="ds-find"><Search /><input autoFocus value={query} placeholder={tr('Buscar una pieza')} aria-label={tr('Buscar una pieza')} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) { look([found[0]], true); setQuery(''); setFinding(false); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setQuery(''); setFinding(false); } }} />{query && <span className="num">{found.length}</span>}</label>}
       {toolButton(tr('Buscar una pieza (/)'), Search, () => { setFinding((v) => !v); setQuery(''); }, finding)}
-      {order.length > 0 && <button type="button" className="btn sm" aria-pressed={playing} onClick={tell} title={tr('Recorre las flechas una a una (espacio)')}>{playing ? <Pause /> : <Play />}{playing ? tr('Pausar') : tr('Recorrer')}</button>}
+      {tale && <button type="button" className="btn sm" aria-pressed={tale.playing} onClick={tale.toggle} title={tour ? tr('Recorre el flujo acción a acción, con su vídeo (espacio)') : tr('Recorre las flechas una a una (espacio)')}>{tale.playing ? <Pause /> : <Play />}{tale.playing ? tr('Pausar') : tr('Recorrer')}</button>}
       {p.tools}
       {toolButton(tr('Alejar'), Minus, () => zoom(0.8))}
       <button type="button" className="btn sm ds-pct num" onClick={() => zoom(1 / t.s)} title={tr('Volver al 100 %')} aria-label={tr('Zoom {round} %; volver al 100 %', { round: Math.round(t.s * 100) })}>{Math.round(t.s * 100)} %</button>
@@ -181,14 +192,14 @@ export function Frame(p: FrameProps) {
         onDoubleClick={(e) => { if ((e.target as Element).closest('a, button')) return; const id = p.idAt?.(e.target); if (id) look([id], true); else zoom(1.5, { x: e.clientX, y: e.clientY }); }}>
         <div ref={stage} className={`ds-stage${glide ? ' glide' : ''}`} style={{ width: size.w, height: size.h, transform: `translate(${t.x}px, ${t.y}px) scale(${t.s})` }}>{p.children}</div>
         {larger && frame.w > 480 && <MiniMap {...{ drawn, size, t, frame }} spot={seenAt} onMove={(x, y) => go((v) => ({ ...v, x: frame.w / 2 - x * v.s, y: frame.h / 2 - y * v.s }), false)} />}
-        {told && (
+        {tale?.on && (
           <div className="ds-tale" role="status" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-            {toolButton(tr('Anterior'), ChevronLeft, () => jump(step - 1))}
-            {toolButton(playing ? tr('Pausar') : tr('Seguir'), playing ? Pause : Play, () => setPlaying((v) => !v))}
-            {toolButton(tr('Siguiente'), ChevronRight, () => jump(step + 1))}
-            <span className="ds-say"><span className="num">{step + 1}/{order.length}</span> <b>{nameOf(told.from)}</b> → <b>{nameOf(told.to)}</b>{told.label && <em>{told.label}</em>}</span>
-            {toolButton(tr('Terminar el recorrido'), X, stop)}
-            <i style={{ width: `${((step + 1) / order.length) * 100}%` }} />
+            {toolButton(tr('Anterior'), ChevronLeft, tale.prev)}
+            {toolButton(tale.playing ? tr('Pausar') : tr('Seguir'), tale.playing ? Pause : Play, () => (tour ? tour.toggle() : setPlaying((v) => !v)))}
+            {toolButton(tr('Siguiente'), ChevronRight, tale.next)}
+            <span className="ds-say"><span className="num">{tale.pos}/{tale.total}</span> {tale.say}</span>
+            {toolButton(tr('Terminar el recorrido'), X, tale.stop)}
+            <i style={{ width: `${(tale.pos / Math.max(1, tale.total)) * 100}%` }} />
           </div>
         )}
       </div>

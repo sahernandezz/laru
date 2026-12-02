@@ -142,7 +142,7 @@ export function Edges({ g, lay, shown, flows, seen, live, gateTo, lit, hot, draw
           />
         ))}
       {shown.map((e) => (
-        <g key={`l${e.id}`} className={gateTo.has(`${e.from}>${e.to}`) ? 'gated' : undefined}>
+        <g key={`l${e.id}`} className={[gateTo.has(`${e.from}>${e.to}`) && 'gated', lit && !hot(e) && 'dim'].filter(Boolean).join(' ') || undefined}>
           {e.box && <title>{title(e)}</title>}
           <EdgeLabel e={e} className={hot(e) ? 'hot' : ''} />
         </g>

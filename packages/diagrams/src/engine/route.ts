@@ -8,7 +8,7 @@ import type { Box, Point } from './scene.ts';
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 export interface RouteEnd { id: string; box: Box }
 export interface Wire { id: string; from: string; to: string; /** its label: as wide and as tall as it is drawn */ words?: { w: number; h: number } }
-export interface RouteOptions { dir: 'TB' | 'LR'; /** the part of a piece its arrows touch, when it is not all of it */ faces?: Map<string, Box>; /** soft grounds an arrow would rather not cross: a frame's name */ soft?: Box[]; /** frames: an arrow meets their edge, and others go through them */ through?: Set<string>; /** pieces stand in columns: an arrow between two of one goes round by their side */ column?: boolean; /** the most lines kept between two pieces */ lanes?: number }
+export interface RouteOptions { dir: 'TB' | 'LR'; /** the part of a piece its arrows touch, when it is not all of it */ faces?: Map<string, Box>; /** soft grounds an arrow would rather not cross: a frame's name */ soft?: Box[]; /** frames: an arrow meets their edge, and others go through them */ through?: Set<string>; /** pieces stand in columns (in rows, going down): an arrow between two of one goes round by their side */ column?: boolean; /** the most lines kept between two pieces */ lanes?: number }
 
 const STUB = 18, CLEAR = 14;
 const mid = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -20,7 +20,7 @@ function sides(a: Box, b: Box, dir: 'TB' | 'LR', column = false): [Side, Side] {
   const flat: [Side, Side] | undefined = gapR >= STUB ? ['right', 'left'] : gapL >= STUB ? ['left', 'right'] : undefined;
   const tall: [Side, Side] | undefined = gapD >= STUB ? ['bottom', 'top'] : gapU >= STUB ? ['top', 'bottom'] : undefined;
   if (dir === 'LR') return flat ?? (column ? undefined : tall) ?? ['right', 'right'];
-  return tall ?? flat ?? ['bottom', 'bottom'];
+  return tall ?? (column ? undefined : flat) ?? ['bottom', 'bottom'];
 }
 
 /** Every arrow's two ends: spread along the side they leave by, in the order of where they go, so they do not cross at the piece. */

@@ -20,7 +20,7 @@ const READS = 0.6;
  * the search of its pieces. `overlay`: HTML drawn over the drawing in map units (the architecture's cards).
  * `onTell`: its connections can be told one by one.
  */
-export function MapCanvas({ lay, label, keep, onBackground, className, legend, overlay, onTell, onFound, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; overlay?: ReactNode; children: ReactNode } & Pick<FrameProps, 'onTell' | 'onFound'>) {
+export function MapCanvas({ lay, label, keep, onBackground, className, legend, overlay, onTell, onFound, onRoom, tour, floor = READS, children }: { lay: Layout; label: string; keep?: string; onBackground?: () => void; className?: string; legend?: ReactNode; overlay?: ReactNode; children: ReactNode } & Pick<FrameProps, 'onTell' | 'onFound' | 'onRoom' | 'floor' | 'tour'>) {
   const drawn = useMemo(() => ({
     nodes: lay.nodes.map((n) => ({ id: n.node.id, name: n.node.name, x: n.x, y: n.y, w: lay.nw, h: lay.nh })), edges: lay.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, label: e.label })),
     groups: lay.bands.map((b) => ({ id: `band:${b.title}`, name: b.title, x: 6, y: b.y, w: lay.width - 12, h: b.h })),
@@ -28,10 +28,10 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
   const size = useMemo(() => ({ w: lay.width, h: lay.height }), [lay.width, lay.height]);
   return (
     <div className="mapwrap">
-      <Frame drawn={drawn} size={size} name={label} label={tr('{title}: arrastra para moverlo, +/− para acercar', { title: label })} className={`mapcanvas${className ? ` ${className}` : ''}`} floor={READS} keep={keep} foot={legend ?? <span />}
+      <Frame drawn={drawn} size={size} name={label} label={tr('{title}: arrastra para moverlo, +/− para acercar', { title: label })} className={`mapcanvas${className ? ` ${className}` : ''}`} floor={floor} keep={keep} foot={legend ?? <span />}
         // the page's styles cap it; a panel that fills its room ignores it
-        height={(w) => (w ? Math.round(lay.height * Math.min(1, Math.max(READS, w / lay.width))) : undefined)}
-        onTell={onTell} onFound={onFound} idAt={(target) => (target as Element | null)?.closest?.<SVGElement>('[data-node]')?.dataset.node ?? null}
+        height={(w) => (w ? Math.round(lay.height * Math.min(1, Math.max(floor, w / lay.width))) : undefined)}
+        onTell={onTell} onFound={onFound} onRoom={onRoom} tour={tour} idAt={(target) => (target as Element | null)?.closest?.<SVGElement>('[data-node]')?.dataset.node ?? null}
         onPress={(e) => { if (!(e.target as Element).closest('a, button, [role="button"]')) onBackground?.(); }}>
         <svg className="sysmap dg" width={lay.width} height={lay.height} viewBox={`0 0 ${lay.width} ${lay.height}`} role="group" aria-label={label}>
           <style>{STYLE}</style>
@@ -40,7 +40,7 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
           ))}</defs>
           {/* behind everything: a band per application, with its name */}
           <g aria-hidden="true">{lay.bands.map((b) => <g key={b.title} className="band"><rect x={6} y={b.y} width={lay.width - 12} height={b.h} rx={10} /><text x={14} y={b.y + 16}>{b.title}</text></g>)}</g>
-          <g aria-hidden="true">{lay.columns.map((c) => <text key={c.x} className="col-h" x={c.x} y={24}>{c.title}</text>)}</g>
+          <g aria-hidden="true">{lay.columns.map((c) => <text key={`${c.x},${c.y}`} className="col-h" x={c.x} y={c.y}>{c.title}</text>)}</g>
           {children}
         </svg>
         {overlay && <div className="mapnodes" style={{ width: lay.width, height: lay.height }}>{overlay}</div>}
@@ -81,6 +81,6 @@ export function NodeBox({ node, x, y, sub, className = '', g, ...rest }: { node:
 /** An edge's label as the engine writes it, in the place it kept for it: what a test says of the edge is never wider than that. */
 export function EdgeLabel({ e, className = '' }: { e: Layout['edges'][number]; className?: string }) {
   if (!e.box || !e.label) return null;
-  const s = labelSize(e.label), x = e.box.x + e.box.w / 2, y = e.box.y + e.box.h / 2;
+  const s = labelSize(e.label, e.words), x = e.box.x + e.box.w / 2, y = e.box.y + e.box.h / 2;
   return <><rect className="el-bg" x={x - s.w / 2} y={y - s.h / 2} width={s.w} height={s.h} rx={Math.min(s.h / 2, 11)} />{s.lines.map((l, i) => <text key={i} className={`el ${className}`} x={x} y={y - s.h / 2 + 15 + i * 15} textAnchor="middle">{l}</text>)}</>;
 }

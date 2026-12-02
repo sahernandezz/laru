@@ -85,7 +85,7 @@ test('motion and depth (D5): scroll-driven only where supported and allowed, a t
   assert.equal(travel * 2, range);
   // the packets: a cap, and «reduced motion» draws none
   assert.match(rules, /@media \(prefers-reduced-motion: reduce\) \{ \.flow-map \.packet \{ display: none; \} \}/);
-  assert.match(readFileSync(new URL('../src/pages/Runs.tsx', import.meta.url), 'utf8'), /export const MAX_PACKETS = 24;/);
+  assert.match(readFileSync(new URL('../src/components/FlowMap.tsx', import.meta.url), 'utf8'), /export const MAX_PACKETS = 24;/);
   // and the global rule that shortens every animation and transition stays
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \*, \*::before, \*::after \{ animation-duration: \.001ms !important;/);
   // the grid under a map moves at half the speed of what scrolls on it

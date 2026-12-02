@@ -14,9 +14,10 @@ import { plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { sayCtx } from '../lib/say.ts';
 import { layoutSeq } from '../lib/seq.ts';
-import { archGraph, layout as mapLayout, NO_MAP } from '../lib/sysmap.ts';
+import { FlowMap } from '../components/FlowMap.tsx';
+import { archGraph, NO_MAP } from '../lib/sysmap.ts';
 import { Journey } from './Journey.tsx';
-import { ExchangeTable, FlowMap, LogsTab, NetTab, Splitter, Tracks, useStudioPanels } from './Runs.tsx';
+import { ExchangeTable, LogsTab, NetTab, Splitter, Tracks, useStudioPanels } from './Runs.tsx';
 import { devicesOf, onlyDevice } from '../lib/devices.ts';
 import { tr } from '../lib/i18n.ts';
 
@@ -353,7 +354,7 @@ function LiveViews({ trace, g, base, open, sel, setSel }: { trace: Trace; g: Ind
     if (!trace.exchanges.length) return null;
     // with no code read (an app by URL), the map is who the browser talked to
     const a = archGraph(g ?? NO_MAP, [trace]);
-    return { lay: mapLayout(a.sub, a.edges, { keep: true, bands: true }), pieces: a.pieces, lit: a.lits[0] };
+    return { sub: a.sub, edges: a.edges, pieces: a.pieces, lit: a.lits[0] };
   }, [g, trace]);
   const hot = useMemo(() => new Set(trace.exchanges.filter((e) => now - e.t0 < 3000).map((e) => e.id)), [trace, now]);
   return (
@@ -363,7 +364,7 @@ function LiveViews({ trace, g, base, open, sel, setSel }: { trace: Trace; g: Ind
         <span className="faint num">{plural(hops, tr('salto'), tr('saltos'))}</span>
       </div>
       {view === 'journey' ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={layout.rows[sel]?.ex.id} onPick={(id) => setSel(layout.rows.findIndex((r) => r.ex.id === id && !r.reply))} hot={open ? hot : undefined} time={(t) => clock(t, base)} follow={open} />
-        : arch ? <div className="live-map"><FlowMap lay={arch.lay} pieces={arch.pieces} lit={arch.lit} hot={hot} /></div>
+        : arch ? <div className="live-map"><FlowMap arch={arch} lit={arch.lit} trace={trace} hot={hot} g={g} now={open ? now : undefined} total={open ? Math.max(1, now) : trace.durationMs} /></div>
         : <div className="empty">{tr('Todavía no ha pasado nada.')}</div>}
     </div>
   );

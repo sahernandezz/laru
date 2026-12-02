@@ -11,21 +11,21 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import { endpointMatcher } from '@laru/trace/assemble';
 import { chain as chainOf, type Cause } from '@laru/trace/chain';
 import { hopWhat } from '@laru/trace/summarize';
-import { api, apiUrl, useApi, type Gap, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type MapNode, type RunInfo, type RunnerEvent, type Span, type Step, type Trace } from '../api.ts';
+import { api, apiUrl, useApi, type Gap, type Impact, type RunDetail, type Comparison, type Exchange, type FlowInfo, type Indexed, type KnowledgeData, type LogLine, type RunInfo, type RunnerEvent, type Span, type Step, type Trace } from '../api.ts';
 import { ExchangeContract } from '../components/Contract.tsx';
 import { Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
-import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
+import { FlowMap, type Arch } from '../components/FlowMap.tsx';
 import { ActionButton, Choose, Lead, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
-import { ago, KIND, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
+import { ago, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
 import { href, leaveFor, liveHref, partsOf, queryOf, splitStop, stopIn, withStop } from '../lib/route.ts';
 import { filterRuns, filtersOf, flowsOf, NO_FILTERS, queryString, type RunFilters } from '../lib/runsFilter.ts';
 import { at as atMs, say, sayCtx } from '../lib/say.ts';
-import { clock, curl, ends, failTime, layoutSeq, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, walk, type SeqLayout, type Stop } from '../lib/seq.ts';
-import { archGraph, layout as mapLayout, NO_MAP, type FlowEdge, type Layout, type Lit, type MapEdge } from '../lib/sysmap.ts';
-import { actName, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
+import { clock, curl, ends, failTime, layoutSeq, route, rowState, sameStop, stepAt, stepStop, stopId, stopOf, tale, walk, type SeqLayout, type Stop } from '../lib/seq.ts';
+import { archGraph, NO_MAP, type FlowEdge, type Lit } from '../lib/sysmap.ts';
+import { actName, Said, ChainTab, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
@@ -391,9 +391,6 @@ export function Studio({ parts, g }: { parts: string[]; g: Indexed | null }) {
   return <FlowEvidence key={`${slug}/${test ?? ''}`} run={run} slug={slug} flow={flows.data?.find((f) => f.slug === slug)} g={g} test={test} address={(_, t) => href('studio', id, slug, ...(t ? [t] : []))} k={k} only />;
 }
 
-/** The full map of a page, laid out once for the story and its variants: each play lights its part of it. */
-export interface Arch { lay: Layout<MapEdge>; pieces: MapNode[] }
-
 function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only, test: picked }: Evidence) {
   const res = useApi<{ trace: Trace | null; variants: Trace[]; budget?: WebBudget }>(`/api/run/trace?id=${encodeURIComponent(run.id)}&flow=${encodeURIComponent(slug)}`);
   // the story and, when its flow.md has Variantes, each other play of it: the address names the one shown, by its variant
@@ -402,7 +399,7 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
     if (!tests.length) return null;
     // with no code read (an app by URL), the map is who the trace's participants talked to
     const a = archGraph(g ?? NO_MAP, tests, { onlyUsed: true });
-    return { lay: mapLayout(a.sub, a.edges, { keep: true, bands: true }), pieces: a.pieces, lits: a.lits };
+    return { sub: a.sub, edges: a.edges, pieces: a.pieces, lits: a.lits };
   }, [g, tests]);
   // The story, or the variant the address names. A stop in the address («Paso a paso») is read once.
   const [asked] = useState(() => stopIn(location.hash));
@@ -588,6 +585,9 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   const at = useRef({ sel, speed: c.speed, rows: layout.rows.length, pick: pickRow });
   at.current = { sel, speed: c.speed, rows: layout.rows.length, pick: pickRow };
   useEffect(() => { if (c.playing || mode === 'step') setFollowing(false); }, [c.playing, mode]);
+  // «Recorrer», on the map: «Paso a paso» that walks by itself, so the video, the chain, the message and the map are always at the same place.
+  const [touring, setTouring] = useState(false);
+  useEffect(() => { if (c.playing || mode !== 'step') setTouring(false); }, [c.playing, mode]);
   useEffect(() => { setFollowing(false); }, [layout]);
   useEffect(() => {
     if (!following) return;
@@ -628,7 +628,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   /** «Ir al salto que falló»: the failing hop, else the moment the test failed; the cursor goes there, not only the clock. */
   const toFail = () => { if (layout.bad >= 0) go({ kind: 'row', i: layout.bad }); else if (failAt !== null) go({ kind: 'fail' }); };
   // Secuencia's rows and the logs are memoised: they get callbacks that stay the same, reading the latest cursor through a ref.
-  const latest = useRef({ go, along: (_: number): Stop | undefined => undefined, goAt: (_: number) => {} });
+  const latest = useRef({ go, along: (_: number): Stop | undefined => undefined, goAt: (_: number) => {}, tell: (_: number): boolean => false });
   const logAt = useCallback((t: number) => latest.current.goAt(t), []);
   const timeOf = (s: Stop | null) => (!s ? c.now : s.kind === 'row' ? layout.rows[s.i]?.t ?? c.now : s.kind === 'act' ? s.act.t0 : failAt ?? c.now);
   const pos = stops.findIndex((w) => sameStop(w.s, cur));
@@ -638,7 +638,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     const i = pos >= 0 ? pos + d : d > 0 ? stops.findIndex((w) => w.t > t) : stops.findLastIndex((w) => w.t < t);
     return stops[Math.max(0, Math.min(stops.length - 1, i))]?.s;
   };
-  latest.current = { go, along, goAt: (t) => goAt(t) };
+  latest.current = { go, along, goAt: (t) => goAt(t), tell: () => false };
   const actAlong = (d: number) => {
     const t = timeOf(cur);
     for (let i = pos >= 0 ? pos + d : d > 0 ? stops.findIndex((w) => w.t > t) : stops.findLastIndex((w) => w.t < t); i >= 0 && i < stops.length; i += d) if (stops[i].s.kind === 'act') return stops[i].s;
@@ -711,6 +711,21 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
     if (!studio) setTab(before.current);
     mark(null);
     if (play) c.play();
+  };
+  const told = useMemo(() => tale(stops, layout, ch), [stops, layout, ch]);
+  // where the tale is: at its stop, else after the last one the walk passed
+  const toldAt = (() => { const i = told.findIndex((w) => sameStop(w.s, cur)); return i >= 0 ? i : told.findLastIndex((w) => w.t <= timeOf(cur)); })();
+  latest.current.tell = (d) => { const s = told[toldAt + d]?.s; if (s) go(s); return Boolean(s); };
+  useEffect(() => {
+    if (!touring) return;
+    const id = window.setTimeout(() => { if (!latest.current.tell(1)) setTouring(false); }, { act: 1700, row: 1500, fail: 2600 }[cur?.kind ?? 'row'] / c.speed);
+    return () => window.clearTimeout(id);
+  }, [touring, cur, c.speed]);
+  /** From where the walk is, when there is one; else from the flow's beginning. */
+  const tour = () => {
+    if (touring) { setTouring(false); return; }
+    if (mode !== 'step' || toldAt >= told.length - 1) enter(told[0]?.s);
+    setTouring(true);
   };
   useEffect(() => {
     const s = askedStop ? stopOf(askedStop, layout, ch, failAt !== null) : undefined;
@@ -810,7 +825,9 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
       </div>
       <div role="tabpanel" id={`${vid}-panel`} aria-labelledby={`${vid}-tab-${shown}`} className="diagram-panel">
         {journey ? <Journey trace={trace} ctx={ctx} lanes={layout.lanes} sel={selected?.id} onPick={(id) => { c.pause(); pickEx(id); }} hot={hot} time={clock} />
-          : arch && lit ? <FlowMap lay={arch.lay} pieces={arch.pieces} lit={lit} sel={row?.ex.id} hot={hot} path={path} onPick={pickEdge} g={g} />
+          : arch && lit ? <FlowMap arch={arch} lit={lit} trace={trace} sel={row?.ex.id} hot={hot} path={path} onPick={pickEdge} g={g} now={c.now} total={c.duration}
+            tour={told.length ? { on: mode === 'step', playing: touring, pos: toldAt + 1, total: told.length, toggle: tour, prev: () => { setTouring(false); latest.current.tell(-1); }, next: () => { setTouring(false); latest.current.tell(1); }, stop: () => leave(),
+              say: <span className="ds-two">{where.step && <small>{tr('Paso {n}', { n: where.step.n })} · {where.step.title}</small>}<span><b>{actName(where)}</b>{where.m ? tr(', mensaje {m} de {n}', { m: where.m, n: where.n }) : ''}{cur && <em><Said text={say(cur, ctx)} /></em>}</span></span> } : undefined} />
           : <p className="empty flow-map">{tr('Sin mapa: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</p>}
       </div>
     </div>
@@ -948,74 +965,6 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
         </section>
         {inspector}
       </div>
-    </div>
-  );
-}
-
-const KIND_LEGEND: Array<[string, string]> = [['call', tr('llamada')], ['event', tr('evento')], ['store', tr('almacén')], ['observed', tr('no está en el código')]];
-/** The dash patterns of a map's edges, said in words: colour never says it alone. */
-export const EdgeLegend = ({ extra }: { extra?: ReactNode }) => (
-  <>
-    {KIND_LEGEND.map(([k, label]) => <span key={k}><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" className={`e ${k}`} /></svg>{label}</span>)}
-    {extra}
-  </>
-);
-
-/**
- * A test on the full map: every piece of the system, what the test went through lit and the rest dimmed. Lit edges are
- * buttons that pick their exchange (the Red tab is their full list), each with this test's label in the room the page
- * keeps for it; dimmed edges have no label and no stop. Red goes only on the hop that failed. Without `onPick` it is a
- * drawing (what a flow that never ran expects).
- */
-/** The most packets that run on a map at once: more than this is a swarm, not a path. */
-export const MAX_PACKETS = 24;
-
-export function FlowMap({ lay, pieces, lit, sel, hot, path, onPick, expected, g }: {
-  lay: Layout<MapEdge>; pieces: MapNode[]; lit: Pick<Lit, 'edges' | 'nodes' | 'quiet'>; sel?: string; hot?: Set<string>; g?: Indexed | null;
-  /** «Paso a paso»: the exchanges the current hop came through */
-  path?: Set<string>; onPick?: (e: FlowEdge) => void; expected?: boolean;
-}) {
-  const name = (id: string) => lay.nodes.find((p) => p.node.id === id)?.node.name ?? id;
-  const col = new Map(lay.nodes.map((p) => [p.node.id, p]));
-  // Column by column, top to bottom: the order they are seen is the order the keyboard takes.
-  const all = [...lay.edges].sort((a, b) => (col.get(a.from)?.col ?? 0) - (col.get(b.from)?.col ?? 0) || (col.get(a.from)?.y ?? 0) - (col.get(b.from)?.y ?? 0) || a.end[1] - b.end[1]);
-  const edges = all.flatMap((e) => { const f = lit.edges.get(e.id); return f ? [{ ...e, ...f, d: e.d, box: e.box }] : []; });
-  const dim = all.filter((e) => !lit.edges.has(e.id));
-  const selEdge = sel ? edges.find((e) => e.ex.includes(sel)) : undefined;
-  const bad = edges.filter((e) => e.bad).length;
-  const said = (e: FlowEdge) => `${name(e.from)} a ${name(e.to)}${e.label ? `: ${(e.kind === 'call' && e.n ? e.label.replace(/^\d+/, plural(e.n, tr('petición'), tr('peticiones'))) : e.label).replaceAll(' · ', ', ')}` : ''}`;
-  const used = pieces.filter((p) => lit.nodes.has(p.id));
-  const onPath = (e: FlowEdge) => Boolean(path && e !== selEdge && e.ex.some((id) => path.has(id)));
-  return (
-    <div className="flow-map">
-      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={selEdge?.to}
-        legend={<EdgeLegend extra={expected ? <span>{tr('«esperado»: lo dice el código; ningún run lo ha visto')}</span> : <><span><span className="err-ink">{tr('rojo y «falló»')}</span>{tr(': el salto que falló')}</span><span>{tr('atenuado y «no lo usó»: esta prueba no pasó por ahí')}</span></>} />}>
-        <g aria-hidden="true">{dim.map((e) => <path key={e.id} d={e.d} className={`e ${e.kind} dim`} />)}</g>
-        {expected || !onPick ? (
-          <g aria-hidden="true">{edges.map((e) => <path key={e.id} d={e.d} className={`e ${e.kind} ${expected ? 'expected' : 'flow'}`} markerEnd="url(#arrow)" />)}</g>
-        ) : edges.map((e) => {
-          const isSel = e === selEdge, now = Boolean(hot && e.ex.some((id) => hot.has(id)));
-          return (
-            <g key={e.id} className="fe" role="button" tabIndex={0} aria-pressed={isSel} aria-label={said(e)} onClick={() => onPick(e)}
-              onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); onPick(e); } }}>
-              <path d={e.d} className="hit" />
-              <path d={e.d} className={['e', e.kind, 'flow', e.bad && 'bad', !e.inMap && 'observed', lit.quiet.has(e.id) && 'derived', now && 'now', onPath(e) && 'path', isSel && 'sel'].filter(Boolean).join(' ')} markerEnd={`url(#${e.bad ? 'arrow-err' : isSel || now || onPath(e) ? 'arrow-acc' : 'arrow'})`} />
-            </g>
-          );
-        })}
-        {/* A packet runs along each edge a message is on now (playing or stepping), never more than MAX_PACKETS at once; «reduced motion» draws none. */}
-        <g aria-hidden="true">{edges.filter((e) => (hot && e.ex.some((id) => hot.has(id))) || onPath(e)).slice(0, MAX_PACKETS).map((e) => (
-          <circle key={e.id} className="packet" r={4}><animateMotion dur={`${Math.max(0.8, Math.min(2.2, 0.8 + (e.d.length / 600)))}s`} repeatCount="indefinite" path={e.d} /></circle>
-        ))}</g>
-        {/* Labels over the lines, each stopping its own; each picks its edge too (the edge itself says it). */}
-        <g aria-hidden="true">{edges.map((e) => (
-          <g key={e.id} className="fe-l" onClick={() => onPick?.(e)}><EdgeLabel e={e} className={`${e.bad ? 'bad' : ''}${e === selEdge || onPath(e) || (hot && e.ex.some((id) => hot.has(id))) ? ' hot' : ''}`} /></g>
-        ))}</g>
-        {lay.nodes.map(({ node, x, y }) => {
-          const on = lit.nodes.has(node.id) || node.kind === 'actor';
-          return <NodeBox key={node.id} g={g} node={node} x={x} y={y} className={on ? 'static' : 'static untouched'} sub={!on ? (expected ? tr('no lo usaría') : tr('no lo usó')) : node.kind === 'actor' ? tr('actor') : KIND[node.kind ?? ''] ?? node.kind ?? ''} />;
-        })}
-      </MapCanvas>
     </div>
   );
 }
