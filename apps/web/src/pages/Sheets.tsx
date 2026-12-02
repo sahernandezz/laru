@@ -66,7 +66,7 @@ const TAG = 'git tag v1.2.0';
 const Needs = ({ children }: { children: ReactNode }) => <span className="v" style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: '6px 0', fontSize: 'var(--t-14)', lineHeight: '20px', fontWeight: 500, color: 'var(--ink-2)' }}><CircleDashed className="lv-gap-i" size={14} aria-hidden="true" style={{ marginTop: 3, flex: 'none' }} />{children}</span>;
 const Tag = () => <span className="chips-inline" style={{ marginTop: 4 }}><code>{TAG}</code><CopyButton value={TAG} label={tr('Copiar el comando')} /></span>;
 /** The four DORA metrics of the last 90 days, from git and the documentation: nothing typed by hand, and what cannot be told says what it needs. */
-function DoraStats({ app }: { app: string }) {
+export function DoraStats({ app }: { app: string }) {
   const d = useApi<Dora>('/api/dora').data;
   if (!d) return <div className="stats"><div className="stat"><Skeleton lines={2} /></div></div>;
   const tags = d.repos.filter((r) => r.source === 'tags').length, pushes = d.repos.filter((r) => r.source === 'pushes').length;
@@ -80,7 +80,7 @@ function DoraStats({ app }: { app: string }) {
   );
   // nothing to count from git: one line that says why, and the one command that starts it, instead of three empty cards
   if (none && d.leadTimeHours === undefined && d.changeFailureRate === undefined) return (
-    <div className="stats" style={{ gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 1fr)' }}>
+    <div className="stats" style={{ gridTemplateColumns: 'minmax(0, 3fr) minmax(160px, 1fr)' }}>
       <div className="stat"><span className="k"><Rocket />{tr('Frecuencia, tiempo hasta producción y tasa de fallos')}</span>
         <Needs>{pipes.length ? tr('{pipelines} despliega, pero Laru mide la entrega por las etiquetas de versión de git y no hay ninguna en los últimos {days} días', { pipelines: pipes.join(', '), days: d.days }) : tr('Laru mide la entrega por las etiquetas de versión de git y no hay ninguna en los últimos {days} días', { days: d.days })}</Needs>
         <span className="s">{tr('Etiqueta cada versión que sale:')}</span><Tag /></div>

@@ -4,7 +4,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initWorkspace, loadKnowledge, securityContext, testFeatures } from '../../../packages/core/src/index.ts';
+import { deployFeatures, initWorkspace, loadKnowledge, securityContext, testFeatures } from '../../../packages/core/src/index.ts';
+import { INFRA_FEATURE_GROUP, INFRA_FEATURES, INFRA_PARTS } from '../src/lib/infraParts.ts';
 import { TEST_FEATURE_GROUP, TEST_FEATURES, TEST_PARTS } from '../src/lib/testParts.ts';
 import { SEC_FEATURE_GROUP, SEC_FEATURES, SEC_PARTS } from '../src/lib/securityParts.ts';
 
@@ -21,4 +22,12 @@ test('each kind of test of the core is named in «Pruebas», in a group it draws
   assert.deepEqual(fs.map((f) => f.key).sort(), Object.keys(TEST_FEATURES).sort());
   assert.deepEqual(fs.filter((f) => !TEST_FEATURE_GROUP[f.group]), []);
   assert.deepEqual(Object.values(TEST_FEATURES).filter((f) => !TEST_PARTS.some((p) => p.key === f.part)), []);
+});
+
+test('each part of the deployment the core tells is named in «Infraestructura», in a group it draws, leading to a part of its menu', async () => {
+  const ws = initWorkspace(join(mkdtempSync(join(tmpdir(), 'laru-ip-')), 'ws'), { app: 'shop' });
+  const fs = await deployFeatures(ws, loadKnowledge(ws), null, []);
+  assert.deepEqual(fs.map((f) => f.key).sort(), Object.keys(INFRA_FEATURES).sort());
+  assert.deepEqual(fs.filter((f) => !INFRA_FEATURE_GROUP[f.group]), []);
+  assert.deepEqual(Object.values(INFRA_FEATURES).filter((f) => !INFRA_PARTS.some((p) => p.key === f.part)), []);
 });

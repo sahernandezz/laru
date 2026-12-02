@@ -6,7 +6,7 @@
  */
 import { Check, Code2, FileWarning, KeyRound, Minus, Package, ShieldCheck, Workflow } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { useApi, type EnvSummary, type Finding, type FlowInfo, type Indexed, type SecurityContext, type Seen, type SystemHealth } from '../api.ts';
+import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
 import { ago, ASVS_CHAPTER, asvsText, FINDING, findingText, iacText, plural, supplyText, ZONE } from '../lib/es.ts';
@@ -16,7 +16,7 @@ import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
 import { FeatureList } from '../components/FeatureList.tsx';
 import { SEC_FEATURE_GROUP, SEC_FEATURES, SEC_PARTS } from '../lib/securityParts.ts';
-import { SystemMap, type Spot } from '../components/SystemMap.tsx';
+import { SectionMap } from '../components/SectionMap.tsx';
 
 const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name ?? id.replace(/^\w+:/, '');
 const SEV_TONE: Record<string, Tone> = { MALICIOUS: 'err', CRITICAL: 'err', HIGH: 'err', MEDIUM: 'warn', LOW: 'idle', UNKNOWN: 'idle' };
@@ -67,7 +67,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (!x.s) return <Skeleton lines={8} />;
     if (at === 'libs') return <Libraries g={g} x={x} />;
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
-    if (at === 'infra') return <Infra x={x} />;
+    if (at === 'infra') return <Infra c={x.ctx} />;
     if (at === 'asvs') return <Asvs x={x} />;
     if (at === 'accepted') return <Accepted x={x} />;
     if (at === 'threats') return <Threats x={x} />;
@@ -113,24 +113,11 @@ function Summary({ g, x }: { g: Indexed | null; x: Sec }) {
           <span className="s">{[plural(x.secrets.length, tr('secreto'), tr('secretos')), plural(x.dast.length, tr('hallazgo en ejecución'), tr('hallazgos en ejecución')), plural(x.open.length, tr('amenaza abierta'), tr('amenazas abiertas'))].join(' · ')}</span>
         </a>
       </div>
-      {g && x.s && <Diagram g={g} sys={x.s} />}
+      {g && x.s && <SectionMap g={g} sys={x.s} capa="seguridad" title={tr('El diagrama de seguridad')} />}
       {x.ctx && <FeatureList fs={x.ctx.features} words={SEC_FEATURES} groups={SEC_FEATURE_GROUP} screen="security" title={tr('Qué tiene Laru y cómo está')} />}
     </>
   );
 }
-
-/** The security system of the architecture, as «Mapa y estado» draws it, its layer fixed: a piece opens its sheet there. */
-function Diagram({ g, sys }: { g: Indexed; sys: SystemHealth }) {
-  const flows = useApi<FlowInfo[]>('/api/flows'), seen = useApi<Seen>('/api/seen'), envs = useApi<EnvSummary[]>('/api/envs');
-  const [spot, setSpot] = useState<Spot | null>(null);
-  return (
-    <div className="mc sec-map" data-capa="seguridad">
-      <h2>{tr('El diagrama de seguridad')}</h2>
-      <SystemMap g={g} capa="seguridad" sys={sys} flows={flows.data} seen={seen.data} envs={envs.data} live={NONE} spot={spot} onSpot={setSpot} projects={NO_PROJECTS} project="" onProject={nothing} onClose={nothing} intro={false} />
-    </div>
-  );
-}
-const NONE = new Set<string>(), NO_PROJECTS: string[] = [], nothing = () => undefined;
 
 /** Librerías: service by service, its most serious, whether it is its own or brought by another, and the version that fixes it. */
 function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
@@ -447,13 +434,12 @@ const IAC_TONE: Record<string, string> = { CRITICAL: 't-err', HIGH: 't-err', MED
  * Infraestructura: what each project's Dockerfiles, compose files, Kubernetes manifests, Helm charts and Terraform let
  * through, by Trivy's config checks and Laru's own for compose; the gravest first, each where it is and how it is fixed.
  */
-function Infra({ x }: { x: Sec }) {
-  const c = x.ctx;
+export function Infra({ c, title = tr('Infraestructura') }: { c?: SecurityContext; title?: string }) {
   if (!c) return <Skeleton lines={8} />;
   const r = c.infra;
   return (
     <>
-      <div className="head"><div><h1>{tr('Infraestructura')}</h1><Lead short={tr('Cómo se despliega: Dockerfiles, compose, Kubernetes, Terraform')}>{tr('Trivy revisa los Dockerfiles, los manifiestos de Kubernetes, los charts de Helm y Terraform de cada proyecto, en un contenedor sin red. Laru revisa los compose, que Trivy no lee: contenedores privilegiados, el socket de Docker montado, la red o los procesos del anfitrión, imágenes sin versión y secretos escritos en el fichero.')}</Lead></div></div>
+      <div className="head"><div><h1>{title}</h1><Lead short={tr('Cómo se despliega: Dockerfiles, compose, Kubernetes, Terraform')}>{tr('Trivy revisa los Dockerfiles, los manifiestos de Kubernetes, los charts de Helm y Terraform de cada proyecto, en un contenedor sin red. Laru revisa los compose, que Trivy no lee: contenedores privilegiados, el socket de Docker montado, la red o los procesos del anfitrión, imágenes sin versión y secretos escritos en el fichero.')}</Lead></div></div>
       {!r ? <section className="panel"><div className="empty">{tr('Sin revisar todavía: laru security infra (o security_infra por MCP).')}</div></section> : <>
         <div className="fh-band sec-band">
           {(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const).map((s) => { const n = r.issues.filter((i) => i.severity === s).length; return <div key={s} className={`fh-card sec-card${n && (s === 'CRITICAL' || s === 'HIGH') ? ' bad' : n && s === 'MEDIUM' ? ' warn' : ''}`}><span className="k">{IAC_WORD[s]}</span><span className="v"><b className="num">{n}</b></span><span className="s">{plural(n, tr('comprobación falla'), tr('comprobaciones fallan'))}</span></div>; })}

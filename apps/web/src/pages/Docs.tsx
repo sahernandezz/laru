@@ -1351,7 +1351,7 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
 const commits = (p: DocPiece) => Object.entries(p.verified?.commits ?? {}).map(([r, c]) => `${r}@${c}`).join(', ');
 
 /** What each project's next version brings, since its last tag: the version it asks for, and its notes ready to copy. */
-function ReleaseLive() {
+export function ReleaseLive() {
   const notes = useApi<Array<(ReleaseNotes & { md: string }) | { repo: string; error: string }>>('/api/release-notes').data;
   return (
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="rel-h">
@@ -1591,7 +1591,7 @@ const num = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 2 }
 /** An objective by what it is: a piece or a node of the map by its name, linked; an operation (`POST /refunds`) as written. */
 const named = (t: string) => (/^[a-z]+:\S+$/.test(t) ? <a className="rowlink" href={pageOf(t)} title={t}>{titles.get(t) ?? t.replace(/^\w+:/, '')}</a> : <span className="mono">{t}</span>);
 /** Each SLO of the piece against what the last runs measured through the tap: what it asks, what they saw and what it breaks. */
-function SloLive({ id }: { id: string }) {
+export function SloLive({ id }: { id: string }) {
   const rows = useApi<SloResult[]>(`/api/slo?id=${encodeURIComponent(id)}`).data;
   const broken = rows?.filter((r) => r.breached.length).length ?? 0;
   if (rows && !rows.length) return (
@@ -1654,9 +1654,12 @@ function CiHead({ pipelines, lasts, read, action }: { pipelines: Pipeline[]; las
 
 /** What the code says of the infrastructure, beside what its piece says: its SLOs against the runs, the deployment its Terraform declares, and how its pipelines deliver. */
 function InfraLive({ id }: { id: string }) {
-  const list = useApi<Array<{ id: string }>>('/api/diagrams');
+  return <><SloLive id={id} /><DeliveryPanel /><DeploymentPanel /><InfraCostPanel /></>;
+}
+
+/** How the repos' pipelines deliver: each with its jobs, its last run on its forge when asked, and its run on this machine. */
+export function DeliveryPanel() {
   const ci = useApi<{ pipelines: Pipeline[]; undocumented: string[]; undeployed: string[] }>('/api/delivery').data;
-  const has = list.data?.some((d) => d.id === 'deployment');
   // the forge is asked only when the person presses it: their own gh or glab, with their login; what it read last stays
   const status = useJob<RepoCi[]>(jobSpec('ci')), read = status.result;
   const lastOf = (p: Pipeline) => read?.find((r) => r.repo === p.repo)?.pipelines.find((x) => x.file === p.file)?.last;
@@ -1664,8 +1667,6 @@ function InfraLive({ id }: { id: string }) {
   const ask = readable && <LiveAction job={status} icon={RefreshCw} label={tr('Ver el estado del CI')} again={tr('Leer de nuevo')} title={tr('Lee el último run de cada pipeline con tu gh o glab, si los tienes y has entrado')}
     result={() => tr('Leído {when}', { when: ago(status.data?.endedAt ?? '') })} />;
   return (
-    <>
-    <SloLive id={id} />
     <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="ci-h">
       <header><h3 id="ci-h">{tr('Entrega (CI/CD), según los pipelines')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {!ci ? <div className="body"><Skeleton lines={3} /></div> : !ci.pipelines.length ? <div className="empty">{tr('Ningún repo tiene un pipeline que Laru lea: GitHub Actions, GitLab CI, Jenkinsfile, Azure Pipelines o Bitbucket Pipelines.')}</div> : (
@@ -1687,14 +1688,24 @@ function InfraLive({ id }: { id: string }) {
       )}
       {ci && <PipelineInit tool={ci.pipelines[0]?.tool ?? 'github'} />}
     </section>
+  );
+}
+
+/** Whether the repos declare a deployment (Terraform, Kubernetes, Helm) Laru draws; undefined until it is known. */
+export function useDeployment(): boolean | undefined {
+  const list = useApi<Array<{ id: string }>>('/api/diagrams');
+  return list.data || list.error ? Boolean(list.data?.some((d) => d.id === 'deployment')) : undefined;
+}
+/** The deployment the repos' Terraform and Kubernetes declare, drawn. */
+export function DeploymentPanel() {
+  const has = useDeployment();
+  return (
     <section className="panel" style={{ marginBottom: 16 }}>
       <header><h3>{tr('Despliegue, según Terraform y Kubernetes')}</h3><div className="meta"><Origin of="extracted" /></div></header>
       {has ? <DiagramViewer id="deployment" height={460} />
-        : list.data || list.error ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform ni workloads de Kubernetes. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf, sus manifiestos o sus charts de Helm.')}</div>
+        : has === false ? <div className="empty">{tr('Ningún repo declara recursos de nube en Terraform ni workloads de Kubernetes. Laru dibuja aquí el despliegue en cuanto encuentra sus ficheros .tf, sus manifiestos o sus charts de Helm.')}</div>
         : <div className="body"><Skeleton lines={3} /></div>}
     </section>
-    <InfraCostPanel priceable={list.data || list.error ? has : undefined} />
-    </>
   );
 }
 
@@ -1730,7 +1741,8 @@ function PipelineInit({ tool: first }: { tool: CiTool }) {
 }
 
 /** What the repos' Terraform costs a month, by the person's own infracost, priced only when they ask. */
-function InfraCostPanel({ priceable }: { priceable?: boolean }) {
+export function InfraCostPanel() {
+  const priceable = useDeployment();
   const cost = useApi<{ last: InfraCost | null; running: boolean; error?: string }>('/api/infra-cost');
   const { last, running, error } = cost.data ?? { last: null, running: false };
   // while infracost runs, ask how it goes
@@ -1804,7 +1816,7 @@ function ThreatsLive({ id, written }: { id: string; written: boolean }) {
 const NAMED: Record<string, string> = { link: tr('Piezas'), command: tr('Comandos'), env: tr('Entornos'), service: tr('Servicios'), variable: tr('Variables'), topic: tr('Temas'), table: tr('Tablas'), store: tr('Almacenes'), external: tr('Externos') };
 
 /** Each name a runbook gives, and whether the map and Laru still have it: a ring of what exists, what no longer does first. Nothing for a guide that is no runbook. */
-function RunbookLive({ id }: { id: string }) {
+export function RunbookLive({ id }: { id: string }) {
   const check = useApi<RunbookCheck | null>(`/api/runbook?id=${encodeURIComponent(id)}`), r = check.data;
   if (r === null) return null;
   return (

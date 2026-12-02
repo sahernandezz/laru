@@ -1,6 +1,6 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
-  AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, Container, Database, DatabaseBackup, Eraser, FlaskConical, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
+  AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, CloudCog, Container, Database, DatabaseBackup, Eraser, FlaskConical, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, ScrollText, Search, ShieldCheck, Server, Settings2, Palette, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
@@ -33,7 +33,7 @@ export const NAV: Array<[string, Array<NavItem | typeof APP>]> = [
   [SEE, [{ route: 'overview', icon: Network, label: tr('Mapa y estado') }, { route: 'security', icon: ShieldCheck, label: tr('Seguridad') }, { route: 'docs', icon: AppWindow, label: tr('Aplicación'), tree: true }, APP]],
   [TRY, [{ route: 'tests', icon: FlaskConical, label: tr('Pruebas') }, APP, { route: 'runs', icon: PlayCircle, label: 'Runs' }, { route: 'mocks', icon: Plug, label: tr('Mocks y fallos') }]],
   [BUILD, [APP]],
-  [RUN, [{ route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
+  [RUN, [{ route: 'infra', icon: CloudCog, label: tr('Infraestructura') }, { route: 'envs', icon: Container, label: tr('Entornos') }, { route: 'repos', icon: GitBranch, label: tr('Proyectos') }, APP]],
   // one entry: its screens are the panes of «Ajustes», each in the list of its own page (SettingsLayout)
   [tr('Ajustes'), [{ route: 'settings', icon: Settings2, label: tr('Ajustes'), hub: true }]],
 ];

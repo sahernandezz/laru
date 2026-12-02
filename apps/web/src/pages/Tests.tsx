@@ -5,9 +5,10 @@
  */
 import { FlaskConical } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
-import { useApi, type AppCoverage, type DocPiece, type EnvSummary, type Finding, type Indexed, type KnowledgeData, type MapNode, type RunInfo, type TestFeature } from '../api.ts';
+import { useApi, type AppCoverage, type DocPiece, type EnvSummary, type Finding, type Indexed, type KnowledgeData, type MapNode, type RunInfo, type SystemHealth, type TestFeature } from '../api.ts';
 import { ContractCheck } from '../components/Contract.tsx';
 import { FeatureList } from '../components/FeatureList.tsx';
+import { SectionMap } from '../components/SectionMap.tsx';
 import { jobSpec, useJob } from '../components/Live.tsx';
 import { GatesPanel, SloMeters } from '../components/Quality.tsx';
 import { RunBox, TestLevels, TestsSummary, useTestRuns, type LiveTest } from '../components/TestList.tsx';
@@ -33,7 +34,7 @@ export function Tests({ g, parts }: { g: Indexed | null; parts: string[] }) {
   // what each part of the menu has to resolve
   const bad = (part: string) => (part === 'findings' ? findings.filter((f) => TEST_FINDINGS.includes(f.type)).length : part === 'summary' || part === 'gates' ? 0 : (fs.data ?? []).filter((f) => f.state === 'problems' && TEST_FEATURES[f.key]?.part === part).reduce((n, f) => n + (f.n ?? 0), 0));
   const part = (): ReactNode => {
-    if (at === 'summary') return <Summary fs={fs.data} error={fs.error} />;
+    if (at === 'summary') return <Summary g={g} fs={fs.data} error={fs.error} />;
     if (!k) return <Skeleton lines={8} />;
     if (at === 'gates') return <><Head title={tr('Quality gates')} short={tr('Las reglas que cada cambio debe pasar')}>{tr('Los errores de la documentación y cada política de laru.yaml, medidos con lo último que Laru guardó en esta máquina: lo mismo que dice laru gate.')}</Head><GatesPanel k={k} /></>;
     if (at === 'findings') return <Findings g={g} k={k} fs={findings.filter((f) => TEST_FINDINGS.includes(f.type))} loading={!fl.data} title={tr('Desacuerdos')} short={tr('Lo que las pruebas vieron y no coincide')}>{tr('Lo que los flujos, las pruebas y los runs vieron y no coincide con el contrato, con lo aprobado o consigo mismo. Lo de seguridad está en Seguridad.')}</Findings>;
@@ -63,12 +64,14 @@ export function Tests({ g, parts }: { g: Indexed | null; parts: string[] }) {
   );
 }
 
-/** Resumen: what the changes touch, every kind of test with its state, and the last runs. */
-function Summary({ fs, error }: { fs?: TestFeature[]; error?: string }) {
+/** Resumen: what the changes touch, the architecture with its quality, every kind of test with its state, and the last runs. */
+function Summary({ g, fs, error }: { g: Indexed | null; fs?: TestFeature[]; error?: string }) {
+  const sys = useApi<SystemHealth | null>(g ? '/api/system' : null).data;
   return (
     <>
       <Head title={tr('Pruebas')} short={tr('Qué se prueba, cómo y cómo está')}>{tr('Todo lo que prueba el aplicativo en un sitio: los flujos de punta a punta, las pruebas del código, los contratos, la carga y las pantallas. «Cumple» exige que haya corrido y no quede nada abierto.')}</Head>
       <ChangesBar />
+      {g && sys && <SectionMap g={g} sys={sys} capa="calidad" title={tr('El diagrama de pruebas')} />}
       {error ? <div className="notice" role="alert">{error}</div> : !fs ? <Skeleton lines={8} /> : <FeatureList fs={fs} words={TEST_FEATURES} groups={TEST_FEATURE_GROUP} screen="tests" title={tr('Qué se prueba y cómo está')} />}
       <LastRuns />
     </>
