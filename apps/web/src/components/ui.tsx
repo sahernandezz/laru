@@ -1,5 +1,5 @@
 /** Small pieces shared by every screen. The vocabulary — origin marks, status dots — is the one the reference fixed. */
-import { Activity, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
+import { Activity, Check, ChevronDown, Copy, Ellipsis, Eye, FolderOpen, PencilLine, ScanText, Sigma, type LucideIcon } from 'lucide-react';
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { api, WS, type ApiError, type Fact } from '../api.ts';
 import { Cancelled, setAskHost } from '../lib/ask.ts';
@@ -326,6 +326,44 @@ export function Segmented<K extends string>({ label, options, value, onChange, c
         <button key={o.key} type="button" role="radio" aria-checked={o.key === value} tabIndex={o.key === current ? 0 : -1} title={o.title} onClick={() => onChange(o.key)} onKeyDown={(e) => key(e, i)}>{o.label}</button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A select of our own: a button that says the current choice and opens the choices one under another, upwards when it
+ * sits at the bottom of the screen (`up`) and from its right edge at the end of a row (`end`). The arrows move through
+ * them, a click or Enter picks, Escape or the focus leaving closes it and the focus goes back to its button.
+ */
+export function Choose<K extends string>({ label, title, value, options, onChange, icon: Fallback, up, end }: { label: string; title?: string; value: K; options: Array<{ key: K; label: string; icon?: LucideIcon; n?: number; title?: string }>; onChange: (k: K) => void; icon?: LucideIcon; up?: boolean; end?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null);
+  const cur = options.find((o) => o.key === value) ?? options[0];
+  useEffect(() => { if (open) (list.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? list.current?.querySelector<HTMLElement>('button'))?.focus(); }, [open]);
+  const close = () => { setOpen(false); btn.current?.focus(); };
+  const Icon = cur?.icon ?? Fallback;
+  return (
+    <span className="menu-wrap choose" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      <button ref={btn} type="button" className="choose-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${cur?.label ?? ''}`} title={title ?? label}
+        onClick={() => setOpen((o) => !o)} onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); } }}>
+        {Icon && <Icon aria-hidden="true" />}<span className="choose-val">{cur?.label}</span>{cur?.n !== undefined && <span className="choose-n num">{cur.n}</span>}<ChevronDown aria-hidden="true" className="choose-chev" />
+      </button>
+      {open && (
+        <ul className={`menu${up ? ' up' : ''}${end ? ' end' : ''}`} role="menu" aria-label={label} ref={list} onKeyDown={(e) => {
+          const all = [...(list.current?.querySelectorAll<HTMLElement>('button') ?? [])], i = all.indexOf(document.activeElement as HTMLElement);
+          const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null;
+          if (e.key === 'Escape') { e.preventDefault(); close(); }
+          if (to !== null) { e.preventDefault(); all[(to + all.length) % all.length]?.focus(); }
+        }}>
+          {options.map((o) => (
+            <li key={o.key} role="none">
+              <button type="button" role="menuitemradio" aria-checked={o.key === value} title={o.title} onClick={() => { onChange(o.key); close(); }}>
+                {o.icon && <o.icon aria-hidden="true" />}<span className="choose-val">{o.label}</span>{o.n !== undefined && <span className="choose-n num">{o.n}</span>}{o.key === value && <Check aria-hidden="true" className="choose-on" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
   );
 }
 

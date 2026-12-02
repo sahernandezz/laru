@@ -5,7 +5,7 @@
  */
 import {
   AppWindow, ArrowDownLeft, ArrowUpRight, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, CircleDashed, CircleX, Crosshair, Radio, Download, FileCode, FileText, Film, Footprints, GitCompare, Image, Info,
-  FlaskConical, Layers, Maximize2, Minimize2, Monitor, Pause, Play, RotateCw, ScrollText, Search, Smartphone, Terminal, X, Zap,
+  FlaskConical, Gauge, Layers, Maximize2, Minimize2, Monitor, Pause, Play, RotateCw, ScrollText, Search, Smartphone, Terminal, X, Zap,
 } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { endpointMatcher } from '@laru/trace/assemble';
@@ -16,7 +16,7 @@ import { ExchangeContract } from '../components/Contract.tsx';
 import { Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx';
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { EdgeLabel, MapCanvas, NodeBox } from '../components/MapCanvas.tsx';
-import { ActionButton, Lead, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, Choose, Lead, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
 import { ago, KIND, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
@@ -425,26 +425,11 @@ function FlowTraces({ run, slug, flow, g, view, onView, address, k, studio, only
   const variants = plays.length > 0 && !only && <VariantCards plays={plays} />;
   const pick = plays.length > 0 && only && <VariantPills plays={plays} />;
   // one device has nothing to pick
-  // which device to follow: a few side by side, each with its kind's icon and how many messages it sent; many, a picker
-  const follow = devices && devices.list.length > 1 && (devices.list.length <= 3 ? (
-    <div className="dev-seg" role="group" aria-label={tr('Dispositivo: solo lo que envió y lo que provocó en el sistema')}>
-      <button type="button" aria-pressed={!device} onClick={() => setDevice('')} title={tr('Todos los dispositivos')}><Layers />{tr('Todos')}</button>
-      {devices.list.map((d) => { const I = deviceIcon(d.name); return (
-        <button type="button" key={d.name} aria-pressed={device === d.name} onClick={() => setDevice(d.name)} title={`${d.name}: ${plural(d.count, tr('mensaje'), tr('mensajes'))}`}>
-          <I /><span className="dev-name">{d.name}</span><span className="dev-n num">{d.count}</span>
-        </button>
-      ); })}
-    </div>
-  ) : (
-    <label className="dev-pick" title={tr('Solo lo que envió ese dispositivo y lo que provocó en el sistema')}>
-      {(() => { const I = device ? deviceIcon(device) : Layers; return <I aria-hidden="true" />; })()}
-      <select value={device} onChange={(e) => setDevice(e.target.value)} aria-label={tr('Dispositivo')}>
-        <option value="">{tr('Todos los dispositivos')}</option>
-        {devices.list.map((d) => <option key={d.name} value={d.name}>{d.name} · {d.count}</option>)}
-      </select>
-      <ChevronDown aria-hidden="true" />
-    </label>
-  ));
+  // which device to follow: its kind's icon and how many messages it sent, in a list that opens upwards from the bar
+  const follow = devices && devices.list.length > 1 && (
+    <Choose label={tr('Dispositivo')} title={tr('Solo lo que envió ese dispositivo y lo que provocó en el sistema')} value={device} onChange={setDevice} up end
+      options={[{ key: '', label: tr('Todos'), icon: Layers, title: tr('Todos los dispositivos') }, ...devices.list.map((d) => ({ key: d.name, label: d.name, icon: deviceIcon(d.name), n: d.count, title: `${d.name}: ${plural(d.count, tr('mensaje'), tr('mensajes'))}` }))]} />
+  );
   return (
     <>
       {variants}
@@ -503,7 +488,7 @@ function useClock(video: HTMLVideoElement | null, duration: number) {
 type Tab = 'msg' | 'chain' | 'steps' | 'net' | 'logs' | 'data' | 'spans' | 'visual' | 'files';
 type Mode = 'clock' | 'step';
 /** What the player-level keys never take: typing, and widgets with their own arrows. */
-const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"]';
+const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="slider"], [role="radiogroup"], [role="menu"], [aria-haspopup="menu"]';
 
 function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k, arch, lit, address, stop: askedStop, devices, studioFirst, only, variants, budget }: Evidence & { /** the workspace's budget for what each step's page measured */ budget?: WebBudget; trace: Trace; story: boolean; /** the flow's story itself (trace.json), not another of its Variantes: the play its approved screenshots are of */ main?: boolean; k?: KnowledgeData; arch?: Arch | null; lit?: Lit; stop?: string; /** the studio's pick of one device to follow */ devices?: ReactNode; studioFirst?: boolean; /** the studio's pick of the flow's variants, in its bar */ variants?: ReactNode }) {
   const layout = useMemo(() => layoutSeq(trace), [trace]);
@@ -519,6 +504,9 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   const [big, setBig] = useState(() => { try { return localStorage.getItem(BIG) === '1'; } catch { return false; } });
   // screens opened in their own floating window ('' is the story's own video), each on the same clock
   const [floats, setFloats] = useState<string[]>([]);
+  // with several screens, the one shown large ('': the story's own); the others are tiles under it
+  const [upFront, setUpFront] = useState('');
+  const peers = peerScreens(trace).length > 0;
   const openFloat = (name: string) => setFloats((f) => (f.includes(name) ? f : [...f, name]));
   const stage = useRef<HTMLElement>(null);
   const toggleBig = () => {
@@ -855,6 +843,8 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
         <div className="screen">
           <div className="screen-meta"><span>{mode === 'step' ? (src ? tr('Fotograma de {atMs} · en pausa', { atMs: atMs(c.now) }) : tr('Sin vídeo: el fotograma no aplica.')) : src ? tr('Grabación de la historia') : tr('Esta prueba no graba vídeo')}</span><span className="mono num">{clock(c.now)}</span><span className="screen-tools">
             {trace.video && <OneVideo run={run.id} slug={slug} video={trace.video} several={(trace.screens ?? []).some((x) => x.video && x.startMs !== undefined)} />}{src && !studio && <button className="icon-btn big-toggle" aria-pressed={big} onClick={toggleBig} aria-label={tr('Vídeo grande')} title={big ? tr('Volver al vídeo junto a la secuencia') : tr('Vídeo a todo el ancho, la secuencia debajo')}>{big ? <Minimize2 /> : <Maximize2 />}</button>}{src && <button className="icon-btn labeled" onClick={() => openFloat('')} title={tr('Abrir el vídeo en una ventana flotante que se mueve y cambia de tamaño')}><ArrowUpRight /><span>{tr('Ventana')}</span></button>}</span></div>
+          <div className={`screens${peers ? ' several' : ''}`} role={peers ? 'group' : undefined} aria-label={peers ? tr('Pantallas de la prueba') : undefined}>
+          <figure className={peers ? (upFront ? 'tile' : 'staged') : undefined}>
           <div className="player" style={ratio ? ({ '--ar': ratio } as React.CSSProperties) : undefined}>
             {src ? <video ref={setVideo} src={src} muted playsInline preload="auto" aria-label={tr('Vídeo de «{test}»', { test: trace.test })} onClick={mode === 'step' ? () => leave(true) : c.toggle} onLoadedMetadata={(e) => { const v = e.currentTarget; setDims(`${v.videoWidth} × ${v.videoHeight}`); if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); }}
               onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setVideoMs(e.currentTarget.duration * 1000)} />
@@ -862,7 +852,11 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             {blank && <div className="novideo">{tr('Abriendo el navegador…')}</div>}
             {step && !burned && <div className="caption">{step.n}. {step.title}</div>}
           </div>
-          <OtherScreens run={run.id} slug={slug} trace={trace} now={c.now} playing={c.playing} speed={c.speed} onOpen={openFloat} />
+          {peers && <figcaption><span>{tr('Pantalla principal')}</span></figcaption>}
+          {peers && upFront && <button type="button" className="tile-pick" onClick={() => setUpFront('')} aria-label={tr('Ver en grande la pantalla principal')} title={tr('Ver en grande')} />}
+          </figure>
+          <OtherScreens run={run.id} slug={slug} trace={trace} now={c.now} playing={c.playing} speed={c.speed} onOpen={openFloat} stage={upFront} onStage={setUpFront} />
+          </div>
           {floats.map((name, i) => {
             const s = name ? (trace.screens ?? []).find((x) => x.name === name) : undefined;
             const fsrc = name ? (s?.video ? fileUrl(run.id, `flows/${slug}/${s.video}`) : null) : src;
@@ -1187,7 +1181,7 @@ function Transport({ layout, trace, c, onFail, walking, following, onFollow, fol
           {onFail && <button className="btn sm" onClick={onFail} title={layout.bad >= 0 ? tr('Ir al salto que falló') : tr('Ir al momento en que falló')}><Crosshair />{tr('Ir al fallo')}</button>}
         </div>
         <div className="tp-group tp-end">
-          <div className="speed" role="group" aria-label={tr('Velocidad')} title={tr('Velocidad')}>{[0.25, 0.5, 1, 2].map((s) => <button key={s} aria-pressed={c.speed === s} onClick={() => c.setSpeed(s)}>{s.toLocaleString(LOCALE)}×</button>)}</div>
+          <Choose label={tr('Velocidad')} icon={Gauge} value={String(c.speed)} onChange={(k) => c.setSpeed(Number(k))} up end options={[0.25, 0.5, 1, 2].map((x) => ({ key: String(x), label: `${x.toLocaleString(LOCALE)}×` }))} />
           {follow}
         </div>
       </div>
@@ -1834,19 +1828,20 @@ function useBlank(v: HTMLVideoElement | null) {
   return blank;
 }
 
-function PeerScreen({ who, closed, src, label, register, onOpen }: { who: string; closed: boolean; src: string; label: string; register: (el: HTMLVideoElement | null) => void; onOpen?: () => void }) {
+function PeerScreen({ who, closed, src, label, register, onOpen, staged, onStage }: { who: string; closed: boolean; src: string; label: string; register: (el: HTMLVideoElement | null) => void; onOpen?: () => void; /** shown large; else a tile that brings it up */ staged: boolean; onStage: () => void }) {
   const [el, setEl] = useState<HTMLVideoElement | null>(null);
   const [ratio, setRatio] = useState<number>();
   const blank = useBlank(el);
   // the same frame as the main screen's: its own video's shape, no bars, a phone narrow and tall, a pc as wide as the main one
   return (
-    <figure>
+    <figure className={staged ? 'staged' : 'tile'}>
       <div className="player peer" style={ratio ? ({ '--ar': ratio } as React.CSSProperties) : undefined}>
         <video ref={(v) => { setEl(v); register(v); }} src={src} muted playsInline preload="auto" aria-label={label}
           onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight); }} />
         {(closed || blank) && <div className="novideo">{who}{' '}{tr('aún no ha abierto su pantalla')}</div>}
       </div>
-      <figcaption>{tr('Pantalla de')}{' '}{who}{onOpen && <button type="button" className="icon-btn labeled" onClick={onOpen} aria-label={tr('Ventana con la pantalla de {who}', { who })} title={tr('Abrir en una ventana flotante que se mueve y cambia de tamaño')}><ArrowUpRight /><span>{tr('Ventana')}</span></button>}</figcaption>
+      <figcaption><span>{tr('Pantalla de')}{' '}{who}</span>{onOpen && <button type="button" className="icon-btn labeled" onClick={onOpen} aria-label={tr('Ventana con la pantalla de {who}', { who })} title={tr('Abrir en una ventana flotante que se mueve y cambia de tamaño')}><ArrowUpRight /><span>{tr('Ventana')}</span></button>}</figcaption>
+      {!staged && <button type="button" className="tile-pick" onClick={onStage} aria-label={tr('Ver en grande la pantalla de {who}', { who })} title={tr('Ver en grande')} />}
     </figure>
   );
 }
@@ -1908,13 +1903,16 @@ function OneVideo({ run, slug, video, several }: { run: string; slug: string; vi
   );
 }
 
+/** The test's screens besides the story's own, each with its video and when it begins. */
+const peerScreens = (trace: Trace) => (trace.screens ?? []).filter((s) => s.video && s.startMs !== undefined);
+
 /**
  * The test's other screens (Luis's browser beside Ana's), each its own video on the clock of the main one: it plays when the clock plays, pauses
  * when it pauses and is put back when it drifts more than a tenth of a second. Before its video begins, and after it ends, it shows the first or
  * last frame, as a person's screen that has not opened yet.
  */
-function OtherScreens({ run, slug, trace, now, playing, speed, onOpen }: { run: string; slug: string; trace: Trace; now: number; playing: boolean; speed: number; onOpen?: (name: string) => void }) {
-  const screens = (trace.screens ?? []).filter((s) => s.video && s.startMs !== undefined);
+function OtherScreens({ run, slug, trace, now, playing, speed, onOpen, stage, onStage }: { run: string; slug: string; trace: Trace; now: number; playing: boolean; speed: number; onOpen?: (name: string) => void; stage: string; onStage: (name: string) => void }) {
+  const screens = peerScreens(trace);
   const els = useRef(new Map<string, HTMLVideoElement>());
   useEffect(() => {
     for (const s of screens) {
@@ -1929,15 +1927,15 @@ function OtherScreens({ run, slug, trace, now, playing, speed, onOpen }: { run: 
   }, [now, playing, speed, screens]);
   if (!screens.length) return null;
   return (
-    <div className="other-screens" role="group" aria-label={tr('Otras pantallas de la prueba')}>
+    <>
       {screens.map((s) => {
         // before its first exchange the screen is closed, whatever its video shows
         const first = Math.min(...trace.exchanges.filter((e) => e.from === `browser:${s.name}` || e.to === `browser:${s.name}`).map((e) => e.t0));
         const who = s.name.charAt(0).toUpperCase() + s.name.slice(1);
         return (
-          <PeerScreen key={s.name} who={who} closed={Number.isFinite(first) && now < first} src={fileUrl(run, `flows/${slug}/${s.video}`)} label={tr('Pantalla de {name}', { name: s.name })} onOpen={onOpen && (() => onOpen(s.name))} register={(el) => { if (el) els.current.set(s.name, el); else els.current.delete(s.name); }} />
+          <PeerScreen key={s.name} who={who} closed={Number.isFinite(first) && now < first} src={fileUrl(run, `flows/${slug}/${s.video}`)} label={tr('Pantalla de {name}', { name: s.name })} onOpen={onOpen && (() => onOpen(s.name))} staged={stage === s.name} onStage={() => onStage(s.name)} register={(el) => { if (el) els.current.set(s.name, el); else els.current.delete(s.name); }} />
         );
       })}
-    </div>
+    </>
   );
 }

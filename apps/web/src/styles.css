@@ -805,9 +805,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; fon
 .scrub .evs i { position: absolute; width: 2px; height: 8px; border-radius: 1px; background: var(--ink-3); }
 .scrub .evs i.bad { background: var(--err); height: 10px; top: -1px; }
 .scrub .head-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); border-radius: 1px; }
-.speed { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r-sm); overflow: hidden; }
-.speed button { border: 0; background: none; height: 28px; padding: 0 9px; font-size: var(--t-12); cursor: pointer; color: var(--ink-2); }
-.speed button[aria-pressed="true"] { background: var(--fill-2); color: var(--ink-1); font-weight: 500; }
 
 .inspector { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .inspector > div { min-width: 0; }
@@ -1220,7 +1217,7 @@ dialog.dlg.wide { width: min(760px, calc(100vw - 32px)); }
 .inline-ic { vertical-align: -3px; }
 
 /* A focus ring inside a box that clips or scrolls is drawn inward: drawn outward, the box would cut it. */
-.seg :focus-visible, .speed :focus-visible, .tabs :focus-visible, .doc-tabs :focus-visible,
+.seg :focus-visible, .choose :focus-visible, .tabs :focus-visible, .doc-tabs :focus-visible,
 .env-list :focus-visible, .scroll-x :focus-visible, .stage-run :focus-visible, .panel.clip :focus-visible, .grid-wrap :focus-visible,
 .pick-list :focus-visible, .chips :focus-visible, .schema :focus-visible, .sql-box :focus-visible, .run-tab :focus-visible,
 .seq-wrap:focus-visible, .grid-wrap:focus-visible, .logs:focus-visible, .json:focus-visible, pre.ctx:focus-visible { outline-offset: -2px; }
@@ -1985,23 +1982,20 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .tp-ways { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .tp-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tp-end { margin-left: auto; }
-/* which device to follow: a segmented control like the speed's, each device with its icon and its count */
-.dev-seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r-sm); overflow: hidden; max-width: 100%; }
-.dev-seg button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; background: none; color: var(--ink-2); font-size: var(--t-12); cursor: pointer; min-width: 0; }
-.dev-seg .dev-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the player's selects (speed, device): its own button, the choices one under another, opening upwards from the bar */
+.choose-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-200); color: var(--ink-1); font-size: var(--t-12); cursor: pointer; max-width: 240px; min-width: 0; }
+.choose-btn:hover, .choose-btn[aria-expanded="true"] { border-color: var(--line-3); background: var(--fill-1); }
+.choose svg { width: 13px; height: 13px; flex: none; color: var(--ink-3); }
+.choose .choose-val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choose .choose-n { padding: 0 6px; border-radius: 999px; background: var(--fill-2); font: 500 10.5px/16px var(--mono); color: var(--ink-3); }
+.choose-btn .choose-chev { transition: transform .15s; }
+.choose-btn[aria-expanded="true"] .choose-chev { transform: rotate(180deg); }
+.menu-wrap > .menu.up { top: auto; bottom: calc(100% + 4px); }
+.choose .menu { min-width: max(100%, 168px); max-height: 50vh; overflow-y: auto; }
+.choose .menu button .choose-val { flex: 1; }
+.choose .menu button[aria-checked="true"] { font-weight: 500; }
+.choose .menu button[aria-checked="true"] svg { color: var(--accent-ink); }
 .tp-group { min-width: 0; max-width: 100%; }
-.dev-seg button + button { border-left: 1px solid var(--line-1); }
-.dev-seg button:hover { background: var(--fill-1); color: var(--ink-1); }
-.dev-seg button[aria-pressed="true"] { background: var(--fill-2); color: var(--ink-1); font-weight: 500; }
-.dev-seg svg { width: 13px; height: 13px; flex: none; color: var(--ink-3); }
-.dev-seg button[aria-pressed="true"] svg { color: var(--accent-ink); }
-.dev-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dev-n { padding: 0 6px; border-radius: 999px; background: var(--fill-2); font: 500 10.5px/16px var(--mono); color: var(--ink-3); }
-.dev-pick { position: relative; display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-200); }
-.dev-pick > svg:first-child { position: absolute; left: 9px; width: 13px; height: 13px; color: var(--ink-3); pointer-events: none; }
-.dev-pick > svg:last-child { position: absolute; right: 8px; width: 13px; height: 13px; color: var(--ink-3); pointer-events: none; }
-.dev-pick select { appearance: none; height: 28px; padding: 0 28px 0 28px; border: 0; background: none; color: var(--ink-1); font-size: var(--t-12); max-width: 240px; cursor: pointer; }
-.dev-pick:hover { border-color: var(--line-3); }
 /* walking step by step with the bar out of view: a small bar floats at the bottom, with the steps and a way back to the controls */
 .walk-float { position: fixed; z-index: 52; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px; background: var(--raised); box-shadow: var(--shadow-float); animation: walk-in .18s cubic-bezier(.25, 1, .5, 1); max-width: calc(100vw - 32px); }
 .walk-float-where { padding: 0 10px; font-size: var(--t-13); color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
@@ -2772,15 +2766,23 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 .two-col { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
 
-/* the test's other screens, under the main video, on the same clock */
-.other-screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
-.other-screens figure { margin: 0; position: relative; }
-.other-screens .peer { position: relative; }
-.other-screens .novideo { border-radius: var(--r-md); font-size: var(--t-12); }
+/* the test's screens, on the same clock: one large, the others as tiles under it, every one in sight; a tile's click brings it up */
+.screens > figure { margin: 0; position: relative; min-width: 0; }
+.screens.several { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.screens.several > .tile { flex: 0 0 136px; }
+.screens.several > .staged { order: -1; flex: 1 0 100%; }
+.screens .tile .player { max-height: 84px; max-width: calc(84px * var(--ar, 16 / 9)); }
+.screens .tile .caption { display: none; }
+.screens .novideo { border-radius: var(--r-md); font-size: var(--t-12); }
+.screens .tile .novideo { font-size: 10.5px; padding: 4px; text-align: center; }
 .novideo { pointer-events: none; }
-/* each screen's video is a .player: the main screen's frame, at its own shape */
-.other-screens figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-12); color: var(--ink-3); padding-top: 4px; }
-.other-screens figcaption .icon-btn { height: 24px; }
+.screens figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; font-size: var(--t-12); color: var(--ink-3); padding-top: 4px; }
+.screens figcaption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screens figcaption .icon-btn { height: 24px; }
+.screens .tile figcaption .icon-btn { display: none; }
+.screens .staged figcaption { color: var(--ink-1); }
+.tile-pick { position: absolute; inset: 0; z-index: 2; border: 0; padding: 0; background: none; cursor: pointer; border-radius: var(--r-md); }
+.tile-pick:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 /* a screen in its own window: moved by its bar, resized from its corner (the browser's own handle) */
 .float-screen { position: fixed; z-index: 60; width: 720px; height: 440px; min-width: 220px; min-height: 160px; max-width: 96vw; max-height: 92vh; resize: both; overflow: hidden;
   display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg-100); border: 1px solid var(--line-1); border-radius: var(--r-lg); box-shadow: 0 16px 40px rgba(0, 0, 0, .4); }
