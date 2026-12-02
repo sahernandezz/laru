@@ -56,6 +56,16 @@ export function leftOut(files: Record<string, { findings: Array<{ kind: string; 
 
 /** What the map knows about a compose service, decided by the caller (up.ts) from the map and the compose. */
 export interface Target { svc: string; ports: number[]; proto: 'http' | 'tcp' | 'pg' }
+/**
+ * The TCP services the tap could not tell apart on a port (no Host says which): the second on a port another one holds,
+ * or one beside an HTTP service. Each gets a network of its own (`RenderContext.alt`), where the tap answers for it alone.
+ */
+export function sharedTcp(targets: Target[]): string[] {
+  const by = new Map<number, Target[]>(), out = new Set<string>();
+  for (const t of targets) for (const p of t.ports) by.set(p, [...(by.get(p) ?? []), t]);
+  for (const ts of by.values()) if (ts.length > 1) ts.filter((t) => t.proto !== 'http').slice(ts.some((t) => t.proto === 'http') ? 0 : 1).forEach((t) => out.add(t.svc));
+  return [...out];
+}
 
 export interface RenderContext {
   app: string;
@@ -102,6 +112,8 @@ export interface RenderContext {
   topics?: Array<{ name: string; partitions: number }>;
   /** joint envs: host ports a member publishes for a fronted service, reached as host.docker.internal:<port> */
   hostPortRoutes?: Array<{ svc: string; hostPort: number; port: number }>;
+  /** a TCP service sharing its port (`sharedTcp`) → third octet of its own network's 172.30.N.0/24, where the tap is it alone */
+  alt?: Record<string, number>;
 }
 
 export interface Rendered { doc: ComposeDoc; yaml: string; routes: TapRoute[]; warnings: string[] }
@@ -221,6 +233,10 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
   const nets = ctx.nets?.length ? ctx.nets : undefined;
   const reachedAs = (svc: string) => (nets ?? []).slice(1).flatMap((n) => Object.entries(ctx.visible?.[n.key] ?? {}).filter(([, u]) => u === svc).map(([c]) => ({ net: n.key, alias: c })));
   const netSubnet = (key: string) => nets!.find((n) => n.key === key)!.subnet;
+  // a TCP service that shares its port: a network of its own, which every service of the env joins, where the tap holds its name alone
+  const alt: Record<string, number> = nets ? {} : ctx.alt ?? {};
+  const altKey = (svc: string) => `ks-to-${svc}`;
+  const altNets = Object.fromEntries(Object.keys(alt).map((a) => [altKey(a), {}]));
 
   for (const name of included) {
     const src = normalized.services[name];
@@ -229,7 +245,7 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     if (t) {
       const ports = [...new Set([...t.ports, ...(spec.intercept.ports[name] ?? [])])].sort((a, b) => a - b);
       const upstream = hybrid.has(name) ? 'host.docker.internal' : mocked.has(name) ? (spec.mocks[name].real ?? '') : `${name}-real`;
-      if (!nets) routes.push({ svc: name, aliases: [alias(name)], ports, upstream, proto: t.proto });
+      if (!nets) routes.push({ svc: name, aliases: [alias(name)], ports, upstream, proto: t.proto, ...(alt[name] ? { ip: `172.30.${alt[name]}.254` } : {}) });
       else {
         routes.push({ svc: name, net: 'ks', aliases: [name], ports, upstream, proto: t.proto });
         routes.push({ svc: name, net: ctx.netOf![name], aliases: [alias(name)], ports, upstream, proto: t.proto });
@@ -247,7 +263,7 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     delete s.profiles;
     s.labels = { ...(Array.isArray(s.labels) ? Object.fromEntries(s.labels.map((l: string) => l.split('='))) : s.labels ?? {}), ...labels(name) };
     // Docker's DNS also answers for a container's hostname, so the real one keeps only its own name.
-    if (!nets) s.networks = { [NET]: t ? { aliases: [`${name}-real`] } : { aliases: [alias(name)] } };
+    if (!nets) s.networks = { [NET]: t ? { aliases: [`${name}-real`] } : { aliases: [alias(name)] }, ...structuredClone(altNets) };
     else {
       const own = ctx.netOf![name];
       s.networks = { [own]: { aliases: [t ? `${name}-real` : alias(name)] } };
@@ -402,7 +418,15 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
   if (routes.length) {
     const tapPorts: string[] = [];
     if (ctx.entrancePort) tapPorts.push(`127.0.0.1:${ctx.entrancePort}:7999`);
-    if (!nets) for (const r of routes) for (const p of r.ports) { const hp = ctx.hostPorts[r.svc]?.[String(p)]; if (hp) tapPorts.push(`127.0.0.1:${hp}:${p}`); }
+    // a published port lands on the tap's first network: one that shares its port gets a listener of its own
+    if (!nets) for (const r of [...routes]) for (const p of r.ports) {
+      const hp = ctx.hostPorts[r.svc]?.[String(p)];
+      if (!hp) continue;
+      if (!r.ip) { tapPorts.push(`127.0.0.1:${hp}:${p}`); continue; }
+      const pin = 30000 + routes.filter((x) => x.kind === 'pinned').length;
+      routes.push({ svc: r.svc, aliases: [], ports: [pin], portMap: { [pin]: p }, upstream: r.upstream, proto: r.proto, kind: 'pinned' });
+      tapPorts.push(`127.0.0.1:${hp}:${pin}`);
+    }
     else {
       // Two fronted services may share a container port (two 80s): each host port gets a listener of its own.
       let i = 0;
@@ -416,7 +440,7 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     }
     const tapNets = nets
       ? Object.fromEntries(nets.map((n) => [n.key, { ipv4_address: `172.30.${n.subnet}.254`, aliases: [...new Set(routes.filter((r) => !r.kind && (!r.net || r.net === n.key)).flatMap((r) => r.aliases))] }]))
-      : { [NET]: { ipv4_address: `${subnet}.254`, aliases: routes.flatMap((r) => r.aliases) } };
+      : { [NET]: { ipv4_address: `${subnet}.254`, aliases: routes.filter((r) => !r.ip).flatMap((r) => r.aliases) }, ...Object.fromEntries(Object.entries(alt).map(([a, n]) => [altKey(a), { ipv4_address: `172.30.${n}.254`, aliases: [alias(a)] }])) };
     services[TAP] = {
       image: TAP_IMAGE,
       command: ['node', '/ks/packages/runtime/tap/tap.ts', '/ks/env'],
@@ -471,7 +495,8 @@ export function renderCompose(normalized: ComposeDoc, spec: EnvSpec, ctx: Render
     services,
     networks: nets
       ? Object.fromEntries(nets.map((n) => [n.key, { name: n.name, labels: labels(), ipam: { config: [{ subnet: `172.30.${n.subnet}.0/24` }] } }]))
-      : { [NET]: { name: ctx.project, labels: labels(), ipam: { config: [{ subnet: `${subnet}.0/24` }] }, ...(closed ? { internal: true } : {}) }, ...(closed ? { [OUT]: { name: `${ctx.project}-out`, labels: labels() } } : {}) },
+      : { [NET]: { name: ctx.project, labels: labels(), ipam: { config: [{ subnet: `${subnet}.0/24` }] }, ...(closed ? { internal: true } : {}) }, ...(closed ? { [OUT]: { name: `${ctx.project}-out`, labels: labels() } } : {}),
+        ...Object.fromEntries(Object.entries(alt).map(([a, n]) => [altKey(a), { name: `${ctx.project}-to-${a}`, labels: labels(), ipam: { config: [{ subnet: `172.30.${n}.0/24` }] }, ...(closed ? { internal: true } : {}) }])) },
     ...(Object.keys(volumes).length ? { volumes } : {}),
   };
   if (spec.overlay.services || spec.overlay.volumes) {

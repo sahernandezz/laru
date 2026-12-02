@@ -63,6 +63,8 @@ export interface TapRoute {
   kind?: 'host-port' | 'pinned';
   /** joint envs: another project's service, reached on this network by a name the network's project does not define */
   visible?: boolean;
+  /** a TCP service sharing its port with another: the tap's address on its own network, which says the connection is for it */
+  ip?: string;
 }
 
 /** `.laru/envs/<env>/tap/routes.json`, read once when the tap starts. */

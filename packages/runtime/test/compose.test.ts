@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { closure, composeFiles, interpolations, leftOut, renderCompose, type ComposeDoc, type RenderContext } from '../src/compose.ts';
+import { closure, composeFiles, interpolations, leftOut, renderCompose, sharedTcp, type ComposeDoc, type RenderContext } from '../src/compose.ts';
 import type { EnvSpec } from '../src/types.ts';
 import { targetsOf } from '../src/up.ts';
 
@@ -224,6 +224,26 @@ test('egress: closed makes the env network internal, and only the tap and what p
   const open = renderCompose(vf(), spec(), ctx()).doc;
   assert.equal(open.networks!.ks.internal, undefined);
   assert.deepEqual(Object.keys(open.networks!), ['ks'], 'an open env is as it was');
+});
+
+test('two TCP services on one port (a master and its replica): the second gets a network of its own, where the tap is it alone', () => {
+  const pg = (svc: string) => ({ svc, ports: [5432], proto: 'pg' as const });
+  assert.deepEqual(sharedTcp([pg('master'), pg('replica'), http('web', 80)]), ['replica'], 'the first keeps the port');
+  assert.deepEqual(sharedTcp([http('web', 80), { svc: 'raw', ports: [80], proto: 'tcp' }]), ['raw'], 'beside an HTTP one, it has no Host to tell it');
+  assert.deepEqual(sharedTcp([http('a', 80), http('b', 80)]), [], 'HTTP is told apart by Host');
+  const doc0: ComposeDoc = { services: { master: { image: 'postgres:16', ports: ['5432:5432'] }, replica: { image: 'postgres:16', ports: ['5433:5432'] }, api: { build: { context: '.' }, ports: ['8080:8080'] } } };
+  const c = ctx({ targets: [pg('master'), pg('replica'), http('api', 8080)], imageKeys: { api: 'k1' }, stores: { master: 'postgres', replica: 'postgres' }, hostPorts: { master: { '5432': 15432 }, replica: { '5432': 15433 } }, alt: { replica: 9 } });
+  const { doc, routes } = renderCompose(doc0, spec({ cache: [], resources: {}, overlay: {} }), c);
+  assert.equal(routes.find((r) => r.svc === 'replica' && !r.kind)?.ip, '172.30.9.254');
+  assert.equal(routes.find((r) => r.svc === 'master')?.ip, undefined);
+  const tap = doc.services['ks-tap'];
+  assert.ok(!tap.networks.ks.aliases.includes('replica') && tap.networks.ks.aliases.includes('master'), 'on the env network the name is not the tap');
+  assert.deepEqual(tap.networks['ks-to-replica'], { ipv4_address: '172.30.9.254', aliases: ['replica'] });
+  assert.deepEqual(Object.keys(doc.services['api-real'].networks).sort(), ['ks', 'ks-to-replica'], 'every service reaches it');
+  assert.deepEqual(doc.networks!['ks-to-replica'].ipam, { config: [{ subnet: '172.30.9.0/24' }] });
+  // its published port lands on the tap's first network: a listener of its own takes it
+  assert.deepEqual(tap.ports, ['127.0.0.1:4180:7999', '127.0.0.1:15432:5432', '127.0.0.1:15433:30000']);
+  assert.deepEqual(routes.find((r) => r.kind === 'pinned'), { svc: 'replica', aliases: [], ports: [30000], portMap: { 30000: 5432 }, upstream: 'replica-real', proto: 'pg', kind: 'pinned' });
 });
 
 test('when Docker does not answer, Laru says what to do, inside WSL2 too (Docker Engine with no daemon started, a socket the user cannot use)', async () => {

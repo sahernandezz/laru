@@ -962,6 +962,10 @@ test('routeFor: the network a connection came in on, then Host; a pinned port is
   assert.equal(routeFor(cfg, 80, 'anything', '172.30.8.254')?.svc, 'web', 'one on the app network: it is the route, whatever the Host (nginx forwards the browser\'s)');
   assert.equal(routeFor(cfg, 5432, undefined, '::ffff:172.30.9.254')?.svc, 'ledger-postgres-ish', 'an ::ffff: address is stripped; tcp picks by network');
   assert.equal(routeFor(cfg, 5432, undefined, '172.30.8.254')?.svc, 'postgres-ish');
+  // a route that shares its port has an address of its own: a connection to it is for it, the rest for the other
+  const two = { routes: [r('master', [5432], { proto: 'pg' }), r('replica', [5432], { proto: 'pg', ip: '172.30.9.254' })] };
+  assert.equal(routeFor(two, 5432, undefined, '::ffff:172.30.9.254')?.svc, 'replica');
+  assert.equal(routeFor(two, 5432, undefined, '172.30.7.254')?.svc, 'master');
   const hp = routeFor(cfg, 18080, 'host.docker.internal:18080', '172.30.9.254');
   assert.equal(hp?.svc, 'api');
   assert.deepEqual(hp?.portMap, { 18080: 3000 });

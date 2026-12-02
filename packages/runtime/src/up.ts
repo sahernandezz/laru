@@ -12,7 +12,7 @@ import { parse } from 'yaml';
 import { IMAGE_KINDS, k8sCompose, k8sIn, loadExtraction, loadGraph, WorkspaceError, type Graph, type Workspace } from '@laru/core';
 import { writeMaskFile } from '@laru/trace';
 import { addEmulators, emulatorsOf, jointProjects } from './emulators.ts';
-import { closure, composeFiles, importCompose, interpolations, leftOut, OTEL, OTEL_CONFIG, renderCompose, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
+import { closure, composeFiles, importCompose, interpolations, leftOut, OTEL, OTEL_CONFIG, renderCompose, sharedTcp, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
 import { readConfig } from './config.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
 import { BUILDER, BUILDER_REACH, destroyByLabel, docker, laruBuilder, dockerAnswers, DockerError, dockerStream, envLock, hold, inspectEnv, keepEngineOn, LABEL, machineLock, recentStats, stats, withLock, workspaceKey, type ContainerState, type DestroyReport } from './docker.ts';
@@ -454,6 +454,11 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
         throw new EnvError('no free 172.30.N.0/24 subnet');
       };
       state.subnet = subnetFor([], state.subnet || undefined, 'the subnet');
+      // two TCP services on one port (a master and its replica on 5432): the second gets a network of its own, or its traffic would reach the first
+      const shared = joint ? [] : sharedTcp(targets.filter((t) => !spec.intercept.exclude.includes(t.svc)));
+      const alt: Record<string, number> = {};
+      for (const svc of shared) alt[svc] = subnetFor([state.subnet, ...Object.values(alt)], state.alt?.[svc], `${svc}'s subnet`);
+      if (shared.length) state.alt = alt; else delete state.alt;
       if (joint) {
         state.subnets = Object.fromEntries(Object.entries(state.subnets ?? {}).filter(([r]) => members.some((m) => m.repo === r)));
         for (const m of members) state.subnets[m.repo] = subnetFor([state.subnet, ...Object.entries(state.subnets).filter(([r]) => r !== m.repo).map(([, n]) => n)], state.subnets[m.repo] || undefined, `${m.repo}'s subnet`);
@@ -551,7 +556,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
         topics: (g?.ofType('topic') ?? []).filter((t) => Number(t.attrs?.partitions) > 0).map((t) => ({ name: t.name, partitions: Number(t.attrs!.partitions) })),
         packagesDir, tapDir, hostPorts: spec.persistent && !opts.run ? state.ports : {}, entrancePort: spec.persistent && !opts.run ? state.entrance : undefined,
         user, inject: inj.perService, stores, mocksDir, extraEnv, tls,
-        composeOf: joined.composeOf, cacheNames, ...jointCtx,
+        composeOf: joined.composeOf, cacheNames, ...jointCtx, ...(shared.length ? { alt } : {}),
       });
       for (const w of rendered.warnings) emit({ kind: 'log', source: 'laru', line: `warning: ${w}` });
       const composePath = join(dir, 'compose.yml');

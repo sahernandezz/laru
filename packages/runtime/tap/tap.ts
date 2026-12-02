@@ -146,12 +146,14 @@ export async function startTap(o: { config: TapConfig; rules: TapRules; masker: 
   for (const r of config.routes) for (const p of r.ports) byPort.set(p, [...(byPort.get(p) ?? []), r]);
   // A port speaks one protocol: https routes (one per host, told apart by SNI) or http routes win over tcp ones, and of
   // several tcp routes the first does — in a joint env, the one of the network the connection came in on.
-  for (const [port, rs] of byPort) {
+  // A route with an address of its own (`ip`) is told apart by it and keeps its traffic.
+  for (const [port, all] of byPort) {
+    const rs = all.filter((r) => !r.ip);
     const web = rs.filter((r) => r.proto === (rs.some((x) => x.proto === 'https') ? 'https' : 'http'));
     if (web.length === rs.length || (!web.length && config.nets)) continue;
     const kept = web.length ? web : [rs[0]];
     if (rs.length > 1) log(`port ${port}: ${rs.map((r) => `${r.svc} (${r.proto})`).join(', ')} share it; only ${kept.map((r) => r.svc).join(', ')} get its traffic`);
-    byPort.set(port, kept);
+    byPort.set(port, [...kept, ...all.filter((r) => r.ip)]);
   }
 
   /** Port first, then the network it came in on, then Host (nginx forwards the browser's Host). */
@@ -912,17 +914,20 @@ function peeker(margin: number) {
 const hostname = (h?: string) => (h ?? '').replace(/:\d+$/, '').toLowerCase();
 
 /**
- * The route a connection on `port` takes. A pinned port has one route, whatever the network or Host. Otherwise the
+ * The route a connection on `port` takes. A pinned port has one route, whatever the network or Host, and so has the
+ * tap's address of a route that shares its port (`ip`). Otherwise the
  * routes of the network it came in on (the tap's address there: `localAddress`), or every route when the env has one
  * network; one left is it, else Host decides. A Host that names none (nginx forwards the browser's) goes to the
  * network's own service, not to another project's reached by name nor to a published host port; a tcp connection
  * (no Host) takes the first.
  */
 export function routeFor(cfg: { routes: TapRoute[]; nets?: Record<string, string> }, port: number, host: string | undefined, localAddress: string | undefined): TapRoute | undefined {
-  const rs = cfg.routes.filter((r) => r.ports.includes(port));
-  const pinned = rs.find((r) => r.kind === 'pinned');
+  const local = (localAddress ?? '').replace(/^::ffff:/, '');
+  const all = cfg.routes.filter((r) => r.ports.includes(port));
+  const pinned = all.find((r) => r.kind === 'pinned') ?? all.find((r) => r.ip && r.ip === local);
   if (pinned) return pinned;
-  const net = cfg.nets?.[(localAddress ?? '').replace(/^::ffff:/, '')];
+  const rs = all.filter((r) => !r.ip);
+  const net = cfg.nets?.[local];
   const mine = net ? rs.filter((r) => !r.net || r.net === net) : rs;
   if (mine.length === 1) return mine[0];
   const h = hostname(host);

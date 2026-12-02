@@ -268,6 +268,8 @@ export interface EnvState {
   sources?: string[];
   /** joint envs: each project's network, third octet of 172.30.N.0/24 (`subnet` is the `ks` one) */
   subnets?: Record<string, number>;
+  /** a TCP service that shares its port with another → its own network's third octet (compose.ts `sharedTcp`) */
+  alt?: Record<string, number>;
   /** the memory its containers used at its last ready (docker stats), for admission */
   lastMemBytes?: number;
   /** service → how its image came to be in the last up */
