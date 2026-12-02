@@ -9,10 +9,10 @@ import { visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
   connection, docker, dockerAvailable, dockerHint, inWsl, down, envMasker, mongo, rabbit, redis, query as dbQuery, reset as dbReset, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, envDir, envFile, EnvError, exportKey, hybridEnv, importEnvFile, importKey, interpolations, listEnvs, listInstances, logs, missingVars, readState, revealVar,
   runLoad, sqs, mail, sweepOrphans, calibrate, writeConfig, clearFaults, readRules, saveFaults, setDown, setFaults, setMockMode, kafka, storage, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, runSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, startSession, stopSession, applyScenario, listScenarios, provisionScenario, ScenarioConfirm, scenarioState, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, listFlows, listRuns, readRun, readTrace, runFlows, runsDir, runTraces,
-  rebuildText, setVar, status, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testInjectionOn, testSessionsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
+  rebuildText, setVar, status, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testHashesOn, testInjectionOn, testSessionsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
-import { authzLines, chaosLines, chaosFindings, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { authzLines, chaosLines, chaosFindings, hashFindings, hashLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
 import { auditImages } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
@@ -806,6 +806,12 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         const r = await testZapOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)), { disposable: Boolean(o.disposable), each: o.json ? undefined : (l) => io.log(`  ${l}`) });
         io.log(o.json ? JSON.stringify(r, null, 2) : zapLines(r).join('\n'));
         return r.error || r.alerts.some((a) => a.risk === 'High' || a.risk === 'Medium') ? 1 : 0;
+      }
+      if (args[0] === 'hashes') {
+        // what the secret columns keep: 1 when one keeps a value as given or as a fast digest
+        const r = await testHashesOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)));
+        io.log(o.json ? JSON.stringify(r, null, 2) : hashLines(r).join('\n'));
+        return hashFindings(r).length ? 1 : 0;
       }
       if (args[0] === 'chaos') {
         // each threat of denial of service: its piece down while the flows that use it play; 1 when one breaks them

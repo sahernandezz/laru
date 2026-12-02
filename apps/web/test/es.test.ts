@@ -107,6 +107,13 @@ test('excess data exposure reads in Spanish: what is sent, of what class, and wh
   assert.equal(f('other'), 'other');
 });
 
+test('a secret stored without a hash reads in Spanish', () => {
+  const f = (message: string) => findingText({ key: 'secret-stored-plain:ds:pg:t.c', type: 'secret-stored-plain', subject: 'ds:pg', message });
+  assert.equal(f('auth.customer.reset_token keeps 2 of 2 values as given (on local): store a slow hash (bcrypt, argon2, scrypt or PBKDF2), never the secret'), 'auth.customer.reset_token guarda 2 de 2 valores tal cual (en local): guarda un hash lento (bcrypt, argon2, scrypt o PBKDF2), nunca el secreto.');
+  assert.equal(f('legacy.users.pwd keeps 4 of 4 values as a fast digest (MD5/SHA, no salt; on local): cracked offline in minutes; use bcrypt, argon2, scrypt or PBKDF2'), 'legacy.users.pwd guarda 4 de 4 valores con un resumen rápido (MD5/SHA, sin sal; en local): se rompe sin conexión en minutos; usa bcrypt, argon2, scrypt o PBKDF2.');
+  assert.equal(f('other'), 'other');
+});
+
 test('what fails a gate reads in Spanish: a finding as the findings say it, a library by its vulnerabilities counted', () => {
   assert.equal(gateFailureText('svc:frontend answers GET / (an HTML page) without Content-Security-Policy (dast-csp:svc:frontend)'), 'frontend responde GET / (una página HTML) sin `Content-Security-Policy`.');
   assert.equal(gateFailureText('svc:frontend says what it runs in x-powered-by: Next.js (GET /) (dast-version:svc:frontend:x-powered-by)'), 'frontend dice lo que corre en `x-powered-by: Next.js` (GET /).');

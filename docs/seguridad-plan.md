@@ -139,8 +139,15 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   - **Límite:** un valor se compara tal como llega. Uno que la pantalla da con otro formato (una fecha, un teléfono
     con espacios) cuenta como no mostrado. Uno que la página ya tenía por otro lado (el email del propio usuario,
     guardado al entrar) cuenta como usado. Solo se vigila la pantalla principal de cada flujo.
-- **15. Secretos guardados sin proteger.** Columnas clasificadas como secretas cuyos valores no parecen un hash
-  (bcrypt, argon2, scrypt, PBKDF2): `secret-stored-plain`.
+- **15. Secretos guardados sin proteger.** `laru security hashes <env>` (y `security_hashes` por MCP) recorre las
+  bases relacionales del entorno y toma sus columnas secretas: por la clase del Modelo de datos o, si no la tiene, por
+  el nombre (`password`, `token`, `recovery_code`).
+  - **Cómo lo comprueba:** lee hasta 50 valores de cada una con la identidad de solo lectura y mira su forma: un hash
+    lento (bcrypt, argon2, scrypt, PBKDF2, SHA-crypt), un resumen rápido sin sal (MD5 o SHA en hex o base64) o el
+    secreto tal cual. Solo guarda los recuentos, nunca un valor.
+  - **Hallazgo:** `secret-stored-plain`, error si hay un valor tal cual y aviso si solo hay resúmenes rápidos.
+  - **Dónde corre:** solo lee, así que vale cualquier entorno en marcha.
+  - **Límite:** un token aleatorio de 32 o 64 caracteres hexadecimales se lee como resumen rápido.
 
 ## Fase 4 — Infraestructura y cadena de suministro
 

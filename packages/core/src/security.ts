@@ -15,6 +15,7 @@ import { readDdl, type DdlTable } from './knowledge/ddl.ts';
 import { evaluateConventions } from './knowledge/coverage.ts';
 import { lastTraces, runIndex } from './findings.ts';
 import { canaries, excessExposure, type Canaries, type Overexposed } from './canary.ts';
+import { hashLines, readHashes, type HashRun } from './hashes.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
 import { readSessions, type SessionRun } from './sessiontests.ts';
@@ -24,7 +25,7 @@ import { brokenBy, chaosOf, readChaos, type ChaosResult } from './chaostests.ts'
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -38,7 +39,9 @@ export interface SecurityContext {
   /** the personal, financial and secret columns, declared or proposed by name, each table with who reads and writes it */
   data: { columns: ClassifiedColumn[]; tables: Record<string, { reads: string[]; writes: string[] }>; canaries: Canaries;
     /** personal, financial or secret fields the API sends the page and no screen shows nor page sends back */
-    exposure: Overexposed[] };
+    exposure: Overexposed[];
+    /** the newest check of what the stores keep in the secret columns */
+    hashes?: HashRun };
   /** who may call each contract operation, as the contracts say it, against what the code asks */
   /** `tested`: the newest authorization tests against an env, what each caller got */
   authz: { roles: string[]; ops: AuthzOp[]; undeclared: number; mismatched: number; tested?: AuthzRun };
@@ -72,7 +75,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -105,7 +108,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
   return {
     surface,
     libraries,
-    data: { ...dataOf(o.ddl, k, g, service), canaries: { followed: o.canaries?.followed ?? [], leaks: (o.canaries?.leaks ?? []).filter((l) => !service || l.subject === service) }, exposure: (o.exposure ?? []).filter((x) => !service || x.service === service) },
+    data: { ...dataOf(o.ddl, k, g, service), canaries: { followed: o.canaries?.followed ?? [], leaks: (o.canaries?.leaks ?? []).filter((l) => !service || l.subject === service) }, exposure: (o.exposure ?? []).filter((x) => !service || x.service === service), ...(o.hashes ? { hashes: o.hashes } : {}) },
     zones: { elements: zones.filter((z) => mine(z.element)), crossings: zoneCrossings(g, zones).filter((c) => mine(c.from) || mine(c.to)) },
     authz: { roles: matrix.roles, ops, undeclared: ops.filter((o) => !o.declared).length, mismatched: ops.filter((o) => o.mismatch).length, ...(o.authz ? { tested: { ...o.authz, calls: o.authz.calls.filter((c) => !service || c.service === service) } } : {}) },
     findings: findings.filter((f) => isSecurityFinding(f) && !f.accepted && (!service || f.subject === service || f.subject.startsWith(service.replace(/^svc:/, '')))).map(({ type, subject, severity, message }) => ({ type, subject, severity, message })),
@@ -128,7 +131,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
 }
 
 /** The classified columns (of one service's tables, when one is asked), and who reads and writes each table that holds one. */
-function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'pieces'>, g: Graph | null, service?: string): Omit<SecurityContext['data'], 'canaries' | 'exposure'> {
+function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'pieces'>, g: Graph | null, service?: string): Omit<SecurityContext['data'], 'canaries' | 'exposure' | 'hashes'> {
   const all = ddl ? classifyColumns(ddl, k) : [];
   const tables: SecurityContext['data']['tables'] = {};
   for (const t of new Set(all.map((c) => c.table))) {
@@ -140,10 +143,10 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun }> {
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun }> {
   const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws) };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws) };
 }
 
 const OUTCOME = { held: 'held: every flow passed without it', broke: 'broke', skipped: 'not taken down' };
@@ -253,6 +256,7 @@ export function securityText(c: SecurityContext): string {
     for (const x of ex.slice(0, 20)) out.push(`- ${x.service} ${x.op}: ${x.field} (${x.class}), ${x.n}× in ${x.flows.map((f) => `flow:${f}`).join(', ')}`);
     if (ex.length > 20) out.push(`- and ${ex.length - 20} more`);
   }
+  out.push('', ...hashLines(c.data.hashes));
   const a = c.authz;
   out.push('', `## Authorization: ${a.ops.length} contract operations, ${a.undeclared} with no «Auth» declared, ${a.mismatched} whose code asks otherwise${a.roles.length ? `; roles: ${a.roles.join(', ')}` : ''}`);
   for (const o of a.ops.filter((x) => x.mismatch)) out.push(`- ${o.op} (${o.contract}): declared ${o.declared!.need === 'roles' ? `roles: ${o.declared!.roles?.join(', ')}` : o.declared!.need}, the code asks ${o.code!.need === 'roles' ? `roles: ${o.code!.roles?.join(', ')}` : o.code!.need} (${o.code!.via})`);

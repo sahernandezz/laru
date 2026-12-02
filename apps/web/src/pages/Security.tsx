@@ -32,7 +32,7 @@ function useSecurity() {
   for (const { l } of libs) for (const [k, n] of Object.entries(l.worst)) worst[k] = (worst[k] ?? 0) + (n ?? 0);
   const secrets = findings.filter((f) => f.type === 'secret-in-code');
   // what the runs showed: passive DAST and the canaries
-  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'excess-data-exposure');
+  const dast = findings.filter((f) => f.type.startsWith('dast-') || f.type === 'canary-leak' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain');
   const auth = nodes.flatMap(([id, h]) => (h.auth && h.auth.code !== undefined && h.auth.endpoints - h.auth.code - h.auth.open > 0 ? [{ id, n: h.auth.endpoints - h.auth.code - h.auth.open, all: h.auth.endpoints }] : []));
   const threats = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.threats.map((t) => ({ id, ...t })));
   const suggested = [...nodes, ...Object.entries(s?.pairs ?? {})].flatMap(([id, h]) => h.suggested.map((t) => ({ id, ...t })));
@@ -49,7 +49,7 @@ const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
   threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing' || r.chaos?.outcome === 'broke').length + x.ctx.decisions.filter((d) => !d.checked).length + x.ctx.abuse.cases.filter((a) => a.last === 'failed').length : 0),
-  data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length + x.ctx.data.exposure.length : 0),
+  data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length + x.ctx.data.exposure.length + (x.ctx.data.hashes?.columns ?? []).filter((c) => c.plain || c.fast).length : 0),
   zones: (x) => (x.ctx ? x.ctx.findings.filter((f) => f.type.startsWith('zone-')).length : 0),
   authz: (x) => (x.ctx ? x.ctx.authz.undeclared + x.ctx.authz.mismatched + (x.ctx.authz.tested?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length : 0),
 };
@@ -550,7 +550,28 @@ function Data({ g, x }: { g: Indexed | null; x: Sec }) {
       )}
       <Canaries g={g} c={d.canaries} />
       <Exposure g={g} x={d.exposure} />
+      <Hashes r={d.hashes} />
     </>
+  );
+}
+
+/** Secretos guardados: what each secret column keeps, by the shape of a few of its values (never shown). */
+function Hashes({ r }: { r?: SecurityContext['data']['hashes'] }) {
+  return (
+    <section className="panel sec-block" style={{ marginTop: 16 }}>
+      <header><h3>{tr('Secretos guardados')}</h3><div className="meta faint">{r ? tr('leídos en {env}, {ago}', { env: r.env, ago: ago(r.at) }) : tr('sin comprobar: laru security hashes <entorno>')}</div></header>
+      <div className="body">
+        {!r ? <p className="faint">{tr('Laru lee unos pocos valores de cada columna secreta (contraseñas, tokens, códigos) y mira si son un hash lento (bcrypt, argon2, scrypt, PBKDF2), un resumen rápido o el secreto tal cual. Solo guarda los recuentos, nunca un valor.')}</p>
+          : !r.columns.length ? <p className="faint">{tr('Ninguna columna de las bases de {env} es secreta, ni por su clase ni por su nombre.', { env: r.env })}</p>
+          : <ul className="sec-items">{r.columns.map((c) => (
+            <li key={`${c.store}|${c.table}|${c.column}`} className={c.plain ? 't-err' : c.fast ? 't-warn' : c.read ? 't-ok' : 't-idle'}>
+              <code>{`${c.table}.${c.column}`}</code><span className="faint">{c.store}</span><span className="grow" />
+              <span className="faint">{c.plain ? tr('{n} de {all} tal cual', { n: c.plain, all: c.read }) : c.fast ? tr('{n} de {all} con un resumen rápido (MD5/SHA)', { n: c.fast, all: c.read }) : c.read ? tr('los {n} con hash lento', { n: c.read }) : tr('sin valores todavía')}</span>
+            </li>
+          ))}</ul>}
+        {r && r.skipped.length > 0 && <p className="faint" style={{ margin: '10px 0 0' }}>{tr('Sin leer: {s}', { s: r.skipped.map((x) => `${x.store} (${x.why})`).join('; ') })}</p>}
+      </div>
+    </section>
   );
 }
 
