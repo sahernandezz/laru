@@ -5,7 +5,7 @@
  * own page: the libraries service by service, what the code and the running app showed, and the design's threats.
  */
 import { Check, Code2, FileWarning, KeyRound, Minus, Package, ShieldCheck, Workflow } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
@@ -116,6 +116,7 @@ function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
   return (
     <>
       <div className="head"><div><h1>{tr('Librerías')}</h1><Lead short={tr('Se arreglan subiendo de versión · revisadas con OSV')}>{tr('Las vulnerabilidades conocidas de las librerías que usa cada servicio, en la versión exacta que resolvió su lockfile, incluidas las que traen otras. La base de datos de OSV se descarga a esta máquina: no sale ni el nombre de una librería.')}</Lead></div></div>
+      {x.ctx && x.ctx.libReach.length > 0 && <ByReach g={g} r={x.ctx.libReach} />}
       <section className="panel sec-block">
         {!x.libs.length ? <div className="empty">{tr('Ningún servicio con librerías revisadas todavía: «Revisar las librerías» en la ficha de un servicio las lee.')}</div> : (
           <ul className="sec-list">
@@ -140,6 +141,30 @@ function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
         )}
       </section>
     </>
+  );
+}
+
+const REACH: Record<string, { word: string; tone: string }> = {
+  used: { word: tr('se usa'), tone: 't-err' }, imported: { word: tr('importada'), tone: 't-warn' }, loaded: { word: tr('cargada'), tone: 't-warn' }, tests: { word: tr('pruebas y herramientas'), tone: 't-idle' }, idle: { word: tr('sin uso visto'), tone: 't-idle' },
+};
+/**
+ * Por alcance: each vulnerable library by whether its service's code imports it and whether its service ran in the
+ * flows' last runs; the used ones first, which are the ones to raise first.
+ */
+function ByReach({ g, r }: { g: Indexed | null; r: NonNullable<Sec['ctx']>['libReach'] }) {
+  const [all, setAll] = useState(false);
+  const n = (k: string) => r.filter((l) => l.reach === k).length, shown = all ? r : r.slice(0, 12);
+  return (
+    <section className="panel sec-block">
+      <header><h3>{tr('Por alcance')}</h3><div className="meta faint">{tr('{used} se usan · {imported} solo importadas · {loaded} las carga un framework · {tests} solo de pruebas o herramientas · {idle} sin uso visto', { used: n('used'), imported: n('imported'), loaded: n('loaded'), tests: n('tests'), idle: n('idle') })}</div></header>
+      <div className="body"><ul className="sec-items">{shown.map((l) => (
+        <li key={`${l.service}|${l.name}|${l.version}`} className={REACH[l.reach].tone}>
+          <span className="sec-sev">{REACH[l.reach].word}</span><code>{l.name}</code><span className="faint mono">{l.version}</span><span className="faint">{SEV_WORD[l.severity] ?? l.severity}</span><span className="grow" /><span className="faint">{nameOf(g, l.service)}</span>
+          <span className="sec-text faint">{l.reach === 'tests' ? tr('Solo la usan las pruebas o la compilación (dependencia de desarrollo, configuración de una herramienta): no está en lo que corre.') : l.importers ? tr('La importan {n} ficheros de su código, el primero {file}.', { n: l.importers, file: `${l.imports[0].file}:${l.imports[0].line}` }) : l.direct ? tr('Es directa, pero su código no la importa.') : tr('La trae {via}; su código no la importa.', { via: l.via?.[0] ?? tr('otra') })}{' '}{l.flows.length ? tr('Su servicio corrió en {f}.', { f: l.flows.slice(0, 3).join(', ') + (l.flows.length > 3 ? '…' : '') }) : tr('Ningún flujo corrió su servicio.')}{l.fixed ? ` ${tr('Arreglada en {v}.', { v: l.fixed })}` : ''}</span>
+        </li>
+      ))}</ul>
+      {r.length > 12 && <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={() => setAll(!all)}>{all ? tr('Ver menos') : tr('Ver las {n}', { n: r.length })}</button>}</div>
+    </section>
   );
 }
 

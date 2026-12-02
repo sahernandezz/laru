@@ -55,6 +55,9 @@ function factsOf(ws: Workspace, only?: Set<string>): Map<string, Facts> {
   return out;
 }
 
+/** Each file of code's imports as written, with their line, by `repo:path` (read once per blob, as the debt and architecture checks read them). */
+export const codeImports = (ws: Workspace): Map<string, Array<[string, number]>> => new Map([...factsOf(ws)].map(([k, f]) => [k, f.i]));
+
 /* ------------------------------ imports, resolved ------------------------------ */
 
 export interface CodeFile { repo: string; path: string; imports: Array<[string, number]>; declares: string[] }

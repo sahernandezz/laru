@@ -24,7 +24,7 @@ export type Ecosystem = 'npm' | 'Maven' | 'PyPI' | 'Go' | 'NuGet' | 'RubyGems' |
 export const OSV_ECOSYSTEM: Record<string, Ecosystem> = { npm: 'npm', maven: 'Maven', pypi: 'PyPI', go: 'Go', nuget: 'NuGet', rubygems: 'RubyGems', packagist: 'Packagist', cargo: 'crates.io' };
 export interface Vuln { id: string; summary: string; severity: string; aliases?: string[]; fixed?: string }
 /** `via`: of one its build does not declare, the declared libraries that bring it, when its resolved tree says so. */
-export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[]; via?: string[] }
+export interface PackageVulns { ecosystem: Ecosystem; name: string; version: string; direct: boolean; vulns: Vuln[]; via?: string[]; /** the lockfile says only the tests and the build bring it in */ dev?: true }
 /**
  * Where the version of a library its build declares came from: written in the build (its own or a property's), its
  * lockfile, the tree its own Maven or Gradle resolved, or the Spring Boot its plugin or parent names (one of Boot's own).
@@ -180,7 +180,10 @@ export function lockPackages(dir: string, stop: string): Locked | null {
         const graph = l.snapshots ?? l.packages ?? {}, node = (n: string, v: string) => [`${n}@${v}`, `/${n}@${v}`, `/${n}/${v}`].find((k) => graph[k] !== undefined);
         const peer = (k: string, n: string) => own.has(n) && Boolean(l.packages?.[id(k)]?.peerDependencies?.[n] ?? graph[k]?.peerDependencies?.[n]);
         const via = viaOf(raw.map(([n, v]) => [n, node(n, v)]), (k) => Object.entries({ ...graph[k]?.dependencies, ...graph[k]?.optionalDependencies }).flatMap(([n, v]) => (peer(k, n) ? [] : node(n, String(v)) ?? [])), id);
-        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = NAME.exec(k), by = via.get(id(k)); return m ? [{ name: m[1], version: m[2], ...devOnly(v?.dev), ...(own.has(m[1]) && own.get(m[1]) !== m[2] ? { nested: true as const } : {}), ...(by?.size ? { via: [...by] } : {}) }] : []; });
+        // lockfile 9 says dev per importer only: a package only devDependencies bring (itself one, or through them all) is dev
+        const prod = new Set(Object.keys({ ...importer.dependencies, ...importer.optionalDependencies })), devs = new Set(Object.keys(importer.devDependencies ?? {}));
+        const dev = (name: string, by: Set<string> | undefined, said: unknown) => said === true || (by?.size ? [...by].every((r) => devs.has(r) && !prod.has(r)) : devs.has(name) && !prod.has(name));
+        return Object.entries(l.packages ?? {}).flatMap(([k, v]) => { const m = NAME.exec(k), by = via.get(id(k)); return m ? [{ name: m[1], version: m[2], ...devOnly(dev(m[1], by, v?.dev)), ...(own.has(m[1]) && own.get(m[1]) !== m[2] ? { nested: true as const } : {}), ...(by?.size ? { via: [...by] } : {}) }] : []; });
       }
       if (existsSync(at('yarn.lock'))) {
         const out: Locked = [];
@@ -360,7 +363,7 @@ export const bootVersion = (name: string, managedBy: unknown): string | undefine
  * own takes the version of Boot its build names.
  */
 export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: string; get?: Download; now?: number; resolve?: true | 'needed' | string[] } & AuditProgress = {}): Promise<Audit> {
-  const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean; via?: string[] }> = [];
+  const wanted: Array<{ service: string; eco: Ecosystem; name: string; version: string; direct: boolean; via?: string[]; dev?: true }> = [];
   const services: Record<string, ServiceAudit> = {};
   for (const s of g.ofType('service')) {
     const deps = g.outOf(s.id).filter((f) => f.p === 'depends-on' && f.o.startsWith('dep:')).map((f) => ({ ...g.nodes.get(f.o)!, attrs: declaredOf(g, f) })).filter((d) => d.id && OSV_ECOSYSTEM[d.kind ?? '']);
@@ -378,7 +381,7 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       const from: VersionFrom = eco === 'Maven' ? 'tree' : 'lock';
       for (const p of lock ?? []) {
         const name = normName(eco, p.name), own = direct.has(name) && !p.nested;
-        wanted.push({ service: s.id, eco, name, version: p.version, direct: own, ...(p.via && !own ? { via: p.via } : {}) });
+        wanted.push({ service: s.id, eco, name, version: p.version, direct: own, ...(p.via && !own ? { via: p.via } : {}), ...(p.dev ? { dev: true as const } : {}) });
         if (own) for (const d of mine.filter((x) => normName(eco, x.name) === name)) a.versions![d.id] ??= { version: p.version, from };
       }
       // a lockfile holds them all; a JVM tree (Gradle's runtime classpath) may lack what only its tests use, read as its build writes it
@@ -416,7 +419,7 @@ export async function auditWorkspace(ws: Workspace, g: Graph, opts: { dir?: stri
       if (!vulns.length) continue;
       // the same version installed in two places: one row, brought by what brings either
       const had = a.packages.find((p) => p.ecosystem === eco && p.name === w.name && p.version === w.version);
-      if (!had) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns, ...(w.via ? { via: w.via } : {}) });
+      if (!had) a.packages.push({ ecosystem: eco, name: w.name, version: w.version, direct: w.direct, vulns, ...(w.via ? { via: w.via } : {}), ...(w.dev ? { dev: true as const } : {}) });
       else if (w.via && !had.direct) had.via = [...new Set([...(had.via ?? []), ...w.via])];
     }
   }

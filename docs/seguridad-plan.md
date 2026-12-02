@@ -170,8 +170,21 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
     juzgue. Los charts de Helm se leen ya renderizados.
   - **Límite:** los puertos que publica un servicio que se construye desde el código no entran en las zonas; solo los
     de las imágenes (almacenes e infraestructura).
-- **18. Alcance real de las vulnerabilidades.** De cada librería vulnerable, si se usa: importada por el código (lo
-  dice el grafo) y cargada en un flujo (lo dicen las trazas). La lista se ordena por alcanzable primero.
+- **18. Alcance real de las vulnerabilidades.** De cada librería vulnerable, dos preguntas: si la importa el código
+  de su servicio (con los imports que Laru ya indexa por fichero) y si ese servicio corrió en el último run de algún
+  flujo (lo dicen las trazas).
+  - **Niveles, por este orden:**
+    - **se usa:** la importa el código y su servicio corre en los flujos;
+    - **solo importada:** la importa el código, pero ningún flujo pasa por su servicio;
+    - **cargada:** no la importa el código, pero su servicio corre; la trae un framework, como Tomcat o un parser JSON;
+    - **solo pruebas o herramientas:** la marca el lockfile como de desarrollo (con pnpm 9, si solo la traen
+      devDependencies) o solo la importan pruebas y configuraciones de herramientas;
+    - **sin uso visto.**
+  - **Dónde se ve:** en la página Librerías, «Por alcance», y en `security_context`.
+  - **Cómo empareja Maven:** por el paquete que nombra el artefacto, no por el grupo (`spring-security-web` →
+    `org.springframework.security.web`), para que un grupo compartido como `org.springframework` no case todo.
+  - **Límite:** un artefacto cuyo paquete no dice ni su grupo ni sus palabras (Tomcat con `org.apache.catalina`,
+    `spring-webmvc` con `web.servlet`) cuenta como no importado, aunque sí está cargado.
 - **19. Cadena de suministro.** Licencias del SBOM contra una política (`licencias:` en `laru.yaml`), integridad de los
   lockfiles, imágenes base sin versión fija y nombres parecidos a paquetes conocidos (typosquatting).
 
