@@ -156,6 +156,9 @@ test('configuration, compose, nginx and SQL', () => {
   const cs = pick(compose, 'compose-service');
   assert.deepEqual(cs.map((c) => `${c.name}:${c.image ?? c.build}:${c.ports.map((p: any) => p.host).join()}`), ['db:postgres:16:5433', 'api:api:']);
   assert.deepEqual(cs[1].dependsOn, ['db']);
+  // the address a port is published on: all of them, the loopback, an IPv6 one, the long form
+  const bound = pick(detectFile('compose.yml', 'services:\n  db:\n    image: postgres\n    ports: ["127.0.0.1:5432:5432", "[::1]:6543:5432", "8080", {target: 80, published: 8081, host_ip: 127.0.0.1}]\n'), 'compose-service')[0];
+  assert.deepEqual(bound.ports, [{ host: 5432, container: 5432, ip: '127.0.0.1' }, { host: 6543, container: 5432, ip: '::1' }, { host: undefined, container: 8080 }, { host: 8081, container: 80, ip: '127.0.0.1' }]);
 
   assert.deepEqual(pick(detectFile('frontend/nginx.conf', 'location /api/ {\n  proxy_pass http://api-gateway:8080;\n}'), 'proxy').map((p) => `${p.prefix}→${p.target}`), ['/api/→http://api-gateway:8080']);
   assert.deepEqual(pick(detectFile('db/V1__init.sql', 'CREATE TABLE IF NOT EXISTS billing.refunds (id uuid);\ncreate table "events"(x int);'), 'table').map((t) => `${t.schema}.${t.name}`), ['billing.refunds', 'undefined.events']);

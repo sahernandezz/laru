@@ -42,6 +42,8 @@ export interface K8sObject {
   data?: Record<string, string>;
   /** an Ingress: its hosts and the Services it sends to */
   hosts?: string[]; backends?: string[];
+  /** a Service's type: LoadBalancer and NodePort take it outside the cluster */
+  type?: string;
 }
 export const WORKLOADS = new Set<K8sKind>(['Deployment', 'StatefulSet', 'DaemonSet']);
 const KINDS = new Set<string>([...WORKLOADS, 'Service', 'Ingress', 'ConfigMap']);
@@ -77,7 +79,7 @@ function object(x: any, repo: string, file: string, chart?: string): K8sObject |
   const base = { repo, file, kind: x.kind as K8sKind, name: String(x.metadata.name), namespace: String(x.metadata.namespace ?? 'default'), ...(chart ? { chart } : {}) };
   const spec = x.spec ?? {};
   if (x.kind === 'ConfigMap') return { ...base, labels: {}, data: strs(x.data) };
-  if (x.kind === 'Service') return { ...base, labels: strs(spec.selector), ports: arr(spec.ports).filter((p: any) => Number(p?.port)).map((p: any) => ({ port: Number(p.port), ...(p.targetPort !== undefined ? { target: /^\d+$/.test(String(p.targetPort)) ? Number(p.targetPort) : String(p.targetPort) } : {}) })) };
+  if (x.kind === 'Service') return { ...base, labels: strs(spec.selector), ...(spec.type ? { type: String(spec.type) } : {}), ports: arr(spec.ports).filter((p: any) => Number(p?.port)).map((p: any) => ({ port: Number(p.port), ...(p.targetPort !== undefined ? { target: /^\d+$/.test(String(p.targetPort)) ? Number(p.targetPort) : String(p.targetPort) } : {}) })) };
   if (x.kind === 'Ingress') {
     // networking.k8s.io/v1 says `service.name`; v1beta1, `serviceName`
     const to = (b: any) => b?.service?.name ?? b?.serviceName;

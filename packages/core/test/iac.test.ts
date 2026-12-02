@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { composeFilesIn, composeIssues, computeFindings, iacLines, initWorkspace, readIac, readTrivyConfig, saveIac, securityContext, securityText, type IacRun } from '../src/index.ts';
+import { composeFilesIn, composeIssues, computeFindings, k8sIssues, iacLines, initWorkspace, readIac, readTrivyConfig, saveIac, securityContext, securityText, type IacRun } from '../src/index.ts';
 
 const COMPOSE = `services:
   db:
@@ -88,4 +88,21 @@ test('Trivy\'s config report, the findings by severity, and how the check reads'
   assert.match(iacLines(undefined)[0], /not checked yet: laru security infra/);
   assert.match(securityText(securityContext(k, null, null, f, undefined, { infra: readIac(ws) })), /## Infrastructure configuration/);
   assert.match(iacLines({ ...run, issues: Array.from({ length: 33 }, () => run.issues[0]) }).at(-2)!, /^- and 3 more$/);
+});
+
+test('a Kubernetes Service of type LoadBalancer or NodePort takes what it selects outside the cluster: a store so reached is high', () => {
+  const o = (kind: string, name: string, extra: Record<string, unknown> = {}) => ({ repo: 'shop', file: `k8s/${name}.yaml`, kind, name, namespace: 'default', labels: {}, ...extra }) as never;
+  const objects = [
+    o('StatefulSet', 'db', { labels: { app: 'db' }, containers: [{ name: 'pg', image: 'postgres:16', ports: [5432] }] }),
+    o('Deployment', 'api', { labels: { app: 'api' }, containers: [{ name: 'api', image: 'shop/api:1', ports: [8080] }] }),
+    o('Service', 'db-public', { labels: { app: 'db' }, type: 'LoadBalancer', ports: [{ port: 5432 }] }),
+    o('Service', 'api', { labels: { app: 'api' }, type: 'NodePort', ports: [{ port: 80, target: 8080 }] }),
+    o('Service', 'api-internal', { labels: { app: 'api' }, type: 'ClusterIP', ports: [{ port: 80 }] }),
+    o('Service', 'nothing', { type: 'LoadBalancer' }),
+  ];
+  assert.deepEqual(k8sIssues(objects).map((i) => `${i.severity} ${i.file} ${i.message}`), [
+    'HIGH k8s/db-public.yaml db-public: its Service of type LoadBalancer takes db outside the cluster on 5432, and db is a store',
+    'LOW k8s/api.yaml api: its Service of type NodePort takes api outside the cluster on 80',
+    'LOW k8s/nothing.yaml nothing: its Service of type LoadBalancer takes what it selects outside the cluster',
+  ]);
 });

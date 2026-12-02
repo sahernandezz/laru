@@ -513,7 +513,7 @@ test('trust zones: proposed from the map, as the Architecture says when it does;
   const g = new Graph({ version: 1, app: 'a', builtAt: '', repos: [], nodes: [
     node('svc:web', 'service', 'web'), node('svc:api', 'service', 'docker'), node('svc:worker', 'service', 'docker'),
     { ...node('ep:api:POST /graphql', 'endpoint', undefined, { method: 'POST', path: '/graphql', auth: { need: 'none', via: 'permitAll' } }), service: 'svc:api' },
-    node('ds:db', 'datastore', 'relational', { ports: [{ host: 5432, container: 5432 }] }), node('ext:mail', 'external', 'service'), node('ext:ci', 'external', 'infra', { ports: [{ host: 8081, container: 8080 }] }),
+    node('ds:db', 'datastore', 'relational', { ports: [{ host: 5432, container: 5432 }] }), node('ext:mail', 'external', 'service'), node('ext:ci', 'external', 'infra', { ports: [{ host: 8081, container: 8080 }] }), node('ds:cache', 'datastore', 'kv', { ports: [{ host: 6379, container: 6379, ip: '127.0.0.1' }, { host: 6380, container: 6379, ip: '0.0.0.0' }] }),
   ], facts: [
     { s: 'svc:api', p: 'exposes', o: 'ep:api:POST /graphql', origin: 'extracted' },
     { s: 'svc:web', p: 'calls', o: 'ep:api:POST /graphql', origin: 'extracted' },
@@ -523,8 +523,10 @@ test('trust zones: proposed from the map, as the Architecture says when it does;
   const z = trustZones({ pieces: [] }, g);
   assert.deepEqual(z.map((x) => [x.element, x.zone, x.why]), [
     ['svc:web', 'perimeter', 'front'], ['svc:api', 'perimeter', 'open-endpoints'], ['svc:worker', 'internal', 'internal'],
-    ['ds:db', 'data', 'store'], ['ext:mail', 'internet', 'external'], ['ext:ci', 'internal', 'infra'],
+    ['ds:db', 'data', 'store'], ['ext:mail', 'internet', 'external'], ['ext:ci', 'internal', 'infra'], ['ds:cache', 'data', 'store'],
   ]);
+  // a port on the loopback is reached from this machine only: not published outside it
+  assert.deepEqual([z.find((x) => x.element === 'ds:cache')?.ports, z.find((x) => x.element === 'ds:cache')?.local], [[6380], [6379]]);
   assert.deepEqual(z.find((x) => x.element === 'ds:db')?.ports, [5432]);
   assert.deepEqual(zoneCrossings(g, z).map((c) => `${c.from}>${c.to}:${c.way}`), ['svc:api>ds:db:skips', 'svc:api>ext:mail:out', 'svc:worker>ds:db:in'],
     'the front calling the API is one zone: no crossing; the API reaching the store skips the internal zone');

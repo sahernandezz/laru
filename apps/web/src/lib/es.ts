@@ -716,6 +716,10 @@ const IAC_ES: Record<string, (rest: string) => { title: string; message: string;
   'LARU-DC-004': () => ({ title: 'Procesos del anfitrión', message: 'comparte los procesos del anfitrión: los ve y les manda señales', resolution: 'Quita pid: host.' }),
   'LARU-DC-005': (r) => ({ title: 'Todas las capacidades', message: `añade ${/^adds (.+?):/.exec(r)?.[1] ?? 'ALL'}: casi como privilegiado`, resolution: 'Añade solo la capacidad que necesite.' }),
   'LARU-DC-006': (r) => ({ title: 'Imagen sin fijar', message: `corre ${/^runs (\S+),/.exec(r)?.[1] ?? 'su imagen'} sin versión: cada pull puede traer otra`, resolution: 'Fija una versión o, mejor, su digest (imagen@sha256:…).' }),
+  'LARU-K8S-001': (r) => {
+    const m = /^its Service of type (\S+) takes (.+?) outside the cluster(?: on ([\d, ]+))?(?:, and (\S+) is a store)?$/.exec(r);
+    return { title: m?.[4] ? 'Almacén alcanzable desde fuera del clúster' : 'Alcanzable desde fuera del clúster', message: `su Service de tipo ${m?.[1] ?? ''} saca ${m?.[2] ?? 'lo que selecciona'} del clúster${m?.[3] ? ` por ${m[3]}` : ''}${m?.[4] ? `, y ${m[4]} es un almacén` : ''}`, resolution: m?.[4] ? 'Hazlo un Service ClusterIP: lo que necesite el almacén lo alcanza dentro del clúster.' : 'Déjalo solo si es la entrada (el perímetro); si no, un Service ClusterIP con un Ingress delante de lo que sea público.' };
+  },
   'LARU-DC-007': (r) => { const v = /^writes (.+) in the file/.exec(r)?.[1] ?? ''; return { title: 'Secreto escrito en el entorno', message: `escribe ${v} en el fichero: quien lee el repositorio ${v.includes(',') ? 'los tiene' : 'lo tiene'}`, resolution: 'Léelo del entorno (${NOMBRE}) o de un fichero de secretos, y rótalo.' }; },
 };
 /** A failed infrastructure check as the page shows it: Laru's own in Spanish, its service first. */

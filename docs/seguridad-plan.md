@@ -161,8 +161,15 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   - **Hallazgo:** `iac-misconfig` por cada comprobación que falla: error si es crítica o alta, aviso si es media,
     informativo si es baja. En la web tiene su página, «Infraestructura».
   - **Límite:** una etiqueta que se mueve (`lts`) cuenta como versión fijada.
-- **17. Exposición de red.** Qué publica cada servicio hacia fuera según compose o Kubernetes frente a su zona: un
-  almacén con puerto público es un hallazgo.
+- **17. Exposición de red.** Qué publica cada pieza hacia fuera, frente a su zona.
+  - **Compose:** lo cubre `zone-exposed` (punto 1): un almacén o algo interno que publica un puerto en el anfitrión.
+    Ahora se lee también la dirección: un puerto publicado solo en `127.0.0.1` (o `::1`) no cuenta, y la página de
+    zonas lo muestra como «solo en esta máquina».
+  - **Kubernetes:** dentro de `laru security infra`, un Service de tipo LoadBalancer o NodePort saca del clúster lo
+    que selecciona. Si es un almacén (por su imagen), es alto; si no, se dice como informativo, para que su zona lo
+    juzgue. Los charts de Helm se leen ya renderizados.
+  - **Límite:** los puertos que publica un servicio que se construye desde el código no entran en las zonas; solo los
+    de las imágenes (almacenes e infraestructura).
 - **18. Alcance real de las vulnerabilidades.** De cada librería vulnerable, si se usa: importada por el código (lo
   dice el grafo) y cargada en un flujo (lo dicen las trazas). La lista se ordena por alcanzable primero.
 - **19. Cadena de suministro.** Licencias del SBOM contra una política (`licencias:` en `laru.yaml`), integridad de los

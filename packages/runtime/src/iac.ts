@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { composeFilesIn, composeIssues, IAC_SKIP, readTrivyConfig, saveIac, type IacRun, type Workspace } from '@laru/core';
+import { composeFilesIn, composeIssues, k8sIn, k8sIssues, IAC_SKIP, readTrivyConfig, saveIac, type IacRun, type Workspace } from '@laru/core';
 import { docker, LABEL } from './docker.ts';
 import { TRIVY_IMAGE } from './images.ts';
 import { EnvError } from './up.ts';
@@ -25,6 +25,8 @@ export async function auditInfra(ws: Workspace, o: { each?: (repo: string) => vo
       run.issues.push(...t.issues);
       run.files += t.files;
     } catch (e) { run.errors.push({ repo: r.name, why: `Trivy: ${(e as Error).message.split('\n')[0]}` }); }
+    // Kubernetes Services that take a workload outside the cluster (its charts rendered too)
+    try { run.issues.push(...k8sIssues(k8sIn(dir, dir, r.name))); } catch (e) { run.errors.push({ repo: r.name, why: `Kubernetes: ${(e as Error).message.split('\n')[0]}` }); }
     for (const f of composeFilesIn(dir)) {
       run.files++;
       try { run.issues.push(...composeIssues(r.name, f, readFileSync(join(dir, f), 'utf8'))); } catch (e) { run.errors.push({ repo: r.name, why: `${f}: ${(e as Error).message.split('\n')[0]}` }); }

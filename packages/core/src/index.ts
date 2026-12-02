@@ -71,7 +71,7 @@ export { contractLines, contractReports, shapeOf, shapeProblems, testContracts, 
 export { LOAD_MAX, loadContrast, loadLine, loadOf, loadSpecs, saveLoadResult, type LoadInvalid, type LoadResult, type LoadRowContrast, type LoadSpec } from './knowledge/loadplan.ts';
 export { traceability, traceLine, traceSummary, type TraceRow, type TraceStatus, type TraceTest } from './knowledge/traceability.ts';
 export { abuseCases, arrow, authCell, authMismatches, authText, authzMatrix, classifyColumns, proofOf, securityDecisions, threatProof, openEndpoints, threatsToConsider, trustZones, zoneCrossings, type AbuseCase, type AuthMismatch, type AuthzOp, type ClassifiedColumn, type Crossing, type DataClass, type SecurityDecision, type Proof, type ProofData, type ProofState, type Stride, type ThreatHint, type Zone, type ZoneOf, type ZoneWhy } from './knowledge/security.ts';
-export { composeFilesIn, composeIssues, IAC_SKIP, iacLines, readIac, readTrivyConfig, saveIac, type IacIssue, type IacRun, type IacSeverity } from './iac.ts';
+export { composeFilesIn, composeIssues, k8sIssues, IAC_SKIP, iacLines, readIac, readTrivyConfig, saveIac, type IacIssue, type IacRun, type IacSeverity } from './iac.ts';
 export { hashFindings, hashLines, hashShape, readHashes, saveHashes, type HashRun, type HashShape, type StoredSecret } from './hashes.ts';
 export { authzLines, chaosLines, fuzzLines, zapLines, injectionLines, sessionLines, isSecurityFinding, securityContext, securityInputs, securityText, type SecurityContext } from './security.ts';
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';

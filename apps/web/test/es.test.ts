@@ -306,3 +306,10 @@ test('Laru\'s own compose checks read in Spanish, its service first; Trivy\'s st
   const trivy = { id: 'DS-0002', title: "Image user should not be 'root'", message: 'Specify a USER', by: 'trivy' };
   assert.equal(iacText(trivy), trivy);
 });
+
+test('the Kubernetes exposure check reads in Spanish', async () => {
+  const { iacText } = await import('../src/lib/es.ts');
+  const t = iacText({ id: 'LARU-K8S-001', title: 'x', message: 'db-public: its Service of type LoadBalancer takes db outside the cluster on 5432, and db is a store', by: 'laru' });
+  assert.deepEqual([t.title, t.message], ['Almacén alcanzable desde fuera del clúster', 'db-public: su Service de tipo LoadBalancer saca db del clúster por 5432, y db es un almacén']);
+  assert.equal(iacText({ id: 'LARU-K8S-001', title: 'x', message: 'api: its Service of type NodePort takes api outside the cluster on 80', by: 'laru' }).title, 'Alcanzable desde fuera del clúster');
+});

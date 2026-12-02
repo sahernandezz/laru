@@ -90,9 +90,10 @@ export function detectCompose(src: string): Finding[] {
   for (const [name, s] of Object.entries(doc.services ?? {})) {
     const build = typeof s.build === 'string' ? s.build : (s.build as { context?: string } | undefined)?.context;
     const ports = ((s.ports as unknown[]) ?? []).map((p) => {
-      if (typeof p === 'object' && p) { const o = p as { published?: number | string; target?: number }; return { host: o.published ? Number(o.published) : undefined, container: Number(o.target) }; }
-      const parts = String(p).split('/')[0].split(':');
-      return { host: parts.length > 1 ? Number(parts[parts.length - 2]) : undefined, container: Number(parts[parts.length - 1]) };
+      if (typeof p === 'object' && p) { const o = p as { published?: number | string; target?: number; host_ip?: string }; return { host: o.published ? Number(o.published) : undefined, container: Number(o.target), ...(o.host_ip ? { ip: String(o.host_ip) } : {}) }; }
+      // `5432`, `5432:5432`, `127.0.0.1:5432:5432`, `[::1]:5432:5432`
+      const t = String(p).split('/')[0], v6 = /^\[([^\]]+)\]:(.*)$/.exec(t), parts = (v6 ? v6[2] : t).split(':'), ip = v6 ? v6[1] : parts.length > 2 ? parts[0] : undefined;
+      return { host: parts.length > 1 ? Number(parts[parts.length - 2]) : undefined, container: Number(parts[parts.length - 1]), ...(ip ? { ip } : {}) };
     }).filter((p) => p.container);
     const envRaw = s.environment;
     const env = Array.isArray(envRaw) ? envRaw.map((e) => String(e).split('=')[0]) : Object.keys((envRaw as object) ?? {});

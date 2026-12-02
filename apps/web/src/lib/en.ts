@@ -1765,6 +1765,8 @@ export const EN: Record<string, string> = {
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',
   'Sin regla': 'No rule',
+  'Publicado en 127.0.0.1: solo se alcanza desde esta máquina': 'Published on 127.0.0.1: reached only from this machine',
+  '{p} solo en esta máquina': '{p} on this machine only',
   'Configuración de infraestructura': 'Infrastructure configuration',
   'Cómo se despliega: Dockerfiles, compose, Kubernetes, Terraform': 'How it is deployed: Dockerfiles, compose, Kubernetes, Terraform',
   'Trivy revisa los Dockerfiles, los manifiestos de Kubernetes, los charts de Helm y Terraform de cada proyecto, en un contenedor sin red. Laru revisa los compose, que Trivy no lee: contenedores privilegiados, el socket de Docker montado, la red o los procesos del anfitrión, imágenes sin versión y secretos escritos en el fichero.': "Trivy checks each project's Dockerfiles, Kubernetes manifests, Helm charts and Terraform, in a container with no network. Laru checks the compose files, which Trivy does not read: privileged containers, Docker's socket mounted, the host's network or processes, images with no version and secrets written in the file.",

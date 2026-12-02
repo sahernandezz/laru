@@ -537,6 +537,7 @@ function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
                 <b>{e.name}</b>
                 <span className="faint">{e.declared ? (e.said ?? tr('declarada')) : `${tr('propuesta')} · ${WHY[e.why ?? ''] ?? ''}`}</span>
                 {e.ports.length > 0 && <span className="zone-port">{tr('publica {p} en el anfitrión', { p: e.ports.join(', ') })}</span>}
+                {(e.local ?? []).length > 0 && <span className="faint" title={tr('Publicado en 127.0.0.1: solo se alcanza desde esta máquina')}>{tr('{p} solo en esta máquina', { p: e.local!.join(', ') })}</span>}
               </div>
             ))}
           </section>

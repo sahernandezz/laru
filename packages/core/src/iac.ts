@@ -8,6 +8,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
+import { IMAGE_KINDS } from './build.ts';
+import type { K8sObject } from './k8s.ts';
 import { stateDir, type Workspace } from './workspace.ts';
 
 export type IacSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -79,6 +81,27 @@ export function composeIssues(repo: string, file: string, text: string): IacIssu
     const env = get('environment'), vars: Array<[string, string]> = isMap(env) ? env.items.map((p) => [String(isScalar(p.key) ? p.key.value : ''), isScalar(p.value) ? String(p.value.value ?? '') : '']) : isSeq(env) ? env.items.map((v) => { const t = String(isScalar(v) ? v.value : ''), i = t.indexOf('='); return (i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i + 1)]); }) : [];
     const written = vars.filter(([k, v]) => SECRET_NAME.test(k) && v && !/^\$\{?\w/.test(v) && !/_FILE$/i.test(k)).map(([k]) => k);
     if (written.length) add('LARU-DC-007', 'environment', 'HIGH', 'Secret written in the environment', `writes ${written.join(', ')} in the file: whoever reads the repo has ${written.length === 1 ? 'it' : 'them'}`, 'Read it from the environment (${NAME}) or a secret file, and rotate it');
+  }
+  return out;
+}
+
+const OUTSIDE = new Set(['LoadBalancer', 'NodePort']);
+/**
+ * Network exposure in Kubernetes (docs/seguridad-plan.md, 17): a Service of type LoadBalancer or NodePort takes the
+ * workloads it selects outside the cluster. A store (its image says it: Postgres, Redis…) so reached is a finding to
+ * fix; any other is said, for the zone it is in to judge.
+ */
+export function k8sIssues(objects: K8sObject[]): IacIssue[] {
+  const out: IacIssue[] = [];
+  for (const s of objects.filter((o) => o.kind === 'Service' && OUTSIDE.has(o.type ?? ''))) {
+    const sel = Object.entries(s.labels);
+    const picked = sel.length ? objects.filter((o) => o.containers && o.namespace === s.namespace && sel.every(([k, v]) => o.labels[k] === v)) : [];
+    const store = picked.find((o) => (o.containers ?? []).some((c) => IMAGE_KINDS.some(([re, t]) => t === 'datastore' && re.test(c.image))));
+    const ports = (s.ports ?? []).map((p) => p.port).join(', ');
+    out.push({ repo: s.repo, file: s.file, id: 'LARU-K8S-001', severity: store ? 'HIGH' : 'LOW', by: 'laru',
+      title: store ? 'Store reached from outside the cluster' : 'Reached from outside the cluster',
+      message: `${s.name}: its Service of type ${s.type} takes ${picked.map((o) => o.name).join(', ') || 'what it selects'} outside the cluster${ports ? ` on ${ports}` : ''}${store ? `, and ${store.name} is a store` : ''}`,
+      resolution: store ? 'Make it a ClusterIP Service: whatever needs the store reaches it inside the cluster' : 'Keep it only if it is the way in (the perimeter); otherwise a ClusterIP Service, with an Ingress in front of what is public' });
   }
   return out;
 }
