@@ -429,7 +429,7 @@ export const FINDING: Record<string, string> = {
   'undeclared-call': tr('Llamada sin declarar'), 'dead-declaration': tr('Declaración muerta'), 'contract-drift': tr('Fuera de contrato'), 'untested-endpoint': tr('Endpoint sin probar'),
   'stale-fact': tr('Hecho desfasado'), 'convention-violated': tr('Convención incumplida'), 'missing-var': tr('Variable que falta'), 'unused-var': tr('Variable sin uso'),
   'contract-broken': tr('Contrato incumplido'), 'secret-in-code': tr('Secreto en el código'), 'test-unstable': tr('Prueba inestable'), 'table-multi-writer': tr('Tabla con varios escritores'), 'flow-unstable': tr('Flujo inestable'), 'flow-env-missing': tr('Flujo sin entorno'), 'scenario-broken': tr('Escenario roto'), 'behavior-drift': tr('Comportamiento cambiado'), 'visual-drift': tr('Regresión visual'),
-  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'), 'threat-evidence-failing': tr('Amenaza con la evidencia en rojo'), 'security-adr-unchecked': tr('Decisión de seguridad sin regla'), 'canary-leak': tr('Dato sensible fuera de su sitio'), 'authz-open': tr('Deja pasar a quien no debe'), 'abuse-unlinked': tr('Caso de abuso sin amenaza'), injection: tr('Inyección'), 'session-weak': tr('Sesión débil'), fuzz: tr('Entrada inválida mal llevada'), zap: tr('DAST activo (ZAP)'), chaos: tr('Caos'), 'excess-data-exposure': tr('Datos de más en la respuesta'), 'secret-stored-plain': tr('Secreto guardado sin hash'),
+  'zone-exposed': tr('Expuesto fuera de su zona'), 'zone-skip': tr('Se salta una zona'), 'threat-evidence-failing': tr('Amenaza con la evidencia en rojo'), 'security-adr-unchecked': tr('Decisión de seguridad sin regla'), 'canary-leak': tr('Dato sensible fuera de su sitio'), 'authz-open': tr('Deja pasar a quien no debe'), 'abuse-unlinked': tr('Caso de abuso sin amenaza'), injection: tr('Inyección'), 'session-weak': tr('Sesión débil'), fuzz: tr('Entrada inválida mal llevada'), zap: tr('DAST activo (ZAP)'), chaos: tr('Caos'), 'excess-data-exposure': tr('Datos de más en la respuesta'), 'secret-stored-plain': tr('Secreto guardado sin hash'), 'iac-misconfig': tr('Configuración de infraestructura'),
   'a11y-violation': tr('Accesibilidad incumplida'), 'web-vital-over-budget': tr('Web Vital sobre el presupuesto'), 'fidelity-gap': tr('Distinto de producción'), 'deviation-fixed': tr('Desviación ya corregida'),
   'dast-csp': tr('Sin Content-Security-Policy'), 'dast-hsts': tr('Sin HSTS'), 'dast-nosniff': tr('Sin X-Content-Type-Options'), 'dast-frame': tr('Se puede enmarcar (clickjacking)'), 'dast-referrer': tr('Sin Referrer-Policy'),
   'dast-cookie': tr('Cookie sin sus atributos'), 'dast-cors': tr('CORS abierto con credenciales'), 'dast-version': tr('Versión del servidor a la vista'), 'dast-url-secret': tr('Secreto en la URL'), 'dast-stacktrace': tr('Stack trace en la respuesta'),
@@ -706,4 +706,23 @@ export function inTree(title: string, parent: string): string {
   if (!parent || !fold(title).startsWith(fold(parent))) return title;
   const rest = title.slice(parent.length).replace(/^[\s:·,.\-–—]+/, '');
   return rest.length >= 3 ? rest.charAt(0).toUpperCase() + rest.slice(1) : title;
+}
+
+/** Laru's own checks of a compose file (core's iac.ts), said in Spanish; Trivy's stay as Trivy words them. */
+const IAC_ES: Record<string, (rest: string) => { title: string; message: string; resolution: string }> = {
+  'LARU-DC-001': () => ({ title: 'Contenedor privilegiado', message: 'corre privilegiado: puede hacer todo lo que hace el anfitrión', resolution: 'Quita privileged: true y añade solo la capacidad que necesite (cap_add).' }),
+  'LARU-DC-002': () => ({ title: 'Socket de Docker montado', message: 'monta el socket de Docker: quien lo controle arranca cualquier contenedor en el anfitrión, como root', resolution: 'No montes /var/run/docker.sock; una CI que construye imágenes puede usar un constructor sin root (BuildKit, Kaniko).' }),
+  'LARU-DC-003': () => ({ title: 'Red del anfitrión', message: 'usa la red del anfitrión: llega y escucha en todo lo que el anfitrión alcanza', resolution: 'Quita network_mode: host y publica solo los puertos que sirve.' }),
+  'LARU-DC-004': () => ({ title: 'Procesos del anfitrión', message: 'comparte los procesos del anfitrión: los ve y les manda señales', resolution: 'Quita pid: host.' }),
+  'LARU-DC-005': (r) => ({ title: 'Todas las capacidades', message: `añade ${/^adds (.+?):/.exec(r)?.[1] ?? 'ALL'}: casi como privilegiado`, resolution: 'Añade solo la capacidad que necesite.' }),
+  'LARU-DC-006': (r) => ({ title: 'Imagen sin fijar', message: `corre ${/^runs (\S+),/.exec(r)?.[1] ?? 'su imagen'} sin versión: cada pull puede traer otra`, resolution: 'Fija una versión o, mejor, su digest (imagen@sha256:…).' }),
+  'LARU-DC-007': (r) => { const v = /^writes (.+) in the file/.exec(r)?.[1] ?? ''; return { title: 'Secreto escrito en el entorno', message: `escribe ${v} en el fichero: quien lee el repositorio ${v.includes(',') ? 'los tiene' : 'lo tiene'}`, resolution: 'Léelo del entorno (${NOMBRE}) o de un fichero de secretos, y rótalo.' }; },
+};
+/** A failed infrastructure check as the page shows it: Laru's own in Spanish, its service first. */
+export function iacText(i: { id: string; title: string; message: string; resolution?: string; by: string }): { title: string; message: string; resolution?: string } {
+  if (LANG === 'en') return i;
+  const es = i.by === 'laru' ? IAC_ES[i.id] : undefined, m = /^([^:]+): (.*)$/s.exec(i.message);
+  if (!es || !m) return i;
+  const t = es(m[2]);
+  return { title: t.title, message: `${m[1]}: ${t.message}`, resolution: t.resolution };
 }

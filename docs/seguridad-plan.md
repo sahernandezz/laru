@@ -151,9 +151,16 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
 
 ## Fase 4 — Infraestructura y cadena de suministro
 
-- **16. Configuración de infraestructura.** Trivy en modo configuración (en contenedor, sin red de salida salvo su base)
-  sobre Dockerfiles, compose, Kubernetes y Terraform: contenedores con root, privilegiados, secretos en variables,
-  imágenes sin fijar.
+- **16. Configuración de infraestructura.** `laru security infra` (y `security_infra` por MCP) revisa cada proyecto.
+  - **Trivy:** en modo configuración, sobre Dockerfiles, Kubernetes, Helm y Terraform. Corre en su contenedor fijado
+    por digest, sin ninguna red (`--network none`) y con los chequeos que trae (`--skip-check-update`); el proyecto va
+    montado en solo lectura.
+  - **Laru:** revisa los compose, que Trivy no lee. Busca contenedores privilegiados, el socket de Docker montado, la
+    red o los procesos del anfitrión, capacidades como `SYS_ADMIN`, imágenes sin versión o `latest` y secretos
+    escritos como literal en el entorno, sin repetir nunca su valor.
+  - **Hallazgo:** `iac-misconfig` por cada comprobación que falla: error si es crítica o alta, aviso si es media,
+    informativo si es baja. En la web tiene su página, «Infraestructura».
+  - **Límite:** una etiqueta que se mueve (`lts`) cuenta como versión fijada.
 - **17. Exposición de red.** Qué publica cada servicio hacia fuera según compose o Kubernetes frente a su zona: un
   almacén con puerto público es un hallazgo.
 - **18. Alcance real de las vulnerabilidades.** De cada librería vulnerable, si se usa: importada por el código (lo

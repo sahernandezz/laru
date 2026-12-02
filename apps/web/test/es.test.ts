@@ -294,3 +294,15 @@ test('a day reads as a person says it, whatever the clock\'s zone; a count of th
   assert.equal(plural(233253, 'entrada', 'entradas'), '233.253 entradas');
   assert.equal(plural(1, 'entrada', 'entradas'), '1 entrada');
 });
+
+test('Laru\'s own compose checks read in Spanish, its service first; Trivy\'s stay as Trivy says them', async () => {
+  const { iacText } = await import('../src/lib/es.ts');
+  const i = (id: string, message: string) => iacText({ id, title: 'x', message, by: 'laru' });
+  assert.deepEqual(i('LARU-DC-002', "ci: mounts Docker's socket: whoever controls it runs any container on the host, as root"), { title: 'Socket de Docker montado', message: 'ci: monta el socket de Docker: quien lo controle arranca cualquier contenedor en el anfitrión, como root', resolution: 'No montes /var/run/docker.sock; una CI que construye imágenes puede usar un constructor sin root (BuildKit, Kaniko).' });
+  assert.equal(i('LARU-DC-007', 'db: writes POSTGRES_PASSWORD, DB_SECRET in the file: whoever reads the repo has them').message, 'db: escribe POSTGRES_PASSWORD, DB_SECRET en el fichero: quien lee el repositorio los tiene');
+  assert.equal(i('LARU-DC-006', 'cache: runs redis:latest, with no version: each pull may bring another one').message, 'cache: corre redis:latest sin versión: cada pull puede traer otra');
+  assert.equal(i('LARU-DC-005', 'ci: adds SYS_ADMIN: close to privileged').message, 'ci: añade SYS_ADMIN: casi como privilegiado');
+  for (const id of ['LARU-DC-001', 'LARU-DC-003', 'LARU-DC-004']) assert.ok(i(id, 'svc: x').message.startsWith('svc: '));
+  const trivy = { id: 'DS-0002', title: "Image user should not be 'root'", message: 'Specify a USER', by: 'trivy' };
+  assert.equal(iacText(trivy), trivy);
+});

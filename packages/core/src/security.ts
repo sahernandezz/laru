@@ -16,6 +16,7 @@ import { evaluateConventions } from './knowledge/coverage.ts';
 import { lastTraces, runIndex } from './findings.ts';
 import { canaries, excessExposure, type Canaries, type Overexposed } from './canary.ts';
 import { hashLines, readHashes, type HashRun } from './hashes.ts';
+import { iacLines, readIac, type IacRun } from './iac.ts';
 import { openCalls, readAuthz, type AuthzRun } from './authztests.ts';
 import { injectionHits, readInjection, taintedParams, type InjectRun, type Tainted } from './injecttests.ts';
 import { readSessions, type SessionRun } from './sessiontests.ts';
@@ -25,7 +26,7 @@ import { brokenBy, chaosOf, readChaos, type ChaosResult } from './chaostests.ts'
 import type { Workspace } from './workspace.ts';
 
 /** The findings that are about security: a secret in the code, what passive DAST saw, and the security module's own. */
-export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain';
+export const isSecurityFinding = (f: Pick<Finding, 'type'>) => f.type === 'secret-in-code' || f.type.startsWith('dast-') || f.type.startsWith('zone-') || f.type === 'threat-evidence-failing' || f.type === 'security-adr-unchecked' || f.type === 'canary-leak' || f.type === 'authz-open' || f.type === 'abuse-unlinked' || f.type === 'injection' || f.type === 'session-weak' || f.type === 'fuzz' || f.type === 'zap' || f.type === 'chaos' || f.type === 'excess-data-exposure' || f.type === 'secret-stored-plain' || f.type === 'iac-misconfig';
 
 export interface SecurityContext {
   /** what each service exposes and calls */
@@ -61,6 +62,8 @@ export interface SecurityContext {
   fuzz?: FuzzRun;
   /** the newest active scan with ZAP, when there is */
   zap?: ZapRun;
+  /** the newest check of the infrastructure's configuration (Dockerfiles, compose, Kubernetes, Helm, Terraform) */
+  infra?: IacRun;
   /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
   abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
   audit: { at: string } | null;
@@ -75,7 +78,7 @@ const rank = (s: string) => (SEVERITIES.indexOf(s) + 1 || SEVERITIES.length + 1)
  * The application's security, or one service's (`svc:x`): its surface, its libraries, its findings and its threats.
  * `findings` are the workspace's own (computeFindings), accepted ones left out.
  */
-export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun } = {}): SecurityContext {
+export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, audit: Audit | null, findings: Finding[], service?: string, o: { ddl?: Map<string, DdlTable>; proof?: Omit<ProofData, 'findings'>; canaries?: Canaries; exposure?: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach?: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun } = {}): SecurityContext {
   const mine = (id: string) => !service || id === service || id.startsWith(`${service} `) || id.endsWith(` ${service}`);
   const surface: SecurityContext['surface'] = [];
   for (const svc of g?.ofType('service') ?? []) {
@@ -123,6 +126,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     injection: { reach: (o.reach ?? []).filter((t) => !service || t.service === service).map(({ op, service: svc, field, sinks }) => ({ op, service: svc, field, sinks })), ...(o.injection ? { tested: { ...o.injection, tries: o.injection.tries.filter((t) => !service || t.service === service) } } : {}) },
     ...(o.sessions ? { sessions: o.sessions } : {}),
     ...(o.fuzz ? { fuzz: { ...o.fuzz, hits: o.fuzz.hits.filter((h) => !service || h.service === service) } } : {}),
+    ...(o.infra ? { infra: o.infra } : {}),
     ...(o.zap ? { zap: { ...o.zap, alerts: o.zap.alerts.filter((a) => !service || a.at.some((x) => x.service === service)) } } : {}),
     abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
@@ -143,10 +147,10 @@ function dataOf(ddl: Map<string, DdlTable> | undefined, k: Pick<Knowledge, 'piec
 }
 
 /** What the context reads of the workspace besides the knowledge and the map: the DDL's columns, each flow's last result and trace, each convention's evaluation. */
-export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun }> {
+export async function securityInputs(ws: Workspace, k: Knowledge): Promise<{ ddl: Map<string, DdlTable>; proof: Omit<ProofData, 'findings'>; canaries: Canaries; exposure: Overexposed[]; hashes?: HashRun; authz?: AuthzRun; reach: Tainted[]; injection?: InjectRun; sessions?: SessionRun; fuzz?: FuzzRun; zap?: ZapRun; infra?: IacRun }> {
   const flows = new Map<string, string>(), idx = runIndex(ws), traces = lastTraces(ws, idx);
   for (const r of idx) flows.set(`flow:${r.flow}`, r.status);
-  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws) };
+  return { ddl: readDdl(ws), proof: { flows, conventions: await evaluateConventions(ws, k), chaos: readChaos(ws) }, canaries: canaries(traces), exposure: excessExposure(traces), hashes: readHashes(ws), authz: readAuthz(ws), reach: taintedParams(traces), injection: readInjection(ws), sessions: readSessions(ws), fuzz: readFuzz(ws), zap: readZap(ws), infra: readIac(ws) };
 }
 
 const OUTCOME = { held: 'held: every flow passed without it', broke: 'broke', skipped: 'not taken down' };
@@ -266,6 +270,7 @@ export function securityText(c: SecurityContext): string {
   out.push('', ...sessionLines(c.sessions));
   out.push('', ...fuzzLines(c.fuzz));
   out.push('', ...zapLines(c.zap));
+  out.push('', ...iacLines(c.infra));
   out.push('', '## The application (your code and its running app: fixed by changing the code)');
   for (const f of c.findings) out.push(`- [${f.severity}] ${f.type} ${f.subject}: ${f.message}`);
   if (!c.findings.length) out.push('- no secret written in the code, nothing the runs saw');

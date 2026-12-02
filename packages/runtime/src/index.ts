@@ -48,3 +48,4 @@ export * from './fuzz.ts';
 export * from './zap.ts';
 export * from './chaos.ts';
 export * from './hashes.ts';
+export * from './iac.ts';

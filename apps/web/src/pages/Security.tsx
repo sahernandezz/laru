@@ -9,7 +9,7 @@ import { Fragment, type ReactNode } from 'react';
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import { SeverityBar, type Tone } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { ago, FINDING, findingText, plural, ZONE } from '../lib/es.ts';
+import { ago, FINDING, findingText, iacText, plural, ZONE } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
@@ -47,6 +47,7 @@ type Sec = ReturnType<typeof useSecurity>;
 /** What each part of the menu counts. */
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
   libs: (x) => x.vulnerable,
+  infra: (x) => (x.ctx?.infra?.issues ?? []).filter((i) => i.severity === 'CRITICAL' || i.severity === 'HIGH').length,
   code: (x) => x.secrets.length + x.dast.length + x.auth.reduce((k, a) => k + a.n, 0),
   threats: (x) => x.open.length + (x.ctx ? x.ctx.threats.rows.filter((r) => r.proven === 'failing' || r.chaos?.outcome === 'broke').length + x.ctx.decisions.filter((d) => !d.checked).length + x.ctx.abuse.cases.filter((a) => a.last === 'failed').length : 0),
   data: (x) => (x.ctx ? x.ctx.data.columns.filter((c) => c.class === 'secret' || c.class === 'financial' || c.class === 'personal').length + x.ctx.data.exposure.length + (x.ctx.data.hashes?.columns ?? []).filter((c) => c.plain || c.fast).length : 0),
@@ -62,6 +63,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (!x.s) return <Skeleton lines={8} />;
     if (at === 'libs') return <Libraries g={g} x={x} />;
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
+    if (at === 'infra') return <Infra x={x} />;
     if (at === 'threats') return <Threats x={x} />;
     if (at === 'authz') return <Authz x={x} />;
     if (at === 'zones') return <Zones g={g} x={x} />;
@@ -364,6 +366,41 @@ function Threats({ x }: { x: Sec }) {
         </section>
       )}
       {x.suggested.length > 0 && <p className="faint">{plural(x.suggested.length, tr('amenaza sugerida por el mapa sin modelar'), tr('amenazas sugeridas por el mapa sin modelar'))}{model ? <> · <a className="rowlink" href={pageOf(model)}>{tr('verlas en la Arquitectura')}</a></> : null}</p>}
+    </>
+  );
+}
+
+const IAC_WORD: Record<string, string> = { CRITICAL: tr('crítica'), HIGH: tr('alta'), MEDIUM: tr('media'), LOW: tr('baja') };
+const IAC_TONE: Record<string, string> = { CRITICAL: 't-err', HIGH: 't-err', MEDIUM: 't-warn', LOW: 't-idle' };
+/**
+ * Infraestructura: what each project's Dockerfiles, compose files, Kubernetes manifests, Helm charts and Terraform let
+ * through, by Trivy's config checks and Laru's own for compose; the gravest first, each where it is and how it is fixed.
+ */
+function Infra({ x }: { x: Sec }) {
+  const c = x.ctx;
+  if (!c) return <Skeleton lines={8} />;
+  const r = c.infra;
+  return (
+    <>
+      <div className="head"><div><h1>{tr('Infraestructura')}</h1><Lead short={tr('Cómo se despliega: Dockerfiles, compose, Kubernetes, Terraform')}>{tr('Trivy revisa los Dockerfiles, los manifiestos de Kubernetes, los charts de Helm y Terraform de cada proyecto, en un contenedor sin red. Laru revisa los compose, que Trivy no lee: contenedores privilegiados, el socket de Docker montado, la red o los procesos del anfitrión, imágenes sin versión y secretos escritos en el fichero.')}</Lead></div></div>
+      {!r ? <section className="panel"><div className="empty">{tr('Sin revisar todavía: laru security infra (o security_infra por MCP).')}</div></section> : <>
+        <div className="fh-band sec-band">
+          {(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const).map((s) => { const n = r.issues.filter((i) => i.severity === s).length; return <div key={s} className={`fh-card sec-card${n && (s === 'CRITICAL' || s === 'HIGH') ? ' bad' : n && s === 'MEDIUM' ? ' warn' : ''}`}><span className="k">{IAC_WORD[s]}</span><span className="v"><b className="num">{n}</b></span><span className="s">{plural(n, tr('comprobación falla'), tr('comprobaciones fallan'))}</span></div>; })}
+        </div>
+        <section className="panel sec-block">
+          <header><h3>{tr('Lo que falla')}</h3><div className="meta faint">{tr('{files} ficheros de {repos}, {ago}', { files: r.files, repos: r.repos.join(', '), ago: ago(r.at) })}</div></header>
+          <div className="body">
+            {!r.issues.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna comprobación falla.')}</p>
+              : <ul className="sec-items">{r.issues.map((raw, n) => { const i = { ...raw, ...iacText(raw) }; return (
+                <li key={n} className={IAC_TONE[i.severity]}>
+                  <span className="sec-sev">{IAC_WORD[i.severity]}</span><span>{i.title}</span><span className="grow" /><code className="faint">{`${i.repo}:${i.file}${i.line ? `:${i.line}` : ''}`}</code>
+                  <span className="sec-text faint">{i.message}{i.resolution ? `${/[.!?]$/.test(i.message) ? '' : '.'} ${tr('Cómo se arregla:')} ${i.resolution}` : ''}<span className="mono">{` · ${i.id}`}</span></span>
+                </li>
+              ); })}</ul>}
+            {r.errors.length > 0 && <p className="faint" style={{ margin: '10px 0 0' }}>{tr('Sin leer: {s}', { s: r.errors.map((e) => `${e.repo} (${e.why})`).join('; ') })}</p>}
+          </div>
+        </section>
+      </>}
     </>
   );
 }
