@@ -18,6 +18,9 @@ import { Bar, Complexity, COMPLEX, DUPLICATED, over, percent, share as shareOf }
 import { TechIcon } from '../components/TechIcon.tsx';
 import { download } from '../lib/download.ts';
 
+/** A repository's address as people say it: its host and path, without the protocol, the user or `.git`. */
+const shortUrl = (u: string) => u.replace(/^[a-z+]+:\/\/(?:[^@/]+@)?/, '').replace(/^[^@/]+@([^:]+):/, '$1/').replace(/\.git$/, '');
+
 const ROLE: Record<string, string> = { service: tr('Servicio'), frontend: tr('Front'), library: tr('Librería'), infra: tr('Infraestructura'), docs: tr('Documentación') };
 
 
@@ -63,40 +66,36 @@ export function Repos({ g, selected, tab, reloadMap }: { g: Indexed | null; sele
         <section className="panel">
           <ReposSummary list={list} services={g ? list.reduce((n, r) => n + g.out(`repo:${r.name}`).filter((f) => f.p === 'contains').length, 0) : undefined} />
           <div className="scroll-x">
-            <table className="t">
-              <thead><tr><th>{tr('Proyecto')}</th><th>{tr('Origen')}</th><th>{tr('Dónde está')}</th><th>{tr('Referencia')}</th><th className="r">{tr('Cambios')}</th><th>{tr('Servicios')}</th></tr></thead>
+            <table className="t repos-t">
+              <thead><tr><th style={{ width: '34%' }}>{tr('Proyecto')}</th><th style={{ width: '20%' }}>{tr('Estado')}</th><th style={{ width: '26%' }}>{tr('Código')}</th><th>{tr('Servicios')}</th></tr></thead>
               <tbody>
                 {list.map((r) => {
                   const services = g ? g.out(`repo:${r.name}`).filter((f) => f.p === 'contains').map((f) => g.nodes.get(f.o)!).filter(Boolean) : [];
-                  const folder = r.source === 'folder';
+                  const folder = r.source === 'folder', doc = docOf(r.name);
                   const own = (envs.data ?? []).filter((e) => !e.join?.length && e.projects?.length === 1 && e.projects[0] === r.name);
                   const warnings = [...(r.nested ?? []).map((d) => tr('subcarpeta con su propio git: {d}/ — no se incluye', { d })), ...(r.skipped ?? []).map((f) => tr('más de 50 MB: {f} — no se incluye', { f }))];
+                  // what changed here and is not on the reference branch: files not committed, another branch, commits ahead or behind
+                  const local = folder ? [] : [r.dirty ? tr('{dirty} sin commitear', { dirty: r.dirty }) : '', r.checkout && r.localBranch !== r.branch ? tr('en la rama {b}', { b: r.localBranch ?? tr('detached') }) : '', r.ahead || r.behind ? `${r.ahead}↑ ${r.behind}↓` : ''].filter(Boolean);
                   return (
                     <tr key={r.name}>
-                      <td>
-                        <a className="rowlink" href={href('repos', r.name)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontWeight: 500 }}>{folder ? <FolderOpen /> : <GitBranch />}{r.name}</a>{' '}
-                        <span className="chip">{ROLE[r.role] ?? r.role}</span>
-                        {r.title && r.title !== r.name && <div className="faint" style={{ fontSize: 'var(--t-12)' }}>{r.title}</div>}
-                        {kd.data && (docOf(r.name) ? <div className="repo-doc">{docOf(r.name)!.summary}</div> : <div><a className="chip" href={href('repos', r.name)}>{tr('Sin documentar')}</a></div>)}
-                        {warnings.map((w) => <div key={w} className="faint" style={{ fontSize: 'var(--t-12)', display: 'flex', gap: 4, alignItems: 'center' }}><TriangleAlert size={12} aria-label={tr('Aviso')} />{w}</div>)}
+                      <td className="two">
+                        <span className="lib-name">{folder ? <FolderOpen size={14} aria-hidden="true" /> : <GitBranch size={14} aria-hidden="true" />}<a className="rowlink" href={href('repos', r.name)}>{r.name}</a><span className="chip">{ROLE[r.role] ?? r.role}</span></span>
+                        {kd.data && (doc ? <span className="sub clamp2">{doc.summary}</span> : <span className="sub">{r.title && r.title !== r.name ? `${r.title} · ` : ''}<a className="rowlink" href={href('repos', r.name)}>{tr('Sin documentar')}</a></span>)}
+                        {warnings.map((w) => <span key={w} className="sub why"><TriangleAlert size={12} aria-label={tr('Aviso')} />{w}</span>)}
                       </td>
-                      <td className="wrap" style={{ overflowWrap: 'anywhere', minWidth: 160 }}>
-                        <span className="chip">{folder ? tr('carpeta') : tr('git · {branch}', { branch: r.branch })}</span>
-                        <div className="faint mono" style={{ fontSize: 'var(--t-12)' }}>{folder ? tr('sin git') : r.url}</div>
+                      <td className="two">
+                        <RepoState r={r} />
+                        {folder ? (r.tree ? <span className="sub mono">{tr('árbol')} {r.tree.slice(0, 7)}</span> : null) : <span className="sub mono" title={r.refName ?? r.branch}>{r.ref?.slice(0, 7) ?? '—'}</span>}
+                        {folder ? <span className="sub">{r.readAt ? tr('leído {ago}', { ago: ago(r.readAt) }) : tr('pulsa «Releer el código»')}</span> : local.length > 0 && <span className="sub">{local.join(' · ')}</span>}
                       </td>
-                      <td className="mono wrap" style={{ minWidth: 200 }}>
-                        {r.checkout ? <PathChip path={r.checkout} reveal={{ what: 'project', id: r.name }} /> : <span className="faint">{fromService(r.problem ?? '')}</span>}
-                        {r.checkout && <div className="faint" style={{ fontSize: 'var(--t-12)', fontFamily: 'var(--sans)' }}>{folder ? tr('tu carpeta') : r.managed ? tr('clon de Laru') : tr('tu clon')}</div>}
+                      <td className="two">
+                        {folder ? <span>{tr('Carpeta, sin git')}</span> : <span className="repo-origin" title={r.url}>{shortUrl(r.url)} <span className="faint">· {r.branch}</span></span>}
+                        {r.checkout ? <span className="sub path">{folder ? tr('Tu carpeta') : r.managed ? tr('Clon de Laru') : tr('Tu clon')}<PathChip path={r.checkout} reveal={{ what: 'project', id: r.name }} cut /></span>
+                          : <span className="sub why"><CircleX size={12} aria-hidden="true" />{fromService(r.problem ?? '') || tr('No está en esta máquina')}</span>}
                       </td>
-                      <td className="mono">
-                        {folder ? <>{r.tree ? <>{tr('árbol')}{' '}<span className="faint">{r.tree.slice(0, 7)}</span></> : <span className="faint">{tr('sin leer')}</span>}<div className="faint" style={{ fontSize: 'var(--t-12)', fontFamily: 'var(--sans)' }}>{r.readAt ? tr('leído {ago}', { ago: ago(r.readAt) }) : tr('pulsa «Releer el código»')}</div></>
-                          : <>{r.refName ?? r.branch} <span className="faint">{r.ref?.slice(0, 7)}</span><div><RepoState r={r} /></div></>}
-                      </td>
-                      <td className={`r num ${(folder ? r.changed : r.dirty) ? '' : 'faint'}`}>
-                        {folder ? (r.changed ? tr('{changed} fich.', { changed: r.changed }) : '—') : r.problem ? '' : <>{r.dirty ? tr('{dirty} sin commitear', { dirty: r.dirty }) : '—'}{r.localBranch !== r.branch && <div className="chip accent">{r.localBranch ?? tr('detached')}</div>}{r.ahead || r.behind ? <div className="faint">{r.ahead}↑ {r.behind}↓</div> : null}</>}
-                      </td>
-                      <td className="wrap" style={{ minWidth: 280 }}>{services.length ? <span className="chips-inline">{services.map((s) => <a key={s.id} className="chip" href={href('map', s.id)}>{s.name}</a>)}</span> : <span className="faint">{r.role === 'library' ? tr('No se despliega') : tr('Ninguno detectado')}</span>}
-                        {own.length > 0 && <div className="faint" style={{ fontSize: 'var(--t-12)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}><span style={{ whiteSpace: 'nowrap' }}>{tr('Entorno propio:')}</span>{own.map((e) => <a key={e.env} href={href('envs', e.env)} title={ENV_STATE[e.state]}><Status state={STATE_DOT[e.state]}>{e.env}</Status></a>)}</div>}
+                      <td className="two">
+                        {services.length ? <span className="chips-inline">{services.map((s) => <a key={s.id} className="chip" href={href('map', s.id)}>{s.name}</a>)}</span> : <span className="faint">{r.role === 'library' || r.role === 'docs' ? tr('No se despliega') : tr('Ninguno detectado')}</span>}
+                        {own.length > 0 && <span className="sub repo-envs">{plural(own.length, tr('entorno propio'), tr('entornos propios'))}:{own.map((e) => <a key={e.env} href={href('envs', e.env)} title={ENV_STATE[e.state]}><Status state={STATE_DOT[e.state]}>{e.env}</Status></a>)}</span>}
                       </td>
                     </tr>
                   );
