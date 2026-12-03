@@ -2582,11 +2582,13 @@ ul.cases { font-size: var(--t-13); color: var(--ink-2); }
 @media (width <= 1000px) { .fh-band { grid-template-columns: minmax(0, 1fr); } .fh-flows > li.fh-flow { grid-template-columns: 20px minmax(0, 1fr) auto; } .fh-flow > :is(.fh-proves, .spark, .fh-last) { display: none; } }
 /* «Documentación»: its menu inside the page, a column that stays put while the page scrolls */
 .with-docs-menu { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
-.docs-menu { position: sticky; top: 0; align-self: start; display: grid; align-content: start; gap: 1px; max-height: 100vh; overflow-y: auto; padding: 24px 10px 24px 16px; border-right: 1px solid var(--line-1); }
+.docs-menu { position: sticky; top: 0; align-self: start; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; max-height: 100vh; overflow-y: auto; padding: 24px 10px 24px 16px; border-right: 1px solid var(--line-1); }
 .docs-menu a { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 10px; border-radius: var(--r-sm); color: var(--ink-2); font-size: var(--t-13); }
 .docs-menu a:hover { background: var(--fill-1); color: var(--ink-1); }
 .docs-menu a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
 .docs-menu a > svg { width: 16px; height: 16px; flex: none; }
+/* a name too long for the menu goes on to a second line, never sideways under a scrollbar */
+.docs-menu a > .ellipsis { white-space: normal; line-height: 16px; margin-block: 6px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .docs-menu a .n { margin-left: auto; padding: 0 7px; border-radius: 999px; background: var(--fill-2); color: var(--ink-2); font-size: var(--t-11); line-height: 18px; }
 .docs-menu a[aria-current="page"] .n { background: var(--accent); color: var(--bg-100); }
 .docs-menu h4 { margin: 14px 10px 4px; font-size: var(--t-11); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
