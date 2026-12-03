@@ -3,10 +3,13 @@
  * screen (shown only when there is more than one of either), and a list that shows its first rows and the rest on
  * demand. A screen of forty services is not forty screens of rows one under the other.
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Search, Server } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Indexed } from '../api.ts';
 import { tr } from '../lib/i18n.ts';
 import { homeOf } from '../lib/sysmap.ts';
+import { ICON } from './MapCanvas.tsx';
+import { TechIcon } from './TechIcon.tsx';
 
 export interface Scope { project?: string; service?: string }
 
@@ -29,28 +32,42 @@ export function inScope(g: Indexed | null, s: Scope, subject: string | undefined
   return (!s.project || o.project === s.project) && (!s.service || o.service === s.service);
 }
 
-/** The choice of project and service, when the map has more than one of either. */
+/** How many pieces a bar shows as buttons; the rest are found by typing. */
+const SHOWN = 7;
+/**
+ * The choice of what to see, as a row of buttons over the page: the whole application or one piece (a service, a
+ * store), each with its icon, one click to change; a project first when there are several. Past a few pieces, the
+ * rest are found by their name. Shown only when there is more than one of either.
+ */
 export function ScopeBar({ g, value, onChange }: { g: Indexed | null; value: Scope; onChange: (s: Scope) => void }) {
+  const [q, setQ] = useState(''), list = useId();
   const projects = g?.map.repos.map((r) => r.name) ?? [];
-  const services = (g?.map.nodes ?? []).filter((n) => (n.type === 'service' && n.kind !== 'actor') || n.type === 'datastore').filter((n) => !value.project || n.repo === value.project);
-  if (projects.length < 2 && services.length < 2) return null;
+  const pieces = (g?.map.nodes ?? []).filter((n) => ((n.type === 'service' && n.kind !== 'actor') || n.type === 'datastore') && (!value.project || n.repo === value.project))
+    .sort((a, b) => Number(a.type !== 'service') - Number(b.type !== 'service') || a.name.localeCompare(b.name));
+  if (projects.length < 2 && pieces.length < 2) return null;
+  const chosen = pieces.find((n) => n.id === value.service);
+  // the one chosen stays in sight, even when it is past the first ones
+  const shown = [...pieces.slice(0, SHOWN), ...(chosen && !pieces.slice(0, SHOWN).includes(chosen) ? [chosen] : [])], more = pieces.length - shown.length;
+  const chip = (on: boolean, label: ReactNode, pick: () => void, key: string) => <button key={key} type="button" className="scope-chip" aria-pressed={on} onClick={pick}>{label}</button>;
   return (
-    <div className="scope-bar" role="group" aria-label={tr('Qué parte del aplicativo')}>
+    <div className="scope-chips" role="group" aria-label={tr('Qué parte del aplicativo')}>
       {projects.length > 1 && (
-        <label><span>{tr('Proyecto')}</span>
-          <select value={value.project ?? ''} onChange={(e) => onChange({ project: e.target.value || undefined })}>
-            <option value="">{tr('Todos ({n})', { n: projects.length })}</option>
-            {projects.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </label>
+        <div className="scope-row"><span className="scope-k">{tr('Proyecto')}</span>
+          {chip(!value.project, tr('Todos'), () => onChange({}), '')}
+          {projects.map((p) => chip(value.project === p, p, () => onChange({ project: p }), p))}
+        </div>
       )}
-      <label><span>{tr('Servicio')}</span>
-        <select value={value.service ?? ''} onChange={(e) => onChange({ ...value, service: e.target.value || undefined })}>
-          <option value="">{tr('Todos ({n})', { n: services.length })}</option>
-          {services.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
-        </select>
-      </label>
-      {(value.project || value.service) && <button type="button" className="btn sm" onClick={() => onChange({})}>{tr('Ver todo')}</button>}
+      <div className="scope-row"><span className="scope-k">{tr('Ver')}</span>
+        {chip(!value.service, value.project ? tr('Todo el proyecto') : tr('Todo el aplicativo'), () => onChange({ project: value.project }), '')}
+        {shown.map((n) => chip(value.service === n.id, <><TechIcon g={g} node={n} size={14} fallback={ICON[n.type] ?? Server} />{n.name}</>, () => onChange({ ...value, service: value.service === n.id ? undefined : n.id }), n.id))}
+        {more > 0 && (
+          <label className="scope-find"><Search aria-hidden="true" />
+            <input list={list} value={q} placeholder={tr('Buscar entre {n} más', { n: more })} aria-label={tr('Buscar un servicio')}
+              onChange={(e) => { const hit = pieces.find((n) => n.name === e.target.value); setQ(hit ? '' : e.target.value); if (hit) onChange({ ...value, service: hit.id }); }} />
+            <datalist id={list}>{pieces.map((n) => <option key={n.id} value={n.name} />)}</datalist>
+          </label>
+        )}
+      </div>
     </div>
   );
 }

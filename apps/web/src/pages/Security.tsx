@@ -74,9 +74,9 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
             </a>
           </Fragment>
         ))}
-              <div className="docs-menu-scope"><ScopeBar g={g} value={scope} onChange={setScope} /></div>
       </nav>
-      <div className="page">{part()}</div>
+      {/* what to see, over every part but the summary and the map: the whole application or one piece */}
+      <div className="page">{at !== 'summary' && at !== 'asvs' && at !== 'accepted' && at !== 'flows' && <ScopeBar g={g} value={scope} onChange={setScope} />}{part()}</div>
     </div>
   );
 }

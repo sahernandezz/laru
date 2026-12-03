@@ -101,8 +101,8 @@ function Findings({ g, k, fs, loading, title, short, children }: { g: Indexed | 
   const groups = [...Map.groupBy(fs.filter((f) => inScope(g, scope, f.subject)), (f) => f.type)].sort((a, b) => b[1].length - a[1].length);
   return (
     <>
-      <Head title={title} short={short}>{children}</Head>
       <ScopeBar g={g} value={scope} onChange={setScope} />
+      <Head title={title} short={short}>{children}</Head>
       {loading ? <Skeleton lines={6} /> : !groups.length ? <Empty>{scoped ? tr('Nada abierto en esta parte del aplicativo.') : tr('Nada abierto.')}</Empty> : groups.map(([type, list]) => (
         <section key={type} className="panel sec-block">
           <header><h3>{FINDING[type] ?? type}</h3><div className="meta faint">{plural(list.length, tr('abierto'), tr('abiertos'))}</div></header>

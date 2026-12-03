@@ -28,13 +28,15 @@ export function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
   const fuzz = c.fuzz && { ...c.fuzz, hits: c.fuzz.hits.filter((h) => mine(h.service)) };
   const zapRun = c.zap && { ...c.zap, alerts: c.zap.alerts.filter((a) => mine(a.at[0]?.service)) };
   const authN = auth.reduce((n, a) => n + a.n, 0), hits = (c.injection.tested?.tries ?? []).filter((t) => t.hit && mine(t.service)).length;
-  const weak = (c.sessions?.results ?? []).filter((r) => r.result === 'weak').length, zap = c.zap?.error ? undefined : c.zap;
+  // the session tests are of one service: another one chosen has none
+  const sessions = c.sessions && (!c.sessions.service || mine(c.sessions.service)) ? c.sessions : undefined;
+  const weak = (sessions?.results ?? []).filter((r) => r.result === 'weak').length, zap = c.zap?.error ? undefined : c.zap;
   const checks: Array<{ id: string; icon: typeof KeyRound; name: string; n: number; ran: boolean; at?: string }> = [
     { id: 'sec-secrets', icon: KeyRound, name: tr('Secretos en el código'), n: secrets.length, ran: true },
     { id: 'sec-dast', icon: FileWarning, name: tr('En el navegador (DAST pasivo)'), n: dast.length, ran: (c.traced ?? 0) > 0 },
     { id: 'sec-auth', icon: Workflow, name: tr('Endpoints sin autenticación'), n: authN, ran: true },
     { id: 'sec-inject', icon: Syringe, name: tr('Inyección'), n: hits, ran: Boolean(c.injection.tested), at: c.injection.tested?.at },
-    { id: 'sec-session', icon: Timer, name: tr('Sesiones y tokens'), n: weak, ran: Boolean(c.sessions), at: c.sessions?.at },
+    { id: 'sec-session', icon: Timer, name: tr('Sesiones y tokens'), n: weak, ran: Boolean(sessions), at: sessions?.at },
     { id: 'sec-fuzz', icon: Shuffle, name: tr('Entradas inválidas (fuzzing)'), n: fuzz?.hits.length ?? 0, ran: Boolean(c.fuzz), at: c.fuzz?.at },
     { id: 'sec-zap', icon: Radar, name: tr('DAST activo (ZAP)'), n: (zap?.alerts ?? []).filter((a) => (a.risk === 'High' || a.risk === 'Medium') && mine(a.at[0]?.service)).length, ran: Boolean(zap), at: zap?.at },
   ];
@@ -77,7 +79,7 @@ export function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
         </table></div></Cut> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada endpoint pide autenticación o está declarado público.')}</p></div>}
       </section>
       <Injection g={g} i={injection} />
-      <Sessions g={g} r={c.sessions} />
+      <Sessions g={g} r={sessions} />
       <Fuzz g={g} r={fuzz} />
       <Zap g={g} r={zapRun} />
     </>

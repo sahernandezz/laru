@@ -3926,10 +3926,14 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .t td.two .sec-pill { white-space: normal; line-height: 17px; padding: 1px 8px; max-width: 100%; }
 .cut:not(.all) tbody > tr:nth-child(n+11) { display: none; }
 .paged-more { display: flex; justify-content: center; padding: 10px 16px 12px; border-top: 1px solid var(--line-1); }
-.scope-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 0 0 14px; }
-.scope-bar label { display: grid; gap: 4px; font-size: var(--t-12); color: var(--ink-3); }
-.docs-menu-scope .scope-bar { display: grid; margin: 0; } .docs-menu-scope .scope-bar select { width: 100%; }
-.scope-bar select { min-width: 200px; height: 30px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-200); color: var(--ink-1); font: inherit; font-size: var(--t-13); }
-.docs-menu-scope { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-1); }
-.docs-menu-scope:empty { display: none; }
 .ep-line { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; } .ep-line code { color: var(--ink-1); overflow-wrap: anywhere; }
+/* it stays at the top while the page scrolls: switching to another piece never needs a trip back up */
+.scope-chips { position: sticky; top: 0; z-index: 3; display: grid; gap: 6px; margin: -8px 0 16px; padding: 8px 0 10px; background: var(--bg-100); border-bottom: 1px solid var(--line-1); }
+.scope-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scope-k { margin-right: 4px; font-size: var(--t-12); color: var(--ink-3); }
+.scope-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg-100); color: var(--ink-2); font: inherit; font-size: var(--t-13); cursor: pointer; }
+.scope-chip:hover { border-color: var(--line-3); color: var(--ink-1); }
+.scope-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+.scope-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.scope-find { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--line-2); border-radius: 999px; color: var(--ink-3); }
+.scope-find svg { width: 14px; height: 14px; } .scope-find input { width: 150px; border: 0; background: none; color: var(--ink-1); font: inherit; font-size: var(--t-13); outline: none; }
