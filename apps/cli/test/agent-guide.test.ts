@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { agentGuide, initWorkspace, writeAgentFiles } from '@laru/core';
+import { agentGuide, agentReference, initWorkspace, writeAgentFiles } from '@laru/core';
 
 test('every tool the guide and the crew name is one the MCP server has', () => {
   const tools = new Set([...readFileSync(new URL('../src/mcp.ts', import.meta.url), 'utf8').matchAll(/registerTool\('([a-z_]+)'/g)].map((m) => m[1]));
@@ -12,7 +12,7 @@ test('every tool the guide and the crew name is one the MCP server has', () => {
   writeAgentFiles(ws);
   const agents = join(ws.root, '.claude', 'agents');
   const crew = readdirSync(agents).flatMap((f) => [...readFileSync(join(agents, f), 'utf8').matchAll(/mcp__laru__([a-z_]+)/g)].map((m) => m[1]));
-  const guide = [...agentGuide(ws).matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]);
+  const guide = [...(agentGuide(ws) + agentReference(ws)).matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]);
   assert.deepEqual([...new Set([...crew, ...guide])].filter((t) => !tools.has(t)), [], 'a tool named that the server does not have');
   assert.ok(crew.includes('code_changes') && crew.includes('tests_run'), "the reviewer reads a change as a pull request, the developer runs the project's own tests");
 });

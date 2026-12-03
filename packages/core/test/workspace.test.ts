@@ -156,3 +156,29 @@ test('an agent finds the same guide in CLAUDE.md and AGENTS.md: the loop, the st
   assert.ok(agents.includes('`laru docs changes <id>`') && agents.includes('`laru tests run <repo:path>…`'), 'and the pull request of a piece and the project\'s own tests');
   assert.ok(!claude.includes('`laru docs shape'), 'CLAUDE.md keeps to the tools');
 });
+
+test('the guide stays short enough for every agent to read whole, and sends it to the reference for the rest', async () => {
+  const { mkdtempSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { initWorkspace, fitText, refPath } = await import('../src/index.ts');
+  const ws = initWorkspace(join(mkdtempSync(join(tmpdir(), 'ks-budget-')), 'ws'), { app: 'shop', title: 'Tienda' });
+  const block = (f: string) => readFileSync(join(ws.root, f), 'utf8');
+  // Codex reads 32 KiB of AGENTS.md and drops the rest; a CLAUDE.md past 40,000 characters buries the loop
+  assert.ok(Buffer.byteLength(block('AGENTS.md')) <= 28 * 1024, `AGENTS.md: ${Buffer.byteLength(block('AGENTS.md'))} bytes`);
+  assert.ok(block('CLAUDE.md').length <= 24_000, `CLAUDE.md: ${block('CLAUDE.md').length} characters`);
+  for (const f of ['CLAUDE.md', 'AGENTS.md']) {
+    const t = block(f);
+    assert.ok(t.indexOf('## Environments and evidence') < t.indexOf('## Before and after a change'), `${f}: how envs are run comes before the long part`);
+    assert.ok(t.includes(`\`${refPath(ws)}\``), `${f} sends the agent to the reference`);
+  }
+  const ref = readFileSync(join(ws.root, refPath(ws)), 'utf8');
+  assert.match(ref, /Mutation testing of what changed/);
+  assert.match(ref, /`flow_run` \(`laru test --affected`\)|`tests_run`|laru tests mutation/, 'the reference names the shell commands too');
+  assert.equal(refPath(ws), '.laru/reference.md', 'in the state folder, never in git');
+  // the parts in order, each whole while they fit; the first that does not is cut at a line and says where the rest is
+  assert.equal(fitText(['ab', 'cd'], 10, '…'), 'ab\ncd');
+  assert.equal(fitText(['ab', 'one\ntwo\nthree'], 14, '…'), 'ab\none\ntwo\n…');
+  assert.equal(fitText(['ab', 'a single long line', 'cd'], 10, '…'), 'ab\n…', 'a line never cut in two, and nothing after the cut');
+  assert.ok(fitText(['x'.repeat(50)], 20, 'rest').length <= 20);
+});

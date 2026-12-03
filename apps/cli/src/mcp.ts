@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
 import { DIAGRAM_KINDS } from '@laru/diagrams';
-import { agentGuide, synthesize, contractLines, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
+import { agentGuide, fitText, MCP_BUDGET, synthesize, contractLines, codeReview, reviewText, runTests, outsideNote, agreementText, loadAgreement, withEvidence, renderImpact, scaffoldSpec, specPath, loadKnowledge, ask, checkDigest, checkWorkspace, todoOf, context, docsTree, knowledgeShape, diagramShape, knowledgeWrite, deletePiece, PIECE_TYPES, verifyPiece, loadGraph, loadWorkspace, path, refreshMap, repoStatus, syncRepos, tree, writeAgentFiles, type Workspace } from '@laru/core';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
@@ -28,9 +28,16 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   try { writeAgentFiles(w0); } catch { /* a folder it cannot write keeps the files it has */ }
   // and the working agreement, whole: a client that reads neither file still learns how this workspace is worked
   const agr = loadAgreement(w0);
-  const guide = (!o.outside && (existsSync(join(w0.root, 'CLAUDE.md')) || existsSync(join(w0.root, 'AGENTS.md')))
-    ? 'Laru: this workspace\'s guide (the loop, how the documentation is written, how flows are tested) is in CLAUDE.md and AGENTS.md at its root; follow it. Start with `context` on what you will change, and `impact` after it.'
-    : agentGuide(w0)) + (agr ? `\n\n${agreementText(agr)}` : '') + (o.outside ? `\n\n${outsideNote(w0, o)}` : '');
+  // what a client reads of it is cut at MCP_BUDGET: where it is, then the guide (whole in the files, which it is pointed
+  // to), then the agreement, whole while it fits and else with where to read the rest
+  const files = existsSync(join(w0.root, 'CLAUDE.md')) || existsSync(join(w0.root, 'AGENTS.md'));
+  const guide = fitText([
+    o.outside ? outsideNote(w0, o) : '',
+    !files ? agentGuide(w0)
+      : o.outside ? `Laru: the workspace's guide (the loop, how the documentation is written, how flows are tested) is in ${join(w0.root, 'CLAUDE.md')} and ${join(w0.root, 'AGENTS.md')}: read it before acting. Start with \`context\` on what you will change, and \`impact\` after it.`
+      : 'Laru: this workspace\'s guide (the loop, how the documentation is written, how flows are tested) is in CLAUDE.md and AGENTS.md at its root; follow it. Start with `context` on what you will change, and `impact` after it.',
+    agr ? agreementText(agr) : '',
+  ], MCP_BUDGET, agr ? `… the working agreement goes on in ${agr.path}: read it whole.` : '… cut here: the guide is whole in CLAUDE.md and AGENTS.md.');
   const server = new McpServer({ name: 'laru', version: VERSION }, { instructions: guide });
   // Every tool is kept by name, so the ones for stores this application does not have can be left out of the list.
   const tools = new Map<string, ReturnType<McpServer['registerTool']>>();

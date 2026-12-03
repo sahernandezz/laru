@@ -29,7 +29,7 @@ import { sloContrast } from './slo.ts';
 import { isRunbook, postmortemActions, runbookCheck } from './operate.ts';
 import { architectureOf } from '../quality.ts';
 import { gaps } from '../gaps.ts';
-import { pct } from '../codecoverage.ts';
+import { coveragePass, pct } from '../codecoverage.ts';
 import { E2E_GUIDE, E2E_RULES } from './e2e.ts';
 import { writeAgentFiles } from '../init.ts';
 import { DIAGRAM_STANDARDS } from '@laru/diagrams';
@@ -301,7 +301,8 @@ const filesUnder = (dir: string, keep: (f: string) => boolean = () => true) => {
  * flows, specs and support files it can reach, and the mail its last run saw. Coverage and notes, which read runs and
  * envs, are computed every time.
  */
-export async function checkWorkspace(ws: Workspace, g: Graph | null): Promise<CheckResult> {
+export const checkWorkspace = (ws: Workspace, g: Graph | null): Promise<CheckResult> => coveragePass(() => checkOnce(ws, g));
+async function checkOnce(ws: Workspace, g: Graph | null): Promise<CheckResult> {
   const k = loadKnowledge(ws);
   const out: CheckResult['issues'] = k.issues.map((i) => ({ ...i, block: BLOCK(i.key) }));
   // two agreements in force (written by hand, or merged from two branches): which one rules is a guess, so it is an error

@@ -5,6 +5,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -36,6 +37,38 @@ export function dirBytes(path: string, skip?: string): number {
   walk(path);
   memo.set(key, { at: Date.now(), bytes });
   return bytes;
+}
+const walking = new Map<string, Promise<number>>();
+/**
+ * dirBytes without holding the service: the same count, walked a file at a time with the event loop free between them, so
+ * a project's node_modules, target or .git (hundreds of thousands of files) never leaves every other request waiting.
+ * Remembered as dirBytes is; two asking for the same path at once share one walk.
+ */
+export function dirSize(path: string, skip?: string): Promise<number> {
+  const key = `${path}\0${skip ?? ''}`;
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return Promise.resolve(hit.bytes);
+  const going = walking.get(key);
+  if (going) return going;
+  const p = (async () => {
+    let bytes = 0;
+    const queue = [path];
+    // ponytail: 16 walkers over one queue; a walker that finds it empty while another still lists a folder stops early, the other carries on
+    const walker = async () => {
+      for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
+        if (at === skip) continue;
+        let st;
+        try { st = await lstat(at); } catch { continue; }
+        bytes += blocks(st);
+        if (st.isDirectory()) { try { for (const n of await readdir(at)) queue.push(join(at, n)); } catch { /* unreadable: counted as itself */ } }
+      }
+    };
+    await Promise.all(Array.from({ length: 16 }, walker));
+    memo.set(key, { at: Date.now(), bytes });
+    return bytes;
+  })().finally(() => walking.delete(key));
+  walking.set(key, p);
+  return p;
 }
 /** After a removal: sizes are read again. */
 export const forgetSizes = () => memo.clear();
@@ -230,15 +263,15 @@ export interface PruneReport {
 }
 
 /** Snapshot folders: what each is (a commit, a folder's content, a working copy) and which envs started from it. */
-export function snapshotRows(ws: Workspace): Array<{ id: string; repo: string; path: string; kind: 'commit' | 'folder' | 'worktree'; bytes: number; usedBy: string[]; mtime: number }> {
+export async function snapshotRows(ws: Workspace): Promise<Array<{ id: string; repo: string; path: string; kind: 'commit' | 'folder' | 'worktree'; bytes: number; usedBy: string[]; mtime: number }>> {
   const base = join(appHome(ws.app), 'snapshots');
   if (!existsSync(base)) return [];
   const used = usedSnapshots(ws);
-  return readdirSync(base).filter((d) => d.includes('@')).map((id) => {
+  return Promise.all(readdirSync(base).filter((d) => d.includes('@')).map(async (id) => {
     const repo = id.slice(0, id.indexOf('@')), path = join(base, id);
     const kind = id.includes('@wt-') ? 'worktree' as const : ws.repos.find((r) => r.name === repo)?.source === 'folder' ? 'folder' as const : 'commit' as const;
-    return { id, repo, path, kind, bytes: dirBytes(path), usedBy: used.get(id) ?? [], mtime: statSync(path).mtimeMs };
-  });
+    return { id, repo, path, kind, bytes: await dirSize(path), usedBy: used.get(id) ?? [], mtime: statSync(path).mtimeMs };
+  }));
 }
 
 /** `<repo>@<id>` → the envs that started from it, in every registered workspace of this app (they share snapshots). */
@@ -359,7 +392,7 @@ export async function prune(ws: Workspace, o: { dryRun?: boolean; what?: PruneWh
     }
   }
   if (what.has('snapshots')) {
-    const rows = snapshotRows(ws);
+    const rows = await snapshotRows(ws);
     for (const repo of new Set(rows.map((r) => r.repo))) {
       for (const [kind, n] of Object.entries(SNAPSHOTS_KEPT) as Array<[keyof typeof SNAPSHOTS_KEPT, number]>) {
         const mine = rows.filter((r) => r.repo === repo && r.kind === kind).sort((a, b) => b.mtime - a.mtime);
@@ -400,25 +433,25 @@ export async function diskReport(ws: Workspace) {
   const images = await imageRows(ws.app).then(async (list) => ({ count: list.length, bytes: list.reduce((n, r) => n + sizeBytes(r.Size), 0), old: (await oldImages(ws.app)).length })).catch(() => null);
   const managed = join(appHome(ws.app), 'repos');
   return {
-    workspace: { path: ws.root, bytes: dirBytes(ws.root, state) },
-    state: { path: state, bytes: dirBytes(state) },
-    projects: ws.repos.map((r) => {
+    workspace: { path: ws.root, bytes: await dirSize(ws.root, state) },
+    state: { path: state, bytes: await dirSize(state) },
+    projects: await Promise.all(ws.repos.map(async (r) => {
       const path = ws.checkouts[r.name] ?? null;
       const there = Boolean(path && existsSync(path));
-      return { name: r.name, source: r.source, path, managed: Boolean(path?.startsWith(managed + '/')), bytes: there ? dirBytes(path!) : 0, ...(there ? {} : { problem: path ? 'missing' : 'not cloned' }) };
-    }),
-    snapshots: snapshotRows(ws).map(({ mtime: _m, ...s }) => s),
+      return { name: r.name, source: r.source, path, managed: Boolean(path?.startsWith(managed + '/')), bytes: there ? await dirSize(path!) : 0, ...(there ? {} : { problem: path ? 'missing' : 'not cloned' }) };
+    })),
+    snapshots: (await snapshotRows(ws)).map(({ mtime: _m, ...s }) => s),
     runs: {
-      path: runs, count: rows.length, bytes: existsSync(runs) ? dirBytes(runs) : 0,
+      path: runs, count: rows.length, bytes: existsSync(runs) ? await dirSize(runs) : 0,
       videoBytes: rows.reduce((n, r) => n + sum(r.media.filter((m) => /\.(webm|mp4)$/.test(m.path))) + sum(r.raw.filter((m) => /\.(webm|mp4)$/.test(m.path))), 0),
       rawBytes: rows.reduce((n, r) => n + sum(r.raw), 0),
       policy, ...(last ? { lastPrune: last } : {}),
       rows: rows.reverse().map((r) => ({ id: r.id, startedAt: r.startedAt, env: r.env, status: r.status, flows: r.flows, bytes: r.bytes, videoBytes: sum(r.media.filter((m) => /\.(webm|mp4)$/.test(m.path))), rawBytes: sum(r.raw), path: join(runs, r.id), ...(r.pruned ? { pruned: r.pruned } : {}) })),
     },
-    envs: listEnvs(ws).map((env) => {
+    envs: await Promise.all(listEnvs(ws).map(async (env) => {
       const dir = envDir(ws, env), traffic = ['traffic.jsonl', 'traffic.jsonl.1'].map((f) => join(dir, 'tap', f)).filter(existsSync).reduce((n, f) => n + blocks(statSync(f)), 0);
-      return { env, path: dir, bytes: existsSync(dir) ? dirBytes(dir) : 0, trafficBytes: traffic };
-    }),
+      return { env, path: dir, bytes: existsSync(dir) ? await dirSize(dir) : 0, trafficBytes: traffic };
+    })),
     personal: { path: appHome(ws.app), files: existsSync(appHome(ws.app)) ? readdirSync(appHome(ws.app)).sort() : [] },
     vaultKey: { store: keyStore(), service: 'laru-vault', account: ws.app },
     machine: { path: laruHome(), files: existsSync(laruHome()) ? readdirSync(laruHome()).filter((f) => !f.startsWith('.')).sort() : [] },
@@ -457,21 +490,21 @@ export async function workspacesDisk() {
   // an image once, however many tags point at it (an env and a flow's env built from the same inputs share it)
   const counted = new Set<string>();
   for (const r of rows ?? []) { const m = /^ks-([^/]+)\//.exec(r.Repository); if (m && !counted.has(r.ID)) { counted.add(r.ID); images.set(m[1], (images.get(m[1]) ?? 0) + sizeBytes(r.Size)); } }
-  const workspaces = loadRegistry().flatMap((x) => {
+  const workspaces = (await Promise.all(loadRegistry().map(async (x) => {
     let w: Workspace;
     try { w = loadWorkspace(x.root); } catch { return []; }
     const state = stateDir(w), runs = runsOf(w);
-    const stateBytes = existsSync(state) ? dirBytes(state) : 0, runsBytes = existsSync(runs) ? dirBytes(runs) : 0;
-    const envsBytes = listEnvs(w).reduce((n, e) => n + (existsSync(envDir(w, e)) ? dirBytes(envDir(w, e)) : 0), 0);
-    const bytes = { workspace: dirBytes(w.root, state), runs: runsBytes, envs: envsBytes, state: Math.max(0, stateBytes - runsBytes - envsBytes), snapshots: snapshotRows(w).reduce((n, s) => n + s.bytes, 0), images: rows ? images.get(w.app) ?? 0 : null };
+    const stateBytes = existsSync(state) ? await dirSize(state) : 0, runsBytes = existsSync(runs) ? await dirSize(runs) : 0;
+    const envsBytes = (await Promise.all(listEnvs(w).map((e) => (existsSync(envDir(w, e)) ? dirSize(envDir(w, e)) : 0)))).reduce((n, b) => n + b, 0);
+    const bytes = { workspace: await dirSize(w.root, state), runs: runsBytes, envs: envsBytes, state: Math.max(0, stateBytes - runsBytes - envsBytes), snapshots: (await snapshotRows(w)).reduce((n, s) => n + s.bytes, 0), images: rows ? images.get(w.app) ?? 0 : null };
     return [{ root: w.root, app: w.app, title: w.title, bytes, total: bytes.workspace + stateBytes + bytes.snapshots + (bytes.images ?? 0) }];
-  });
+  }))).flat();
   const buildCache = { bytes: await buildCacheBytes().catch(() => null), gb: readConfig().buildCacheGB };
   // an app's snapshots and images count once, however many of its workspaces there are; the snapshots live in Laru's
   // home (<home>/<app>/snapshots), which is counted without them
   const perApp = new Map(workspaces.map((w) => [w.app, { snapshots: w.bytes.snapshots, images: w.bytes.images ?? 0 }]));
   const snapshots = [...perApp.values()].reduce((n, a) => n + a.snapshots, 0);
-  const home = { path: laruHome(), bytes: Math.max(0, (existsSync(laruHome()) ? dirBytes(laruHome()) : 0) - snapshots) };
+  const home = { path: laruHome(), bytes: Math.max(0, (existsSync(laruHome()) ? await dirSize(laruHome()) : 0) - snapshots) };
   const total = workspaces.reduce((n, w) => n + w.total - w.bytes.snapshots - (w.bytes.images ?? 0), 0) + snapshots + [...perApp.values()].reduce((n, a) => n + a.images, 0) + home.bytes + (buildCache.bytes ?? 0);
   return { workspaces: workspaces.sort((a, b) => b.total - a.total), home, buildCache, total, lastCleanup: lastCleanup() };
 }

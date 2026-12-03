@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Workspace } from '@laru/core';
-import { applyPrune, CONFIG_DEFAULTS, diskReport, dirBytes, planPrune, prune, readConfig, retained, runRows, staleImages, writeConfig, RUNNER_IMAGE, type RunRow } from '../src/index.ts';
+import { applyPrune, CONFIG_DEFAULTS, diskReport, dirBytes, dirSize, forgetSizes, planPrune, prune, readConfig, retained, runRows, staleImages, writeConfig, RUNNER_IMAGE, type RunRow } from '../src/index.ts';
 
 const NOW = Date.parse('2026-10-23T12:00:00Z');
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -127,6 +127,17 @@ test('prune: a dry run lists exactly what an execution removes; paths outside a 
   symlinkSync(tmp, join(d, 'up'));
   const n = dirBytes(d);
   assert.ok(n >= 100 * 1024 && n < 300 * 1024, `${n}`);
+  // dirSize: the same count, walked without holding the service: a timer set before it fires while it walks, and two asking share one walk
+  forgetSizes();
+  for (let i = 0; i < 300; i++) writeFileSync(join(d, `f${i}.txt`), "x");
+  let ticked = false;
+  setTimeout(() => { ticked = true; }, 0);
+  const [a, b] = [dirSize(d), dirSize(d)];
+  assert.equal(a, b, "one walk for both");
+  const sized = await a;
+  assert.ok(ticked, "the event loop ran during the walk");
+  forgetSizes();
+  assert.equal(sized, dirBytes(d));
 });
 
 test('images: beyond the newest of each service, never one a container uses, by tag or by id; an unknown app\'s and an old runner all go', () => {

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appCoverage, coverageDir, coverageLines, filesCovered, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, stampMeasured } from '../src/index.ts';
+import { appCoverage, buildsOf, coverageDir, coverageLines, coveragePass, filesCovered, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, stampMeasured } from '../src/index.ts';
 
 const put = (root: string, files: Record<string, string>) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); } };
 
@@ -114,4 +114,20 @@ test('what changed since the reference, against the coverage: its lines that ran
   const d = await diffCoverage(ws, 'shop', base);
   assert.deepEqual(d.files, [{ file: 'src/cart.js', covered: 3, total: 4, uncovered: [5] }], 'line 2 changed and lines 3-5 are new; 6 is no code the report counts');
   assert.deepEqual([d.lines, d.minimum, d.below, d.unmeasured, d.stale], [{ covered: 3, total: 4 }, 90, true, ['src/pay.go'], false], 'a new Go file no report counts is said; a README is not code');
+});
+
+test('a check walks each checkout once, however many pieces ask, and a file written since counts outside one', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ks-once-'));
+  put(root, { 'api/pom.xml': '<project/>', 'api/node_modules/x/package.json': '{}', 'web/package.json': '{}' });
+  const first = buildsOf(root);
+  assert.deepEqual(first.map((d) => d.slice(root.length + 1)).sort(), ['api', 'web'], 'a build per folder that has one, never in node_modules');
+  assert.equal(buildsOf(root), first, 'remembered: a check asks it once per piece with a test plan');
+  put(root, { 'api/coverage/lcov.info': `SF:${join(root, 'api/A.ts')}\nDA:1,1\nend_of_record\n` });
+  await coveragePass(async () => {
+    const once = filesCovered(root);
+    assert.equal(filesCovered(root), once, 'within a check, worked out once');
+    assert.equal(once.size, 0, 'A.ts is not there yet');
+  });
+  put(root, { 'api/A.ts': 'export const a = 1;\n' });
+  assert.deepEqual([...filesCovered(root).keys()], ['api/A.ts'], 'outside a check, read fresh');
 });

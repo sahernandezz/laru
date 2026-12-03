@@ -5,9 +5,9 @@
  * is merged, never overwritten: what someone else wrote stays.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { CONFIG_FILE, loadWorkspace, WorkspaceError, type Workspace } from './workspace.ts';
+import { CONFIG_FILE, loadWorkspace, stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 import { E2E_GUIDE, E2E_RULES } from './knowledge/e2e.ts';
 import { writeFlowGuide } from './knowledge/write.ts';
 import { loadAgreement } from './agreement.ts';
@@ -42,39 +42,23 @@ export function initWorkspace(dir: string, opts: { app: string; title?: string; 
   return ws;
 }
 
+/** Where the reference of what Laru does beyond its guide is written, from the workspace's root: in its state folder, never in git. */
+export const refPath = (ws: Pick<Workspace, 'root'>): string => relative(ws.root, join(stateDir(ws), 'reference.md')).split(sep).join('/');
+
 /**
- * What any agent needs to work in a Laru workspace, said once: what Laru is, the loop of a change, the standard of
- * the documentation and the rest of what it can do. CLAUDE.md, AGENTS.md (Codex, Cursor, Gemini and the rest) and the
- * MCP server's own instructions all say this; `cli` adds the commands for an agent with no MCP client.
+ * The rest of what Laru does, a line per feature, kept out of the guide so the guide stays short enough for every agent
+ * to read whole (Codex reads 32 KiB of AGENTS.md; a long CLAUDE.md buries the loop): the guide names each feature and
+ * sends the agent here when a task touches one. Both the tools and their commands, for any agent.
  */
-export function agentGuide(ws: Pick<Workspace, 'app' | 'title'>, o: { cli?: boolean } = {}): string {
-  const via = (tool: string, cmd: string) => (o.cli ? `\`${tool}\` (\`laru ${cmd}\`)` : `\`${tool}\``);
+export function agentReference(ws: Pick<Workspace, 'app' | 'title'>): string {
+  const via = (tool: string, cmd: string) => `\`${tool}\` (\`laru ${cmd}\`)`;
   return [
-    `# ${ws.title} — Laru workspace`,
+    `# ${ws.title} — what Laru does beyond its guide`,
     '',
-    'Laru is a high-level IDE: the application is developed from its living documentation. The documentation says what the application must be, the code is built from it, recorded flows prove it, and Laru keeps the three in agreement. So a change to what the application does starts in the documentation.',
+    'Laru writes this file again at the start of each session: never edit it. Read the line of what your task touches before starting it, and follow it.',
     '',
-    `This folder is the workspace of **${ws.app}**: Laru keeps here the documentation of the application, its environments and the evidence`,
-    'of its runs. Its code lives in other repositories (added to the session as additional directories). Never write workspace files',
-    '(notes, env files, tests) into those repositories, and never edit `docs/` by hand: write pieces through Laru.',
-    '',
-    '## How each task is done',
-    'Find the kind of task you were given and follow its steps; each ends with how you know it is done. In Claude Code the one a request asks for also comes with the request.',
-    '',
-    ...PLAYBOOKS.flatMap((p) => [playbookText(p, via), '']),
-    '## Before and after a change',
-    `- Before changing code: ${via('context', 'context <target>')} on the file, service or endpoint (what it is, who calls it, what it touches). Bearings: ${via('tree', 'tree')}; questions: ${via('ask', 'ask "<question>"')}; how two things connect: ${via('path', 'path <a> <b>')}.`,
-    `- The map is read from each repo's reference branch (or a folder project's current content), not your working copy: ${via('repo_status', 'status')} says how far apart. After adding endpoints, tables, topics or env vars: ${via('map_refresh', 'map')}.`,
-    '- The map is read from code, so it misses what code does not show (a Lambda\'s own router, a gateway that is only an image, an image Laru does not know, queues it has no detector for, URLs kept in `.env`). You know the application: declare what is missing in `laru.yaml` and refresh the map, rather than leaving it wrong. All keys are optional and their values free text:',
-    '  - `services: { <name>: { repo: <project, or none for a piece no project holds>, dir: <folder, or none for the compose container of that name>, kind: lambda | web | mobile (web or mobile: a front people open, where the map starts and what «Clientes» lists), group: <application>, endpoints: [GET /x, "/y/{id}"], calls: [<service>, "<service> POST /path", <store>, api.vendor.example], publishes: [<topic>], consumes: [<topic>] } }`',
-    '  - `stores: { <name>: { repo: <project whose compose runs it, optional>, kind: queue | relational | cache | <anything>, external: true when it is a system outside yours, explore: { query: <shell command in its container that reads stdin and prints the answer>, tables: <input that lists what there is>, table: <input that opens one, {table} is its name> } } }`. With `explore`, any database or broker opens in «Bases» or «Colas» (CSV or TSV with a header shows as a grid), e.g. SQLite: `query: sqlite3 -csv -header /data/app.db`.',
-    '- Laru reads Postgres, MySQL, SQL Server, Oracle, MongoDB, Redis, Kafka, RabbitMQ, SQS, object storage and mail by itself; anything else through `explore`. A dependency of any protocol can be mocked with `mode: script` in `envs/<env>.yaml`. A key an env file has that Laru does not read is left alone and named when the env comes up.',
-    '  - What is declared adds to what is detected; a name nothing has becomes an external. Quote a path with braces inside a list: `"/y/{id}"`.',
-    '- A piece may carry sections or table columns the standard does not have: they are kept as written and read back; what departs from the standard is a warning to improve, not a refusal.',
-    `- The project's own tests, in any language (JUnit with Maven or Gradle, Vitest, Jest, pytest, go test, dotnet test, RSpec, Minitest, PHPUnit, cargo test), carry their state from their newest report; a case that changes its result with its file unchanged is a finding \`test-unstable\` (accepting it is its quarantine): ${via('context', 'context <target>')} lists each test file with how many of its cases pass or fail, the failing ones with why, and whether the file changed after the report. Run them with ${via('tests_run', 'tests run <repo:path>…')}: Laru plays them as the person's «Ejecutar» does, with the project's tool, the JDK its build asks for (another one may not build it) and its dependencies installed without touching its lock, and the person sees the result in the service's «Pruebas». A test plan's levels are met by what proves them: unit and integration by these tests, e2e by flows.`,
     `- What its own tests run of a project's code: ${via('context', 'context repo:<name>')}, from the coverage report its build left beside the code (JaCoCo, lcov, Cobertura) or the one Laru measured: \`laru tests coverage <repo>\` runs every test of the project with coverage, with its own tool in every language; \`laru tests diff-coverage <repo>\` says how much of the lines you changed since the reference they run, and which did not run. The known vulnerabilities of a service's libraries: \`laru deps audit\` (OSV's database, downloaded and matched on this machine: no name of a library leaves it; npm's versions from the lockfile, a dependency's dependencies too) and ${via('context', 'context svc:<name>')}.`,
     `- Mutation testing of what changed: \`laru tests mutation <repo>\` mutates the code you changed since the reference with the project's own tool in each ecosystem (Stryker for JavaScript and TypeScript, PIT for Maven and Gradle, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins or go-mutesting, mutant) and runs its tests against each mutant. Each mutant that lives (its file, line and mutator) is a test still to write; ${via('context', 'context repo:<name>')} lists them from the last run, and the workspace's minimum score is \`policies.mutacion\` (none without it). A build that lacks its tool is said with what to add: Laru installs nothing in the project.`,
-    '- When Laru says it could not measure something (a `laru check` warning `unmeasured`, «What Laru could not measure» in `context`, a gate «not measured», a version it could not read), run the command it names, and only then rely on that result or report it; never pass on as known what Laru could not measure.',
     '- Maven and Gradle have no lockfile: `laru deps audit --resolve` has each service\'s own tool resolve its whole tree first (Maven\'s dependency:tree from its reactor root, Gradle\'s runtime classpath (Android\'s release one), kept in Laru\'s state, never in the project), so what its libraries bring is checked too; that tree counts until its build changes, then resolve it again.',
     `- A test plan is set against what proves it: each row of its «Alcance» against the tests of its target's code (in Java, Kotlin, JavaScript, Python, Go, .NET, Ruby, PHP or Rust: unit, integration, and contract when a test says contract or Pact), the flows that prove it (e2e) and its coverage against its «Mínimo» when that says a percentage (\`80 %\`). A level asked for that nothing proves, or a coverage under it, is a check warning: write the missing tests or flows, or change the plan when it asked for too much. ${via('context', 'context tp:<id>')} says it row by row; a module's own coverage is in its context.`,
     `- Contract tests against a running env: ${via('contract_test', 'test contracts [env] [--contract ctr:x]')} sends each operation of the contracts to its service there, its path and JSON body from the operation's \`example\` (\`/returns/r-1\`, \`/returns {"orderId": "o-1"}\`), and checks the status (its response's success or one of its errors), the content type and the response's fields with their types. Give each operation an example that works on a test env, and the contract a \`scenario\` when that data comes from one; an operation without the data it needs is skipped and says why. A failing one is a finding \`contract-broken\`: fix the code or the contract, whichever is wrong. What was sent is the contract level of the test plans.`,
@@ -103,7 +87,29 @@ export function agentGuide(ws: Pick<Workspace, 'app' | 'title'>, o: { cli?: bool
     `- A runbook is verified against the map and Laru: every \`[[id]]\` it links, every \`laru …\` command it runs (and the env and services that command names), and every service, store, variable, topic, table or env it names in code (\`ORDERS_DB_URL\`, a map id, or after its word: the topic \`refund.requested\`) must exist; what no longer does is a check warning \`runbook-stale\`, and ${via('context', 'context guide:<id>')} lists it. After an incident write a postmortem (type postmortem, \`pm:\`, blameless): its «Resumen» with impact and duration, «Línea de tiempo», «Causa raíz», «Qué funcionó y qué no» and «Acciones», each with its owner, its due date and the Spec (\`sp:\`) or ticket that carries it. An action a Spec carries is done when the Spec is; one past its date and not done, or whose Spec is not done, is a check warning.`,
     `- The Architecture piece's «Reglas de dependencias» are checked against the code: each file's imports, in any language (Java, Kotlin, JavaScript, TypeScript, Python, Go, C#, Ruby, PHP, Rust), resolved to the workspace's files and to the modules their anchors draw, tests aside. Each side of a rule names a module, a project, a service, \`repo:path/**\` or a path glob; \`forbidden\`: no file of From imports one of To; \`allowed\`: From imports only its own files and those of its allowed To. Each import that breaks one is a check warning \`architecture-rule\` with its file and line, and ${via('context', 'context arch:<id>')} lists them: a layering or a boundary that matters is written there as a rule, not only as a sentence.`,
     `- A module's technical debt (its size, its most complex and longest functions, its blocks of 6 or more lines repeated, the debt markers of its comments) is in ${via('context', 'context mod:<id>')}, and the worst of the application's in ${via('context', 'context app:<id>')}: read it before changing a module, and leave it no worse.`,
+  ].join('\n');
+}
+
+/**
+ * What any agent needs to work in a Laru workspace, said once: what Laru is, the loop of a change, the standard of
+ * the documentation and the rest of what it can do. CLAUDE.md, AGENTS.md (Codex, Cursor, Gemini and the rest) and the
+ * MCP server's own instructions all say this; `cli` adds the commands for an agent with no MCP client.
+ */
+export function agentGuide(ws: Pick<Workspace, 'app' | 'title' | 'root'>, o: { cli?: boolean } = {}): string {
+  const via = (tool: string, cmd: string) => (o.cli ? `\`${tool}\` (\`laru ${cmd}\`)` : `\`${tool}\``);
+  return [
+    `# ${ws.title} — Laru workspace`,
     '',
+    'Laru is a high-level IDE: the application is developed from its living documentation. The documentation says what the application must be, the code is built from it, recorded flows prove it, and Laru keeps the three in agreement. So a change to what the application does starts in the documentation.',
+    '',
+    `This folder is the workspace of **${ws.app}**: Laru keeps here the documentation of the application, its environments and the evidence`,
+    'of its runs. Its code lives in other repositories (added to the session as additional directories). Never write workspace files',
+    '(notes, env files, tests) into those repositories, and never edit `docs/` by hand: write pieces through Laru.',
+    '',
+    '## How each task is done',
+    'Find the kind of task you were given and follow its steps; each ends with how you know it is done. In Claude Code the one a request asks for also comes with the request.',
+    '',
+    ...PLAYBOOKS.flatMap((p) => [playbookText(p, via), '']),
     '## Laru is how work is done here',
     `- Two things, never mixed: the project's documentation says how the project is (its modules, rules, glossary, decisions, contracts); the person's working agreement («Cómo se trabaja») says how you work here: their instructions for you, anything they decided (how you deliver, test, name, report, ask). Their instructions rule how you do every task, over your habits and the repositories' defaults.`,
     `- The agreement reaches you whole as the session starts. At the start of each task, the instructions about it: \`laru rules --for "<the task in a few words>"\`; before a commit, a push, a PR or a ticket, the ones about it: \`laru rules commit|push|pr|ticket\`. In Claude Code they come by themselves (with each request, and at a delivering command, stopped once to show them); elsewhere nothing brings them, so ask for them first.`,
@@ -137,8 +143,40 @@ export function agentGuide(ws: Pick<Workspace, 'app' | 'title'>, o: { cli?: bool
     `- Data a scenario needs in a database is made up, never copied from a real one: ${via('scenario_synth', 'scenario synth <ds:x|schema.table> --rows <n> --seed <s>')} writes INSERTs from the DDL the repos have (their SQL, their ORMs' migrations, or a data model's erDiagram; by column type and name, parents first, no key repeated; \`dialect\` when the store's image does not say its SQL); save them as \`<slug>.<store>.sql\` beside its scenario.md and provisioning plays them on that store before its setup.`,
     `- Mail, SMS, WhatsApp, push and any other message the app sends are seen in Laru's mailbox (the person's «Correo y mensajes», your ${via('mail_list', 'mail list')}), whatever provider or protocol the app uses. When you build a mock of the app's messaging (each app has its own), connect it: for each message it receives, the mock POSTs JSON to \`http://laru-mailbox/messages\` (the name answers inside every env) with \`{ "kind": "sms" | "mail", "to", "from", "subject", "body", "html", "channel": "whatsapp" | "push" | …, "source": "<the mock's name>" }\`, or \`{ "eml": "<the raw mail>", "to", "from", "source" }\` to keep a mail whole with its attachments. A mock that does not publish is a mailbox nobody sees. Instead of a mock, a Laru sink can receive it in \`envs/<env>.yaml\`: \`mocks: { <host>: { mode: sink, sink: smtp | twilio | api } }\` (${via('mail_enable', 'mail enable')} writes it for what the map detects).`,
     '- The crew in `.claude/agents/` splits the work: architect, developer, tester, reviewer, operator.',
+    '',
+    '## Before and after a change',
+    `- Before changing code: ${via('context', 'context <target>')} on the file, service or endpoint (what it is, who calls it, what it touches). Bearings: ${via('tree', 'tree')}; questions: ${via('ask', 'ask "<question>"')}; how two things connect: ${via('path', 'path <a> <b>')}.`,
+    `- The map is read from each repo's reference branch (or a folder project's current content), not your working copy: ${via('repo_status', 'status')} says how far apart. After adding endpoints, tables, topics or env vars: ${via('map_refresh', 'map')}.`,
+    '- The map is read from code, so it misses what code does not show (a Lambda\'s own router, a gateway that is only an image, an image Laru does not know, queues it has no detector for, URLs kept in `.env`). You know the application: declare what is missing in `laru.yaml` and refresh the map, rather than leaving it wrong. All keys are optional and their values free text:',
+    '  - `services: { <name>: { repo: <project, or none for a piece no project holds>, dir: <folder, or none for the compose container of that name>, kind: lambda | web | mobile (web or mobile: a front people open, where the map starts and what «Clientes» lists), group: <application>, endpoints: [GET /x, "/y/{id}"], calls: [<service>, "<service> POST /path", <store>, api.vendor.example], publishes: [<topic>], consumes: [<topic>] } }`',
+    '  - `stores: { <name>: { repo: <project whose compose runs it, optional>, kind: queue | relational | cache | <anything>, external: true when it is a system outside yours, explore: { query: <shell command in its container that reads stdin and prints the answer>, tables: <input that lists what there is>, table: <input that opens one, {table} is its name> } } }`. With `explore`, any database or broker opens in «Bases» or «Colas» (CSV or TSV with a header shows as a grid), e.g. SQLite: `query: sqlite3 -csv -header /data/app.db`.',
+    '- Laru reads Postgres, MySQL, SQL Server, Oracle, MongoDB, Redis, Kafka, RabbitMQ, SQS, object storage and mail by itself; anything else through `explore`. A dependency of any protocol can be mocked with `mode: script` in `envs/<env>.yaml`. A key an env file has that Laru does not read is left alone and named when the env comes up.',
+    '  - What is declared adds to what is detected; a name nothing has becomes an external. Quote a path with braces inside a list: `"/y/{id}"`.',
+    '- A piece may carry sections or table columns the standard does not have: they are kept as written and read back; what departs from the standard is a warning to improve, not a refusal.',
+    `- The project's own tests, in any language (JUnit with Maven or Gradle, Vitest, Jest, pytest, go test, dotnet test, RSpec, Minitest, PHPUnit, cargo test), carry their state from their newest report; a case that changes its result with its file unchanged is a finding \`test-unstable\` (accepting it is its quarantine): ${via('context', 'context <target>')} lists each test file with how many of its cases pass or fail, the failing ones with why, and whether the file changed after the report. Run them with ${via('tests_run', 'tests run <repo:path>…')}: Laru plays them as the person's «Ejecutar» does, with the project's tool, the JDK its build asks for (another one may not build it) and its dependencies installed without touching its lock, and the person sees the result in the service's «Pruebas». A test plan's levels are met by what proves them: unit and integration by these tests, e2e by flows.`,
+    '- When Laru says it could not measure something (a `laru check` warning `unmeasured`, «What Laru could not measure» in `context`, a gate «not measured», a version it could not read), run the command it names, and only then rely on that result or report it; never pass on as known what Laru could not measure.',
+    `- Everything else Laru does has its line in \`${refPath(ws)}\`, written beside this guide each session: coverage and mutation testing, the audits of libraries and images, SBOMs, test plans, contract and load tests, the traceability matrix, contract changes and release notes, feature flags, what each endpoint asks of its caller, the threat model, Specs with their tickets and pull requests, secrets in the code, accessibility and Web Vitals, SAST and DAST, Terraform, Kubernetes and cloud emulators, quality gates and CI, SLOs and OpenTelemetry, runbooks and postmortems, architecture rules and technical debt. Before a task touches one of them, read its line there and follow it.`,
   ].join('\n');
 }
+
+/**
+ * What an agent reads of a text it is handed has a limit: Claude Code keeps 10,000 characters of a hook's context (above,
+ * only a 2,000-character preview and a file it is not told to read) and 4,096 of an MCP server's instructions (cut there).
+ * The parts go in order of importance, each whole while they fit; the first that does not is cut at the end of a line and
+ * followed by `rest` (where to read it whole), and the ones after it are left out.
+ */
+export const HOOK_BUDGET = 9_500, MCP_BUDGET = 4_000;
+export function fitText(parts: string[], budget: number, rest: string): string {
+  let out = '';
+  for (const p of parts.filter(Boolean)) {
+    const next = out ? `${out}\n${p}` : p;
+    if (next.length <= budget) { out = next; continue; }
+    const head = p.slice(0, Math.max(0, budget - out.length - rest.length - 2)), at = head.lastIndexOf('\n');
+    return [out, at > 0 ? head.slice(0, at) : '', rest].filter(Boolean).join('\n');
+  }
+  return out;
+}
+
 
 /**
  * For an agent opened outside the workspace, which reads none of its files: where the work is. `last`: it was opened where
@@ -169,6 +207,9 @@ export function writeAgentFiles(ws: Workspace): void {
   const was = existsSync(agents) ? readFileSync(agents, 'utf8') : '';
   const cliBlock = [START, agentGuide(ws, { cli: true }), '', 'The tools above are those of Laru\'s MCP server (`laru mcp`, declared in `.mcp.json`); in parentheses, the same from the shell.', '', own, END].join('\n');
   writeFileSync(agents, re.test(was) ? was.replace(re, cliBlock) : (was ? `${cliBlock}\n\n${was}` : `${cliBlock}\n`));
+  // the rest of what Laru does, which the guide names and sends the agent to: machine-local, written again each session
+  mkdirSync(stateDir(ws), { recursive: true });
+  writeFileSync(join(stateDir(ws), 'reference.md'), agentReference(ws) + '\n');
 
   // CLAUDE.local.md: this person's, ignored by git; it imports their working agreement while there is one
   const agr = loadAgreement(ws);

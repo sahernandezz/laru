@@ -509,6 +509,8 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         if (cmd === 'serve' && o.stop) {
           // Only the process daemon.json names answers on its port: a stale file's pid is never signalled, only removed.
           const info = await d.liveDaemon();
+          const stuck = info ? null : await d.stuckDaemon();
+          if (stuck) { io.err(`The Laru service (pid ${stuck.pid}, port ${stuck.port}) is running but does not answer. End it with ${process.platform === 'win32' ? `taskkill /PID ${stuck.pid} /F` : `kill ${stuck.pid}`}, then start it again.`); return 1; }
           if (!info) { rmSync(file, { force: true }); io.log('No Laru service is running.'); return 0; }
           try { process.kill(info.pid, 'SIGTERM'); } catch { /* already gone */ }
           rmSync(file, { force: true });
@@ -530,6 +532,9 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           }
         }
         const live = await d.liveDaemon();
+        // one that is there and does not answer: never a second one beside it, on the same home
+        const stuck = live ? null : await d.stuckDaemon();
+        if (stuck) { io.err(`The Laru service (pid ${stuck.pid}, port ${stuck.port}) is running but does not answer. Wait for it, or end it with ${process.platform === 'win32' ? `taskkill /PID ${stuck.pid} /F` : `kill ${stuck.pid}`} and start it again.`); return 1; }
         if (live) {
           if (cmd === 'open') io.log(address(live)); else if (!o.quiet) io.log(`Laru is already running on 127.0.0.1:${live.port}. Open:\n  ${address(live)}`);
           return 0;

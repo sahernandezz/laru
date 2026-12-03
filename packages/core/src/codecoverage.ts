@@ -147,17 +147,25 @@ function readReport(abs: string, tool: CoverageTool): FileCoverage[] & { sources
   return files;
 }
 
-/** The folders of a checkout that hold a build of their own. */
-function buildsOf(root: string): string[] {
-  const builds: string[] = [];
+/**
+ * The folders of a checkout that hold a build of their own. A check asks it once per piece with a test plan, hundreds of
+ * times in a row, and the walk holds the service while it reads: remembered 60 s per checkout, each folder read once with
+ * its entries' kinds (no stat per entry).
+ */
+const builds = new Map<string, { at: number; dirs: string[] }>();
+export function buildsOf(root: string): string[] {
+  const hit = builds.get(root);
+  if (hit && Date.now() - hit.at < 60_000) return hit.dirs;
+  const dirs: string[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 6) return;
-    const names = readdirSync(dir);
-    if (names.some((n) => BUILD.test(n))) builds.push(dir);
-    for (const n of names) if (!/^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|\.\w+)$/.test(n) && statSync(join(dir, n)).isDirectory()) walk(join(dir, n), depth + 1);
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (entries.some((e) => BUILD.test(e.name))) dirs.push(dir);
+    for (const e of entries) if (e.isDirectory() && !/^(node_modules|target|build|dist|coverage|vendor|bin|obj|TestResults|\.\w+)$/.test(e.name)) walk(join(dir, e.name), depth + 1);
   };
   try { if (existsSync(root)) walk(root, 0); } catch { /* an unreadable folder has no build */ }
-  return builds;
+  builds.set(root, { at: Date.now(), dirs });
+  return dirs;
 }
 
 /** The newest report of a build: its tool's, in its usual places, or the one Laru left when it measured it. */
@@ -185,7 +193,19 @@ export function repoPath(name: string, dir: string, root: string, sources: strin
 }
 
 /** Each file a checkout's newest reports cover, named from the root of the checkout, with each line it counts: what a change or a module is measured against. */
+/**
+ * Within one check, a checkout's covered files are worked out once: the check asks them once per piece with a test plan,
+ * and each file of a report is looked for on disk. Outside a check they are read fresh, so a file written since counts.
+ */
+let pass: Map<string, Map<string, Map<number, boolean>>> | undefined;
+export async function coveragePass<T>(fn: () => Promise<T>): Promise<T> {
+  if (pass) return fn();
+  pass = new Map();
+  try { return await fn(); } finally { pass = undefined; }
+}
 export function filesCovered(root: string, laru?: (project: string) => string): Map<string, Map<number, boolean>> {
+  const hit = pass?.get(root);
+  if (hit) return hit;
   const out = new Map<string, Map<number, boolean>>();
   for (const dir of buildsOf(root)) {
     const rel = relative(root, dir).split('\\').join('/'), found = newestReport(dir, laru?.(rel));
@@ -194,6 +214,7 @@ export function filesCovered(root: string, laru?: (project: string) => string): 
     try { files = readReport(found.abs, found.tool); } catch { continue; }
     for (const f of files) { const p = repoPath(f.file, dir, root, files.sources); if (p) out.set(p, f.hit); }
   }
+  pass?.set(root, out);
   return out;
 }
 

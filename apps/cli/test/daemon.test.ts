@@ -8,7 +8,7 @@ import { appHome, idOf, initWorkspace, laruHome, knowledgeWrite, loadRegistry, l
 import { envLock, hold } from '@laru/runtime';
 import { makeFixture } from '../../../packages/core/test/fixture.ts';
 import { run } from '../src/cli.ts';
-import { daemonFile, liveDaemon, olderLaru, PROBE_CAP, probeFolder, readDaemonFile, removeDaemonFile, serveOptions, sessionSecret, startDaemon, VERSION, writeDaemonFile } from '../src/daemon.ts';
+import { daemonFile, liveDaemon, stuckDaemon, olderLaru, PROBE_CAP, probeFolder, readDaemonFile, removeDaemonFile, serveOptions, sessionSecret, startDaemon, VERSION, writeDaemonFile } from '../src/daemon.ts';
 
 /** fetch() cannot set Host, so the rebinding check is exercised with node:http. */
 const get = (url: string, headers: Record<string, string> = {}) => new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((ok, fail) => {
@@ -374,4 +374,22 @@ test('the mailbox over HTTP: the frame is its own document with its own policy, 
     assert.equal(await post(), 415);
     assert.equal(await post('text/plain'), 415);
   } finally { await d.close(); }
+});
+
+test('a service that is there and does not answer is told apart: never taken for none, so no second one starts beside it', { timeout: 30_000 }, async () => {
+  makeFixture();
+  const { createServer: tcp } = await import('node:net');
+  // a port that takes the connection and never answers, as a service whose only thread is held does
+  const held = tcp(() => {}).listen(0, '127.0.0.1');
+  await new Promise((r) => held.once('listening', r));
+  const port = (held.address() as { port: number }).port;
+  try {
+    mkdirSync(join(daemonFile(), '..'), { recursive: true });
+    writeFileSync(daemonFile(), JSON.stringify({ pid: process.pid, port, startedAt: '', version: VERSION }), { mode: 0o600 });
+    assert.equal(await liveDaemon(), null, 'it does not answer');
+    assert.equal((await stuckDaemon())?.port, port, 'but it is there');
+    held.close();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await stuckDaemon(), null, 'a port nothing listens on: a file left behind, not a service');
+  } finally { held.close(); removeDaemonFile(); }
 });

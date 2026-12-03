@@ -19,6 +19,7 @@ import { momentsOf, rulesFor, rulesForText, ruleText } from './work.ts';
 import { runsDocker } from './shell.ts';
 import { playbooksFor, playbookText } from './playbooks.ts';
 import { stateDir, type Workspace } from './workspace.ts';
+import { HOOK_BUDGET } from './init.ts';
 import { loadGraph } from './graph.ts';
 import { securityNote, securityTouch } from './sechooks.ts';
 
@@ -156,30 +157,30 @@ export function preBash(ws: Workspace, input: HookInput): Record<string, unknown
  * Laru's way, so a request with no rule of its own is still done through Laru's tools.
  */
 export function onPrompt(ws: Workspace, input: HookInput): Record<string, unknown> {
-  const out = ['Laru: work here through its tools and the person\'s instructions in their working agreement («Cómo se trabaja»), over your habits and the repositories\' defaults; `laru rules --for "<task>"` finds the ones for anything else you do.'];
+  const head = 'Laru: work here through its tools and the person\'s instructions in their working agreement («Cómo se trabaja»), over your habits and the repositories\' defaults; `laru rules --for "<task>"` finds the ones for anything else you do.';
   const servedFile = sessionFile(ws, input, '.rules');
   const served = existsSync(servedFile) ? (JSON.parse(readFileSync(servedFile, 'utf8')) as string[]) : [];
+  // how Laru does what was asked: the playbook of each kind of task the request names, once per session
+  const books = playbooksFor(input.prompt ?? '').filter((p) => !served.includes(`playbook:${p.id}`));
+  const how = books.length ? ['How Laru does what was asked (the guide\'s «How each task is done»); follow these steps:', ...books.map((p) => playbookText(p, (tool) => `\`${tool}\``))].join('\n\n') : '';
+  // the person's instructions for it, whole while they fit beside those steps in what the agent reads of a hook (HOOK_BUDGET)
   const due = rulesForText(ws, input.prompt ?? '').filter((p) => !served.includes(p.id));
-  if (due.length) {
-    out.push('The person\'s instructions for what was just asked; follow them in how you do it:');
-    let used = 0;
-    const shown: string[] = [];
-    for (const p of due) {
-      const text = ruleText(ws, p);
-      if (shown.length && used + estimateTokens(text) > 4000) { out.push(`Also about it (\`laru rules --for\` gives them whole): ${due.filter((x) => !shown.includes(x.id)).map((x) => `«${x.title}»`).join(', ')}`); break; }
-      out.push(text); shown.push(p.id); used += estimateTokens(text);
+  const rules: string[] = [], shown: string[] = [];
+  let room = HOOK_BUDGET - head.length - how.length - 400;
+  for (const p of due) {
+    const text = ruleText(ws, p);
+    if (text.length > room - 300) { // room kept to name the ones left out
+      const also = due.filter((x) => !shown.includes(x.id)).map((x) => `«${x.title}»`).join(', '), at = also.lastIndexOf(', ', room - 80);
+      rules.push(`Also about it (\`laru rules --for\` gives them whole): ${also.length <= room - 80 ? also : at > 0 ? `${also.slice(0, at)}, …` : '…'}`);
+      break;
     }
-    mkdirSync(join(stateDir(ws), 'hooks'), { recursive: true });
-    writeFileSync(servedFile, JSON.stringify([...served, ...shown]));
+    rules.push(text); shown.push(p.id); room -= text.length + 2;
   }
-  // and how Laru does what was asked: the playbook of each kind of task the request names, once per session
-  const seen = existsSync(servedFile) ? (JSON.parse(readFileSync(servedFile, 'utf8')) as string[]) : [];
-  const books = playbooksFor(input.prompt ?? '').filter((p) => !seen.includes(`playbook:${p.id}`));
-  if (books.length) {
-    out.push('How Laru does what was asked (the guide\'s «How each task is done»); follow these steps:', ...books.map((p) => playbookText(p, (tool) => `\`${tool}\``)));
+  if (shown.length || books.length) {
     mkdirSync(join(stateDir(ws), 'hooks'), { recursive: true });
-    writeFileSync(servedFile, JSON.stringify([...seen, ...books.map((p) => `playbook:${p.id}`)]));
+    writeFileSync(servedFile, JSON.stringify([...served, ...shown, ...books.map((p) => `playbook:${p.id}`)]));
   }
+  const out = [head, ...(rules.length ? ['The person\'s instructions for what was just asked; follow them in how you do it:', ...rules] : []), how].filter(Boolean);
   return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: out.join('\n\n') } };
 }
 

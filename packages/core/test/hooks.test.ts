@@ -237,3 +237,15 @@ test('an agreement written before its «Notas» became «Instrucciones para el a
   assert.deepEqual(instructions(ws).map((s) => s.title), ['Ramas', 'PR']);
   assert.match(String(loadAgreement(ws)!.fields.notes), /### PR\nTítulo con la HU\./);
 });
+
+test('however long the agreement, what is said on each request fits what Claude Code reads of a hook, Laru\'s steps included', async () => {
+  const { onPrompt } = await import('../src/index.ts');
+  const notes = Array.from({ length: 300 }, (_, i) => `## Entornos ${i}\nCómo levantar el entorno y probar los flujos ${i}, con el detalle que un equipo escribe de verdad. `.repeat(5)).join('\n\n');
+  const ws = withAgreement('ws-long', notes);
+  const out = onPrompt(ws, { session_id: 'largo', prompt: 'documenta el módulo, escribe el flujo e2e, desarrolla el fix y levanta el entorno' }) as { hookSpecificOutput: { additionalContext: string } };
+  const c = out.hookSpecificOutput.additionalContext;
+  // above 10,000 characters Claude Code hands the agent only a 2,000-character preview
+  assert.ok(c.length <= 10_000, `${c.length} characters`);
+  assert.match(c, /### Bring up, inspect or debug an environment and its data/);
+  assert.match(c, /Also about it \(`laru rules --for` gives them whole\): «Entornos \d+»/);
+});

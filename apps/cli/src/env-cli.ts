@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join, relative } from 'node:path';
-import { synthesize, cloudNeeds, k8sCompose, k8sIn, terraformOf, loadLine, acceptFinding, contractLines, agentGuide, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
+import { synthesize, cloudNeeds, k8sCompose, k8sIn, terraformOf, loadLine, acceptFinding, contractLines, fitText, HOOK_BUDGET, agentRoot, agreementText, onPrompt, envOf, loadAgreement, outsideNote, checkWorkspace, preBash, stopCheck, changesFromWorktrees, computeFindings, findWorkspace, impact, loadGraph, loadKnowledge, loadWorkspace, postEdit, preEdit, renderImpact, scaffoldSpec, specPath, workspaceChanges, WorkspaceError, type Impact, type HookInput, type Workspace } from '@laru/core';
 import { endpointMatcher, sessionSummary, summarize } from '@laru/trace';
 import { visualLines } from '@laru/core';
 import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvidence,
@@ -237,7 +237,7 @@ export const flowsByState = (flows: Array<{ slug: string; exists: boolean }>, la
   return [...by].map(([st, slugs]) => `${st}: ${slugs.join(', ')}`).join('; ');
 };
 
-export async function sessionStart(w: Workspace): Promise<string> {
+export async function sessionParts(w: Workspace): Promise<string[]> {
   const d = await dockerAvailable();
   const where = d.ok ? (await docker(['info', '--format', '{{.Name}} · {{.OperatingSystem}}'], { timeoutMs: 10_000 }).then((v) => v.trim(), () => '')) : '';
   const host = process.env.DOCKER_HOST ? `, DOCKER_HOST=${process.env.DOCKER_HOST}` : '';
@@ -253,15 +253,21 @@ export async function sessionStart(w: Workspace): Promise<string> {
   });
   return [
     `Laru workspace «${w.title}» (${w.app}) at ${w.root}. Use Laru's tools (MCP server \`laru\`, or \`laru <command>\`) for everything below: read its guide (the workspace's CLAUDE.md or AGENTS.md) before acting.`,
-    `Docker, as Laru reaches it (Laru runs on ${process.platform}${inWsl() ? ' inside WSL2' : ''}${host}): ${d.ok ? `engine ${d.server}${where ? ` (${where})` : ''}` : `not answering: ${d.error}`}. Your own shell may not see Docker where Laru does (Windows with the engine in WSL, another DOCKER_HOST): never conclude there is none from \`docker\` in your shell, and never run docker or compose on Laru's envs yourself; ask env_status or \`laru doctor\`.`,
+    HOW,
     `Envs: ${envs.join(', ') || 'none yet (laru env init local --from <repo>:<compose file>, or --url <address> for an app already running elsewhere)'}. A flow is worked on in its own env f-<flow> (flow_env up, then flow_run of that flow plays there): never on an env other flows or a person are using. An app by URL is played on itself (flow_run with its env).`,
-    `Mail and messages the app sends: ${boxes.join('; ') || 'no env yet'}. The person reads them in Laru's mailbox («Correo y mensajes»), you with mail_list: a messaging mock you build publishes each message it receives to http://laru-mailbox/messages (see the guide), or a Laru sink receives them.`,
+    `Docker, as Laru reaches it (Laru runs on ${process.platform}${inWsl() ? ' inside WSL2' : ''}${host}): ${d.ok ? `engine ${d.server}${where ? ` (${where})` : ''}` : `not answering: ${d.error}`}. Your own shell may not see Docker where Laru does (Windows with the engine in WSL, another DOCKER_HOST): never conclude there is none from \`docker\` in your shell, and never run docker or compose on Laru's envs yourself; ask env_status or \`laru doctor\`.`,
     `Flows (${flows.length}): ${flowsByState(flows.slice(0, 30), last) || 'none yet'}${flows.length > 30 ? '; …' : ''}.`,
+    `Mail and messages the app sends: ${boxes.join('; ') || 'no env yet'}. The person reads them in Laru's mailbox («Correo y mensajes»), you with mail_list: a messaging mock you build publishes each message it receives to http://laru-mailbox/messages (see the guide), or a Laru sink receives them.`,
     agr ? agreementText(agr) : 'No working agreement yet: when the person tells you how they work here, write it (knowledge_write, type agreement).',
     applicationText(w),
-    HOW,
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean);
 }
+
+/** What `laru start` prints: all of it. */
+export const sessionStart = async (w: Workspace): Promise<string> => (await sessionParts(w)).join('\n');
+
+/** Said where a hook's start was cut to what the agent reads of it. */
+const CUT = '… cut here to fit what an agent reads of a hook: `laru start` prints all of it, the working agreement whole.';
 
 /** What a config file holds: '' when there is none, null when it is there but cannot be read (never mistaken for empty). */
 export function readWslConf(file: string): string | null {
@@ -337,12 +343,12 @@ export async function hookAnswer(event: string, input: HookInput, cwd: string): 
   if (!root && event === 'start') {
     let at; try { at = agentRoot({ env: envOf('WORKSPACE'), cwd: input.cwd ?? cwd }); } catch { return null; }
     const w = loadWorkspace(at.root);
-    return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [outsideNote(w, at), await sessionStart(w), agentGuide(w)].join('\n\n') } });
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: fitText([outsideNote(w, at), `Its guide, whole, is ${join(w.root, 'CLAUDE.md')} (AGENTS.md beside it says the same with the shell commands): you were not given it, so read it before acting.`, ...await sessionParts(w)], HOOK_BUDGET, CUT) } });
   }
   if (!root) return null;
   const w = loadWorkspace(root);
   const errors = async () => { let g = null; try { g = loadGraph(w); } catch { /* no map yet */ } return (await checkWorkspace(w, g)).issues.filter((i) => i.level === 'error'); };
-  if (event === 'start') return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: await sessionStart(w) } });
+  if (event === 'start') return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: fitText(await sessionParts(w), HOOK_BUDGET, CUT) } });
   const out = event === 'prompt' ? onPrompt(w, input) : event === 'pre-edit' ? preEdit(w, input) : event === 'post-edit' ? postEdit(w, input) : event === 'pre-bash' ? preBash(w, input)
     : event === 'stop' ? (input.stop_hook_active ? null : stopCheck(w, input, await errors())) : null;
   return out ? JSON.stringify(out) : null;

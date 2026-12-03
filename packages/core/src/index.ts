@@ -17,7 +17,7 @@ export { ask, context, docsTree, estimateTokens, path, render, resolveTarget, tr
 export { IMAGE_KINDS, targetsIn, type Target } from './build.ts';
 export { infraDiagram, infraSources, readInfra, type InfraDiagram, type InfraMode, type InfraRead, type InfraSource } from './infradiagram.ts';
 export { iacOf, readIacSources, type Iac, type IacTool, type Res } from './iacread.ts';
-export { agentGuide, initWorkspace, outsideNote, writeAgentFiles } from './init.ts';
+export { agentGuide, agentReference, fitText, HOOK_BUDGET, initWorkspace, MCP_BUDGET, outsideNote, refPath, writeAgentFiles } from './init.ts';
 export { LIMIT_MAX, LIMIT_MIN, parseLimit, parseScreen, type ScreenSize } from './limit.ts';
 export { git } from './git.ts';
 export { evidenceDir, importEvidence, shareEvidence, withEvidence, type EvidenceMask } from './evidence.ts';
@@ -90,7 +90,7 @@ export { authzLines, chaosLines, fuzzLines, zapLines, injectionLines, sessionLin
 export { evaluateSlo, sloContrast, sloLine, type SloAspect, type SloResult } from './knowledge/slo.ts';
 export { isRunbook, LARU_COMMANDS, postmortemActions, runbookCheck, type ActionState, type RunbookCheck, type RunbookItem, type RunbookKind } from './knowledge/operate.ts';
 export { deliveryOf, jenkins, pipelinesOf, runsOnPush, type Pipeline, type PipelineJob, type PipelineTool } from './pipelines.ts';
-export { appCoverage, changedLines, changedSince, isCode, coverageLines, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, stampMeasured, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
+export { appCoverage, buildsOf, changedLines, changedSince, isCode, coverageLines, coveragePass, diffCoverage, filesCovered, type DiffCoverage, laruCoverage, parseClover, parseCobertura, parseGoProfile, parseJacoco, parseLcov, parseSimplecov, pct, repoCoverage, stampMeasured, type AppCoverage, type CoverageReport, type CoverageTool, type Counted, type FileCoverage, type RepoCoverage } from './codecoverage.ts';
 export { CI_TOOLS, ciFlows, ciJunit, ciPassed, ciPipeline, ciPipelineFile, ciSteps, ciSummary, gates, planEnv, type CiReport, type CiStep, type CiTool, type Gate } from './gates.ts';
 export { exportEvidence } from './evidence.ts';
 export { ciLocalPlan, ciStatus, forgeOf, parseGhRuns, parseGlabPipelines, type CiRun, type CiSkip, type CiState, type CiExec, type Forge, type RepoCi } from './ci.ts';

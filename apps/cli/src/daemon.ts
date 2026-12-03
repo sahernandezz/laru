@@ -12,11 +12,11 @@ import { execFile, spawn } from 'node:child_process';
 import { chmodSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, watch, watchFile, unwatchFile, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { CLEANUP_EVERY_MS, FFMPEG, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, snapshotRows, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
+import { CLEANUP_EVERY_MS, FFMPEG, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, dirSize, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
 import { testContractsOn, mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
@@ -627,7 +627,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
         workspace: () => w.root, state: () => stateDir(w), runs: () => runsDir(w), run: () => (/^\d+$/.test(id) ? join(runsDir(w), id) : undefined),
         // `<run>/<file>`: a file of that run's folder, selected in Finder; never a path out of it
         'run-file': () => { const m = /^(\d+)\/(.+)$/.exec(id); return m ? runnerFile(join(runsDir(w), m[1]), m[2]) : undefined; },
-        project: () => (w.repos.some((r) => r.name === id) ? w.checkouts[id] : undefined), snapshot: () => snapshotRows(w).find((x) => x.id === id)?.path,
+        project: () => (w.repos.some((r) => r.name === id) ? w.checkouts[id] : undefined), snapshot: () => { const base = join(appHome(w.app), 'snapshots'); return id.includes('@') && existsSync(base) && readdirSync(base).includes(id) ? join(base, id) : undefined; },
         env: () => (listEnvs(w).includes(id) ? envDir(w, id) : undefined), personal: () => appHome(w.app), home: () => laruHome(),
       };
       const path = at[b.what ?? '']?.();
@@ -1476,6 +1476,21 @@ export async function liveDaemon(): Promise<DaemonInfo | null> {
     return r.ok && (await r.json() as { pid?: number }).pid === d.pid ? d : null;
   } catch { return null; }
 }
+/**
+ * A service that is there and does not answer: its process lives and its port takes the request, but nothing came back
+ * in time (a long piece of work holds it). Never signalled from here, since its pid is only what the file says; told, so
+ * a second service is not started beside it and `serve --stop` does not say none is running.
+ */
+export async function stuckDaemon(): Promise<DaemonInfo | null> {
+  const d = readDaemonFile();
+  if (!d || !alive(d.pid)) return null;
+  // a port that takes the request and sends nothing back in 2 s; one that answers (another Laru) or refuses is not it
+  const silent = await new Promise<boolean>((done) => {
+    const q = httpRequest({ host: '127.0.0.1', port: d.port, path: '/api/ping', timeout: 2000 }, (res) => { res.resume(); done(false); });
+    q.on('timeout', () => { done(true); q.destroy(); }).on('error', () => done(false)).end();
+  });
+  return silent ? d : null;
+}
 /** A Laru from before one service served every workspace: it answers /api/ping with its 401 and its old words. */
 export async function olderLaru(port: number): Promise<boolean> {
   try { const r = await ping(port); return r.status === 401 && /Open the address printed by `laru serve`/.test(await r.text()); } catch { return false; }
@@ -1498,7 +1513,7 @@ const inside = (a: string, b: string) => a === b || a.startsWith(b + sep);
 async function workspaceRows() {
   const all = loadRegistry();
   const held = await heldNow();
-  return [...all].sort((a, b) => (b.openedAt ?? b.addedAt).localeCompare(a.openedAt ?? a.addedAt)).map((x) => {
+  return Promise.all([...all].sort((a, b) => (b.openedAt ?? b.addedAt).localeCompare(a.openedAt ?? a.addedAt)).map(async (x) => {
     const exists = isWorkspace(x.root);
     const base = { root: x.root, addedAt: x.addedAt, openedAt: x.openedAt, exists, key: workspaceKey(x) };
     if (!exists) return { ...base, id: null };
@@ -1509,9 +1524,9 @@ async function workspaceRows() {
       ...base, id: idOf(x.root, all), app: w.app, title: w.title, projects: w.repos.length,
       envs: held.filter((h) => h.key === base.key && !h.run).map((h) => h.env),
       lastRun: last ? { id: last.id, status: last.status, startedAt: last.startedAt, env: last.env } : null,
-      stateBytes: existsSync(stateDir(w)) ? dirBytes(stateDir(w)) : 0,
+      stateBytes: existsSync(stateDir(w)) ? await dirSize(stateDir(w)) : 0,
     };
-  });
+  }));
 }
 
 function probeWorkspace(path: string) {
@@ -1582,7 +1597,7 @@ function machineApi(port: () => number): Record<string, Handler> {
           if (root) try { const w = loadWorkspace(root); title = w.title; projects = w.repos.length > 1 ? envProjects(w, h.env) : undefined; } catch { /* its laru.yaml went away */ }
           return { key: h.key, app: h.app, env: h.env, ws: root ? idOf(root, all) : null, title, projects, services: h.ids.length, memBytes: usage.filter((u) => h.ids.some((id) => id.startsWith(u.id))).reduce((n, u) => n + u.memBytes, 0), since: h.since };
         }),
-        home: { path: laruHome(), bytes: existsSync(laruHome()) ? dirBytes(laruHome()) : 0 },
+        home: { path: laruHome(), bytes: existsSync(laruHome()) ? await dirSize(laruHome()) : 0 },
       };
     },
     'GET /api/machine/docker': async () => (await docker(['system', 'df', '--format', '{{json .}}'], { timeoutMs: 120_000 })).split('\n').filter(Boolean).map((l) => JSON.parse(l)),
