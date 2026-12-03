@@ -113,7 +113,7 @@ export function Files() {
                     <td>{day(r.startedAt)}</td>
                     <td className="mono">{r.env}</td>
                     <td><Status state={RUN_DOT[r.status] ?? 'idle'}>{RUN_STATUS[r.status] ?? r.status}</Status></td>
-                    <td className="r num">{r.pruned ? <span className="faint">{tr('borrado por retención')}</span> : r.videoBytes ? size(r.videoBytes) : <span className="faint">{tr('sin vídeo')}</span>}{r.rawBytes ? <div className="faint" style={{ fontSize: 11.5 }}>+{size(r.rawBytes)}{' '}{tr('en out/')}</div> : null}</td>
+                    <td className="r num">{r.pruned ? <span className="faint">{tr('borrado por retención')}</span> : r.videoBytes ? size(r.videoBytes) : <span className="faint">{tr('sin vídeo')}</span>}{r.rawBytes ? <div className="faint" style={{ fontSize: 'var(--t-12)' }}>+{size(r.rawBytes)}{' '}{tr('en out/')}</div> : null}</td>
                     <td className="r num">{size(r.bytes)}</td>
                     <td className="r"><PathChip path={r.path} reveal={{ what: 'run', id: r.id }} hide /></td>
                   </tr>

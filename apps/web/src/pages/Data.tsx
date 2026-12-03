@@ -115,7 +115,7 @@ function StoreView({ env, nav, store, schemaArg, tableArg, g }: { env: string; n
                 ))}
               </div>
             ))}
-            {!shown.length && <p className="faint" style={{ padding: '4px 8px', fontSize: 13 }}>{tables.length ? tr('Ninguna tabla coincide.') : tr('Esta base no tiene tablas todavía.')}</p>}
+            {!shown.length && <p className="faint" style={{ padding: '4px 8px', fontSize: 'var(--t-13)' }}>{tables.length ? tr('Ninguna tabla coincide.') : tr('Esta base no tiene tablas todavía.')}</p>}
           </>
         )}
       </aside>

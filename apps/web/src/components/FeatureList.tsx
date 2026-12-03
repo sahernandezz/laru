@@ -27,7 +27,7 @@ export function FeatureList({ fs, words, groups, screen, title }: { fs: Feature[
   const n = (s: Feature['state']) => fs.filter((f) => f.state === s).length;
   return (
     <>
-      <div className="sec-map"><h2>{title}</h2></div>
+      <div className="sec-map"><h2 className="section-h">{title}</h2></div>
       <div className="fh-band sec-band">
         <div className="fh-card sec-card"><span className="k">{tr('Cumplen')}</span><span className="v"><b className="num">{n('ok')}</b><span className="faint">{tr('de {n}', { n: fs.length })}</span></span><span className="s">{tr('corrieron y no hay nada abierto')}</span></div>
         <div className={`fh-card sec-card${n('problems') ? ' bad' : ''}`}><span className="k">{tr('Con problemas')}</span><span className="v"><b className="num">{n('problems')}</b></span><span className="s">{tr('tienen algo por resolver')}</span></div>

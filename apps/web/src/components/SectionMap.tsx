@@ -11,7 +11,7 @@ export function SectionMap({ g, sys, capa, title, deploy }: { g: Indexed; sys: S
   const [spot, setSpot] = useState<Spot | null>(null);
   return (
     <div className="mc sec-map" data-capa={capa}>
-      <h2>{title}</h2>
+      <h2 className="section-h">{title}</h2>
       <SystemMap g={g} capa={capa} sys={sys} deploy={deploy} flows={flows.data} seen={seen.data} envs={envs.data} live={NONE} spot={spot} onSpot={setSpot} projects={NO_PROJECTS} project="" onProject={nothing} onClose={nothing} intro={false} />
     </div>
   );

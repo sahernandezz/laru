@@ -69,7 +69,7 @@ export function CustomView({ env, nav, store, tableArg, at }: { env: string; nav
             {names.error ? <p className="form-err" style={{ padding: '0 8px' }}>{names.error}</p>
               : !names.list ? <Skeleton lines={4} />
               : names.list.length ? names.list.map((n) => <a key={n} href={at(n)} aria-current={n === tableArg ? 'true' : undefined}><Table2 /><span className="tn">{n}</span></a>)
-              : <p className="faint" style={{ padding: '4px 8px', fontSize: 13 }}>{tr('No hay nada que abrir todavía.')}</p>}
+              : <p className="faint" style={{ padding: '4px 8px', fontSize: 'var(--t-13)' }}>{tr('No hay nada que abrir todavía.')}</p>}
           </>
         )}
       </aside>

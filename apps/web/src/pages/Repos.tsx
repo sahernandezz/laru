@@ -76,27 +76,27 @@ export function Repos({ g, selected, tab, reloadMap }: { g: Indexed | null; sele
                       <td>
                         <a className="rowlink" href={href('repos', r.name)} style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontWeight: 500 }}>{folder ? <FolderOpen /> : <GitBranch />}{r.name}</a>{' '}
                         <span className="chip">{ROLE[r.role] ?? r.role}</span>
-                        {r.title && r.title !== r.name && <div className="faint" style={{ fontSize: 12 }}>{r.title}</div>}
+                        {r.title && r.title !== r.name && <div className="faint" style={{ fontSize: 'var(--t-12)' }}>{r.title}</div>}
                         {kd.data && (docOf(r.name) ? <div className="repo-doc">{docOf(r.name)!.summary}</div> : <div><a className="chip" href={href('repos', r.name)}>{tr('Sin documentar')}</a></div>)}
-                        {warnings.map((w) => <div key={w} className="faint" style={{ fontSize: 11.5, display: 'flex', gap: 4, alignItems: 'center' }}><TriangleAlert size={12} aria-label={tr('Aviso')} />{w}</div>)}
+                        {warnings.map((w) => <div key={w} className="faint" style={{ fontSize: 'var(--t-12)', display: 'flex', gap: 4, alignItems: 'center' }}><TriangleAlert size={12} aria-label={tr('Aviso')} />{w}</div>)}
                       </td>
                       <td className="wrap" style={{ overflowWrap: 'anywhere', minWidth: 160 }}>
                         <span className="chip">{folder ? tr('carpeta') : tr('git · {branch}', { branch: r.branch })}</span>
-                        <div className="faint mono" style={{ fontSize: 11.5 }}>{folder ? tr('sin git') : r.url}</div>
+                        <div className="faint mono" style={{ fontSize: 'var(--t-12)' }}>{folder ? tr('sin git') : r.url}</div>
                       </td>
                       <td className="mono wrap" style={{ minWidth: 200 }}>
                         {r.checkout ? <PathChip path={r.checkout} reveal={{ what: 'project', id: r.name }} /> : <span className="faint">{fromService(r.problem ?? '')}</span>}
-                        {r.checkout && <div className="faint" style={{ fontSize: 11.5, fontFamily: 'var(--sans)' }}>{folder ? tr('tu carpeta') : r.managed ? tr('clon de Laru') : tr('tu clon')}</div>}
+                        {r.checkout && <div className="faint" style={{ fontSize: 'var(--t-12)', fontFamily: 'var(--sans)' }}>{folder ? tr('tu carpeta') : r.managed ? tr('clon de Laru') : tr('tu clon')}</div>}
                       </td>
                       <td className="mono">
-                        {folder ? <>{r.tree ? <>{tr('árbol')}{' '}<span className="faint">{r.tree.slice(0, 7)}</span></> : <span className="faint">{tr('sin leer')}</span>}<div className="faint" style={{ fontSize: 11.5, fontFamily: 'var(--sans)' }}>{r.readAt ? tr('leído {ago}', { ago: ago(r.readAt) }) : tr('pulsa «Releer el código»')}</div></>
+                        {folder ? <>{r.tree ? <>{tr('árbol')}{' '}<span className="faint">{r.tree.slice(0, 7)}</span></> : <span className="faint">{tr('sin leer')}</span>}<div className="faint" style={{ fontSize: 'var(--t-12)', fontFamily: 'var(--sans)' }}>{r.readAt ? tr('leído {ago}', { ago: ago(r.readAt) }) : tr('pulsa «Releer el código»')}</div></>
                           : <>{r.refName ?? r.branch} <span className="faint">{r.ref?.slice(0, 7)}</span><div><RepoState r={r} /></div></>}
                       </td>
                       <td className={`r num ${(folder ? r.changed : r.dirty) ? '' : 'faint'}`}>
                         {folder ? (r.changed ? tr('{changed} fich.', { changed: r.changed }) : '—') : r.problem ? '' : <>{r.dirty ? tr('{dirty} sin commitear', { dirty: r.dirty }) : '—'}{r.localBranch !== r.branch && <div className="chip accent">{r.localBranch ?? tr('detached')}</div>}{r.ahead || r.behind ? <div className="faint">{r.ahead}↑ {r.behind}↓</div> : null}</>}
                       </td>
                       <td className="wrap" style={{ minWidth: 280 }}>{services.length ? <span className="chips-inline">{services.map((s) => <a key={s.id} className="chip" href={href('map', s.id)}>{s.name}</a>)}</span> : <span className="faint">{r.role === 'library' ? tr('No se despliega') : tr('Ninguno detectado')}</span>}
-                        {own.length > 0 && <div className="faint" style={{ fontSize: 11.5, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}><span style={{ whiteSpace: 'nowrap' }}>{tr('Entorno propio:')}</span>{own.map((e) => <a key={e.env} href={href('envs', e.env)} title={ENV_STATE[e.state]}><Status state={STATE_DOT[e.state]}>{e.env}</Status></a>)}</div>}
+                        {own.length > 0 && <div className="faint" style={{ fontSize: 'var(--t-12)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}><span style={{ whiteSpace: 'nowrap' }}>{tr('Entorno propio:')}</span>{own.map((e) => <a key={e.env} href={href('envs', e.env)} title={ENV_STATE[e.state]}><Status state={STATE_DOT[e.state]}>{e.env}</Status></a>)}</div>}
                       </td>
                     </tr>
                   );
@@ -366,7 +366,7 @@ function RepoSheet({ g, k, repo, snapshots, refresh, reread, tab: asked }: { g: 
       </div>
     </div>
     <section className="panel repo-sheet">
-      {snapshots.length > 0 && <div className="faint" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center', padding: '6px 16px', fontSize: 12 }}>{tr('Instantáneas (lo que se construyó):')}{' '}{snapshots.map((s) => <span key={s.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><span className="mono">{s.id}</span> · {size(s.bytes)}<PathChip path={s.path} reveal={{ what: 'snapshot', id: s.id }} hide /></span>)}</div>}
+      {snapshots.length > 0 && <div className="faint" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center', padding: '6px 16px', fontSize: 'var(--t-12)' }}>{tr('Instantáneas (lo que se construyó):')}{' '}{snapshots.map((s) => <span key={s.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><span className="mono">{s.id}</span> · {size(s.bytes)}<PathChip path={s.path} reveal={{ what: 'snapshot', id: s.id }} hide /></span>)}</div>}
       <div className="facts">{facts.map(([n, l, t]) => <div key={l} title={t}><b className="num">{n}</b><span>{l}{t && <span className="sr-only"> ({t})</span>}</span></div>)}</div>
       {/* what the map of it lacks (read by an older Laru), with the reading that brings it */}
       <Gaps subject={node.id} of={(x) => x.key === 'old-map'} onEnd={reread} />
