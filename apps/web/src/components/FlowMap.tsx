@@ -79,7 +79,7 @@ export function FlowMap({ arch, lit, trace, sel, hot, path, onPick, follow, expe
   now?: number; total?: number;
 }) {
   const [room, setRoom] = useState({ w: 0, h: 0 }), [focus, setFocus] = useState<string | null>(null), [found, setFound] = useState<string[]>([]);
-  const cards = Boolean(trace), floor = cards ? 0.42 : undefined;
+  const cards = Boolean(trace);
   // across when it reads whole in its frame; else down, when that comes out larger
   const { own, turned } = useMemo(() => {
     const lay = (dir: 'LR' | 'TB') => layout(arch.sub, arch.edges, { keep: true, bands: true, dir, ...(cards ? { size: CARD, gap: dir === 'TB' ? 48 : 64, row: dir === 'TB' ? 44 : 26, words: 124 } : {}) });
@@ -111,7 +111,7 @@ export function FlowMap({ arch, lit, trace, sel, hot, path, onPick, follow, expe
   const packets = edges.filter((e) => e !== told && (isNow(e) || onPath(e) || at.includes(e))).slice(0, MAX_PACKETS);
   return (
     <div className="flow-map">
-      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(arch.pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={follow ? undefined : selEdge?.to} floor={floor} mini={false}
+      <MapCanvas lay={lay} label={tr('{p0}: {length} de {plural} usadas, {plural2}{p4}', { p0: expected ? tr('Mapa esperado del flujo') : tr('Mapa del flujo'), length: used.length, plural: plural(arch.pieces.length, tr('pieza'), tr('piezas')), plural2: plural(edges.length, tr('conexión'), tr('conexiones')), p4: bad ? `, ${bad} ${bad === 1 ? tr('falló') : tr('fallaron')}` : '' })} keep={follow ? undefined : selEdge?.to} mini={false}
         onRoom={(w, h) => setRoom((r) => (r.w === w && r.h === h ? r : { w, h }))} onFound={setFound} follow={cards ? { look: [...new Set(at.flatMap((e) => [e.from, e.to]))], say: follow?.say, at: (now ?? 0) / Math.max(1, total ?? 1) } : undefined}
         legend={<EdgeLegend extra={expected ? <span>{tr('«esperado»: lo dice el código; ningún run lo ha visto')}</span> : <><span><span className="err-ink">{tr('rojo y «falló»')}</span>{tr(': el salto que falló')}</span><span>{tr('atenuado y «no lo usó»: esta prueba no pasó por ahí')}</span></>} />}
         overlay={cards ? <ul className="fm-cards" role="list">{lay.nodes.map(({ node, x, y }) => <Card key={node.id} node={node} x={x} y={y} run={runs!.get(node.id)} g={g} on={lit.nodes.has(node.id) || node.kind === 'actor'} dim={Boolean(light && !light.has(node.id))} hot={edges.some((e) => isNow(e) && (e.from === node.id || e.to === node.id))} onFocus={setFocus} />)}</ul> : undefined}>

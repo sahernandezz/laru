@@ -86,7 +86,7 @@ export function SecurityMap({ g, c, initial = 'risk' }: { g: Indexed; c: Securit
         <Segmented label={tr('Qué enseña')} value={lens} onChange={(v) => setLens(v)} options={[{ key: 'risk', label: tr('Riesgo') }, { key: 'data', label: tr('Datos sensibles') }]} />
         {m.attack.length > 1 && <p className="sm-attack"><ShieldAlert aria-hidden="true" /><span><b>{tr('Camino de entrada a los datos:')}</b> {path.join(' → ')}{goal ? ` · ${tr('guarda {k}', { k: keepsSaid(goal.keeps) })}` : ''}</span></p>}
       </div>
-      <MapCanvas lay={lay} label={tr('Mapa de seguridad: {n} piezas en sus zonas de confianza', { n: m.pieces.length - 1 })} floor={0.5} mini={false} onFound={setFound} onBackground={() => setSel(null)}
+      <MapCanvas lay={lay} label={tr('Mapa de seguridad: {n} piezas en sus zonas de confianza', { n: m.pieces.length - 1 })} mini={false} onFound={setFound} onBackground={() => setSel(null)}
         legend={<>
           {(['critical', 'high', 'medium', 'low'] as Level[]).map((l) => <span key={l}><i className={`sm-sw l-${l}`} aria-hidden="true" />{LEVEL[l]}</span>)}
           <span><svg className="lg" width="22" height="8" aria-hidden="true"><path d="M1 4H21" className="e sm-attack" /></svg>{tr('camino de entrada a los datos')}</span>

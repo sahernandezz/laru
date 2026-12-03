@@ -6,6 +6,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Una interfaz más uniforme: cinco tamaños de texto y un ancho para leer.** La escala pasa de siete tamaños a cinco (12, 13, 14, 16 y 20 px): los títulos y las cifras grandes bajan de 24 a 20, y los contadores, atajos y cabeceras de grupo suben de 11 a 12. Las páginas de lectura y paneles (Seguridad, Pruebas, Infraestructura, la documentación, Ajustes) ocupan como mucho 1.440 px, y las herramientas de varios paneles (entornos, ejecuciones, correo, colas, «Mapa y estado») 1.920 px, centradas: en un monitor grande ya no se estiran a todo lo ancho, con una fila separada de su etiqueta por 2.000 px. Los mapas se abren como mínimo al 85 % (antes, hasta al 42 %, con textos de 6 px) y nunca se agrandan solos por encima del 100 %, así que su texto ya no sale ni mucho más pequeño ni más grande que el de la página; «Verlo entero» los sigue mostrando completos.
+
 ### Corregido
 
 - **Con muchos proyectos y piezas, el servicio ya no deja de contestar.** El chequeo de la documentación volvía a recorrer las carpetas de cada proyecto, de forma síncrona y sin caché, por cada pieza con plan de pruebas, y volvía a buscar en disco cada archivo de sus informes de cobertura. Con unos 20 proyectos y 350 piezas eran decenas de segundos en los que el servicio no atendía nada: la interfaz decía «Sin conexión con el servicio, reintentando…», las secciones se quedaban cargando y los vídeos en negro. Ahora cada proyecto se recorre una vez por minuto y sin un `stat` por entrada, y los archivos cubiertos se resuelven una vez por chequeo: 350 piezas × 27 proyectos pasan de 13,7 s a 43 ms. Lo que ocupa cada proyecto en disco («Proyectos», «Archivos locales», la limpieza, la lista de workspaces) también se mide ya sin bloquear el servicio.

@@ -34,7 +34,7 @@ test('a card says what a piece, a frame and an arrow are', () => {
 });
 
 test('a drawing opens whole and in the middle, whatever its shape', () => {
-  assert.equal(fitted(400, 200, { width: 800, height: 400 }).s, 1.25, 'a small one is not blown up');
+  assert.equal(fitted(400, 200, { width: 800, height: 400 }).s, 1, 'a small one is not blown up: its text stays the size of the page\'s');
   for (const [w, h] of [[1000, 4000], [4000, 500], [4000, 4000], [300, 90]]) {
     const v = fitted(w, h, { width: 800, height: 400 });
     assert.ok(v.x >= 0 && v.y >= 0 && v.x + w * v.s <= 800.001 && v.y + h * v.s <= 400.001, `${w}x${h} is not cut`);

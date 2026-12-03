@@ -5,9 +5,9 @@ import { test } from 'node:test';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 
-test('the scale is 11, 12, 13, 14, 16, 20 and 24 px', () => {
+test('the scale is five sizes: 12, 13, 14, 16 and 20 px (none smaller, none larger)', () => {
   const tokens = [...css.matchAll(/--t-(\d+):\s*(\d+)px/g)].map((m) => `${m[1]}=${m[2]}`);
-  assert.deepEqual(tokens, ['11=11', '12=12', '13=13', '14=14', '16=16', '20=20', '24=24']);
+  assert.deepEqual(tokens, ['12=12', '13=13', '14=14', '16=16', '20=20']);
 });
 
 test('every size of text is a token of the scale (or relative to its parent)', () => {

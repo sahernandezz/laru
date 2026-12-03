@@ -12,8 +12,11 @@ import { useLogos } from './TechIcon.tsx';
 
 export const ICON: Record<string, LucideIcon> = { service: Server, datastore: Database, external: Globe };
 
-/** Past this scale a card's words no longer read: a map wider than its frame opens at it, and is moved in. */
-const READS = 0.6;
+/**
+ * Past this scale a card's words no longer read (its 14 px name comes out at 12, its 12 px details at 10): a map wider
+ * than its frame opens at it, and is moved in; «Verlo entero» shows it whole. One for every map, so none reads smaller.
+ */
+const READS = 0.85;
 
 /**
  * The frame both maps draw in: the one every diagram is moved in, with the column titles, the bands, the arrowheads and

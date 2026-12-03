@@ -74,7 +74,8 @@ export interface View { s: number; x: number; y: number }
 export const READABLE = 0.75;
 /** Where a drawing opens: whole and in the middle, never cut. With a `floor`, one that would not read past it opens at it, from where it starts. */
 export function fitted(w: number, h: number, frame: { width: number; height: number }, floor = 0): View {
-  const whole = Math.min(frame.width / w, frame.height / h, 1.25), s = Math.max(whole, Math.min(floor, 1));
+  // never past its own size by itself: its text would outgrow the page's around it
+  const whole = Math.min(frame.width / w, frame.height / h, 1), s = Math.max(whole, Math.min(floor, 1));
   return { s, x: w * s > frame.width ? 0 : (frame.width - w * s) / 2, y: h * s > frame.height ? 0 : (frame.height - h * s) / 2 };
 }
 /** The height a drawing asks of the page: its own at the width there is, up to `max`, or past it while it would not read. */
