@@ -20,11 +20,13 @@ import { Stat } from './secUi.tsx';
 import { useSecurity, type Sec } from './secShared.ts';
 import { Authz, Data, Threats, Zones } from './SecDesign.tsx';
 import { CodeAndRun, Replays } from './SecTests.tsx';
+import { FlowList } from './FlowList.tsx';
 import { Accepted, Asvs, Infra, Libraries } from './SecLevel.tsx';
 
 /** What each part of the menu counts. */
 const COUNT: Partial<Record<string, (x: Sec) => number>> = {
-  replay: (x) => (x.ctx?.replays ?? []).filter((r) => !r.flow || r.last === 'failed').length,
+  replay: (x) => (x.ctx?.replays ?? []).filter((r) => !r.flow).length,
+  flows: (x) => (x.ctx?.abuse.cases ?? []).filter((a) => a.last === 'failed').length,
   accepted: (x) => (x.ctx?.accepted ?? []).filter((r) => r.state === 'expired' || r.state === 'incomplete').length,
   asvs: (x) => (x.ctx?.asvs?.requirements ?? []).filter((r) => r.state === 'failing' || r.state === 'expired').length,
   libs: (x) => x.vulnerable,
@@ -48,9 +50,10 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
     if (at === 'infra') return <Infra c={x.ctx} />;
     if (at === 'asvs') return <Asvs x={x} />;
     if (at === 'accepted') return <Accepted x={x} />;
-    if (at === 'threats') return <Threats x={x} />;
-    if (at === 'replay') return <Replays x={x} />;
-    if (at === 'authz') return <Authz x={x} />;
+    if (at === 'threats') return <Threats g={g} x={x} />;
+    if (at === 'replay') return <Replays g={g} x={x} />;
+    if (at === 'flows') return <FlowList abuse />;
+    if (at === 'authz') return <Authz g={g} x={x} />;
     if (at === 'zones') return <Zones g={g} x={x} />;
     if (at === 'data') return <Data g={g} x={x} />;
     return <Summary g={g} x={x} />;

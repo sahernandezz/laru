@@ -1,10 +1,11 @@
 /** The parts of «Seguridad» in the order of its menu, each with its icon and group: the area's page and the tab's title read them. */
-import { BadgeCheck, CalendarClock, Code2, Crosshair, Database, Gauge, Layers, Package, Server, ShieldAlert, Users, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, CalendarClock, Code2, Crosshair, Database, Gauge, Layers, Package, Server, ShieldAlert, Users, Workflow, type LucideIcon } from 'lucide-react';
 import type { FeatureWords } from '../components/FeatureList.tsx';
 import { tr } from './i18n.ts';
 
 export const SEC_PARTS: Array<{ key: string; label: string; icon: LucideIcon; group: string }> = [
   { key: 'summary', label: tr('Resumen'), icon: Gauge, group: tr('Seguridad') },
+  { key: 'flows', label: tr('Flujos de seguridad'), icon: Workflow, group: tr('Seguridad') },
   { key: 'replay', label: tr('Reproducir'), icon: Crosshair, group: tr('Seguridad') },
   { key: 'asvs', label: tr('Nivel ASVS'), icon: BadgeCheck, group: tr('Seguridad') },
   { key: 'accepted', label: tr('Riesgos aceptados'), icon: CalendarClock, group: tr('Seguridad') },

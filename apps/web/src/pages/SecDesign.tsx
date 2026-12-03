@@ -9,7 +9,8 @@ import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
 import { nameOf, type Sec } from './secShared.ts';
-import { Filter, Issue, Stat } from './secUi.tsx';
+import { homeOf } from '../lib/sysmap.ts';
+import { Filter, Group, Issue, Piece, PieceTitle, Pill, Stat } from './secUi.tsx';
 import { SecurityMap } from '../components/SecurityMap.tsx';
 
 /** How each piece of a threat's evidence stands, in words. */
@@ -28,8 +29,6 @@ const STATE_WORD: Record<ThreatState, string> = { failing: tr('su evidencia fall
 const STATE_TONE: Record<ThreatState, 'err' | 'warn' | 'ok' | 'idle'> = { failing: 'err', open: 'warn', said: 'warn', proven: 'ok', accepted: 'idle' };
 const STRIDE_KEYS = ['spoofing', 'tampering', 'repudiation', 'information-disclosure', 'denial-of-service', 'elevation-of-privilege'];
 const STRIDE_LETTER: Record<string, string> = { spoofing: 'S', tampering: 'T', repudiation: 'R', 'information-disclosure': 'I', 'denial-of-service': 'D', 'elevation-of-privilege': 'E' };
-/** A text of the model in one line: its code marks gone. */
-const oneLine = (s: string) => s.replace(/`/g, '').replace(/\s+/g, ' ');
 
 /**
  * Amenazas: the Architecture's threat model (STRIDE). The six categories at a glance, each with how many are open and
@@ -37,7 +36,7 @@ const oneLine = (s: string) => s.replace(/`/g, '').replace(/\s+/g, ' ');
  * to its mitigation and its evidence (an abuse case, a convention the code keeps, a finding type, chaos); the decisions
  * about security, and the chaos on the threats of denial of service.
  */
-export function Threats({ x }: { x: Sec }) {
+export function Threats({ g, x }: { g: Indexed | null; x: Sec }) {
   const c = x.ctx, [show, setShow] = useState<'todo' | 'all' | ThreatState>('todo'), [stride, setStride] = useState<string | null>(null);
   if (!c) return <Skeleton lines={8} />;
   const rows = c.threats.rows, model = x.s?.architecture;
@@ -68,20 +67,29 @@ export function Threats({ x }: { x: Sec }) {
           { key: 'todo', label: tr('Por resolver'), n: rows.filter(todo).length }, { key: 'failing', label: tr('Evidencia que falla'), n: n('failing') },
           { key: 'proven', label: tr('Probadas'), n: n('proven') }, { key: 'accepted', label: tr('Aceptadas'), n: n('accepted') }, { key: 'all', label: tr('Todas'), n: rows.length },
         ]} />
-        {!byElement.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{stride ? tr('Ninguna de esta categoría en este filtro.') : tr('Nada en este filtro.')}</p> : byElement.map(([element, list]) => (
-          <section key={element} className="panel sec-block">
-            <header><h3><code>{element}</code></h3><div className="meta faint">{tr('{n} por resolver de {all}', { n: list.filter(todo).length, all: list.length })}</div></header>
-            <div className="body"><ul className="sec-items">{[...list].sort((a, b) => RANK.indexOf(STATE_OF(a)) - RANK.indexOf(STATE_OF(b))).map((t) => { const st = STATE_OF(t); return (
-              <Issue key={`${t.architecture}${t.index}`} tone={STATE_TONE[st]} sev={STRIDE_NAME[t.stride] ?? t.stride} title={oneLine(t.threat)} aside={<span className="faint">{STATE_WORD[st]}</span>}>
-                <p><b>{tr('Amenaza:')}</b> <Inline text={t.threat} /></p>
-                <p>{t.mitigation ? <><b>{tr('Mitigación:')}</b> <Inline text={t.mitigation} /></> : <span className="err-ink">{tr('Sin mitigación escrita.')}</span>}</p>
-                {t.status === 'mitigated' && (t.proof.length ? <span className="sec-proof">{t.proof.map((p) => { const to = refHref(p.ref), label = FINDING[p.ref] ?? p.ref; return <span key={p.ref} className={PROOF_TONE[p.state]}>{to ? <a className="rowlink" href={to}>{label}</a> : label}<span className="faint">{PROOF_WHY[p.why]}</span></span>; })}</span>
-                  : <p className="faint">{tr('Escribe en su «Evidencia» un flujo de abuso, una convención o un tipo de hallazgo que la pruebe; o crea su caso de abuso en «Reproducir».')}</p>)}
-                <p><a className="rowlink" href={pageOf(t.architecture)}>{tr('Verla en el modelo')}</a>{(st === 'open' || st === 'said') && t.stride !== 'denial-of-service' ? <> · <a className="rowlink" href={href('security', 'replay')}>{tr('Crear su caso de abuso')}</a></> : null}</p>
-              </Issue>
-            ); })}</ul></div>
+        {!byElement.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{stride ? tr('Ninguna de esta categoría en este filtro.') : tr('Nada en este filtro.')}</p> : (
+          <section className="panel">
+            <header><h3>{tr('Pieza a pieza')}</h3><div className="meta faint">{plural(shown.length, tr('amenaza'), tr('amenazas'))}</div></header>
+            {byElement.map(([element, list]) => (
+              <Group key={element} title={<PieceTitle g={g} element={element} />} n={list.length} why={tr('{n} por resolver de {all}', { n: list.filter(todo).length, all: list.length })}>
+                <div className="scroll-x"><table className="t sec-t">
+                  <thead><tr><th style={{ width: '15%' }}>{tr('Categoría')}</th><th style={{ width: '34%' }}>{tr('Amenaza')}</th><th>{tr('Mitigación y evidencia')}</th><th style={{ width: '14%' }}>{tr('Estado')}</th></tr></thead>
+                  <tbody>{[...list].sort((a, b) => RANK.indexOf(STATE_OF(a)) - RANK.indexOf(STATE_OF(b))).map((t) => { const st = STATE_OF(t); return (
+                    <tr key={`${t.architecture}${t.index}`}>
+                      <td className="two">{STRIDE_NAME[t.stride] ?? t.stride}</td>
+                      <td className="two"><Inline text={t.threat} /></td>
+                      <td className="two">{t.mitigation ? <Inline text={t.mitigation} /> : <span className="err-ink">{tr('Sin mitigación escrita.')}</span>}
+                        {t.status === 'mitigated' && (t.proof.length ? <span className="sub sec-proof">{t.proof.map((p) => { const to = refHref(p.ref), label = FINDING[p.ref] ?? p.ref; return <span key={p.ref} className={PROOF_TONE[p.state]}>{to ? <a className="rowlink" href={to}>{label}</a> : label}<span className="faint">{PROOF_WHY[p.why]}</span></span>; })}</span>
+                          : <span className="sub">{tr('Sin evidencia: escribe en su «Evidencia» un flujo de abuso, una convención o un tipo de hallazgo.')}</span>)}
+                        <span className="sub"><a className="rowlink" href={pageOf(t.architecture)}>{tr('Verla en el modelo')}</a>{(st === 'open' || st === 'said') && t.stride !== 'denial-of-service' ? <> · <a className="rowlink" href={href('security', 'replay')}>{tr('Crear su caso de abuso')}</a></> : null}</span></td>
+                      <td className="two"><Pill tone={STATE_TONE[st]}>{STATE_WORD[st]}</Pill></td>
+                    </tr>
+                  ); })}</tbody>
+                </table></div>
+              </Group>
+            ))}
           </section>
-        ))}
+        )}
       </>}
       {c.decisions.length > 0 && (
         <section className="panel sec-block">
@@ -155,7 +163,7 @@ const realOf = (calls: Call[], key: string): Call['got'] | undefined => {
 };
 const REAL: Record<Call['got'], string> = { allowed: tr('En marcha lo dejó pasar'), denied: tr('En marcha lo rechazó'), unclear: tr('En marcha no quedó claro: la petición falló por otra cosa') };
 
-export function Authz({ x }: { x: Sec }) {
+export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
   const a = x.ctx?.authz;
   if (!a) return <Skeleton lines={8} />;
   const t = a.tested, open = (t?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length;
@@ -176,26 +184,37 @@ export function Authz({ x }: { x: Sec }) {
         <Stat k={tr('En marcha')} n={t ? open : '—'} of={t ? tr('dejan pasar a quien no deben') : tr('sin probar')} tone={open ? 'bad' : undefined}
           s={t ? tr('{n} llamadas en {env}, {ago}', { n: t.calls.length, env: t.env, ago: ago(t.at) }) : <>{tr('Pruébalo en el entorno de un flujo:')} <code>laru security authz f-…</code></>} />
       </div>
-      <section className="panel sec-block">
+      <section className="panel">
         <header><h3>{tr('Lo que pide el código')}</h3><div className="meta faint">{tr('cada regla una vez, con las operaciones que cubre')}</div></header>
-        <div className="body"><ul className="sec-items">{byCode.map(([rule, ops]) => (
-          <Issue key={rule} tone={!rule ? 'warn' : ops.some((o) => o.mismatch) ? 'err' : ops[0].code?.need === 'none' ? 'warn' : 'ok'} title={rule ? <code className="sec-code">{rule}</code> : tr('su código no dice nada')} aside={<span className="faint num">{plural(ops.length, tr('operación'), tr('operaciones'))}</span>}>
-            <div className="op-chips">{ops.map(chip)}</div>
-            {ops.some((o) => o.mismatch) && <p className="err-ink">{tr('{n} de ellas declaran otra cosa en su contrato: el código manda.', { n: ops.filter((o) => o.mismatch).length })}</p>}
-          </Issue>
-        ))}</ul></div>
+        <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '38%' }}>{tr('Regla del código')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Operaciones')}</th></tr></thead>
+          <tbody>{byCode.map(([rule, ops]) => {
+            const tone = !rule ? 'warn' : ops.some((o) => o.mismatch) ? 'err' : ops[0].code?.need === 'none' ? 'warn' : 'ok', svc = [...new Set(ops.map((o) => o.service).filter(Boolean))] as string[];
+            return (
+              <tr key={rule}>
+                <td className="two">{rule ? <code className="sec-code-w">{rule}</code> : <span className="faint">{tr('su código no dice nada')}</span>}<span className="sub"><Pill tone={tone}>{tone === 'err' ? tr('el contrato dice otra cosa') : tone === 'warn' ? tr('deja entrar a cualquiera') : tr('pide sesión o rol')}</Pill></span></td>
+                <td className="two">{svc.length ? svc.map((id) => <Piece key={id} g={g} id={id} />) : '—'}</td>
+                <td className="two"><details className="op-more"><summary>{plural(ops.length, tr('operación'), tr('operaciones'))}</summary><span className="op-chips">{ops.map(chip)}</span></details></td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
       </section>
       {undeclared.size > 0 && (
-        <section className="panel sec-block">
+        <section className="panel">
           <header><h3>{tr('Sin «Auth» declarado')}</h3><div className="meta faint">{plural(a.undeclared, tr('operación'), tr('operaciones'))}</div></header>
-          <div className="body">
-            <p className="faint sec-lede">{tr('Nadie decidió quién puede llamarlas. Escribe su «Auth» en el contrato (none, required o roles: a, b): Laru comprobará que el código lo pide, y las pruebas de autorización, que la app en marcha lo cumple. En ámbar, las que en marcha dejaron entrar a quien no tenía sesión.')}</p>
-            <ul className="sec-items">{[...undeclared].map(([contract, ops]) => (
-              <Issue key={contract} tone="warn" open={undeclared.size === 1} title={<b>{contract.replace(/^ctr:/, '')}</b>} where={plural(ops.length, tr('operación'), tr('operaciones'))} aside={<a className="btn sm" href={pageOf(contract)}>{tr('Escribir el «Auth»')}</a>}>
-                <div className="op-chips">{ops.map(chip)}</div>
-              </Issue>
-            ))}</ul>
-          </div>
+          <div className="body" style={{ paddingBottom: 0 }}><p className="faint sec-lede">{tr('Nadie decidió quién puede llamarlas. Escribe su «Auth» en el contrato (none, required o roles: a, b): Laru comprobará que el código lo pide, y las pruebas de autorización, que la app en marcha lo cumple. En ámbar, las que en marcha dejaron entrar a quien no tenía sesión.')}</p></div>
+          <div className="scroll-x"><table className="t sec-t">
+            <thead><tr><th style={{ width: '22%' }}>{tr('Contrato')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Operaciones sin «Auth»')}</th><th className="r" style={{ width: '16%' }} /></tr></thead>
+            <tbody>{[...undeclared].map(([contract, ops]) => { const svc = [...new Set(ops.map((o) => o.service).filter(Boolean))] as string[]; return (
+              <tr key={contract}>
+                <td className="two"><a className="rowlink" href={pageOf(contract)}><b>{contract.replace(/^ctr:/, '')}</b></a><span className="sub">{plural(ops.length, tr('operación'), tr('operaciones'))}</span></td>
+                <td className="two">{svc.length ? svc.map((id) => <Piece key={id} g={g} id={id} />) : '—'}</td>
+                <td className="two"><span className="op-chips">{ops.map(chip)}</span></td>
+                <td className="two r"><a className="btn sm" href={pageOf(contract)}>{tr('Escribir el «Auth»')}</a></td>
+              </tr>
+            ); })}</tbody>
+          </table></div>
         </section>
       )}
       {declared.length > 0 && (
@@ -234,7 +253,6 @@ const WAY: Record<string, string> = { out: tr('sale a una zona menos confiable: 
 export function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
   const z = x.ctx?.zones;
   if (!z || !x.ctx) return <Skeleton lines={8} />;
-  const name = (id: string) => z.elements.find((e) => e.element === id)?.name ?? nameOf(g, id);
   const found = x.ctx.findings.filter((f) => f.type.startsWith('zone-'));
   const proposed = z.elements.filter((e) => !e.declared).length, exposed = z.elements.filter((e) => (e.zone === 'data' || e.zone === 'internal') && e.ports.length);
   return (
@@ -248,14 +266,22 @@ export function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
       </div>
       {g && <SecurityMap g={g} c={x.ctx} />}
       {found.length > 0 && (
-        <section className="panel sec-block"><header><h3>{tr('Lo que hay que arreglar')}</h3><div className="meta faint">{found.length}</div></header>
-          <div className="body"><ul className="sec-items">{found.map((f, i) => <Issue key={i} tone={f.severity === 'error' ? 'err' : f.severity === 'warning' ? 'warn' : 'idle'} sev={FINDING[f.type] ?? f.type} title={nameOf(g, f.subject)}><p>{findingText({ ...f, key: `${f.type}:${f.subject}` })}</p></Issue>)}</ul></div></section>
+        <section className="panel"><header><h3>{tr('Lo que hay que arreglar')}</h3><div className="meta faint">{found.length}</div></header>
+          <div className="scroll-x"><table className="t sec-t">
+            <thead><tr><th style={{ width: '22%' }}>{tr('Hallazgo')}</th><th style={{ width: '20%' }}>{tr('Pieza')}</th><th>{tr('Qué pasa')}</th></tr></thead>
+            <tbody>{found.map((f, i) => (
+              <tr key={i}><td className="two"><Pill tone={f.severity === 'error' ? 'err' : f.severity === 'warning' ? 'warn' : 'idle'}>{FINDING[f.type] ?? f.type}</Pill></td><td className="two"><Piece g={g} id={f.subject} /></td><td className="two">{findingText({ ...f, key: `${f.type}:${f.subject}` })}</td></tr>
+            ))}</tbody>
+          </table></div></section>
       )}
       {z.crossings.length > 0 && (
-        <section className="panel sec-block"><header><h3>{tr('Lo que cruza de una zona a otra')}</h3><div className="meta faint">{z.crossings.length}</div></header>
-          <div className="body"><ul className="sec-items">{z.crossings.map((c, i) => (
-            <Issue key={i} tone={c.way === 'skips' ? 'warn' : 'idle'} title={<><b>{name(c.from)}</b> <span aria-hidden="true">→</span> <b>{name(c.to)}</b></>} where={`${ZONE[c.fromZone]} → ${ZONE[c.toZone]}`} aside={<span className="faint">{WAY[c.way]}</span>} />
-          ))}</ul></div></section>
+        <section className="panel"><header><h3>{tr('Lo que cruza de una zona a otra')}</h3><div className="meta faint">{z.crossings.length}</div></header>
+          <div className="scroll-x"><table className="t sec-t">
+            <thead><tr><th style={{ width: '24%' }}>{tr('Desde')}</th><th style={{ width: '24%' }}>{tr('Hasta')}</th><th>{tr('Qué cruza')}</th></tr></thead>
+            <tbody>{z.crossings.map((c, i) => (
+              <tr key={i}><td className="two"><Piece g={g} id={c.from} /><span className="sub">{ZONE[c.fromZone]}</span></td><td className="two"><Piece g={g} id={c.to} /><span className="sub">{ZONE[c.toZone]}</span></td><td className="two"><Pill tone={c.way === 'skips' ? 'warn' : 'idle'}>{WAY[c.way]}</Pill></td></tr>
+            ))}</tbody>
+          </table></div></section>
       )}
     </>
   );
@@ -281,15 +307,24 @@ export function Data({ g, x }: { g: Indexed | null; x: Sec }) {
       </div>
       {g && x.ctx && <SecurityMap g={g} c={x.ctx} initial="data" />}
       {!d.columns.length ? <section className="panel"><div className="empty">{tr('Ninguna columna personal, financiera ni secreta: o no hay DDL que leer en los proyectos, o sus nombres no lo dicen. Clasifícalas en un Modelo de datos.')}</div></section> : (
-        <section className="panel sec-block"><ul className="sec-list">
-          {[...byTable].map(([table, cols]) => (
-            <li key={table}>
-              <div className="sec-row-h"><b className="mono">{table}</b><span className="grow" />
-                <span className="faint">{tr('la leen {r} · la escriben {w}', { r: d.tables[table]?.reads.map((s) => nameOf(g, s)).join(', ') || '—', w: d.tables[table]?.writes.map((s) => nameOf(g, s)).join(', ') || '—' })}</span></div>
-              <div className="cls-cols">{cols.map((c) => <span key={c.column} className={`cls-chip cls-${c.class}`} title={c.why ?? (c.declared ? tr('declarada') : tr('propuesta por su nombre'))}><code>{c.column}</code>{CLASS[c.class]}{!c.declared && <i>{tr('propuesta')}</i>}</span>)}</div>
-            </li>
+        <section className="panel">
+          <header><h3>{tr('Tabla a tabla')}</h3><div className="meta faint">{plural(byTable.size, tr('tabla'), tr('tablas'))}</div></header>
+          {[...Map.groupBy([...byTable], ([table]) => (g ? homeOf(g, `tbl:${table}`) : ''))].map(([store, tables]) => (
+            <Group key={store} title={store.startsWith('tbl:') || !store ? tr('Sin almacén conocido') : <PieceTitle g={g} element={store} />} n={tables.length}>
+              <div className="scroll-x"><table className="t sec-t">
+                <thead><tr><th style={{ width: '22%' }}>{tr('Tabla')}</th><th>{tr('Columnas sensibles')}</th><th style={{ width: '18%' }}>{tr('La leen')}</th><th style={{ width: '18%' }}>{tr('La escriben')}</th></tr></thead>
+                <tbody>{tables.map(([table, cols]) => (
+                  <tr key={table}>
+                    <td className="two mono">{table}</td>
+                    <td className="two"><span className="cls-cols">{cols.map((c) => <span key={c.column} className={`cls-chip cls-${c.class}`} title={c.why ?? (c.declared ? tr('declarada') : tr('propuesta por su nombre'))}><code>{c.column}</code>{CLASS[c.class]}{!c.declared && <i>{tr('propuesta')}</i>}</span>)}</span></td>
+                    <td className="two">{d.tables[table]?.reads.length ? d.tables[table].reads.map((sv) => <Piece key={sv} g={g} id={sv} />) : '—'}</td>
+                    <td className="two">{d.tables[table]?.writes.length ? d.tables[table].writes.map((sv) => <Piece key={sv} g={g} id={sv} />) : '—'}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            </Group>
           ))}
-        </ul></section>
+        </section>
       )}
       <Canaries g={g} c={d.canaries} />
       <Exposure g={g} x={d.exposure} />

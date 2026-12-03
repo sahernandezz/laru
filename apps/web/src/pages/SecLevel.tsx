@@ -1,14 +1,16 @@
 /** «Seguridad»: the libraries and the infrastructure brought in, the ASVS level and the risks accepted. */
-import { ShieldCheck } from 'lucide-react';
+import { Server, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
-import type { Indexed, SecurityContext } from '../api.ts';
+import { useApi, type Indexed, type KnowledgeData, type SecurityContext } from '../api.ts';
 import { SeverityBar } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
 import { ago, ASVS_CHAPTER, asvsText, FINDING, iacText, plural, supplyText } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { nameOf, SEV_TONE, SEV_WORD, type Sec } from './secShared.ts';
-import { Filter, Issue, Stat } from './secUi.tsx';
+import { Libs } from './Service.tsx';
+import { TechIcon } from '../components/TechIcon.tsx';
+import { Filter, Group, Piece, Pill, Stat } from './secUi.tsx';
 
 const GRAVE = ['MALICIOUS', 'CRITICAL', 'HIGH'];
 const sevRank = (sv: string) => { const n = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].indexOf(sv); return n < 0 ? 9 : n; };
@@ -16,12 +18,15 @@ const sevRank = (sv: string) => { const n = ['MALICIOUS', 'CRITICAL', 'HIGH', 'M
 const reachSaid = (l: NonNullable<Sec['ctx']>['libReach'][number]) => `${l.reach === 'tests' ? tr('Solo la usan las pruebas o la compilación (dependencia de desarrollo, configuración de una herramienta): no está en lo que corre.') : l.importers ? tr('La importan {n} ficheros de su código, el primero {file}.', { n: l.importers, file: `${l.imports[0].file}:${l.imports[0].line}` }) : l.direct ? tr('Es directa, pero su código no la importa.') : tr('La trae {via}; su código no la importa.', { via: l.via?.[0] ?? tr('otra') })} ${l.flows.length ? tr('Su servicio corrió en {f}.', { f: l.flows.slice(0, 3).join(', ') + (l.flows.length > 3 ? '…' : '') }) : tr('Ningún flujo corrió su servicio.')}`;
 
 /**
- * Librerías: what to raise first (the grave ones the code uses, with the version that fixes them), then service by
- * service its most serious, every vulnerable library by its reach, and the supply chain.
+ * Librerías: what to raise first (the grave ones the code imports or loads, with the version that fixes them), then
+ * each service with its project and its libraries, in the table its own page has; every vulnerable library by its
+ * reach; the supply chain.
  */
 export function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
+  const kd = useApi<KnowledgeData>('/api/knowledge');
   const reach = x.ctx?.libReach ?? [];
-  const first = reach.filter((l) => (l.reach === 'used' || l.reach === 'imported' || l.reach === 'loaded') && GRAVE.includes(l.severity)).sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || Number(Boolean(b.fixed)) - Number(Boolean(a.fixed))).slice(0, 10);
+  const first = reach.filter((l) => (l.reach === 'used' || l.reach === 'imported' || l.reach === 'loaded') && GRAVE.includes(l.severity)).sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || Number(Boolean(b.fixed)) - Number(Boolean(a.fixed))).slice(0, 12);
+  const services = [...x.libs].sort((a, b) => b.l.vulnerable - a.l.vulnerable);
   return (
     <>
       <div className="head"><div><h1>{tr('Librerías')}</h1><Lead short={tr('Se arreglan subiendo de versión · revisadas con OSV')}>{tr('Las vulnerabilidades conocidas de las librerías que usa cada servicio, en la versión exacta que resolvió su lockfile, incluidas las que traen otras. La base de datos de OSV se descarga a esta máquina: no sale ni el nombre de una librería.')}</Lead></div></div>
@@ -32,32 +37,28 @@ export function Libraries({ g, x }: { g: Indexed | null; x: Sec }) {
         <Stat k={tr('Con arreglo')} n={x.fixable} of={tr('tienen versión que las corrige')} />
       </div>
       {first.length > 0 && (
-        <section className="panel sec-block">
+        <section className="panel">
           <header><h3>{tr('Sube primero')}</h3><div className="meta faint">{tr('las graves que tu código importa o carga')}</div></header>
-          <div className="body"><ul className="sec-items">{first.map((l) => (
-            <Issue key={`${l.service}|${l.name}|${l.version}`} tone={SEV_TONE[l.severity] === 'err' ? 'err' : 'warn'} sev={SEV_WORD[l.severity] ?? l.severity} title={<><code>{l.name}</code> <span className="faint mono">{l.version}</span></>} where={nameOf(g, l.service)}
-              aside={l.fixed ? <span className="sec-fix">{tr('a {v}', { v: l.fixed })}</span> : <span className="faint">{tr('sin arreglo publicado')}</span>}>
-              <p>{reachSaid(l)}</p>
-            </Issue>
-          ))}</ul></div>
+          <div className="scroll-x"><table className="t sec-t">
+            <thead><tr><th style={{ width: '28%' }}>{tr('Librería')}</th><th style={{ width: '20%' }}>{tr('Servicio')}</th><th style={{ width: '12%' }}>{tr('Gravedad')}</th><th>{tr('Por qué importa')}</th><th style={{ width: '13%' }}>{tr('Corrige en')}</th></tr></thead>
+            <tbody>{first.map((l) => (
+              <tr key={`${l.service}|${l.name}|${l.version}`}>
+                <td className="two"><code>{l.name}</code><span className="sub mono">{l.version}</span></td>
+                <td className="two"><Piece g={g} id={l.service} /></td>
+                <td className="two"><Pill tone={SEV_TONE[l.severity] === 'err' ? 'err' : 'warn'}>{SEV_WORD[l.severity] ?? l.severity}</Pill></td>
+                <td className="two">{REACH[l.reach].word}<span className="sub">{reachSaid(l)}</span></td>
+                <td className="two">{l.fixed ? <span className="sec-fix mono">{l.fixed}</span> : <span className="faint">{tr('sin arreglo publicado')}</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
         </section>
       )}
-      <section className="panel sec-block">
-        <header><h3>{tr('Servicio a servicio')}</h3><div className="meta faint">{plural(x.libs.length, tr('servicio'), tr('servicios'))}</div></header>
-        <div className="body">{!x.libs.length ? <div className="empty">{tr('Ningún servicio con librerías revisadas todavía: «Revisar las librerías» en la ficha de un servicio las lee.')}</div> : (
-          <ul className="sec-items">{[...x.libs].sort((a, b) => b.l.vulnerable - a.l.vulnerable).map(({ id, l }) => (
-            <Issue key={id} tone={l.vulnerable ? (l.gravest.some((p) => GRAVE.includes(p.severity)) ? 'err' : 'warn') : 'ok'} title={<b>{nameOf(g, id)}</b>} where={`${tr('{n} de {all} con vulnerabilidades', { n: l.vulnerable, all: l.checked })}${l.fixable ? ` · ${tr('{n} con arreglo', { n: l.fixable })}` : ''}`} aside={<SeverityBar counts={l.worst} legend={false} />}>
-              {l.gravest.length > 0 ? <ul className="sec-items">{l.gravest.map((p) => (
-                <li key={`${p.name}@${p.version}`} className={`t-${SEV_TONE[p.severity] ?? 'idle'}`}>
-                  <span className="sec-sev">{SEV_WORD[p.severity] ?? p.severity}</span><code>{p.name}</code><span className="faint mono">{p.version}</span><span className="faint">{p.direct ? tr('directa') : tr('la trae otra')}</span>
-                  <span className="grow" />{p.fixed ? <span className="sec-fix">{tr('arreglada en {v}', { v: p.fixed })}</span> : <span className="faint">{tr('sin arreglo publicado')}</span>}
-                </li>
-              ))}</ul> : <p className="faint">{tr('Ninguna con vulnerabilidades conocidas.')}</p>}
-              <p><a className="rowlink" href={href('map', id, 't', 'libs')}>{tr('Todas sus librerías')}</a></p>
-            </Issue>
-          ))}</ul>
-        )}</div>
-      </section>
+      {!services.length ? <section className="panel"><div className="empty">{tr('Ningún servicio con librerías revisadas todavía: «Revisar las librerías» en la ficha de un servicio las lee.')}</div></section>
+        : g && services.map(({ id }) => {
+          const n = g.nodes.get(id);
+          return <Libs key={id} g={g} id={id} k={kd.data} libs={g.out(id).filter((f) => f.p === 'depends-on')}
+            title={<span className="sec-svc-t">{n && <TechIcon g={g} node={n} size={16} fallback={Server} />}<a className="rowlink" href={href('map', id, 't', 'libs')}>{n?.name ?? nameOf(g, id)}</a>{n?.repo && <span className="faint">{tr('proyecto {p}', { p: n.repo })}</span>}</span>} />;
+        })}
       {reach.length > 0 && <ByReach g={g} r={reach} />}
       {x.ctx && <Supply g={g} r={x.ctx.supply} />}
     </>
@@ -99,16 +100,21 @@ function ByReach({ g, r }: { g: Indexed | null; r: NonNullable<Sec['ctx']>['libR
   const [show, setShow] = useState<'used' | 'imported' | 'loaded' | 'tests' | 'idle' | 'all'>('used');
   const n = (k: string) => r.filter((l) => l.reach === k).length, shown = r.filter((l) => show === 'all' || l.reach === show);
   return (
-    <section className="panel sec-block">
+    <section className="panel">
       <header><h3>{tr('Por alcance')}</h3><div className="meta faint">{tr('si el código la importa y si su servicio corrió en los flujos')}</div></header>
-      <div className="body">
-        <Filter label={tr('Qué librerías')} value={show} onChange={setShow} options={[{ key: 'used', label: REACH.used.word, n: n('used') }, { key: 'imported', label: REACH.imported.word, n: n('imported') }, { key: 'loaded', label: REACH.loaded.word, n: n('loaded') }, { key: 'tests', label: REACH.tests.word, n: n('tests') }, { key: 'idle', label: REACH.idle.word, n: n('idle') }, { key: 'all', label: tr('Todas'), n: r.length }]} />
-        {!shown.length ? <p className="faint">{tr('Ninguna en este filtro.')}</p> : <ul className="sec-items">{shown.map((l) => (
-          <Issue key={`${l.service}|${l.name}|${l.version}`} tone={REACH[l.reach].tone === 't-err' ? 'err' : REACH[l.reach].tone === 't-warn' ? 'warn' : 'idle'} sev={SEV_WORD[l.severity] ?? l.severity} title={<><code>{l.name}</code> <span className="faint mono">{l.version}</span></>} where={nameOf(g, l.service)} aside={l.fixed ? <span className="sec-fix">{tr('a {v}', { v: l.fixed })}</span> : undefined}>
-            <p>{reachSaid(l)}</p>
-          </Issue>
-        ))}</ul>}
-      </div>
+      <div className="body" style={{ paddingBottom: 0 }}><Filter label={tr('Qué librerías')} value={show} onChange={setShow} options={[{ key: 'used', label: REACH.used.word, n: n('used') }, { key: 'imported', label: REACH.imported.word, n: n('imported') }, { key: 'loaded', label: REACH.loaded.word, n: n('loaded') }, { key: 'tests', label: REACH.tests.word, n: n('tests') }, { key: 'idle', label: REACH.idle.word, n: n('idle') }, { key: 'all', label: tr('Todas'), n: r.length }]} /></div>
+      {!shown.length ? <div className="empty">{tr('Ninguna en este filtro.')}</div> : <div className="scroll-x"><table className="t sec-t">
+        <thead><tr><th style={{ width: '28%' }}>{tr('Librería')}</th><th style={{ width: '20%' }}>{tr('Servicio')}</th><th style={{ width: '12%' }}>{tr('Gravedad')}</th><th>{tr('Alcance')}</th><th style={{ width: '13%' }}>{tr('Corrige en')}</th></tr></thead>
+        <tbody>{shown.map((l) => (
+          <tr key={`${l.service}|${l.name}|${l.version}`}>
+            <td className="two"><code>{l.name}</code><span className="sub mono">{l.version}</span></td>
+            <td className="two"><Piece g={g} id={l.service} /></td>
+            <td className="two"><Pill tone={SEV_TONE[l.severity] === 'err' ? 'err' : SEV_TONE[l.severity] === 'warn' ? 'warn' : 'idle'}>{SEV_WORD[l.severity] ?? l.severity}</Pill></td>
+            <td className="two">{REACH[l.reach].word}<span className="sub">{reachSaid(l)}</span></td>
+            <td className="two">{l.fixed ? <span className="sec-fix mono">{l.fixed}</span> : <span className="faint">{tr('sin arreglo')}</span>}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>}
     </section>
   );
 }
@@ -136,11 +142,21 @@ export function Infra({ c, title = tr('Infraestructura') }: { c?: SecurityContex
           <div className="body">
             {!r.issues.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna comprobación falla.')}</p> : <>
               <Filter label={tr('Qué gravedad')} value={sev} onChange={setSev} options={[{ key: 'grave', label: tr('Críticas y altas'), n: n('CRITICAL') + n('HIGH') }, { key: 'MEDIUM', label: IAC_WORD.MEDIUM, n: n('MEDIUM') }, { key: 'LOW', label: IAC_WORD.LOW, n: n('LOW') }, { key: 'all', label: tr('Todas'), n: r.issues.length }]} />
-              {!shown.length ? <p className="faint">{tr('Ninguna en este filtro.')}</p> : <ul className="sec-items">{shown.map((raw, k) => { const i = { ...raw, ...iacText(raw) }; return (
-                <Issue key={k} tone={IAC_TONE[i.severity] === 't-err' ? 'err' : IAC_TONE[i.severity] === 't-warn' ? 'warn' : 'idle'} sev={IAC_WORD[i.severity]} title={i.title} where={`${i.repo}:${i.file}${i.line ? `:${i.line}` : ''}`}>
-                  <p>{i.message}</p>{i.resolution && <p><b>{tr('Cómo se arregla:')}</b> {i.resolution}</p>}<p className="faint mono">{i.id}</p>
-                </Issue>
-              ); })}</ul>}
+              {!shown.length ? <p className="faint">{tr('Ninguna en este filtro.')}</p> : [...Map.groupBy(shown, (i) => i.repo)].map(([repo, list]) => (
+                <Group key={repo} title={tr('Proyecto {p}', { p: repo })} n={list.length}>
+                  <div className="scroll-x"><table className="t sec-t">
+                    <thead><tr><th style={{ width: '11%' }}>{tr('Gravedad')}</th><th style={{ width: '34%' }}>{tr('Comprobación')}</th><th>{tr('Cómo se arregla')}</th><th style={{ width: '24%' }}>{tr('Dónde')}</th></tr></thead>
+                    <tbody>{list.map((raw, k) => { const i = { ...raw, ...iacText(raw) }; return (
+                      <tr key={k}>
+                        <td className="two"><Pill tone={IAC_TONE[i.severity] === 't-err' ? 'err' : IAC_TONE[i.severity] === 't-warn' ? 'warn' : 'idle'}>{IAC_WORD[i.severity]}</Pill></td>
+                        <td className="two">{i.title}<span className="sub">{i.message}</span></td>
+                        <td className="two">{i.resolution ?? <span className="faint">—</span>}<span className="sub mono">{i.id}</span></td>
+                        <td className="two"><code>{`${i.file}${i.line ? `:${i.line}` : ''}`}</code></td>
+                      </tr>
+                    ); })}</tbody>
+                  </table></div>
+                </Group>
+              ))}
             </>}
             {r.errors.length > 0 && <p className="faint" style={{ margin: '10px 0 0' }}>{tr('Sin leer: {s}', { s: r.errors.map((e) => `${e.repo} (${e.why})`).join('; ') })}</p>}
           </div>
@@ -184,12 +200,19 @@ export function Asvs({ x }: { x: Sec }) {
         );
       })}</div>
       <Filter label={tr('Qué requisitos')} value={show} onChange={setShow} options={[{ key: 'missing', label: tr('Lo que falta'), n: a.requirements.filter((r) => (!only || r.chapter === only) && missing(r)).length }, { key: 'all', label: tr('Todos'), n: a.requirements.filter((r) => !only || r.chapter === only).length }]} />
-      <section className="panel sec-block">
-        <div className="body">{!shown.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Nada falta en este filtro.')}</p> : <ul className="sec-items">{shown.map((r) => { const t = asvsText(r); return (
-          <Issue key={r.id} tone={ASVS_TONE[r.state] === 't-err' ? 'err' : ASVS_TONE[r.state] === 't-ok' ? 'ok' : 'idle'} sev={ASVS_WORD[r.state]} title={<><span className="mono">{r.id}</span> {t.title}</>} aside={<span className="faint">{`L${r.level}`}</span>}>
-            <p>{t.why}</p>
-          </Issue>
-        ); })}</ul>}</div>
+      <section className="panel">
+        {!shown.length ? <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Nada falta en este filtro.')}</p></div> : <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '9%' }}>{tr('Requisito')}</th><th style={{ width: '30%' }}>{tr('Qué pide')}</th><th style={{ width: '6%' }}>{tr('Nivel')}</th><th style={{ width: '13%' }}>{tr('Estado')}</th><th>{tr('Por qué')}</th></tr></thead>
+          <tbody>{shown.map((r) => { const t = asvsText(r); return (
+            <tr key={r.id}>
+              <td className="two mono">{r.id}<span className="sub">{ASVS_CHAPTER[r.chapter] ?? r.chapter}</span></td>
+              <td className="two">{t.title}</td>
+              <td className="two">{`L${r.level}`}</td>
+              <td className="two"><Pill tone={ASVS_TONE[r.state] === 't-err' ? 'err' : ASVS_TONE[r.state] === 't-ok' ? 'ok' : 'idle'}>{ASVS_WORD[r.state]}</Pill></td>
+              <td className="two">{t.why}</td>
+            </tr>
+          ); })}</tbody>
+        </table></div>}
       </section>
     </>
   );
@@ -218,12 +241,18 @@ export function Accepted({ x }: { x: Sec }) {
         <header><h3>{tr('Aceptados')}</h3><div className="meta faint">{tr('en findings.yaml, el primero el que antes caduca')}</div></header>
         <div className="body">
           {!rs.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ningún hallazgo de seguridad aceptado.')}</p>
-            : <ul className="sec-items">{rs.map((r) => (
-              <Issue key={r.key} tone={RISK_TONE[r.state] === 't-err' ? 'err' : RISK_TONE[r.state] === 't-warn' ? 'warn' : RISK_TONE[r.state] === 't-ok' ? 'ok' : 'idle'} sev={RISK_WORD[r.state]} title={FINDING[r.type] ?? r.type} where={r.owner ? tr('responde {owner}', { owner: r.owner }) : tr('sin responsable')}
-                aside={<span className="faint">{r.until ? (r.state === 'active' ? tr('hasta el {until} ({n} días)', { until: r.until, n: r.days ?? 0 }) : tr('hasta el {until}', { until: r.until })) : tr('sin fecha')}</span>}>
-                <p>{r.reason}</p><p className="faint">{r.by ? `${tr('aceptado por {by}', { by: r.by })} · ` : ''}<span className="mono">{r.key}</span></p>
-              </Issue>
-            ))}</ul>}
+            : <div className="scroll-x" style={{ margin: '0 -16px' }}><table className="t sec-t">
+              <thead><tr><th style={{ width: '22%' }}>{tr('Hallazgo')}</th><th>{tr('Por qué se acepta')}</th><th style={{ width: '15%' }}>{tr('Responde')}</th><th style={{ width: '17%' }}>{tr('Hasta')}</th><th style={{ width: '11%' }}>{tr('Estado')}</th></tr></thead>
+              <tbody>{rs.map((r) => (
+                <tr key={r.key}>
+                  <td className="two">{FINDING[r.type] ?? r.type}<span className="sub mono">{r.key}</span></td>
+                  <td className="two">{r.reason}{r.by && <span className="sub">{tr('aceptado por {by}', { by: r.by })}</span>}</td>
+                  <td className="two">{r.owner ?? <span className="faint">{tr('sin responsable')}</span>}</td>
+                  <td className="two">{r.until ? (r.state === 'active' ? tr('hasta el {until} ({n} días)', { until: r.until, n: r.days ?? 0 }) : tr('hasta el {until}', { until: r.until })) : <span className="faint">{tr('sin fecha')}</span>}</td>
+                  <td className="two"><Pill tone={RISK_TONE[r.state] === 't-err' ? 'err' : RISK_TONE[r.state] === 't-warn' ? 'warn' : RISK_TONE[r.state] === 't-ok' ? 'ok' : 'idle'}>{RISK_WORD[r.state]}</Pill></td>
+                </tr>
+              ))}</tbody>
+            </table></div>}
         </div>
       </section>
     </>

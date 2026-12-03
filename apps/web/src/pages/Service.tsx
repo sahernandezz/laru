@@ -519,7 +519,7 @@ const UNKNOWN: Record<string, string> = { versions: tr('La fija un BOM o un padr
  * severities and the audit as it goes; what the audit could not work out, with what gets it; apart, the vulnerable
  * libraries its libraries bring, each with the declared ones that bring it.
  */
-function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData; id: string }) {
+export function Libs({ g, libs, k, id, title }: { g: Indexed; libs: Fact[]; k?: KnowledgeData; id: string; /** what its header says: «Librerías» on the service's own page, the service and its project in «Seguridad» */ title?: ReactNode }) {
   const gaps = useApi<Gap[]>('/api/gaps');
   const job = useJob<AuditResult, { last: Audit | null }>(jobSpec('audit'), gaps.reload);
   const last = job.data?.last ?? null, running = job.state === 'running';
@@ -567,8 +567,8 @@ function Libs({ g, libs, k, id }: { g: Indexed; libs: Fact[]; k?: KnowledgeData;
   );
   return (
     <>
-      <section className="panel" aria-labelledby="libs-h">
-        <header><h3 id="libs-h">{tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}
+      <section className="panel" aria-labelledby={`libs-h-${id}`}>
+        <header><h3 id={`libs-h-${id}`}>{title ?? tr('Librerías')}</h3><div className="meta"><Origin of="extracted" /> · {plural(libs.length, tr('librería'), tr('librerías'))}
           {' '}{libs.length > 0 && <ActionButton sm icon={Download} title={tr('CycloneDX 1.5: sus librerías con la versión que resolvió su lockfile, en cada lenguaje, y su imagen base')} run={() => api(`/api/sbom?id=${encodeURIComponent(id)}`).then((b) => download(`${id.replace(/^svc:/, '')}.cdx.json`, JSON.stringify(b, null, 2), 'application/vnd.cyclonedx+json'))}>{tr('Descargar el SBOM')}</ActionButton>}</div></header>
         {job.loading ? <div className="body"><Skeleton lines={3} /></div> : <>
         {libs.length > 0 && (

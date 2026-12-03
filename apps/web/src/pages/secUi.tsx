@@ -2,7 +2,15 @@
  * What every part of «Seguridad» lists its findings with: a row that says what and where in one line, and opens to
  * why and how it is fixed (the explanation no longer sits under every row); a band of counts; and a filter.
  */
+import { Server } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { Indexed } from '../api.ts';
+import { ICON } from '../components/MapCanvas.tsx';
+import { TechIcon } from '../components/TechIcon.tsx';
+import { KIND } from '../lib/es.ts';
+import { tr } from '../lib/i18n.ts';
+import { href } from '../lib/route.ts';
+import { homeOf } from '../lib/sysmap.ts';
 
 export type IssueTone = 'err' | 'warn' | 'ok' | 'idle';
 
@@ -34,5 +42,47 @@ export function Filter<K extends string>({ label, value, onChange, options }: { 
         </button>
       ))}
     </div>
+  );
+}
+
+/** A group of a panel, as the services' tabs draw theirs: its title and how many, why it matters, its table. */
+export function Group({ title, n, why, children }: { title: ReactNode; n?: number; why?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="link-group">
+      <h4>{title}{n !== undefined && <span className="faint">{n}</span>}</h4>
+      {why && <p className="group-why">{why}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** A piece of the system in a table's cell: its icon and name, and under it what it is and the project it belongs to. */
+export function Piece({ g, id }: { g: Indexed | null; id: string }) {
+  const n = g?.nodes.get(homeOf(g, id)) ?? g?.nodes.get(id);
+  if (!n) return <span className="mono">{id.replace(/^\w+:/, '')}</span>;
+  const Icon = ICON[n.type] ?? Server;
+  return (
+    <>
+      <span className="lib-name"><TechIcon g={g} node={n} size={14} fallback={Icon} /><a className="rowlink" href={href('map', n.id)}>{n.name}</a></span>
+      <span className="sub">{[KIND[n.kind ?? ''] ?? n.kind, n.repo ? tr('proyecto {p}', { p: n.repo }) : n.type === 'external' ? tr('fuera del sistema') : ''].filter(Boolean).join(' · ')}</span>
+    </>
+  );
+}
+
+/** A tone as a pill: what a finding is, coloured by how grave. */
+export const Pill = ({ tone, children }: { tone: IssueTone; children: ReactNode }) => <span className={`sec-pill t-${tone}`}>{children}</span>;
+
+/** What a threat or a crossing is on, as a group's title: a piece, or the flow between two («backend → postgres»), each with its project. */
+export function PieceTitle({ g, element }: { g: Indexed | null; element: string }) {
+  const ends = element.split(/\s*->\s*/);
+  return (
+    <span className="sec-svc-t">{ends.map((id, i) => {
+      const n = g?.nodes.get(homeOf(g, id.trim())) ?? g?.nodes.get(id.trim());
+      return (
+        <span key={id} className="sec-svc-t">{i > 0 && <span aria-hidden="true">→</span>}
+          {n ? <><TechIcon g={g} node={n} size={15} fallback={ICON[n.type] ?? Server} /><a className="rowlink" href={href('map', n.id)}>{n.name}</a>{i === ends.length - 1 && n.repo && <span className="faint">{tr('proyecto {p}', { p: n.repo })}</span>}</> : <code>{id}</code>}
+        </span>
+      );
+    })}</span>
   );
 }

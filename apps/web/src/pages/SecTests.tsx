@@ -10,7 +10,7 @@ import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
 import { nameOf, type Sec } from './secShared.ts';
-import { Issue } from './secUi.tsx';
+import { Piece, Pill } from './secUi.tsx';
 
 /**
  * Código y ejecución: what Laru checks in the code and against the app running, each check a card that says how it
@@ -44,77 +44,102 @@ export function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
       ))}</div>
       <section id="sec-secrets" className="panel sec-block">
         <header><h3>{tr('Secretos en el código')}</h3><div className="meta faint">{x.secrets.length}</div></header>
-        <div className="body">{x.secrets.length ? <ul className="sec-items">{x.secrets.map((f) => <Issue key={f.key} tone="err" sev={tr('secreto')} title={<code>{f.subject}</code>}><p>{findingText(f)}</p></Issue>)}</ul> : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna clave ni contraseña escrita en el código.')}</p>}</div>
+        {x.secrets.length ? <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '38%' }}>{tr('Fichero')}</th><th style={{ width: '16%' }}>{tr('Proyecto')}</th><th>{tr('Qué tiene')}</th></tr></thead>
+          <tbody>{x.secrets.map((f) => { const [repo, ...file] = f.subject.split(':'); return (
+            <tr key={f.key}><td className="two"><code>{file.join(':') || f.subject}</code></td><td className="two">{file.length ? repo : '—'}</td><td className="two">{findingText(f)}</td></tr>
+          ); })}</tbody>
+        </table></div> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna clave ni contraseña escrita en el código.')}</p></div>}
       </section>
       <section id="sec-dast" className="panel sec-block">
         <header><h3>{tr('En el navegador (DAST pasivo)')}</h3><div className="meta faint">{tr('lo que recibió el navegador en los runs')}</div></header>
-        <div className="body">{x.dast.length ? <ul className="sec-items">{x.dast.map((f) => <Issue key={f.key} tone={f.severity === 'error' ? 'err' : 'warn'} sev={FINDING[f.type] ?? f.type} title={nameOf(g, f.subject)}><p>{findingText(f)}</p></Issue>)}</ul> : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Los runs no vieron cabeceras que falten, cookies inseguras, errores que enseñen el código ni datos sensibles donde no deben estar.')}</p>}</div>
+        {x.dast.length ? <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '24%' }}>{tr('Hallazgo')}</th><th style={{ width: '20%' }}>{tr('Servicio')}</th><th>{tr('Qué vio')}</th></tr></thead>
+          <tbody>{x.dast.map((f) => (
+            <tr key={f.key}><td className="two"><Pill tone={f.severity === 'error' ? 'err' : 'warn'}>{FINDING[f.type] ?? f.type}</Pill></td><td className="two"><Piece g={g} id={f.subject} /></td><td className="two">{findingText(f)}</td></tr>
+          ))}</tbody>
+        </table></div> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Los runs no vieron cabeceras que falten, cookies inseguras, errores que enseñen el código ni datos sensibles donde no deben estar.')}</p></div>}
       </section>
       <section id="sec-auth" className="panel sec-block">
         <header><h3>{tr('Endpoints sin autenticación')}</h3><div className="meta faint">{authN}</div></header>
-        <div className="body">{x.auth.length ? <ul className="sec-items">{x.auth.map((a) => <Issue key={a.id} tone="warn" title={<a className="rowlink" href={href('map', a.id)}>{nameOf(g, a.id)}</a>} where={tr('{n} de {all} endpoints sin autenticación en el código ni declarados públicos', { n: a.n, all: a.all })} aside={<a className="rowlink" href={href('security', 'authz')}>{tr('Autorización')}</a>} />)}</ul> : <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada endpoint pide autenticación o está declarado público.')}</p>}</div>
+        {x.auth.length ? <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '30%' }}>{tr('Servicio')}</th><th>{tr('Sin autenticación')}</th><th className="r" style={{ width: '18%' }} /></tr></thead>
+          <tbody>{x.auth.map((a) => (
+            <tr key={a.id}><td className="two"><Piece g={g} id={a.id} /></td><td className="two">{tr('{n} de {all} endpoints sin autenticación en el código ni declarados públicos', { n: a.n, all: a.all })}</td><td className="two r"><a className="rowlink" href={href('security', 'authz')}>{tr('Ver en Autorización')}</a></td></tr>
+          ))}</tbody>
+        </table></div> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada endpoint pide autenticación o está declarado público.')}</p></div>}
       </section>
-      <Injection i={c.injection} />
-      <Sessions r={c.sessions} />
-      <Fuzz r={c.fuzz} />
-      <Zap r={c.zap} />
+      <Injection g={g} i={c.injection} />
+      <Sessions g={g} r={c.sessions} />
+      <Fuzz g={g} r={c.fuzz} />
+      <Zap g={g} r={c.zap} />
     </>
   );
 }
 
 /** Sesiones y tokens: what an attacker tries with a session, check by check, as the newest tests saw it. */
-function Sessions({ r }: { r?: SecurityContext['sessions'] }) {
+function Sessions({ g, r }: { g: Indexed | null; r?: SecurityContext['sessions'] }) {
   return (
     <section id="sec-session" className="panel sec-block">
-      <header><h3>{tr('Sesiones y tokens')}</h3><div className="meta faint">{r ? tr('probadas en {env}, {ago}', { env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security session f-…')}</div></header>
-      <div className="body">
-        {!r ? <p className="faint">{tr('Prueba tokens falsificados, caducados o tras cerrar sesión, si la clave que los firma está en el código, y si se pueden adivinar contraseñas y códigos.')}</p>
-          : <ul className="sec-items">{r.results.map((x) => (
-            <Issue key={x.check} tone={x.result === 'weak' ? 'err' : x.result === 'ok' ? 'ok' : 'idle'} title={CHECK[x.check] ?? x.check} aside={<span className="faint">{RESULT[x.result]}</span>}>
-              <p>{TRIED[x.check]}{x.check === 'key-in-code' && x.result === 'weak' ? ` ${tr('Está en {where}.', { where: /written in (\S+?):?(?: |$)/.exec(x.detail)?.[1] ?? '' })}` : ''}{x.result === 'skipped' ? ` ${tr('No se pudo probar: {why}.', { why: SKIP[x.detail] ?? x.detail })}` : ''}</p>
-            </Issue>
-          ))}</ul>}
-      </div>
+      <header><h3>{tr('Sesiones y tokens')}</h3><div className="meta faint">{r ? tr('{svc}, probadas en {env}, {ago}', { svc: r.service ? nameOf(g, r.service) : tr('el aplicativo'), env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security session f-…')}</div></header>
+      {!r ? <div className="body"><p className="faint">{tr('Prueba tokens falsificados, caducados o tras cerrar sesión, si la clave que los firma está en el código, y si se pueden adivinar contraseñas y códigos.')}</p></div>
+        : <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '26%' }}>{tr('Comprobación')}</th><th style={{ width: '12%' }}>{tr('Resultado')}</th><th>{tr('Qué intenta')}</th></tr></thead>
+          <tbody>{r.results.map((x) => (
+            <tr key={x.check}>
+              <td className="two">{CHECK[x.check] ?? x.check}</td>
+              <td className="two"><Pill tone={x.result === 'weak' ? 'err' : x.result === 'ok' ? 'ok' : 'idle'}>{RESULT[x.result]}</Pill></td>
+              <td className="two">{TRIED[x.check]}{x.check === 'key-in-code' && x.result === 'weak' && <span className="sub">{tr('Está en {where}.', { where: /written in (\S+?):?(?: |$)/.exec(x.detail)?.[1] ?? '' })}</span>}{x.result === 'skipped' && <span className="sub">{tr('No se pudo probar: {why}.', { why: SKIP[x.detail] ?? x.detail })}</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>}
     </section>
   );
 }
 
 /** Entradas inválidas: each input the app did not hold when fuzzing, with what came back. */
-function Fuzz({ r }: { r?: SecurityContext['fuzz'] }) {
+function Fuzz({ g, r }: { g: Indexed | null; r?: SecurityContext['fuzz'] }) {
   return (
     <section id="sec-fuzz" className="panel sec-block">
       <header><h3>{tr('Entradas inválidas (fuzzing)')}</h3><div className="meta faint">{r ? tr('{ops} operaciones y {n} peticiones en {env}, {ago}', { ops: r.ops, n: r.sent, env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security fuzz f-…')}</div></header>
-      <div className="body">
-        {!r ? <p className="faint">{tr('Envía cada operación de los contratos cambiando una entrada cada vez: el tipo equivocado, null, un texto enorme, un número extremo o un campo de más.')}</p>
-          : !r.hits.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna entrada inválida dio un error del servidor, enseñó sus tripas o se dio por buena.')}</p>
-          : <ul className="sec-items">{r.hits.map((h) => (
-            <Issue key={`${h.op}|${h.field}|${h.kind}`} tone={h.kind === 'slips' ? 'warn' : 'err'} sev={FUZZ_KIND[h.kind]} title={<code>{h.field}</code>} where={h.op} aside={<span className="faint num">{h.status}</span>}>
-              <p>{tr('Con {what}.', { what: FUZZ_WHAT[h.what] ?? h.what })}</p><code className="sec-evidence">{h.evidence.slice(0, 400)}</code>
-            </Issue>
-          ))}</ul>}
-      </div>
+      {!r ? <div className="body"><p className="faint">{tr('Envía cada operación de los contratos cambiando una entrada cada vez: el tipo equivocado, null, un texto enorme, un número extremo o un campo de más.')}</p></div>
+        : !r.hits.length ? <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna entrada inválida dio un error del servidor, enseñó sus tripas o se dio por buena.')}</p></div>
+        : <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '24%' }}>{tr('Entrada')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th style={{ width: '20%' }}>{tr('Con qué')}</th><th>{tr('Qué respondió')}</th></tr></thead>
+          <tbody>{r.hits.map((h) => (
+            <tr key={`${h.op}|${h.field}|${h.kind}`}>
+              <td className="two"><code>{h.field}</code><span className="sub mono">{h.op}</span></td>
+              <td className="two"><Piece g={g} id={h.service} /></td>
+              <td className="two">{FUZZ_WHAT[h.what] ?? h.what}</td>
+              <td className="two"><Pill tone={h.kind === 'slips' ? 'warn' : 'err'}>{FUZZ_KIND[h.kind]}</Pill> <span className="faint num">{h.status}</span><span className="sub mono">{h.evidence.slice(0, 200)}</span></td>
+            </tr>
+          ))}</tbody>
+        </table></div>}
     </section>
   );
 }
 
 /** DAST activo con ZAP: its alerts, the gravest first, each where it saw it and what it sent. */
-function Zap({ r }: { r?: SecurityContext['zap'] }) {
+function Zap({ g, r }: { g: Indexed | null; r?: SecurityContext['zap'] }) {
   const code = r?.error && /\(exit (\d+)\)/.exec(r.error)?.[1];
   return (
     <section id="sec-zap" className="panel sec-block">
       <header><h3>{tr('DAST activo (ZAP)')}</h3><div className="meta faint">{r ? tr('{ops} operaciones en {env}, {who}, {ago}', { ops: r.ops, env: r.env, who: r.as ? tr('con la sesión de {as}', { as: r.as }) : tr('sin sesión'), ago: ago(r.at) }) : tr('sin probar: laru security zap f-…')}</div></header>
-      <div className="body">
-        {!r ? <p className="faint">{tr('OWASP ZAP, en un contenedor fijado en la red del entorno, envía cada operación de los contratos, lee sus respuestas y ataca cada entrada: inyecciones, recorrido de rutas, ejecución de órdenes…')}</p>
-          : r.error ? <p className="t-err">{code ? tr('ZAP no devolvió su informe (salida {code}).', { code }) : r.error}</p>
-          : !r.alerts.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('ZAP no levantó ninguna alerta.')}</p>
-          : <ul className="sec-items">{r.alerts.map((a) => (
-            <Issue key={a.ref} tone={a.risk === 'High' ? 'err' : a.risk === 'Medium' ? 'warn' : 'idle'} sev={RISK[a.risk] ?? a.risk} title={a.name} where={a.at[0] ? `${a.at[0].op ?? `${a.at[0].method} ${a.at[0].path}`}${a.at[0].param ? ` · ${a.at[0].param}` : ''}` : undefined}
-              aside={<>{a.confidence === 'Low' && <span className="faint" title={tr('ZAP no está seguro: no cuenta como hallazgo')}>{tr('confianza baja')}</span>}<span className="faint num">{a.count}×</span></>}>
-              {a.cwe && <p className="faint">{`CWE-${a.cwe}`}</p>}
-              <ul className="plain">{a.at.map((p, n) => <li key={n}><code>{p.op ?? `${p.method} ${p.path}`}</code>{p.param && <> · <code>{p.param}</code></>}{p.attack && <> · {tr('con')} <code>{p.attack}</code></>}</li>)}</ul>
-            </Issue>
-          ))}</ul>}
-      </div>
+      {!r ? <div className="body"><p className="faint">{tr('OWASP ZAP, en un contenedor fijado en la red del entorno, envía cada operación de los contratos, lee sus respuestas y ataca cada entrada: inyecciones, recorrido de rutas, ejecución de órdenes…')}</p></div>
+        : r.error ? <div className="body"><p className="t-err">{code ? tr('ZAP no devolvió su informe (salida {code}).', { code }) : r.error}</p></div>
+        : !r.alerts.length ? <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('ZAP no levantó ninguna alerta.')}</p></div>
+        : <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '26%' }}>{tr('Alerta')}</th><th style={{ width: '10%' }}>{tr('Riesgo')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Dónde y con qué')}</th><th className="r" style={{ width: '7%' }}>{tr('Veces')}</th></tr></thead>
+          <tbody>{r.alerts.map((a) => (
+            <tr key={a.ref}>
+              <td className="two">{a.name}{(a.cwe || a.confidence === 'Low') && <span className="sub">{[a.cwe ? `CWE-${a.cwe}` : '', a.confidence === 'Low' ? tr('confianza baja') : ''].filter(Boolean).join(' · ')}</span>}</td>
+              <td className="two"><Pill tone={a.risk === 'High' ? 'err' : a.risk === 'Medium' ? 'warn' : 'idle'}>{RISK[a.risk] ?? a.risk}</Pill></td>
+              <td className="two">{a.at[0] ? <Piece g={g} id={a.at[0].service} /> : '—'}</td>
+              <td className="two">{a.at.slice(0, 3).map((p, n) => <span key={n} className={n ? 'sub mono' : 'mono'}>{p.op ?? `${p.method} ${p.path}`}{p.param ? ` · ${p.param}` : ''}{p.attack ? ` · ${p.attack}` : ''}</span>)}</td>
+              <td className="two r num">{a.count}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>}
     </section>
   );
 }
@@ -123,25 +148,29 @@ function Zap({ r }: { r?: SecurityContext['zap'] }) {
  * Inyección: the parameters the traces show reaching a query, an outgoing URL or the answer, the only ones tried with
  * injection payloads, and what the newest tests got for each.
  */
-function Injection({ i }: { i: SecurityContext['injection'] }) {
+function Injection({ g, i }: { g: Indexed | null; i: SecurityContext['injection'] }) {
   const t = i.tested, of = (r: { op: string; field: string }) => (t?.tries ?? []).filter((x) => x.op === r.op && x.field === r.field);
   const skipped = (r: { op: string; field: string }) => t?.skipped.find((x) => x.op === r.op && x.field === r.field);
   return (
     <section id="sec-inject" className="panel sec-block">
       <header><h3>{tr('Inyección')}</h3><div className="meta faint">{t ? tr('probada en {env}, {ago}', { env: t.env, ago: ago(t.at) }) : tr('sin probar: laru security inject f-…')}</div></header>
-      <div className="body">
-        {!i.reach.length ? <p className="faint">{tr('Los últimos runs no muestran ningún parámetro que llegue a una consulta, a una URL saliente o a la respuesta.')}</p> : <>
-          <p className="faint sec-lede">{tr('Solo se prueban los parámetros que, según las trazas, llegan a una consulta, a una URL saliente o vuelven en la respuesta: {n}.', { n: i.reach.length })}</p>
-          <ul className="sec-items">{i.reach.map((r) => {
+      {!i.reach.length ? <div className="body"><p className="faint">{tr('Los últimos runs no muestran ningún parámetro que llegue a una consulta, a una URL saliente o a la respuesta.')}</p></div> : <>
+        <div className="body" style={{ paddingBottom: 0 }}><p className="faint sec-lede">{tr('Solo se prueban los parámetros que, según las trazas, llegan a una consulta, a una URL saliente o vuelven en la respuesta: {n}.', { n: i.reach.length })}</p></div>
+        <div className="scroll-x"><table className="t sec-t">
+          <thead><tr><th style={{ width: '26%' }}>{tr('Parámetro')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th style={{ width: '20%' }}>{tr('Llega a')}</th><th>{tr('Resultado')}</th></tr></thead>
+          <tbody>{i.reach.map((r) => {
             const tries = of(r), hit = tries.find((x) => x.hit), skip = skipped(r);
             return (
-              <Issue key={`${r.op}|${r.field}`} tone={hit ? 'err' : tries.length ? 'ok' : 'idle'} title={<code>{r.field}</code>} where={r.op} aside={<span className="faint">{hit ? tr('tomó la carga como código') : tries.length ? tr('probado: la trata como dato') : skip ? tr('sin probar') : tr('sin probar')}</span>}>
-                <p>{tr('Llega a {sinks}.', { sinks: r.sinks.map((s) => SINK[s.kind]).join(', ') })}{hit ? ` ${tr('Con «{p}»: {e}', { p: hit.payload, e: hit.evidence ?? '' })}` : ''}{!tries.length && skip ? ` ${tr('Sin probar: {why}', { why: skip.why })}` : ''}</p>
-              </Issue>
+              <tr key={`${r.op}|${r.field}`}>
+                <td className="two"><code>{r.field}</code><span className="sub mono">{r.op}</span></td>
+                <td className="two"><Piece g={g} id={r.service} /></td>
+                <td className="two">{r.sinks.map((x) => SINK[x.kind]).join(', ')}</td>
+                <td className="two"><Pill tone={hit ? 'err' : tries.length ? 'ok' : 'idle'}>{hit ? tr('tomó la carga como código') : tries.length ? tr('la trata como dato') : tr('sin probar')}</Pill>{hit && <span className="sub">{tr('Con «{p}»: {e}', { p: hit.payload, e: hit.evidence ?? '' })}</span>}{!tries.length && skip && <span className="sub">{skip.why}</span>}</td>
+              </tr>
             );
-          })}</ul>
-        </>}
-      </div>
+          })}</tbody>
+        </table></div>
+      </>}
     </section>
   );
 }
@@ -211,7 +240,7 @@ const runFlows = (flows: string[]) => askFirst((confirm) => api<{ id: string }>(
  * case or a button that writes it in «Seguridad» (docs/security/, apart from the modules' journeys), plays it and says
  * whether the app still falls for it. The abuse cases written by hand follow.
  */
-export function Replays({ x }: { x: Sec }) {
+export function Replays({ g, x }: { g: Indexed | null; x: Sec }) {
   const c = x.ctx, [made, setMade] = useState<Record<string, string>>({});
   if (!c) return <Skeleton lines={8} />;
   const rs = c.replays.map((r) => (made[r.key] && !r.flow ? { ...r, flow: made[r.key] } : r));
@@ -229,24 +258,25 @@ export function Replays({ x }: { x: Sec }) {
         <div className="fh-card sec-card"><span className="k">{tr('La app las rechaza')}</span><span className="v"><b className="num">{held.length}</b></span><span className="s">{held.length ? tr('su flujo lo prueba en cada ejecución') : tr('ninguna probada todavía')}</span></div>
       </div>
       {!rs.length && !hand.length && <section className="panel"><div className="empty">{tr('Nada que reproducir todavía: ejecuta las pruebas de seguridad (autorización, inyección, fuzzing, ZAP, sesiones) o una ronda de equipo rojo, o escribe el modelo de amenazas.')}</div></section>}
-      {Object.keys(SOURCE).map((src) => ({ src, list: rs.filter((r) => r.source === src) })).filter((g) => g.list.length).map(({ src, list }) => (
+      {Object.keys(SOURCE).map((src) => ({ src, list: rs.filter((r) => r.source === src) })).filter((grp) => grp.list.length).map(({ src, list }) => (
         <section key={src} className="panel sec-block">
           <header><h3>{SOURCE[src]}</h3><div className="meta faint">{list.length}</div></header>
-          <div className="body"><ul className="sec-items">{list.map((r) => {
-            const st = replayState(r), q = r.attack.requests[0];
-            return (
-              <li key={r.key} className={st.tone}>
-                <span className="sec-text grow">{replayText(r)}</span>
-                <span className="faint">{st.word}</span>
-                {r.flow ? <><a className="btn sm" href={pageOf(r.flow)}>{tr('Abrir')}</a><ActionButton sm icon={Play} run={() => runFlows([r.flow!])}>{tr('Ejecutar')}</ActionButton></>
-                  : <ActionButton sm primary icon={Plus} run={() => write(r)} done={() => tr('Flujo creado')}>{tr('Crear el flujo')}</ActionButton>}
-                <span className="sec-proof">
-                  {q ? <span><code>{q.method} {q.path.length > 60 ? `${q.path.slice(0, 60)}…` : q.path}</code>{q.as ? tr('como {who}', { who: q.as }) : tr('sin sesión')}{r.attack.requests.length > 1 ? ` · ${plural(r.attack.requests.length, tr('petición'), tr('peticiones'))}` : ''}</span> : <span className="t-idle">{tr('se escribe a mano: el flujo lo deja marcado')}</span>}
-                  {r.env && <span>{tr('encontrada en {env}', { env: r.env })}</span>}
-                </span>
-              </li>
-            );
-          })}</ul></div>
+          <div className="scroll-x"><table className="t sec-t">
+            <thead><tr><th>{tr('Vulnerabilidad')}</th><th style={{ width: '17%' }}>{tr('Servicio')}</th><th style={{ width: '22%' }}>{tr('El ataque')}</th><th style={{ width: '13%' }}>{tr('Su flujo')}</th><th className="r" style={{ width: '19%' }}>{tr('Acciones')}</th></tr></thead>
+            <tbody>{list.map((r) => {
+              const st = replayState(r), q = r.attack.requests[0], piece = r.threat?.element ?? (q ? `svc:${q.service}` : undefined);
+              return (
+                <tr key={r.key}>
+                  <td className="two">{replayText(r)}{r.env && <span className="sub">{tr('encontrada en {env}', { env: r.env })}</span>}</td>
+                  <td className="two">{piece ? <Piece g={g} id={piece} /> : '—'}</td>
+                  <td className="two">{q ? <><span className="mono">{q.method} {q.path.length > 48 ? `${q.path.slice(0, 48)}…` : q.path}</span><span className="sub">{q.as ? tr('como {who}', { who: q.as }) : tr('sin sesión')}{r.attack.requests.length > 1 ? ` · ${plural(r.attack.requests.length, tr('petición'), tr('peticiones'))}` : ''}</span></> : <span className="faint">{tr('se escribe a mano: el flujo lo deja marcado')}</span>}</td>
+                  <td className="two"><Pill tone={st.tone === 't-ok' ? 'ok' : st.tone === 't-err' ? 'err' : 'warn'}>{st.word}</Pill></td>
+                  <td className="two r"><span className="row-actions" style={{ justifyContent: 'flex-end' }}>{r.flow ? <><a className="btn sm" href={pageOf(r.flow)}>{tr('Abrir')}</a><ActionButton sm icon={Play} run={() => runFlows([r.flow!])}>{tr('Ejecutar')}</ActionButton></>
+                    : <ActionButton sm primary icon={Plus} run={() => write(r)} done={() => tr('Flujo creado')}>{tr('Crear el flujo')}</ActionButton>}</span></td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
         </section>
       ))}
       {hand.length > 0 && (

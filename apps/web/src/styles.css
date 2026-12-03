@@ -3911,3 +3911,16 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .asvs-bar { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--fill-1); }
 .asvs-bar i { display: block; height: 100%; } .asvs-bar i.ok { background: var(--ok); } .asvs-bar i.err { background: var(--err); } .asvs-bar i.idle { background: var(--line-3); }
 .asvs-c { font-size: 11.5px; }
+.sec-pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11.5px; line-height: 19px; white-space: nowrap; background: var(--fill-2); color: var(--ink-2); }
+.sec-pill.t-err { background: var(--err-soft); color: var(--err-ink); } .sec-pill.t-warn { background: var(--run-soft); color: var(--run-ink); } .sec-pill.t-ok { background: var(--ok-soft); color: var(--ok-ink); }
+.sec-t { table-layout: fixed; min-width: 44rem; }
+.sec-t th { white-space: nowrap; }
+.sec-svc-t { display: inline-flex; align-items: center; gap: 8px; } .sec-svc-t .faint { font-weight: 400; font-size: var(--t-12); }
+.sec-code-w { font-size: 12.5px; white-space: normal; overflow-wrap: anywhere; color: var(--ink-1); }
+.t td.two > .sub.op-chips, .t td.two > .sub.sec-proof { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.t td.two > .cls-cols { margin: 0; }
+.sec-t td.two code, .sec-t td.two .mono { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+.op-chip { max-width: 100%; } .op-chip code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-more > summary { cursor: pointer; color: var(--ink-1); } .op-more > summary:hover { color: var(--accent-ink); }
+.op-more[open] > .op-chips { margin-top: 8px; }
+.t td.two .sec-pill { white-space: normal; line-height: 17px; padding: 1px 8px; max-width: 100%; }
