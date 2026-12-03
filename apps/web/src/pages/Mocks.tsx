@@ -13,6 +13,7 @@ import { langOf } from '../lib/syntax.ts';
 import { ago, faultText, MOCK_MODE, plural, secs, faultLabel } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
+import { mockRoutes } from '../lib/mockRoutes.ts';
 
 const MODES = ['contract', 'record', 'simulate', 'spy', 'script'] as const;
 const PRESETS: Array<[string, FaultRule]> = [
@@ -53,11 +54,13 @@ export function Mocks({ parts, g }: { parts: string[]; g: Indexed | null }) {
   // how each dependency is being used, from the journal: asked again every 10 s while the page is open
   const pulse = useApi<Record<string, Pulse>>(env ? `/api/mocks/pulse?env=${encodeURIComponent(env)}` : null);
   useEffect(() => { const t = setInterval(() => document.visibilityState === 'visible' && pulse.reload(), 10_000); return () => clearInterval(t); }, [pulse.reload]);
-  const route = d?.routes.find((r) => r.svc === svcArg) ?? d?.routes[0];
+  // only the mocks, and what outside the application could be one; a dependency named in the address still opens
+  const { mocked, could } = d ? mockRoutes(d, g) : { mocked: [], could: [] };
+  const route = d?.routes.find((r) => r.svc === svcArg) ?? mocked[0] ?? could[0];
 
   const head = (
     <div className="head">
-      <div><h1>{tr('Mocks y fallos')}</h1><Lead short={tr('Cómo responde cada dependencia y qué fallos le inyectas')}>{tr('Cada dependencia que el interceptor tiene delante: su modo, sus fallos y las peticiones que recibe en vivo. Los fallos se aplican al momento y solo pasan a')}{' '}<span className="mono">envs/{env ?? tr('<entorno>')}.yaml</span>{' '}{tr('al guardarlos.')}</Lead></div>
+      <div><h1>{tr('Mocks y fallos')}</h1><Lead short={tr('Los mocks de cada entorno y los fallos que les inyectas')}>{tr('Cada mock del entorno (lo que simula un sistema de fuera: un correo, un pago, una API de otros) y los sistemas de fuera que van reales y se podrían simular: su modo, sus fallos y lo que reciben en vivo. Los servicios y almacenes del aplicativo van reales y no salen aquí. Los fallos se aplican al momento y solo pasan a')}{' '}<span className="mono">envs/{env ?? tr('<entorno>')}.yaml</span>{' '}{tr('al guardarlos.')}</Lead></div>
       {list.length > 1 && <div className="actions"><nav className="seg" aria-label={tr('Entorno')}>{list.map((e) => <a key={e.env} href={href('mocks', e.env)} aria-current={e.env === env ? 'page' : undefined}>{e.env}</a>)}</nav></div>}
     </div>
   );
@@ -88,24 +91,29 @@ export function Mocks({ parts, g }: { parts: string[]; g: Indexed | null }) {
           <ActionButton icon={Save} sm run={() => api('/api/mocks/save', { method: 'POST', body: { env } }).then(m.reload)} done={() => tr('Fallos guardados en envs/{env}.yaml', { env })}>{tr('Guardar en el entorno')}</ActionButton>
         </div>
       )}
-      {!d.routes.length ? (
-        <section className="panel"><div className="empty">{tr('El interceptor de')}{' '}{env}{' '}{tr('no tiene ninguna dependencia delante. Se pone delante de cada servicio que otro llama por su nombre.')}</div></section>
+      {!mocked.length && !could.length ? (
+        <><section className="panel"><div className="empty">{tr('{env} no tiene ningún mock: sus servicios y almacenes van reales, y no llama a ningún sistema de fuera que se pueda simular. Un mock se declara en envs/{env}.yaml (mocks:).', { env: env })}</div></section><DeclaredMocks env={env} /></>
       ) : (
         <div className="mocks">
-          <nav className="env-list dep-list" aria-label={tr('Dependencias')}>
-            {d.routes.map((r) => {
-              const mock = d.rules.mocks[r.svc];
-              const n = d.rules.faults[r.svc]?.length ?? 0;
-              const Icon = n ? Zap : mock ? Plug : ArrowLeftRight;
-              return (
-                <a key={r.svc} href={href('mocks', env!, r.svc)} aria-current={r === route ? 'page' : undefined}>
-                  <Icon className={n ? 'ic-fault' : undefined} aria-hidden="true" />
-                  <b className="mono">{r.svc}</b>
-                  <span>{r.proto.toUpperCase()} · {mock ? tr('mock: {p0}', { p0: MOCK_MODE[mock.mode]?.label.toLowerCase() ?? mock.mode }) : tr('real')}{n ? ` · ${plural(n, tr('fallo'), tr('fallos'))}` : ''}</span>
-                  <PulseLine p={pulse.data?.[r.svc]} />
-                </a>
-              );
-            })}
+          <nav className="env-list dep-list" aria-label={tr('Mocks')}>
+            {([[tr('Mocks'), mocked], [tr('Sistemas de fuera que van reales'), could]] as const).filter(([, rs]) => rs.length).map(([title, rs]) => (
+              <Fragment key={title}>
+                <h4 className="dep-h">{title}</h4>
+                {rs.map((r) => {
+                  const mock = d.rules.mocks[r.svc];
+                  const n = d.rules.faults[r.svc]?.length ?? 0;
+                  const Icon = n ? Zap : mock ? Plug : ArrowLeftRight;
+                  return (
+                    <a key={r.svc} href={href('mocks', env, r.svc)} aria-current={r === route ? 'page' : undefined}>
+                      <Icon className={n ? 'ic-fault' : undefined} aria-hidden="true" />
+                      <b className="mono">{r.svc}</b>
+                      <span>{r.proto.toUpperCase()} · {mock ? tr('mock: {p0}', { p0: MOCK_MODE[mock.mode]?.label.toLowerCase() ?? mock.mode }) : tr('real: se puede simular')}{n ? ` · ${plural(n, tr('fallo'), tr('fallos'))}` : ''}</span>
+                      <PulseLine p={pulse.data?.[r.svc]} />
+                    </a>
+                  );
+                })}
+              </Fragment>
+            ))}
           </nav>
           {route && <Dependency key={`${env}/${route.svc}`} env={env!} route={route} data={d} peers={peers} reload={m.reload} g={g} />}
         </div>

@@ -339,7 +339,7 @@ function EnvView({ name, onChange, g }: { name: string; onChange: () => void; g?
       ) : (
         <>
           <Addresses addresses={d.addresses} services={d.services} />
-          <EnvMocks env={name} />
+          <EnvMocks env={name} g={g} />
           <section className="panel block"><header><h3>{tr('Fidelidad con producción')}</h3><div className="meta">{tr('Solo lo que se diferencia; el detalle está en')}{' '}<a className="rowlink" href={href('docs')}>{tr('la infraestructura')}</a></div></header><FidelityTable env={name} compact /></section>
           <Services env={name} services={d.services} source={d.source} g={g} />
           <Logs env={name} services={d.services.filter((s) => s.container).map((s) => s.service)} epoch={d.services.map((s) => s.container?.id ?? '').join()} />

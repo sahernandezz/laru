@@ -4,7 +4,8 @@
  * its faults. Each line leads to its screen: «Correo y mensajes», or the dependency in «Mocks y fallos».
  */
 import { ArrowLeftRight, Inbox, Mail as MailIcon, MessageSquare, Plug, Zap } from 'lucide-react';
-import { useApi, type MocksData } from '../api.ts';
+import { useApi, type Indexed, type MocksData } from '../api.ts';
+import { mockRoutes } from '../lib/mockRoutes.ts';
 import { MOCK_MODE, plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
@@ -17,10 +18,11 @@ interface Box {
   messages: Array<{ id: string; kind: 'mail' | 'sms'; t: number; to: string; subject: string }>;
 }
 
-export function EnvMocks({ env }: { env: string }) {
+export function EnvMocks({ env, g }: { env: string; g?: Indexed | null }) {
   const m = useApi<MocksData>(`/api/mocks?env=${encodeURIComponent(env)}`);
   const box = useApi<Box>(`/api/mail?env=${encodeURIComponent(env)}&limit=4`);
-  const b = box.data, routes = m.data?.routes ?? [];
+  // the mocks, and the systems outside that could be one: the application's own services and stores are not mocks
+  const b = box.data, split = m.data ? mockRoutes(m.data, g) : undefined, routes = split ? [...split.mocked, ...split.could] : [];
   return (
     <div className="env-mocks">
       <section className="panel block" aria-labelledby="em-mail-h">
@@ -42,8 +44,8 @@ export function EnvMocks({ env }: { env: string }) {
       </section>
 
       <section className="panel block" aria-labelledby="em-mocks-h">
-        <header><Plug /><h3 id="em-mocks-h">{tr('Mocks y dependencias')}</h3><div className="meta">{routes.length ? plural(routes.length, tr('dependencia'), tr('dependencias')) : ''}</div></header>
-        {!m.data ? <div className="empty">{m.error && /has not been started/.test(m.error) ? tr('{env} no se ha levantado: el interceptor nace con su primer arranque.', { env }) : '…'}</div> : !routes.length ? <div className="empty">{tr('El interceptor no tiene ninguna dependencia delante.')}</div> : (
+        <header><Plug /><h3 id="em-mocks-h">{tr('Mocks')}</h3><div className="meta">{routes.length ? plural(routes.length, tr('mock o sistema de fuera'), tr('mocks o sistemas de fuera')) : ''}</div></header>
+        {!m.data ? <div className="empty">{m.error && /has not been started/.test(m.error) ? tr('{env} no se ha levantado: el interceptor nace con su primer arranque.', { env }) : '…'}</div> : !routes.length ? <div className="empty">{tr('Ningún mock: sus servicios y almacenes van reales, y no llama a ningún sistema de fuera que se pueda simular.')}</div> : (
           <ul className="em-deps">{routes.map((r) => {
             const mock = m.data!.rules.mocks[r.svc], n = m.data!.rules.faults[r.svc]?.length ?? 0;
             const word = !mock ? 'real' : mock.mode === 'sink' ? tr('buzón de Laru') : `mock: ${MOCK_MODE[mock.mode]?.label.toLowerCase() ?? mock.mode}`;
