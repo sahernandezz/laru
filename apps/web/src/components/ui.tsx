@@ -53,12 +53,14 @@ export const FINDER = typeof navigator !== 'undefined' && /Mac/.test(navigator.p
  * A path on this machine with «Mostrar en Finder» and «Copiar ruta». Showing sends a key (`{what, id}`), never the path:
  * the service builds it. `ws` is another workspace's id (the home page lists them all); by default the page's own.
  */
-export function PathChip({ path, reveal, ws, hide }: { path: string; reveal?: { what: string; id?: string }; ws?: string | null; hide?: boolean }) {
+/** `cut`: in one line, cut at its start when it does not fit (its end names what it is); whole on hover and when copied. */
+export function PathChip({ path, reveal, ws, hide, cut }: { path: string; reveal?: { what: string; id?: string }; ws?: string | null; hide?: boolean; cut?: boolean }) {
   const open = () => api(ws ? `/api/w/${encodeURIComponent(ws)}/reveal` : reveal?.what === 'home' && !WS ? '/api/machine/reveal' : '/api/reveal', { method: 'POST', body: reveal })
     .catch((e: ApiError) => toast(e.status === 404 ? tr('Ya no existe: {path}', { path }) : e.message));
   return (
     <span className="pathchip">
-      {!hide && <code title={path}>{tilde(path)}</code>}
+      {/* cut, it is marked left-to-right: shown right to left to cut its start, it keeps its leading / or ~ in place */}
+      {!hide && (cut ? <code className="cut" title={path}>{`\u200E${tilde(path)}\u200E`}</code> : <code title={path}>{tilde(path)}</code>)}
       {reveal && <button className="copy" aria-label={`${FINDER}: ${tilde(path)}`} title={FINDER} onClick={open}><FolderOpen /></button>}
       <CopyButton value={path} label={tr('Copiar ruta: {tilde}', { tilde: tilde(path) })} done={tr('Ruta copiada')} />
     </span>

@@ -96,8 +96,10 @@ export const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name 
 
 export function flowsTile(d: BandData): Tile {
   // until the flows and the runs load, nothing is said of them: «0/0, todavía no hay runs» would be false
-  if (!d.flows || !d.ov) return { key: 'flows', label: tr('Flujos'), blank: true, to: href('docs'), sub: '…' };
-  const fl = d.flows,
+  if (!d.flows || !d.ov) return { key: 'flows', label: tr('Flujos'), blank: true, to: href('tests', 'flows'), sub: '…' };
+  // the business journeys: the abuse cases are told in «Seguridad»
+  const abuse = new Set((d.k?.pieces ?? []).filter((p) => p.type === 'flow' && p.kind === 'abuse').map((p) => p.id));
+  const fl = d.flows.filter((f) => !abuse.has(f.id)),
     ok = fl.filter((f) => flowDot(f) === 'ok').length,
     err = fl.filter((f) => flowDot(f) === 'err').length;
   const last = d.ov.runs.find((r) => r.phase === 'done' && r.kind !== 'session');
@@ -108,7 +110,7 @@ export function flowsTile(d: BandData): Tile {
     n: ok,
     figure: fig(ok, fl.length),
     bad: err > 0,
-    to: href('docs'),
+    to: href('tests', 'flows'),
     viz: (
       <Donut
         size={34}

@@ -1858,6 +1858,8 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 /* ---------- storage in plain sight, one service for every workspace ---------- */
 .pathchip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; vertical-align: middle; }
 .pathchip code { font: 400 12.5px/18px var(--mono); color: var(--ink-1); overflow-wrap: anywhere; margin-right: 4px; }
+/* one line, cut at its start: its end names what it is */
+.pathchip code.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .switch-wrap { position: relative; display: inline-flex; min-width: 0; }
 .switcher span { overflow: hidden; text-overflow: ellipsis; }
 .popover {
@@ -3084,7 +3086,7 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 
 /* ---------- Workspaces: a card each, the machine with its memory ---------- */
 .ws-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.ws-card { position: relative; overflow: hidden; display: grid; gap: 14px; align-content: start; padding: 18px; border: 1px solid var(--line-1); border-radius: var(--r-lg); background: var(--bg-200); transition: border-color .15s, transform .15s; }
+.ws-card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line-1); border-radius: var(--r-lg); background: var(--bg-200); transition: border-color .15s, transform .15s; }
 /* its last run's state on its edge */
 .ws-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--line-3); }
 .ws-card.t-ok::before { background: var(--ok); }
@@ -3105,7 +3107,8 @@ body.dragging, body.dragging * { user-select: none; cursor: inherit; }
 /* the envs that run: one a line (a flow's own is named after it), cut at the column's edge, whole on hover */
 .ws-envs .status { display: flex; }
 .ws-envs .status > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.ws-open { justify-self: stretch; justify-content: center; height: 34px; background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); font-weight: 500; }
+/* the cards of a row are as tall as the tallest: «Abrir» at the foot of each, all on one line */
+.ws-open { margin-top: auto; justify-content: center; height: 34px; background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); font-weight: 500; }
 .ws-open:hover { background: var(--accent); color: var(--bg-100); }
 .ws-open svg { width: 13px; height: 13px; }
 .mem-line { display: flex; align-items: center; gap: 12px; }
