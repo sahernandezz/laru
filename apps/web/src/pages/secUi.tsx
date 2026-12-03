@@ -4,10 +4,13 @@
  */
 import { Server } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { Indexed } from '../api.ts';
+import type { Finding, Indexed } from '../api.ts';
+import { ownerOf, Paged } from '../components/Scope.tsx';
+import { Method } from '../components/ui.tsx';
 import { ICON } from '../components/MapCanvas.tsx';
 import { TechIcon } from '../components/TechIcon.tsx';
-import { KIND } from '../lib/es.ts';
+import { findingText, KIND, SEVERITY } from '../lib/es.ts';
+import { Inline } from '../lib/md.tsx';
 import { tr } from '../lib/i18n.ts';
 import { href } from '../lib/route.ts';
 import { homeOf } from '../lib/sysmap.ts';
@@ -84,5 +87,41 @@ export function PieceTitle({ g, element }: { g: Indexed | null; element: string 
         </span>
       );
     })}</span>
+  );
+}
+
+const SEV_TONE_OF: Record<string, IssueTone> = { error: 'err', warning: 'warn', info: 'idle' };
+const RANK_OF: Record<string, number> = { error: 0, warning: 1, info: 2 };
+/** An endpoint painted as everywhere else: its method in its colour and its path; a subject that is no endpoint, undefined. */
+export function EndpointOf({ g, id }: { g: Indexed | null; id: string }) {
+  const n = g?.nodes.get(id);
+  if (n?.type !== 'endpoint') return null;
+  const [m, ...path] = n.name.split(' ');
+  return <span className="ep-line"><Method m={m} /><code>{path.join(' ')}</code></span>;
+}
+
+/**
+ * Findings of one kind as a table: how grave, what (an endpoint painted, else the finding said), the service and its
+ * project, and a link to where it is fixed; the gravest first, ten at a time.
+ */
+export function FindingTable({ g, fs, href: home }: { g: Indexed | null; fs: Finding[]; href: (f: Finding) => string }) {
+  const rows = [...fs].sort((a, b) => (RANK_OF[a.severity] ?? 3) - (RANK_OF[b.severity] ?? 3) || a.subject.localeCompare(b.subject));
+  return (
+    <Paged items={rows}>{(shown) => (
+      <div className="scroll-x"><table className="t sec-t">
+        <thead><tr><th style={{ width: '11%' }}>{tr('Gravedad')}</th><th>{tr('Qué')}</th><th style={{ width: '22%' }}>{tr('Servicio')}</th><th className="r" style={{ width: '9%' }} /></tr></thead>
+        <tbody>{shown.map((f) => {
+          const ep = g?.nodes.get(f.subject)?.type === 'endpoint', own = ownerOf(g, f.subject);
+          return (
+            <tr key={f.key}>
+              <td className="two"><Pill tone={SEV_TONE_OF[f.severity] ?? 'idle'}>{SEVERITY[f.severity]?.label ?? f.severity}</Pill></td>
+              <td className="two">{ep ? <><EndpointOf g={g} id={f.subject} />{f.type !== 'untested-endpoint' && <span className="sub"><Inline text={findingText(f)} /></span>}</> : <Inline text={findingText(f)} />}</td>
+              <td className="two">{own.service ? <Piece g={g} id={own.service} /> : own.project ? <>{tr('proyecto {p}', { p: own.project })}</> : <span className="faint">—</span>}</td>
+              <td className="two r"><a className="rowlink" href={home(f)}>{tr('Ver')}</a></td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+    )}</Paged>
   );
 }

@@ -4,7 +4,7 @@
  * the sheets say piece by piece, together.
  */
 import { FlaskConical } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useApi, type AppCoverage, type DocPiece, type EnvSummary, type Finding, type Indexed, type KnowledgeData, type MapNode, type RunInfo, type SystemHealth, type TestFeature } from '../api.ts';
 import { ContractCheck } from '../components/Contract.tsx';
 import { FeatureList } from '../components/FeatureList.tsx';
@@ -13,8 +13,7 @@ import { jobSpec, useJob } from '../components/Live.tsx';
 import { GatesPanel, SloMeters } from '../components/Quality.tsx';
 import { RunBox, TestLevels, TestsSummary, useTestRuns, type LiveTest } from '../components/TestList.tsx';
 import { Dot, Lead, Skeleton } from '../components/ui.tsx';
-import { ago, FINDING, findingText, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, SEVERITY } from '../lib/es.ts';
-import { Inline } from '../lib/md.tsx';
+import { ago, FINDING, plural, RUN_DOT, RUN_PHASE, RUN_STATUS } from '../lib/es.ts';
 import { findingHome, href, pageOf } from '../lib/route.ts';
 import { SCREEN_FINDINGS, TEST_FEATURE_GROUP, TEST_FEATURES, TEST_FINDINGS, TEST_PARTS } from '../lib/testParts.ts';
 import { tr } from '../lib/i18n.ts';
@@ -23,6 +22,8 @@ import { FlowsHub } from './FlowsHub.tsx';
 import { CoveragePanel, MutationPanel } from './Repos.tsx';
 import { ChangesBar } from './Runs.tsx';
 import { Traceability } from './Sheets.tsx';
+import { inScope, ScopeBar, type Scope } from '../components/Scope.tsx';
+import { FindingTable } from './secUi.tsx';
 
 const Head = ({ title, short, children }: { title: string; short: string; children: ReactNode }) => <div className="head"><div><h1>{title}</h1><Lead short={short}>{children}</Lead></div></div>;
 const Empty = ({ children }: { children: ReactNode }) => <section className="panel"><div className="empty">{children}</div></section>;
@@ -95,16 +96,17 @@ function LastRuns() {
 
 /** Findings by type, the most first, each a link to where it is fixed. */
 function Findings({ g, k, fs, loading, title, short, children }: { g: Indexed | null; k: KnowledgeData; fs: Finding[]; loading: boolean; title: string; short: string; children: ReactNode }) {
-  const groups = [...Map.groupBy(fs, (f) => f.type)].sort((a, b) => b[1].length - a[1].length);
+  // one project or service at a time, when there are many: forty services of findings are no list to read
+  const [scope, setScope] = useState<Scope>({}), scoped = Boolean(scope.project || scope.service);
+  const groups = [...Map.groupBy(fs.filter((f) => inScope(g, scope, f.subject)), (f) => f.type)].sort((a, b) => b[1].length - a[1].length);
   return (
     <>
       <Head title={title} short={short}>{children}</Head>
-      {loading ? <Skeleton lines={6} /> : !groups.length ? <Empty>{tr('Nada abierto.')}</Empty> : groups.map(([type, list]) => (
+      <ScopeBar g={g} value={scope} onChange={setScope} />
+      {loading ? <Skeleton lines={6} /> : !groups.length ? <Empty>{scoped ? tr('Nada abierto en esta parte del aplicativo.') : tr('Nada abierto.')}</Empty> : groups.map(([type, list]) => (
         <section key={type} className="panel sec-block">
           <header><h3>{FINDING[type] ?? type}</h3><div className="meta faint">{plural(list.length, tr('abierto'), tr('abiertos'))}</div></header>
-          <ul className="feed">{list.map((f) => (
-            <li key={f.key} className="feed-2"><span className={`sev ${SEVERITY[f.severity].cls}`}><i />{SEVERITY[f.severity].label}</span><a className="main rowlink" href={findingHome(type, [f.subject], (id) => Boolean(g?.nodes.has(id)), k.pieces)}><Inline text={findingText(f)} /></a></li>
-          ))}</ul>
+          <FindingTable g={g} fs={list} href={(f) => findingHome(type, [f.subject], (id) => Boolean(g?.nodes.has(id)), k.pieces)} />
         </section>
       ))}
     </>

@@ -9,6 +9,7 @@ import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
 import { nameOf, type Sec } from './secShared.ts';
+import { Cut, inScope } from '../components/Scope.tsx';
 import { homeOf } from '../lib/sysmap.ts';
 import { Filter, Group, Issue, Piece, PieceTitle, Pill, Stat } from './secUi.tsx';
 import { SecurityMap } from '../components/SecurityMap.tsx';
@@ -39,7 +40,7 @@ const STRIDE_LETTER: Record<string, string> = { spoofing: 'S', tampering: 'T', r
 export function Threats({ g, x }: { g: Indexed | null; x: Sec }) {
   const c = x.ctx, [show, setShow] = useState<'todo' | 'all' | ThreatState>('todo'), [stride, setStride] = useState<string | null>(null);
   if (!c) return <Skeleton lines={8} />;
-  const rows = c.threats.rows, model = x.s?.architecture;
+  const rows = c.threats.rows.filter((r) => inScope(g, x.scope, r.element)), model = x.s?.architecture;
   const unkept = c.decisions.filter((d) => !d.checked);
   const n = (st: ThreatState) => rows.filter((r) => STATE_OF(r) === st).length;
   const todo = (r: ThreatRow) => ['failing', 'open', 'said'].includes(STATE_OF(r));
@@ -72,7 +73,7 @@ export function Threats({ g, x }: { g: Indexed | null; x: Sec }) {
             <header><h3>{tr('Pieza a pieza')}</h3><div className="meta faint">{plural(shown.length, tr('amenaza'), tr('amenazas'))}</div></header>
             {byElement.map(([element, list]) => (
               <Group key={element} title={<PieceTitle g={g} element={element} />} n={list.length} why={tr('{n} por resolver de {all}', { n: list.filter(todo).length, all: list.length })}>
-                <div className="scroll-x"><table className="t sec-t">
+                <Cut><div className="scroll-x"><table className="t sec-t">
                   <thead><tr><th style={{ width: '15%' }}>{tr('Categoría')}</th><th style={{ width: '34%' }}>{tr('Amenaza')}</th><th>{tr('Mitigación y evidencia')}</th><th style={{ width: '14%' }}>{tr('Estado')}</th></tr></thead>
                   <tbody>{[...list].sort((a, b) => RANK.indexOf(STATE_OF(a)) - RANK.indexOf(STATE_OF(b))).map((t) => { const st = STATE_OF(t); return (
                     <tr key={`${t.architecture}${t.index}`}>
@@ -85,7 +86,7 @@ export function Threats({ g, x }: { g: Indexed | null; x: Sec }) {
                       <td className="two"><Pill tone={STATE_TONE[st]}>{STATE_WORD[st]}</Pill></td>
                     </tr>
                   ); })}</tbody>
-                </table></div>
+                </table></div></Cut>
               </Group>
             ))}
           </section>
@@ -166,13 +167,14 @@ const REAL: Record<Call['got'], string> = { allowed: tr('En marcha lo dejó pasa
 export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
   const a = x.ctx?.authz;
   if (!a) return <Skeleton lines={8} />;
-  const t = a.tested, open = (t?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed').length;
+  const ops = a.ops.filter((o) => inScope(g, x.scope, o.service));
+  const t = a.tested, open = (t?.calls ?? []).filter((c) => c.expected === false && c.got === 'allowed' && inScope(g, x.scope, c.service)).length;
   const callsOf = (o: { contract: string; op: string }) => (t?.calls ?? []).filter((c) => c.contract === o.contract && c.op === o.op);
   const dot = (ok: boolean | undefined, r: Call['got'] | undefined) => (r ? <i className={`real t-${r === 'unclear' ? 'idle' : r === 'allowed' && ok === false ? 'err' : r === 'denied' && ok ? 'warn' : 'ok'}`} title={REAL[r]} /> : null);
   const cols = [{ key: 'anon', label: tr('Sin sesión') }, { key: 'session', label: tr('Con sesión') }, ...a.roles.map((r) => ({ key: r, label: r }))];
-  const declared = a.ops.filter((o) => o.declared), undeclared = Map.groupBy(a.ops.filter((o) => !o.declared), (o) => o.contract);
+  const declared = ops.filter((o) => o.declared), undeclared = Map.groupBy(ops.filter((o) => !o.declared), (o) => o.contract);
   // what the code asks, said once for every operation it covers: a rule over /graphql/** is one line, not one per operation
-  const byCode = [...Map.groupBy(a.ops, (o) => (o.code ? `${needWord(o.code)} (${o.code.via})` : ''))].sort((p, q) => q[1].length - p[1].length);
+  const byCode = [...Map.groupBy(ops, (o) => (o.code ? `${needWord(o.code)} (${o.code.via})` : ''))].sort((p, q) => q[1].length - p[1].length);
   /** An operation as a chip: what the app did with someone with no session, when it was tested. */
   const chip = (o: (typeof a.ops)[number]) => { const r = realOf(callsOf(o), 'anon'); return <span key={o.op} className={`op-chip${r === 'allowed' ? ' t-warn' : r === 'denied' ? ' t-ok' : ''}`} title={r ? `${tr('Sin sesión')}: ${REAL[r]}` : undefined}><code>{o.op}</code></span>; };
   return (
@@ -186,7 +188,7 @@ export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
       </div>
       <section className="panel">
         <header><h3>{tr('Lo que pide el código')}</h3><div className="meta faint">{tr('cada regla una vez, con las operaciones que cubre')}</div></header>
-        <div className="scroll-x"><table className="t sec-t">
+        <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '38%' }}>{tr('Regla del código')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Operaciones')}</th></tr></thead>
           <tbody>{byCode.map(([rule, ops]) => {
             const tone = !rule ? 'warn' : ops.some((o) => o.mismatch) ? 'err' : ops[0].code?.need === 'none' ? 'warn' : 'ok', svc = [...new Set(ops.map((o) => o.service).filter(Boolean))] as string[];
@@ -198,13 +200,13 @@ export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
               </tr>
             );
           })}</tbody>
-        </table></div>
+        </table></div></Cut>
       </section>
       {undeclared.size > 0 && (
         <section className="panel">
-          <header><h3>{tr('Sin «Auth» declarado')}</h3><div className="meta faint">{plural(a.undeclared, tr('operación'), tr('operaciones'))}</div></header>
+          <header><h3>{tr('Sin «Auth» declarado')}</h3><div className="meta faint">{plural(ops.filter((o) => !o.declared).length, tr('operación'), tr('operaciones'))}</div></header>
           <div className="body" style={{ paddingBottom: 0 }}><p className="faint sec-lede">{tr('Nadie decidió quién puede llamarlas. Escribe su «Auth» en el contrato (none, required o roles: a, b): Laru comprobará que el código lo pide, y las pruebas de autorización, que la app en marcha lo cumple. En ámbar, las que en marcha dejaron entrar a quien no tenía sesión.')}</p></div>
-          <div className="scroll-x"><table className="t sec-t">
+          <Cut><div className="scroll-x"><table className="t sec-t">
             <thead><tr><th style={{ width: '22%' }}>{tr('Contrato')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Operaciones sin «Auth»')}</th><th className="r" style={{ width: '16%' }} /></tr></thead>
             <tbody>{[...undeclared].map(([contract, ops]) => { const svc = [...new Set(ops.map((o) => o.service).filter(Boolean))] as string[]; return (
               <tr key={contract}>
@@ -214,7 +216,7 @@ export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
                 <td className="two r"><a className="btn sm" href={pageOf(contract)}>{tr('Escribir el «Auth»')}</a></td>
               </tr>
             ); })}</tbody>
-          </table></div>
+          </table></div></Cut>
         </section>
       )}
       {declared.length > 0 && (
@@ -253,7 +255,8 @@ const WAY: Record<string, string> = { out: tr('sale a una zona menos confiable: 
 export function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
   const z = x.ctx?.zones;
   if (!z || !x.ctx) return <Skeleton lines={8} />;
-  const found = x.ctx.findings.filter((f) => f.type.startsWith('zone-'));
+  const found = x.ctx.findings.filter((f) => f.type.startsWith('zone-') && inScope(g, x.scope, f.subject));
+  const crossings = z.crossings.filter((c) => inScope(g, x.scope, c.from) || inScope(g, x.scope, c.to));
   const proposed = z.elements.filter((e) => !e.declared).length, exposed = z.elements.filter((e) => (e.zone === 'data' || e.zone === 'internal') && e.ports.length);
   return (
     <>
@@ -267,21 +270,21 @@ export function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
       {g && <SecurityMap g={g} c={x.ctx} />}
       {found.length > 0 && (
         <section className="panel"><header><h3>{tr('Lo que hay que arreglar')}</h3><div className="meta faint">{found.length}</div></header>
-          <div className="scroll-x"><table className="t sec-t">
+          <Cut><div className="scroll-x"><table className="t sec-t">
             <thead><tr><th style={{ width: '22%' }}>{tr('Hallazgo')}</th><th style={{ width: '20%' }}>{tr('Pieza')}</th><th>{tr('Qué pasa')}</th></tr></thead>
             <tbody>{found.map((f, i) => (
               <tr key={i}><td className="two"><Pill tone={f.severity === 'error' ? 'err' : f.severity === 'warning' ? 'warn' : 'idle'}>{FINDING[f.type] ?? f.type}</Pill></td><td className="two"><Piece g={g} id={f.subject} /></td><td className="two">{findingText({ ...f, key: `${f.type}:${f.subject}` })}</td></tr>
             ))}</tbody>
-          </table></div></section>
+          </table></div></Cut></section>
       )}
-      {z.crossings.length > 0 && (
-        <section className="panel"><header><h3>{tr('Lo que cruza de una zona a otra')}</h3><div className="meta faint">{z.crossings.length}</div></header>
-          <div className="scroll-x"><table className="t sec-t">
+      {crossings.length > 0 && (
+        <section className="panel"><header><h3>{tr('Lo que cruza de una zona a otra')}</h3><div className="meta faint">{crossings.length}</div></header>
+          <Cut><div className="scroll-x"><table className="t sec-t">
             <thead><tr><th style={{ width: '24%' }}>{tr('Desde')}</th><th style={{ width: '24%' }}>{tr('Hasta')}</th><th>{tr('Qué cruza')}</th></tr></thead>
-            <tbody>{z.crossings.map((c, i) => (
+            <tbody>{crossings.map((c, i) => (
               <tr key={i}><td className="two"><Piece g={g} id={c.from} /><span className="sub">{ZONE[c.fromZone]}</span></td><td className="two"><Piece g={g} id={c.to} /><span className="sub">{ZONE[c.toZone]}</span></td><td className="two"><Pill tone={c.way === 'skips' ? 'warn' : 'idle'}>{WAY[c.way]}</Pill></td></tr>
             ))}</tbody>
-          </table></div></section>
+          </table></div></Cut></section>
       )}
     </>
   );
@@ -294,7 +297,9 @@ const CLASS_HELP: Record<string, string> = { secret: tr('contraseñas, tokens, l
 export function Data({ g, x }: { g: Indexed | null; x: Sec }) {
   const d = x.ctx?.data;
   if (!d) return <Skeleton lines={8} />;
-  const byTable = Map.groupBy(d.columns, (c) => c.table);
+  // a table belongs to its store and to the services that read and write it
+  const mine = (table: string) => inScope(g, x.scope, `tbl:${table}`) || [...(d.tables[table]?.reads ?? []), ...(d.tables[table]?.writes ?? [])].some((sv) => inScope(g, x.scope, sv));
+  const byTable = Map.groupBy(d.columns.filter((c) => mine(c.table)), (c) => c.table);
   const proposed = d.columns.filter((c) => !c.declared).length;
   return (
     <>
@@ -311,7 +316,7 @@ export function Data({ g, x }: { g: Indexed | null; x: Sec }) {
           <header><h3>{tr('Tabla a tabla')}</h3><div className="meta faint">{plural(byTable.size, tr('tabla'), tr('tablas'))}</div></header>
           {[...Map.groupBy([...byTable], ([table]) => (g ? homeOf(g, `tbl:${table}`) : ''))].map(([store, tables]) => (
             <Group key={store} title={store.startsWith('tbl:') || !store ? tr('Sin almacén conocido') : <PieceTitle g={g} element={store} />} n={tables.length}>
-              <div className="scroll-x"><table className="t sec-t">
+              <Cut><div className="scroll-x"><table className="t sec-t">
                 <thead><tr><th style={{ width: '22%' }}>{tr('Tabla')}</th><th>{tr('Columnas sensibles')}</th><th style={{ width: '18%' }}>{tr('La leen')}</th><th style={{ width: '18%' }}>{tr('La escriben')}</th></tr></thead>
                 <tbody>{tables.map(([table, cols]) => (
                   <tr key={table}>
@@ -321,7 +326,7 @@ export function Data({ g, x }: { g: Indexed | null; x: Sec }) {
                     <td className="two">{d.tables[table]?.writes.length ? d.tables[table].writes.map((sv) => <Piece key={sv} g={g} id={sv} />) : '—'}</td>
                   </tr>
                 ))}</tbody>
-              </table></div>
+              </table></div></Cut>
             </Group>
           ))}
         </section>

@@ -2,6 +2,7 @@
 import { useApi, type Finding, type Indexed, type SecurityContext, type SystemHealth } from '../api.ts';
 import type { Tone } from '../components/Live.tsx';
 import { tr } from '../lib/i18n.ts';
+import type { Scope } from '../components/Scope.tsx';
 
 export const nameOf = (g: Indexed | null, id: string) => g?.nodes.get(id)?.name ?? id.replace(/^\w+:/, '');
 export const SEV_TONE: Record<string, Tone> = { MALICIOUS: 'err', CRITICAL: 'err', HIGH: 'err', MEDIUM: 'warn', LOW: 'idle', UNKNOWN: 'idle' };
@@ -29,4 +30,5 @@ export function useSecurity() {
     grave: (worst.MALICIOUS ?? 0) + (worst.CRITICAL ?? 0) + (worst.HIGH ?? 0),
   };
 }
-export type Sec = ReturnType<typeof useSecurity>;
+/** What every part reads, and the project and service chosen in the section's menu: each list keeps only what belongs to them. */
+export type Sec = ReturnType<typeof useSecurity> & { scope: Scope };

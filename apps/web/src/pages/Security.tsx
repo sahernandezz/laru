@@ -5,7 +5,7 @@
  * own page: the libraries service by service, what the code and the running app showed, and the design's threats.
  */
 import { Code2, ListChecks, Package, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { type Indexed } from '../api.ts';
 import { SeverityBar } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
@@ -18,6 +18,7 @@ import { LEVEL, SecurityMap } from '../components/SecurityMap.tsx';
 import { firstFixes, INTERNET, securityModel, worse, type Level } from '../lib/secmap.ts';
 import { Stat } from './secUi.tsx';
 import { useSecurity, type Sec } from './secShared.ts';
+import { ScopeBar, type Scope } from '../components/Scope.tsx';
 import { Authz, Data, Threats, Zones } from './SecDesign.tsx';
 import { CodeAndRun, Replays } from './SecTests.tsx';
 import { FlowList } from './FlowList.tsx';
@@ -41,13 +42,15 @@ const PARTS = SEC_PARTS.map((p) => ({ ...p, n: COUNT[p.key] }));
 const PART_NAME: Record<string, string> = Object.fromEntries(SEC_PARTS.map((p) => [p.key, p.label]));
 
 export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
-  const x = useSecurity();
+  // one project or service at a time, chosen in the section's menu: every part's lists keep only what belongs to it
+  const [scope, setScope] = useState<Scope>({});
+  const x: Sec = { ...useSecurity(), scope };
   const at = PARTS.find((p) => p.key === parts[0])?.key ?? 'summary';
   const part = (): ReactNode => {
     if (!x.s) return <Skeleton lines={8} />;
     if (at === 'libs') return <Libraries g={g} x={x} />;
     if (at === 'code') return <CodeAndRun g={g} x={x} />;
-    if (at === 'infra') return <Infra c={x.ctx} />;
+    if (at === 'infra') return <Infra c={x.ctx} g={g} scope={x.scope} />;
     if (at === 'asvs') return <Asvs x={x} />;
     if (at === 'accepted') return <Accepted x={x} />;
     if (at === 'threats') return <Threats g={g} x={x} />;
@@ -71,6 +74,7 @@ export function Security({ g, parts }: { g: Indexed | null; parts: string[] }) {
             </a>
           </Fragment>
         ))}
+              <div className="docs-menu-scope"><ScopeBar g={g} value={scope} onChange={setScope} /></div>
       </nav>
       <div className="page">{part()}</div>
     </div>

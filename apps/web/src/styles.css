@@ -3924,3 +3924,12 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .op-more > summary { cursor: pointer; color: var(--ink-1); } .op-more > summary:hover { color: var(--accent-ink); }
 .op-more[open] > .op-chips { margin-top: 8px; }
 .t td.two .sec-pill { white-space: normal; line-height: 17px; padding: 1px 8px; max-width: 100%; }
+.cut:not(.all) tbody > tr:nth-child(n+11) { display: none; }
+.paged-more { display: flex; justify-content: center; padding: 10px 16px 12px; border-top: 1px solid var(--line-1); }
+.scope-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 0 0 14px; }
+.scope-bar label { display: grid; gap: 4px; font-size: var(--t-12); color: var(--ink-3); }
+.docs-menu-scope .scope-bar { display: grid; margin: 0; } .docs-menu-scope .scope-bar select { width: 100%; }
+.scope-bar select { min-width: 200px; height: 30px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-200); color: var(--ink-1); font: inherit; font-size: var(--t-13); }
+.docs-menu-scope { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-1); }
+.docs-menu-scope:empty { display: none; }
+.ep-line { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; } .ep-line code { color: var(--ink-1); overflow-wrap: anywhere; }

@@ -10,6 +10,7 @@ import { tr } from '../lib/i18n.ts';
 import { Inline } from '../lib/md.tsx';
 import { STRIDE_NAME } from './Docs.tsx';
 import { nameOf, type Sec } from './secShared.ts';
+import { Cut, inScope } from '../components/Scope.tsx';
 import { Piece, Pill } from './secUi.tsx';
 
 /**
@@ -20,16 +21,22 @@ import { Piece, Pill } from './secUi.tsx';
 export function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
   const c = x.ctx;
   if (!c) return <Skeleton lines={8} />;
-  const authN = x.auth.reduce((n, a) => n + a.n, 0), hits = (c.injection.tested?.tries ?? []).filter((t) => t.hit).length;
+  // what belongs to the project and service chosen in the menu
+  const mine = (id?: string) => inScope(g, x.scope, id);
+  const secrets = x.secrets.filter((f) => mine(f.subject)), dast = x.dast.filter((f) => mine(f.subject)), auth = x.auth.filter((a) => mine(a.id));
+  const injection = { ...c.injection, reach: c.injection.reach.filter((r) => mine(r.service)) };
+  const fuzz = c.fuzz && { ...c.fuzz, hits: c.fuzz.hits.filter((h) => mine(h.service)) };
+  const zapRun = c.zap && { ...c.zap, alerts: c.zap.alerts.filter((a) => mine(a.at[0]?.service)) };
+  const authN = auth.reduce((n, a) => n + a.n, 0), hits = (c.injection.tested?.tries ?? []).filter((t) => t.hit && mine(t.service)).length;
   const weak = (c.sessions?.results ?? []).filter((r) => r.result === 'weak').length, zap = c.zap?.error ? undefined : c.zap;
   const checks: Array<{ id: string; icon: typeof KeyRound; name: string; n: number; ran: boolean; at?: string }> = [
-    { id: 'sec-secrets', icon: KeyRound, name: tr('Secretos en el código'), n: x.secrets.length, ran: true },
-    { id: 'sec-dast', icon: FileWarning, name: tr('En el navegador (DAST pasivo)'), n: x.dast.length, ran: (c.traced ?? 0) > 0 },
+    { id: 'sec-secrets', icon: KeyRound, name: tr('Secretos en el código'), n: secrets.length, ran: true },
+    { id: 'sec-dast', icon: FileWarning, name: tr('En el navegador (DAST pasivo)'), n: dast.length, ran: (c.traced ?? 0) > 0 },
     { id: 'sec-auth', icon: Workflow, name: tr('Endpoints sin autenticación'), n: authN, ran: true },
     { id: 'sec-inject', icon: Syringe, name: tr('Inyección'), n: hits, ran: Boolean(c.injection.tested), at: c.injection.tested?.at },
     { id: 'sec-session', icon: Timer, name: tr('Sesiones y tokens'), n: weak, ran: Boolean(c.sessions), at: c.sessions?.at },
-    { id: 'sec-fuzz', icon: Shuffle, name: tr('Entradas inválidas (fuzzing)'), n: c.fuzz?.hits.length ?? 0, ran: Boolean(c.fuzz), at: c.fuzz?.at },
-    { id: 'sec-zap', icon: Radar, name: tr('DAST activo (ZAP)'), n: (zap?.alerts ?? []).filter((a) => a.risk === 'High' || a.risk === 'Medium').length, ran: Boolean(zap), at: zap?.at },
+    { id: 'sec-fuzz', icon: Shuffle, name: tr('Entradas inválidas (fuzzing)'), n: fuzz?.hits.length ?? 0, ran: Boolean(c.fuzz), at: c.fuzz?.at },
+    { id: 'sec-zap', icon: Radar, name: tr('DAST activo (ZAP)'), n: (zap?.alerts ?? []).filter((a) => (a.risk === 'High' || a.risk === 'Medium') && mine(a.at[0]?.service)).length, ran: Boolean(zap), at: zap?.at },
   ];
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
@@ -43,36 +50,36 @@ export function CodeAndRun({ g, x }: { g: Indexed | null; x: Sec }) {
         </button>
       ))}</div>
       <section id="sec-secrets" className="panel sec-block">
-        <header><h3>{tr('Secretos en el código')}</h3><div className="meta faint">{x.secrets.length}</div></header>
-        {x.secrets.length ? <div className="scroll-x"><table className="t sec-t">
+        <header><h3>{tr('Secretos en el código')}</h3><div className="meta faint">{secrets.length}</div></header>
+        {secrets.length ? <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '38%' }}>{tr('Fichero')}</th><th style={{ width: '16%' }}>{tr('Proyecto')}</th><th>{tr('Qué tiene')}</th></tr></thead>
-          <tbody>{x.secrets.map((f) => { const [repo, ...file] = f.subject.split(':'); return (
+          <tbody>{secrets.map((f) => { const [repo, ...file] = f.subject.split(':'); return (
             <tr key={f.key}><td className="two"><code>{file.join(':') || f.subject}</code></td><td className="two">{file.length ? repo : '—'}</td><td className="two">{findingText(f)}</td></tr>
           ); })}</tbody>
-        </table></div> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna clave ni contraseña escrita en el código.')}</p></div>}
+        </table></div></Cut> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna clave ni contraseña escrita en el código.')}</p></div>}
       </section>
       <section id="sec-dast" className="panel sec-block">
         <header><h3>{tr('En el navegador (DAST pasivo)')}</h3><div className="meta faint">{tr('lo que recibió el navegador en los runs')}</div></header>
-        {x.dast.length ? <div className="scroll-x"><table className="t sec-t">
+        {dast.length ? <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '24%' }}>{tr('Hallazgo')}</th><th style={{ width: '20%' }}>{tr('Servicio')}</th><th>{tr('Qué vio')}</th></tr></thead>
-          <tbody>{x.dast.map((f) => (
+          <tbody>{dast.map((f) => (
             <tr key={f.key}><td className="two"><Pill tone={f.severity === 'error' ? 'err' : 'warn'}>{FINDING[f.type] ?? f.type}</Pill></td><td className="two"><Piece g={g} id={f.subject} /></td><td className="two">{findingText(f)}</td></tr>
           ))}</tbody>
-        </table></div> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Los runs no vieron cabeceras que falten, cookies inseguras, errores que enseñen el código ni datos sensibles donde no deben estar.')}</p></div>}
+        </table></div></Cut> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Los runs no vieron cabeceras que falten, cookies inseguras, errores que enseñen el código ni datos sensibles donde no deben estar.')}</p></div>}
       </section>
       <section id="sec-auth" className="panel sec-block">
         <header><h3>{tr('Endpoints sin autenticación')}</h3><div className="meta faint">{authN}</div></header>
-        {x.auth.length ? <div className="scroll-x"><table className="t sec-t">
+        {auth.length ? <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '30%' }}>{tr('Servicio')}</th><th>{tr('Sin autenticación')}</th><th className="r" style={{ width: '18%' }} /></tr></thead>
-          <tbody>{x.auth.map((a) => (
+          <tbody>{auth.map((a) => (
             <tr key={a.id}><td className="two"><Piece g={g} id={a.id} /></td><td className="two">{tr('{n} de {all} endpoints sin autenticación en el código ni declarados públicos', { n: a.n, all: a.all })}</td><td className="two r"><a className="rowlink" href={href('security', 'authz')}>{tr('Ver en Autorización')}</a></td></tr>
           ))}</tbody>
-        </table></div> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada endpoint pide autenticación o está declarado público.')}</p></div>}
+        </table></div></Cut> : <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Cada endpoint pide autenticación o está declarado público.')}</p></div>}
       </section>
-      <Injection g={g} i={c.injection} />
+      <Injection g={g} i={injection} />
       <Sessions g={g} r={c.sessions} />
-      <Fuzz g={g} r={c.fuzz} />
-      <Zap g={g} r={c.zap} />
+      <Fuzz g={g} r={fuzz} />
+      <Zap g={g} r={zapRun} />
     </>
   );
 }
@@ -83,7 +90,7 @@ function Sessions({ g, r }: { g: Indexed | null; r?: SecurityContext['sessions']
     <section id="sec-session" className="panel sec-block">
       <header><h3>{tr('Sesiones y tokens')}</h3><div className="meta faint">{r ? tr('{svc}, probadas en {env}, {ago}', { svc: r.service ? nameOf(g, r.service) : tr('el aplicativo'), env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security session f-…')}</div></header>
       {!r ? <div className="body"><p className="faint">{tr('Prueba tokens falsificados, caducados o tras cerrar sesión, si la clave que los firma está en el código, y si se pueden adivinar contraseñas y códigos.')}</p></div>
-        : <div className="scroll-x"><table className="t sec-t">
+        : <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '26%' }}>{tr('Comprobación')}</th><th style={{ width: '12%' }}>{tr('Resultado')}</th><th>{tr('Qué intenta')}</th></tr></thead>
           <tbody>{r.results.map((x) => (
             <tr key={x.check}>
@@ -92,7 +99,7 @@ function Sessions({ g, r }: { g: Indexed | null; r?: SecurityContext['sessions']
               <td className="two">{TRIED[x.check]}{x.check === 'key-in-code' && x.result === 'weak' && <span className="sub">{tr('Está en {where}.', { where: /written in (\S+?):?(?: |$)/.exec(x.detail)?.[1] ?? '' })}</span>}{x.result === 'skipped' && <span className="sub">{tr('No se pudo probar: {why}.', { why: SKIP[x.detail] ?? x.detail })}</span>}</td>
             </tr>
           ))}</tbody>
-        </table></div>}
+        </table></div></Cut>}
     </section>
   );
 }
@@ -104,7 +111,7 @@ function Fuzz({ g, r }: { g: Indexed | null; r?: SecurityContext['fuzz'] }) {
       <header><h3>{tr('Entradas inválidas (fuzzing)')}</h3><div className="meta faint">{r ? tr('{ops} operaciones y {n} peticiones en {env}, {ago}', { ops: r.ops, n: r.sent, env: r.env, ago: ago(r.at) }) : tr('sin probar: laru security fuzz f-…')}</div></header>
       {!r ? <div className="body"><p className="faint">{tr('Envía cada operación de los contratos cambiando una entrada cada vez: el tipo equivocado, null, un texto enorme, un número extremo o un campo de más.')}</p></div>
         : !r.hits.length ? <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ninguna entrada inválida dio un error del servidor, enseñó sus tripas o se dio por buena.')}</p></div>
-        : <div className="scroll-x"><table className="t sec-t">
+        : <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '24%' }}>{tr('Entrada')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th style={{ width: '20%' }}>{tr('Con qué')}</th><th>{tr('Qué respondió')}</th></tr></thead>
           <tbody>{r.hits.map((h) => (
             <tr key={`${h.op}|${h.field}|${h.kind}`}>
@@ -114,7 +121,7 @@ function Fuzz({ g, r }: { g: Indexed | null; r?: SecurityContext['fuzz'] }) {
               <td className="two"><Pill tone={h.kind === 'slips' ? 'warn' : 'err'}>{FUZZ_KIND[h.kind]}</Pill> <span className="faint num">{h.status}</span><span className="sub mono">{h.evidence.slice(0, 200)}</span></td>
             </tr>
           ))}</tbody>
-        </table></div>}
+        </table></div></Cut>}
     </section>
   );
 }
@@ -128,7 +135,7 @@ function Zap({ g, r }: { g: Indexed | null; r?: SecurityContext['zap'] }) {
       {!r ? <div className="body"><p className="faint">{tr('OWASP ZAP, en un contenedor fijado en la red del entorno, envía cada operación de los contratos, lee sus respuestas y ataca cada entrada: inyecciones, recorrido de rutas, ejecución de órdenes…')}</p></div>
         : r.error ? <div className="body"><p className="t-err">{code ? tr('ZAP no devolvió su informe (salida {code}).', { code }) : r.error}</p></div>
         : !r.alerts.length ? <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('ZAP no levantó ninguna alerta.')}</p></div>
-        : <div className="scroll-x"><table className="t sec-t">
+        : <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '26%' }}>{tr('Alerta')}</th><th style={{ width: '10%' }}>{tr('Riesgo')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Dónde y con qué')}</th><th className="r" style={{ width: '7%' }}>{tr('Veces')}</th></tr></thead>
           <tbody>{r.alerts.map((a) => (
             <tr key={a.ref}>
@@ -139,7 +146,7 @@ function Zap({ g, r }: { g: Indexed | null; r?: SecurityContext['zap'] }) {
               <td className="two r num">{a.count}</td>
             </tr>
           ))}</tbody>
-        </table></div>}
+        </table></div></Cut>}
     </section>
   );
 }
@@ -156,7 +163,7 @@ function Injection({ g, i }: { g: Indexed | null; i: SecurityContext['injection'
       <header><h3>{tr('Inyección')}</h3><div className="meta faint">{t ? tr('probada en {env}, {ago}', { env: t.env, ago: ago(t.at) }) : tr('sin probar: laru security inject f-…')}</div></header>
       {!i.reach.length ? <div className="body"><p className="faint">{tr('Los últimos runs no muestran ningún parámetro que llegue a una consulta, a una URL saliente o a la respuesta.')}</p></div> : <>
         <div className="body" style={{ paddingBottom: 0 }}><p className="faint sec-lede">{tr('Solo se prueban los parámetros que, según las trazas, llegan a una consulta, a una URL saliente o vuelven en la respuesta: {n}.', { n: i.reach.length })}</p></div>
-        <div className="scroll-x"><table className="t sec-t">
+        <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '26%' }}>{tr('Parámetro')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th style={{ width: '20%' }}>{tr('Llega a')}</th><th>{tr('Resultado')}</th></tr></thead>
           <tbody>{i.reach.map((r) => {
             const tries = of(r), hit = tries.find((x) => x.hit), skip = skipped(r);
@@ -169,7 +176,7 @@ function Injection({ g, i }: { g: Indexed | null; i: SecurityContext['injection'
               </tr>
             );
           })}</tbody>
-        </table></div>
+        </table></div></Cut>
       </>}
     </section>
   );
@@ -243,7 +250,8 @@ const runFlows = (flows: string[]) => askFirst((confirm) => api<{ id: string }>(
 export function Replays({ g, x }: { g: Indexed | null; x: Sec }) {
   const c = x.ctx, [made, setMade] = useState<Record<string, string>>({});
   if (!c) return <Skeleton lines={8} />;
-  const rs = c.replays.map((r) => (made[r.key] && !r.flow ? { ...r, flow: made[r.key] } : r));
+  const pieceOf = (r: ReplayRow) => r.threat?.element ?? (r.attack.requests[0] ? `svc:${r.attack.requests[0].service}` : undefined);
+  const rs = c.replays.filter((r) => inScope(g, x.scope, pieceOf(r))).map((r) => (made[r.key] && !r.flow ? { ...r, flow: made[r.key] } : r));
   const none = rs.filter((r) => !r.flow), still = rs.filter((r) => r.flow && r.last === 'failed'), held = rs.filter((r) => r.last === 'passed');
   const replayed = new Set(rs.flatMap((r) => (r.flow ? [r.flow] : []))), hand = c.abuse.cases.filter((a) => !replayed.has(a.id));
   const cases = [...replayed, ...hand.map((a) => a.id)];
@@ -261,10 +269,10 @@ export function Replays({ g, x }: { g: Indexed | null; x: Sec }) {
       {Object.keys(SOURCE).map((src) => ({ src, list: rs.filter((r) => r.source === src) })).filter((grp) => grp.list.length).map(({ src, list }) => (
         <section key={src} className="panel sec-block">
           <header><h3>{SOURCE[src]}</h3><div className="meta faint">{list.length}</div></header>
-          <div className="scroll-x"><table className="t sec-t">
+          <Cut><div className="scroll-x"><table className="t sec-t">
             <thead><tr><th>{tr('Vulnerabilidad')}</th><th style={{ width: '17%' }}>{tr('Servicio')}</th><th style={{ width: '22%' }}>{tr('El ataque')}</th><th style={{ width: '13%' }}>{tr('Su flujo')}</th><th className="r" style={{ width: '19%' }}>{tr('Acciones')}</th></tr></thead>
             <tbody>{list.map((r) => {
-              const st = replayState(r), q = r.attack.requests[0], piece = r.threat?.element ?? (q ? `svc:${q.service}` : undefined);
+              const st = replayState(r), q = r.attack.requests[0], piece = pieceOf(r);
               return (
                 <tr key={r.key}>
                   <td className="two">{replayText(r)}{r.env && <span className="sub">{tr('encontrada en {env}', { env: r.env })}</span>}</td>
@@ -276,7 +284,7 @@ export function Replays({ g, x }: { g: Indexed | null; x: Sec }) {
                 </tr>
               );
             })}</tbody>
-          </table></div>
+          </table></div></Cut>
         </section>
       ))}
       {hand.length > 0 && (
