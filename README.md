@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/estudio.png" alt="El estudio de Laru: el vídeo de una prueba, el recorrido de cada petición por los servicios y la línea de tiempo" width="100%">
+  <img src="docs/images/estudio.png" alt="El estudio de Laru: el vídeo de la prueba, el mapa que enciende lo que pasa, la consulta SQL con sus filas y la línea de tiempo por servicio" width="100%">
 </p>
 
 > **Beta.** Laru ya se usa a diario sobre aplicativos reales, pero puede cambiar entre versiones `0.x`.
@@ -50,6 +50,17 @@ Laru vive **alrededor** de los repositorios de tu aplicativo, nunca dentro de el
 lo escribes tú, o tu agente, con el editor de siempre. Tampoco despliega ni vigila producción: trabaja en tu máquina.
 
 Todo corre en tu máquina. Nada sale de ella: ni el código, ni los datos, ni los correos que tu aplicativo envía.
+
+### La interfaz, por lo que vienes a hacer
+
+El menú se agrupa en cuatro:
+- **Ver:** «Mapa y estado», la casa de Laru; «Seguridad»; y «Aplicación», el árbol de la documentación.
+- **Probar:** «Pruebas», los runs y «Mocks y fallos».
+- **Construir:** los módulos, los procesos, los clientes y las piezas con las que se planifica y se diseña.
+- **Operar:** «Infraestructura», los entornos y los proyectos.
+
+Pruebas, Seguridad, Infraestructura, la documentación y los Ajustes tienen cada uno su propio menú a la izquierda.
+`⌘K` busca cualquier pieza, pantalla o acción.
 
 ## Cómo se desarrolla con Laru
 
@@ -83,12 +94,13 @@ El aplicativo, sus módulos, flujos, escenarios, ADR, modelos de datos, guías y
 
 Los diagramas son del motor propio de Laru: interactivos, con movimiento y en perspectiva, y se editan en su lienzo o como texto (Mermaid).
 
-Su pestaña **«Código»** muestra, como un pull request, qué cambió en el código anclado de cada pieza.
+La ficha de cada pieza abre con su resumen: sus cifras y «Lo que falta». Su pestaña **«Código»** muestra, como un
+pull request, qué cambió en el código anclado de cada pieza.
 
 El agente escribe el contrato de cada endpoint al escanear, y `laru check` señala los que ningún contrato documenta.
 Una pieza que sobra se elimina desde su cabecera o con `laru docs delete`; antes, Laru avisa de qué piezas la nombran.
 
-<img src="docs/images/documentacion.png" alt="La documentación del aplicativo: árbol de módulos y flujos y la ficha del aplicativo">
+<img src="docs/images/documentacion.png" alt="La documentación: el árbol del aplicativo con sus módulos y flujos, y la ficha del aplicativo con sus cifras y lo que falta">
 
 ### Qué falta por documentar
 
@@ -147,13 +159,16 @@ y construye el mapa:
 Cada línea del mapa dice de dónde sale: si está en el código, si se observó en una prueba o si se dedujo.
 Cada servicio, almacén y externo lleva el logo de su tecnología, como en Docker Desktop.
 
+El mapa vive en «Mapa y estado», la casa de Laru. Al elegir una pieza, su ficha se abre debajo del mismo dibujo, con
+sus cifras y lo que le falta.
+
 La ficha de un servicio da el contrato de cada endpoint: para qué sirve, qué recibe y qué responde.
 Y el de cada evento que publica o consume: para qué es, qué lleva y por qué clave va, con lo que dice su código.
 También explica el resto: qué comprueba cada prueba, para qué es cada librería y cada variable, y con quién habla.
 Las pruebas del propio proyecto, en cualquier lenguaje (JUnit con Maven o Gradle, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test), dicen si pasan, caso por caso, y se ejecutan desde allí con su herramienta.
 Aparte, en «Datos reales», está lo que vieron los runs y en qué se aparta del contrato.
 
-<img src="docs/images/mapa.png" alt="El mapa del sistema: frontend, gateway, servicios, almacenes y las llamadas entre ellos">
+<img src="docs/images/mapa.png" alt="La ficha del servicio backend bajo el mapa: endpoints, flujos que pasan, cobertura, librerías vulnerables, pruebas y lo que falta">
 
 ## 3. Probar lo que desarrollaste
 
@@ -171,7 +186,7 @@ listo. Desde la interfaz exploras:
 
 Para volver a un estado, `laru snapshot` lo guarda y `laru reset` lo restaura en segundos.
 
-<img src="docs/images/datos.png" alt="El explorador de bases de datos de un entorno: tablas, filas y quién escribe en cada una">
+<img src="docs/images/datos.png" alt="El explorador de bases de datos con lo que dejó un run: los esquemas y sus tablas, las filas y quién escribe en cada una">
 
 ### Pruebas grabadas, con la traza de todo el sistema
 
@@ -199,6 +214,14 @@ Sus «Variantes» juegan la misma historia entera otra vez, con otros datos o de
 `laru test --affected` corre solo los flujos que toca tu cambio. Si un flujo se comporta distinto del comportamiento aprobado, Laru te lo dice.
 Lo mismo con lo que se ve (regresión visual): al aprobar el comportamiento, las capturas de cada paso quedan junto a él como referencia, y Laru marca el paso cuya pantalla cambia más del 0,5 % de sus píxeles (`policies.visual`), con la diferencia en rojo.
 
+Todo lo que prueba el aplicativo está en «Pruebas». Su resumen dibuja sobre el mapa lo que prueba cada pieza (sus
+flujos, sus pruebas y su cobertura) y cuenta lo que cumple, lo que tiene problemas y lo que está pendiente. Su menú
+lleva a los quality gates, los desacuerdos entre la documentación, el código y las pruebas, los flujos, la
+trazabilidad, las pantallas (la accesibilidad y el rendimiento de cada paso), las pruebas de código, la cobertura,
+la mutación, los contratos y la carga con sus SLO.
+
+<img src="docs/images/pruebas.png" alt="Pruebas: lo que se prueba de cada pieza sobre el mapa, y lo que cumple, tiene problemas o está pendiente">
+
 ### El estudio: un run como en un editor de vídeo
 
 Todo a la vez, sin hacer scroll:
@@ -218,7 +241,7 @@ Marcas lo que vas haciendo con `M`, y cada acción aparece con todo lo que provo
 
 Al terminar, la sesión se guarda como un run y se convierte en el borrador de un flujo o de un escenario.
 
-<img src="docs/images/en-vivo.png" alt="Una sesión en vivo: el recorrido de la petición de login con su cuerpo y su respuesta">
+<img src="docs/images/en-vivo.png" alt="Una sesión en vivo guardada: la petición GraphQL de un ataque, con su cuerpo, su respuesta y las marcas de la sesión">
 
 ### Una aplicación que ya corre, por su URL
 
@@ -266,6 +289,8 @@ confianza, cada pieza con su riesgo y por qué, y en rojo el camino de Internet 
 - **El nivel:** el nivel OWASP ASVS que alcanza el aplicativo, por capítulos, y los riesgos aceptados con motivo,
   responsable y fecha de caducidad.
 
+<img src="docs/images/seguridad.png" alt="Seguridad: el riesgo del aplicativo, qué arreglar primero y el mapa por zonas de confianza">
+
 ## 4. Mantener viva la documentación
 
 ### Mapa y estado, de un vistazo
@@ -279,29 +304,37 @@ el mismo dibujo, y cada desacuerdo entre la documentación, el código y lo que 
 Las pantallas se actualizan solas cuando un agente, un editor o la CLI cambia algo del workspace, sin recargar.
 Lo que importa llega como aviso: un run que falló, Docker que dejó de responder o una limpieza que liberó espacio.
 
-<img src="docs/images/estado.png" alt="La pantalla de estado: entornos, flujos, últimos runs, tus cambios y desacuerdos">
+<img src="docs/images/estado.png" alt="Mapa y estado: seis cifras y la arquitectura, cada servicio como una tarjeta con su cobertura, sus vulnerabilidades, sus pruebas y sus flujos">
+
+### Infraestructura, dibujada desde su código
+
+«Infraestructura» tiene su propio apartado. Su resumen dibuja el despliegue, también en perspectiva, desde el compose,
+el Terraform o los manifiestos de Kubernetes, y su menú lleva a los entornos de producción, la topología, la red, la
+configuración, los pipelines, las imágenes, las versiones, los SLO, los runbooks y el coste.
+
+- El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
+- También de sus manifiestos de Kubernetes y sus charts de Helm: un marco por namespace, con sus workloads y los Ingress delante. El Terraform es parte del mapa: un almacén o un tema dice qué servicio gestionado es (RDS, ElastiCache, S3, SQS, Pub/Sub, Service Bus, un tema de Kafka…), lo que declara y ningún código usa todavía aparece como pieza propia con su fichero y su línea, y cada servicio dice dónde corre (Lambda, ECS, Cloud Run, App Service o Kubernetes) con su memoria, su CPU y sus réplicas.
+- Su coste al mes por recurso, cuando lo pides y con tu infracost (`laru infra cost`): infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código.
+- Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
+- `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
+- «Ver el estado del CI» (o `laru ci status`) dice el último run de cada pipeline en GitHub o GitLab, con su rama y su enlace, leído con tu `gh` o `glab` solo cuando lo pides; «Ejecutar en local» (o `laru ci local <repo>`) lo corre en tu máquina antes del push, con `act` o `gitlab-ci-local`; nunca un job que despliega.
+- Su sección «SLO» (latencia p95 y p99, tasa de errores y disponibilidad de un servicio o de una operación de un contrato) se mide con lo que vio el tap en los últimos runs, y su p95 con la última prueba de carga de sus operaciones; la pieza enseña cada objetivo frente a lo medido y `laru check` avisa del que no se cumple.
+
+<img src="docs/images/infraestructura.png" alt="Infraestructura: el despliegue dibujado en perspectiva desde el compose, con su servidor, su red, sus servicios y sus volúmenes">
 
 ### Las piezas, junto a lo que dice el código
 
 Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde no coinciden:
-- **Infraestructura:**
-  - El diagrama de despliegue sale del Terraform de los repos: cada nube con su región, sus redes y clústeres, y dentro lo que corre, lo que guarda datos y lo que lleva mensajes.
-  - También de sus manifiestos de Kubernetes y sus charts de Helm: un marco por namespace, con sus workloads y los Ingress delante. El Terraform es parte del mapa: un almacén o un tema dice qué servicio gestionado es (RDS, ElastiCache, S3, SQS, Pub/Sub, Service Bus, un tema de Kafka…), lo que declara y ningún código usa todavía aparece como pieza propia con su fichero y su línea, y cada servicio dice dónde corre (Lambda, ECS, Cloud Run, App Service o Kubernetes) con su memoria, su CPU y sus réplicas.
-  - Su coste al mes por recurso, cuando lo pides y con tu infracost (`laru infra cost`): infracost envía a su API de precios el tipo, el tamaño y la región de cada recurso, nunca tu código.
-  - Su «Entrega (CI/CD)» se escribe junto a lo que hacen los pipelines (GitHub Actions, GitLab CI, Jenkins, Azure Pipelines, Bitbucket): qué los dispara, qué hace cada job y a qué entorno despliega.
-  - `laru check` avisa de un entorno al que despliega un pipeline y que la pieza no nombra.
-  - «Ver el estado del CI» (o `laru ci status`) dice el último run de cada pipeline en GitHub o GitLab, con su rama y su enlace, leído con tu `gh` o `glab` solo cuando lo pides; «Ejecutar en local» (o `laru ci local <repo>`) lo corre en tu máquina antes del push, con `act` o `gitlab-ci-local`; nunca un job que despliega.
-  - Su sección «SLO» (latencia p95 y p99, tasa de errores y disponibilidad de un servicio o de una operación de un contrato) se mide con lo que vio el tap en los últimos runs, y su p95 con la última prueba de carga de sus operaciones; la pieza enseña cada objetivo frente a lo medido y `laru check` avisa del que no se cumple.
-- **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov, Cobertura, `go test`, Clover o SimpleCov), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura en Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust, con la herramienta de cada uno y sin tocar su build. El resumen del aplicativo da la cobertura de todos los proyectos juntos. «Lo que cambiaste» (o `laru tests diff-coverage <repo>`) dice qué parte de tus líneas cambiadas ejecutan las pruebas, frente al mínimo del workspace.
+- **Cobertura de las pruebas:** cada proyecto muestra cuánto de su código ejecutan sus pruebas, según el informe que deja su build (JaCoCo, lcov, Cobertura, `go test`, Clover o SimpleCov), con sus ficheros menos cubiertos. «Medir la cobertura» (o `laru tests coverage <repo>`) corre todas sus pruebas con cobertura en Java, JavaScript, Python, Go, .NET, Ruby, PHP y Rust, con la herramienta de cada uno y sin tocar su build. «Pruebas › Cobertura» la reúne proyecto a proyecto. «Lo que cambiaste» (o `laru tests diff-coverage <repo>`) dice qué parte de tus líneas cambiadas ejecutan las pruebas, frente al mínimo del workspace.
 - **Contrato:** «Verificar contra el entorno» (o `laru test contracts [entorno]`) envía cada operación a su servicio en un entorno levantado, con la ruta y el cuerpo de su columna «Ejemplo», y comprueba que el estado, el tipo de contenido y los campos de la respuesta son los que declara el contrato. Lo que falla es un hallazgo `contract-broken`, y lo enviado cuenta como el nivel de contrato de los planes de pruebas.
 - **Mutation testing de lo cambiado:** «Mutar lo cambiado», en la misma pestaña (o `laru tests mutation <repo>`), muta los ficheros de código que cambiaste desde la referencia con la herramienta de cada ecosistema (Stryker, PIT para Maven y Gradle, Stryker.NET, mutmut, Infection, cargo-mutants, gremlins o go-mutesting, mutant) y dice cuántos mutantes matan tus pruebas y cuáles sobreviven, con su fichero, su línea y su mutador, frente al mínimo `mutacion` del workspace si lo tiene.
 - **Plan de pruebas:** cada fila de su alcance se contrasta con las pruebas reales del código de su objetivo, en cualquier lenguaje, con sus flujos y con la cobertura frente a su mínimo; `laru check` avisa de lo que pide y nada prueba.
 - **Pruebas de carga:** la «Carga» de un plan de pruebas dice, por fila, una operación de un servicio o un flujo, sus usuarios virtuales o sus peticiones por segundo, cuánto dura y sus presupuestos (p95 y errores). `laru test load <entorno>` las corre con k6 contra el entorno, solo contra sus propios servicios; la página del plan muestra lo que midió cada una y `laru check` avisa de la que se pasa.
-- **Matriz de trazabilidad:** la pestaña «Trazabilidad» del aplicativo (o `laru docs trace`) pone cada criterio de aceptación de las Specs y de los módulos, y cada caso de uso, junto al flujo que lo prueba, las pruebas del código que lo nombran y su último resultado, con filtros por estado; `laru check` avisa del criterio de una Spec activa que su flujo aún no prueba.
+- **Matriz de trazabilidad:** «Pruebas › Trazabilidad» (o `laru docs trace`) pone cada criterio de aceptación de las Specs y de los módulos, y cada caso de uso, junto al flujo que lo prueba, las pruebas del código que lo nombran y su último resultado, con filtros por estado; `laru check` avisa del criterio de una Spec activa que su flujo aún no prueba.
 - **Spec, ticket y pull request, en los dos sentidos:** la Spec enlaza su ticket (una URL, una clave como `PROJ-123` o `#123` para un issue de GitHub o GitLab) y lee su estado cuando lo pides: el de un issue de GitHub con tu `gh`, el de GitLab con tu `glab`, y el de Jira con tu CLI de Jira ([jira-cli](https://github.com/ankitpokhrel/jira-cli), configurada con `jira init`); un ticket de Linear solo se enlaza. «Copiar la descripción del PR» (o `laru pr body [<sp:x>]`) escribe la descripción del pull request desde la Spec: su objetivo, sus cambios, sus criterios con sus flujos y últimos resultados, el impacto de los cambios actuales, su diff coverage, la evidencia y la línea `Spec: sp:x` que vuelve a ella. `laru pr open [<sp:x>] --yes` abre el PR (en GitLab, el merge request con `glab mr create`) y anota su URL en la meta `pr` de la Spec, cuya página lee su estado, su revisión y su merge (o `laru pr status`); `laru spec close <sp:x> --yes` cierra el issue, o mueve el de Jira a Done (`--status` para otro), cuando la Spec está hecha. Sin `--yes` solo dicen lo que harían. `laru spec for [<ref>]` dice qué Spec trabaja un ticket, un PR (también uno abierto a mano, por la línea `Spec:` de su descripción) o una rama (la del checkout, si no das ninguna), y `laru pr` la toma cuando no nombras ninguna.
-- **Métricas DORA:** el resumen del aplicativo (o `laru dora`) da la frecuencia de despliegue, el lead time for changes, el change failure rate y el time to restore de los últimos 90 días, desde las etiquetas, los pipelines que despliegan en cada push a la rama de referencia, los fix y revert, y los postmortems cuando los hay.
+- **Métricas DORA:** la ficha del aplicativo, en «Cómo entrega (DORA)» (o `laru dora`), da la frecuencia de despliegue, el lead time for changes, el change failure rate y el time to restore de los últimos 90 días, desde las etiquetas, los pipelines que despliegan en cada push a la rama de referencia, los fix y revert, y los postmortems cuando los hay.
 - **Arquitectura:** sus «Reglas de dependencias» (qué módulo, proyecto o ruta puede depender de cuál) se comprueban contra las importaciones de cada fichero, en cualquier lenguaje y también de un proyecto a otro (en Python, una aproximación: lo que alcanza un import depende de desde dónde se ejecuta); `laru check` avisa de cada importación que rompe una, con su fichero y su línea.
-- **Deuda técnica:** cada módulo muestra la de su código (su tamaño, sus ficheros más grandes, sus funciones más complejas y más largas, los bloques que se repiten y las marcas de deuda de sus comentarios), y el resumen del aplicativo, lo peor de todo él.
+- **Deuda técnica:** cada módulo muestra la de su código (su tamaño, sus ficheros más grandes, sus funciones más complejas y más largas, los bloques que se repiten y las marcas de deuda de sus comentarios), y la ficha del aplicativo, lo peor de todo él.
 - **Versionamiento:** la pieza dice qué trae la siguiente versión de cada proyecto desde su última etiqueta (Specs hechas, ADR aceptados, commits por tipo) y qué número le toca; `laru docs release-notes` lo da en Markdown.
 - **Contratos:** Laru compara cada contrato con su versión anterior (su fichero en la última etiqueta del workspace, y los OpenAPI de cada proyecto desde su última etiqueta) y dice qué cambio rompe a quien llama (una operación quitada o movida, un campo o un estado de respuesta quitado, un tipo cambiado, un campo o parámetro obligatorio nuevo) y cuál no; las notas de versión lo cuentan y piden una mayor, y `laru docs contract-changes` lo lista (termina con 1 ante un cambio incompatible).
 - **Feature flags:** Laru lee los flags que consulta el código en todos los lenguajes (LaunchDarkly, Unleash, OpenFeature, ConfigCat, Flagsmith, GrowthBook, `@ConditionalOnProperty` de Spring, variables `FEATURE_*`/`FF_*`); cada servicio los lista en su pestaña «Feature flags», y `laru check` avisa del que falta en «Feature flags» de la pieza Versionamiento, del documentado que ya no está en el código y del que pasó su fecha de retirada.
@@ -357,7 +390,7 @@ policies:
   asvs: 1                  # el nivel de OWASP ASVS que se alcanza, en la parte que Laru comprueba o se declara
 ```
 
-`visual`, `a11y`, `lcp`, `cls` e `inp` (el presupuesto de los flujos) también son gates. El resumen del aplicativo los muestra en «Quality gates».
+`visual`, `a11y`, `lcp`, `cls` e `inp` (el presupuesto de los flujos) también son gates. «Pruebas › Quality gates» los muestra.
 
 - `laru gate` dice cuáles pasan, con los errores de `laru check` primero, y sale con 1 si una falla.
 - `laru ci` es el job de CI en un solo comando: sincroniza, lee el código, comprueba y evalúa los gates. Con `--env <entorno>` juega además los flujos que afecta el cambio. Escribe un informe JUnit (`--junit`) y un resumen en Markdown (`--summary`).
@@ -372,7 +405,7 @@ policies:
 Un servicio local sirve todos tus workspaces, cada uno en su dirección. También dice cuánta memoria
 usan los entornos en marcha, cuántos pueden correr a la vez y **lo que pesa cada workspace** en disco, parte por parte.
 
-<img src="docs/images/workspaces.png" alt="La página de workspaces con cuatro aplicativos y lo que pesa cada uno en disco">
+<img src="docs/images/workspaces.png" alt="La página de workspaces: cada aplicativo con sus proyectos, sus entornos y su último run, y lo que pesa cada uno en disco">
 
 ### Limpia solo, sin perder nada que necesites
 
@@ -402,12 +435,12 @@ deja un aviso. Los límites se cambian en `~/.laru/config.yaml`, y `laru prune -
 
 ### A tu gusto
 
-Ajustes › Tema trae las ocho variantes de [Lusitania](https://sahernandezz.web.app/lab/lusitania-vscode),
+Ajustes › Tema e idioma trae las ocho variantes de [Lusitania](https://sahernandezz.web.app/lab/lusitania-vscode),
 seis oscuras y dos claras, con el contraste medido en todas. Se aplica al momento y se recuerda en tu navegador.
 
-<img src="docs/images/temas.png" alt="Ajustes › Tema: una tarjeta de muestra por cada variante de Lusitania">
+<img src="docs/images/temas.png" alt="Ajustes › Tema e idioma: el idioma y una tarjeta de muestra por cada variante de Lusitania">
 
-La interfaz habla español o inglés: Ajustes › Idioma, que de entrada sigue el idioma del navegador y también se
+La interfaz habla español o inglés, en ese mismo panel, que de entrada sigue el idioma del navegador y también se
 recuerda en él. Cambia los textos, las fechas y los números; la documentación de cada workspace sigue en el suyo.
 
 ## Cómo correrlo
