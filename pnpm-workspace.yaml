@@ -12,6 +12,7 @@ overrides:
   "body-parser@<2.4.0": "^2.4.0"
   "hono@<4.13.16": "^4.13.16"
   "@hono/node-server@<2.1.6": "^2.1.6"
+  "cross-spawn@<7.1.0": "^7.1.0"
 
 # Packages whose install script may run: ffmpeg-static downloads its ffmpeg binary for this machine (optional: a
 # failed download, or a system with no build, leaves it out and Laru uses the machine's ffmpeg).

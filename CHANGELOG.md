@@ -6,6 +6,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Corregido
+
+- **`cross-spawn` sube a 7.1, la versión que corrige su inyección de órdenes en Windows.** Llegaba en 7.0.6 a través del SDK de MCP, con una vulnerabilidad crítica ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), y la auditoría de dependencias del CI paraba `main`.
+
 ## [0.2.0-beta.1] - 2026-12-02
 
 La seguridad pasa a ser central: Laru declara el diseño de seguridad del aplicativo, lo prueba contra la app en marcha
