@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0--beta.24-22D3EE">
+  <img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-0.2.0--beta.1-22D3EE">
   <img alt="Licencia" src="https://img.shields.io/badge/licencia-FSL--1.1--ALv2-0E3B45">
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A5%2024-3c873a">
   <img alt="Local" src="https://img.shields.io/badge/todo%20corre-en%20tu%20m%C3%A1quina-444">
@@ -42,7 +42,7 @@ Su fuente de verdad es la **documentación**: dice qué debe ser el aplicativo. 
 2. **Desarrollas desde esa documentación.** Tu agente de IA (Claude Code, Codex u otro) lee la pieza, recibe el
    contexto exacto del código que toca y el procedimiento de cada tarea, y construye el código para que la cumpla.
 3. **Lo pruebas** con flujos de punta a punta grabados, en un entorno entero con datos: el vídeo de cada prueba y la
-   traza de todo lo que pasó por dentro.
+   traza de todo lo que pasó por dentro. Y lo atacas como lo haría alguien de fuera, para ver qué resiste.
 4. **La documentación sigue viva.** Laru la contrasta con el código, que lee de cada repositorio, y con lo que vieron
    las pruebas. Avisa de lo que deja de ser cierto, de lo que falta y de lo que el código contradice.
 
@@ -239,12 +239,42 @@ Los servicios que usan su SDK, en cualquier lenguaje, apuntan a ellos con una re
 `laru env init k8s --from-k8s api:deploy/k8s` corre sus Deployments con sus imágenes, puertos y ConfigMaps (o los de su chart de Helm),
 y el valor de cada Secret sale del vault.
 
+### Seguridad: el aplicativo, atacado como lo haría alguien
+
+«Seguridad» tiene su propio apartado. Su resumen dibuja el aplicativo como lo ve un atacante: una columna por zona de
+confianza, cada pieza con su riesgo y por qué, y en rojo el camino de Internet a tus datos sensibles. Encima,
+«Qué arreglar primero». Todo se lee también con `laru security` y, para el agente, con `security_context`.
+
+- **El diseño, declarado y comprobado:** cada pieza en su zona de confianza, cada columna con su clase (personal,
+  financiera, secreta…), quién puede llamar a cada operación y cada amenaza con su evidencia. Una amenaza solo cuenta
+  como mitigada mientras su evidencia pasa.
+- **Pruebas contra la app en marcha,** solo en el entorno de un flujo o en uno declarado desechable: autorización
+  (`laru security authz`), inyección dirigida por las trazas (`inject`), sesiones y tokens (`session`), fuzzing desde
+  los contratos (`fuzz`), OWASP ZAP dentro de la red del entorno (`zap`) y caos que tumba una pieza para ver si los
+  flujos aguantan (`chaos`).
+- **Los datos en ejecución:** los valores sensibles de cada flujo seguidos hasta donde no deben estar (un log, una URL,
+  un externo), los campos que la API manda y ninguna pantalla usa, y los secretos guardados sin un hash lento.
+- **Infraestructura y cadena de suministro:** Trivy sobre Dockerfiles, Kubernetes, Helm y Terraform, lo que cada pieza
+  publica hacia fuera, qué librerías vulnerables usa de verdad tu código, y licencias, lockfiles y nombres parecidos a
+  paquetes conocidos, sin preguntar a ningún registro.
+- **Reproducir:** cada vulnerabilidad encontrada se convierte con un clic en un caso de abuso (`laru security replay`):
+  un flujo que repite el ataque por el API, como quien lo hizo, y que pasa cuando la app lo rechaza. Viven en
+  `docs/security/`, aparte de los flujos de los módulos.
+- **Tu agente, experto en seguridad:** el impacto de cada cambio dice qué superficie de ataque toca; en modo equipo
+  rojo ataca un entorno desechable con tiempo límite y deja cada ataque que funciona como un caso de abuso; y el hook
+  le avisa antes de editar autenticación, criptografía o configuración de seguridad.
+- **El nivel:** el nivel OWASP ASVS que alcanza el aplicativo, por capítulos, y los riesgos aceptados con motivo,
+  responsable y fecha de caducidad.
+
 ## 4. Mantener viva la documentación
 
-### Un estado de un vistazo
+### Mapa y estado, de un vistazo
 
-Dónde está tu desarrollo: qué entornos están en marcha, qué flujos pasan, qué tocan tus cambios y qué desacuerdos hay
-entre la documentación, el código y lo que vieron las pruebas.
+La casa de Laru es el aplicativo vivo. Arriba, dónde está tu desarrollo: qué entornos están en marcha, el último run,
+qué tocan tus cambios y seis cifras (flujos, cobertura, pruebas de código, vulnerabilidades, amenazas y entornos).
+Debajo, la arquitectura entera: cada servicio es una tarjeta con su cobertura, sus vulnerabilidades, sus pruebas y sus
+flujos, y cada conexión dice qué lleva y el tráfico que vieron los runs. Las capas «Calidad» y «Seguridad» recolorean
+el mismo dibujo, y cada desacuerdo entre la documentación, el código y lo que vieron las pruebas tiene su sitio.
 
 Las pantallas se actualizan solas cuando un agente, un editor o la CLI cambia algo del workspace, sin recargar.
 Lo que importa llega como aviso: un run que falló, Docker que dejó de responder o una limpieza que liberó espacio.
@@ -290,8 +320,6 @@ Cada pieza muestra a su lado lo que Laru lee de los repositorios, y avisa donde 
 - **SBOM:** «Descargar el SBOM» en esa pestaña, o en la pestaña «Código» de un proyecto (o `laru sbom <svc:x|repo:x> --out fichero`), da el de un servicio o un proyecto en CycloneDX 1.5: sus librerías de cualquier lenguaje con la versión que resolvió su lockfile y su purl, y su imagen base.
 - **SAST como convención:** una convención puede comprobarse con `semgrep: p/owasp-top-ten` (o el id de una regla, o un fichero de reglas del repo) además de `forbid:` y `require:`; si Semgrep está instalado, Laru lo corre sobre sus ficheros sin métricas, y si no, la convención dice que no se pudo comprobar.
 - **DAST pasivo en los flujos:** de lo que el navegador recibió de los servicios del aplicativo en los últimos runs, Laru dice las cabeceras de seguridad que faltan (CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy), las cookies sin Secure, HttpOnly o SameSite, el CORS `*` con credenciales, la versión del servidor, los tokens en las URLs y los stack traces de los 5xx. Se lee de las trazas, sin enviar nada a la aplicación, y se ve en la ficha de cada servicio.
-- **El mapa de seguridad:** el resumen de «Seguridad» dibuja el aplicativo como lo ve un atacante: una columna por zona de confianza, cada pieza con su riesgo y por qué, y el camino de Internet a tus datos sensibles en rojo; con «Qué arreglar primero» encima.
-- **Reproducir vulnerabilidades:** en «Seguridad › Reproducir» (o `laru security replay [clave]`), cada vulnerabilidad que encontraron las pruebas de seguridad, el equipo rojo o el modelo de amenazas se convierte con un clic en un caso de abuso: un flujo que repite el ataque por el API, como quien lo hizo, y falla mientras la app cae y pasa cuando lo rechaza. Viven en `docs/security/`, aparte de los flujos de los módulos, y cada vulnerabilidad dice si se reproduce o si la app ya la rechaza.
 
 El agente lee todo esto en su `context`.
 
@@ -495,6 +523,8 @@ Todas las formas de arrancar Laru, en macOS, Linux y Windows, están en [docs/ar
 - **Secretos:** van cifrados en disco. Lo que sale de tu máquina (la evidencia que comparte git, las grabaciones de los mocks y lo que responde el MCP) va siempre enmascarado.
   En tu propia pantalla ves lo que pasó, tal cual, salvo que actives `mask: true` en `~/.laru/config.yaml`. Los vídeos y las capturas no se pueden enmascarar.
 - **Correos y SMS:** los que envía tu aplicativo en un entorno se quedan en ese entorno.
+- **Pruebas de seguridad:** las que cambian datos o pueden bloquear cuentas solo corren en el entorno de un flujo o en uno
+  declarado desechable, y nunca salen de las direcciones de ese entorno.
 - **Vulnerabilidades:** Laru descarga la base pública de OSV y la cruza con tus librerías en tu máquina. Ningún nombre de tus librerías sale de ella.
   Trivy corre en un contenedor de Laru (fijado por su digest) y descarga solo su base pública: lee la imagen del Docker de tu máquina, nunca la busca en un registro, y nada de ella sale.
 
