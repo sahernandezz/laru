@@ -57,6 +57,7 @@ export function validatePiece(p: Piece, ctx: ValidateContext): Issue[] {
     if (p.type === 'application') { if (ctx.parent) err('in', 'wrong-parent', 'the application is the root'); }
     else if (!ctx.parent) err('in', 'required', `a ${p.type} lives inside ${std.livesIn.join(' or ')}`);
     else if (!std.livesIn.includes(ctx.parent.type)) warn('in', 'wrong-parent', `a ${p.type} cannot live in a ${ctx.parent.type}; it lives in ${std.livesIn.join(' or ')}`, { parent: ctx.parent.type, allowed: std.livesIn.join(', ') });
+    else if (p.type === 'flow' && ctx.parent.type === 'application' && p.kind !== 'abuse') warn('in', 'wrong-parent', 'a journey lives in a module or a process; the application holds only the abuse cases (kind: abuse), in its security/ folder', { parent: 'application', allowed: 'process, module' });
   }
 
   // Code anchors.

@@ -28,7 +28,7 @@ import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
-import { auditImages } from '@laru/runtime';
+import { auditImages, writeReplay } from '@laru/runtime';
 import { CI_TOOLS, ciPipelineFile, gates, gaps, SEVERITIES, type Audit, type ImageAudit, type Job, type JobName, type JobPhase } from '@laru/core';
 
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -862,6 +862,13 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       };
     },
     'GET /api/standard': async () => { const w = ws(); return { lang: docsLang(w), types: PIECE_TYPES.map((t) => knowledgeShape(w, t, true)) }; },
+    // the abuse case of one vulnerability found, written in «Seguridad» (docs/security/)
+    'POST /api/security/replay': async (_req, _url, b: { key?: unknown }) => {
+      if (typeof b.key !== 'string' || !b.key) throw new HttpError(400, 'say the vulnerability: its key');
+      const r = await writeReplay(ws(), b.key);
+      if (r.problem && !r.replay.flow) throw new HttpError(409, r.problem);
+      return { id: r.id, spec: r.spec };
+    },
     'POST /api/knowledge/validate': async (_req, _url, body: WriteInput) => { const w = ws(); return knowledgeWrite(w, body, graph(w), { dryRun: true }); },
     'POST /api/knowledge/write': async (_req, _url, body: WriteInput) => { const w = ws(); return knowledgeWrite(w, body, graph(w)); },
     'POST /api/knowledge/delete': async (_req, _url, body: { id: string; contents?: boolean; dryRun?: boolean }) => deletePiece(ws(), body.id, { contents: body.contents, dryRun: body.dryRun }),

@@ -19,6 +19,7 @@ import { iacLines, readIac, type IacRun } from './iac.ts';
 import { libraryReach, reachLines, type LibReach } from './libreach.ts';
 import { readSupply, supplyLines, type SupplyRun } from './supply.ts';
 import { redTeamLines, redTeams, type RedTeam } from './redteam.ts';
+import { replayLines, replaysOf, type Replay } from './replays.ts';
 import { codeImports } from './quality.ts';
 import { asvsLines, asvsOf, type AsvsResult } from './asvs.ts';
 import { featureLines, securityFeatures, type SecurityFeature } from './secfeatures.ts';
@@ -76,7 +77,9 @@ export interface SecurityContext {
   /** the red-team rounds, the newest first: what each attack that worked did, and its abuse case */
   redTeams?: RedTeam[];
   /** the abuse cases (flows of kind abuse), and the threats no abuse case attempts yet: open ones, or mitigated with no flow as evidence */
-  abuse: { cases: AbuseCase[]; uncovered: Array<{ element: string; stride: Stride; threat: string; status: string }> };
+  abuse: { cases: AbuseCase[]; uncovered: Array<{ architecture: string; index: number; element: string; stride: Stride; threat: string; status: string }> };
+  /** every vulnerability found that an abuse case can replay, with its case and how that case's last run went */
+  replays: Replay[];
   audit: { at: string } | null;
   /** the OWASP ASVS level, as far as the requirements Laru checks and those declared by hand say */
   asvs?: AsvsResult;
@@ -127,7 +130,7 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     const chaos = r.stride === 'denial-of-service' ? chaosOf(o.proof?.chaos, p.id, index, String(r.element ?? '')) : undefined;
     return { architecture: p.id, index, element: String(r.element), stride: r.stride as Stride, threat: String(r.threat), ...(r.mitigation ? { mitigation: String(r.mitigation) } : {}), status: status(r), proof, proven: proofOf(proof), ...(chaos ? { chaos } : {}) };
   });
-  const c: Omit<SecurityContext, 'asvs' | 'features'> = {
+  const c: Omit<SecurityContext, 'asvs' | 'features' | 'replays'> = {
     surface,
     libraries,
     data: { ...dataOf(o.ddl, k, g, service), canaries: { followed: o.canaries?.followed ?? [], leaks: (o.canaries?.leaks ?? []).filter((l) => !service || l.subject === service) }, exposure: (o.exposure ?? []).filter((x) => !service || x.service === service), ...(o.hashes ? { hashes: o.hashes } : {}) },
@@ -150,13 +153,13 @@ export function securityContext(k: Pick<Knowledge, 'pieces'>, g: Graph | null, a
     ...(o.supply ? { supply: { ...o.supply, issues: o.supply.issues.filter((i) => !service || i.service === service) } } : {}),
     libReach: libraryReach(audit, g, o.imports ?? new Map(), o.traces ?? []).filter((l) => !service || l.service === service),
     ...(o.zap ? { zap: { ...o.zap, alerts: o.zap.alerts.filter((a) => !service || a.at.some((x) => x.service === service)) } } : {}),
-    abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ element, stride, threat, status }) => ({ element, stride, threat, status })) },
+    abuse: { cases: abuseCases(k, o.proof?.flows ?? new Map()), uncovered: threatRows.filter((r) => r.status !== 'accepted' && !r.proof.some((p) => p.ref.startsWith('flow:'))).map(({ architecture, index, element, stride, threat, status }) => ({ architecture, index, element, stride, threat, status })) },
     audit: audit ? { at: audit.at } : null,
     traced: o.traces?.length ?? 0,
     accepted: acceptedRisks(o.accepted ?? {}, findings).filter((r) => isSecurityFinding(r) && (!service || r.key.includes(service.replace(/^svc:/, '')))),
     missing,
   };
-  const judged = { ...c, asvs: asvsOf(k, c) };
+  const r = { ...c, replays: replaysOf(c) }, judged = { ...r, asvs: asvsOf(k, r) };
   return { ...judged, features: securityFeatures(judged) };
 }
 
@@ -311,7 +314,7 @@ function securityLines(c: SecurityContext): string[] {
     out.push('', `## Abuse cases (flows of kind abuse: the attack played, passing when the app refuses it): ${ab.cases.length}, ${ab.cases.filter((a) => a.last === 'failed').length} not refused, ${ab.cases.filter((a) => !a.threats.length).length} no threat names`);
     for (const a of ab.cases) out.push(`- ${a.id}: ${refused(a)}; ${a.threats.length ? `evidence of ${a.threats.map((t) => `${t.stride} on ${t.element}`).join(', ')}` : 'no threat\'s «Evidence» names it'}`);
     if (ab.uncovered.length) {
-      out.push(`- ${ab.uncovered.length} threats no abuse case attempts yet (open, or mitigated with no flow as evidence). For each, write a flow with kind: abuse whose spec attempts it and asserts the app refuses it, then add flow:<it> to the threat's «Evidence»:`);
+      out.push(`- ${ab.uncovered.length} threats no abuse case attempts yet (open, or mitigated with no flow as evidence). For each, security_replay threat:<architecture>#<row> drafts its case in «Seguridad» (docs/security/) and adds it to the threat's «Evidence»; fill in its spec so it attempts the attack and asserts the app refuses it:`);
       for (const t of ab.uncovered.slice(0, 10)) out.push(`  - ${t.stride} on ${t.element} (${t.status}): ${t.threat.length > 140 ? `${t.threat.slice(0, 140)}…` : t.threat}`);
       if (ab.uncovered.length > 10) out.push(`  - and ${ab.uncovered.length - 10} more`);
     }
@@ -325,6 +328,7 @@ function securityLines(c: SecurityContext): string[] {
   }
   // the red-team rounds: what each attack that worked did, and the abuse case it became
   for (const r of c.redTeams ?? []) out.push('', ...redTeamLines(r));
+  if (c.replays.length) out.push('', ...replayLines(c.replays));
   if (c.decisions.length) {
     out.push('', `## Security decisions: ${c.decisions.length}, ${c.decisions.filter((d) => !d.checked).length} no convention with a check keeps`);
     for (const d of c.decisions) out.push(`- ${d.id} (${d.status}): ${d.checked ? `kept by ${d.conventions.join(', ')}` : d.conventions.length ? `named by ${d.conventions.join(', ')}, none with a check` : 'no convention names it'}`);

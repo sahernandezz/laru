@@ -209,12 +209,12 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow, ste
     }
     const none: Part = { groups: by.get('')?.length ? [{ key: '', title: tr('Sin causa visible: nadie de los que se ven lo pidió'), items: by.get('')!, folded: folded.get('') ?? [] }] : [] };
     return [...out, ...at.values(), none].filter((p) => p.groups.length || (p.step && headed));
-  }, [trace, ctx, ch, headed, walk?.showAll, walk?.unfolded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [trace, ctx, ch, headed, walk?.showAll, walk?.unfolded]); // eslint-disable-line react-hooks/exhaustive-deps -- the steps and their sayings are read from these; the helpers they call are rebuilt each render
   // the rows as they can be walked: a run of the same request, each of them when it is open
   const [same, setSame] = useState<Set<string>>(() => new Set());
   const has = (it: Item, id?: string): boolean => it.via.some((v) => v.id === id) || it.more.some((m) => has(m, id));
   const rows = (g: Group) => g.items.flatMap((it) => (it.more.length && (same.has(it.e.id) || has(it, sel)) ? [it, ...it.more] : [it]));
-  const flat = useMemo(() => parts.flatMap((p) => p.groups.flatMap(rows)), [parts, same, sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flat = useMemo(() => parts.flatMap((p) => p.groups.flatMap(rows)), [parts, same, sel]); // eslint-disable-line react-hooks/exhaustive-deps -- rows reads only same and sel, listed
   const open = flat.find((it) => it.via.some((v) => v.id === sel));
   const inPart = (p: Part) => p.groups.some((g) => (open ? g.items.some((it) => it === open || it.more.includes(open)) : act !== undefined && g.key === act));
   // a step is open when the player is in it (its message, its action or its clock), or when the person left it so
@@ -247,7 +247,7 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow, ste
     o.observe(top);
     return () => o.disconnect();
   }, [inStep, headed]);
-  useEffect(() => { nearest(box.current?.querySelector('.jr-row.sel, .jr-act-h.sel, .jr-fail.sel')); }, [open?.e.id, act, walk?.fail?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { nearest(box.current?.querySelector('.jr-row.sel, .jr-act-h.sel, .jr-fail.sel')); }, [open?.e.id, act, walk?.fail?.at]); // eslint-disable-line react-hooks/exhaustive-deps -- it scrolls only when what is chosen changes, not on every render
   // live keeps the end in view itself, and only while the person is there: a row lit must not pull them away from what they read
   useEffect(() => { if (lit && !open && !follow) nearest(box.current?.querySelector(`[data-ex="${CSS.escape(lit)}"]`)); }, [lit]); // eslint-disable-line react-hooks/exhaustive-deps
 

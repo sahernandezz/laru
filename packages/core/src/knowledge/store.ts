@@ -10,7 +10,7 @@ import { cacheOf, statKey, type Cache } from '../cache.ts';
 import { loadExtraction } from '../extract.ts';
 import { stateDir, type Workspace } from '../workspace.ts';
 import { parsePiece, type Piece } from './piece.ts';
-import { CONTAINER_BY_FOLDER, FACET_BY_FOLDER, isContainer, OWN_FOLDER, STANDARD, type ContainerType, type PieceType } from './standard.ts';
+import { CONTAINER_BY_FOLDER, FACET_BY_FOLDER, isContainer, OWN_FOLDER, SECURITY_FOLDER, STANDARD, type ContainerType, type PieceType } from './standard.ts';
 
 export const DOCS_DIR = 'docs';
 /** The working agreement is each person's: in the workspace's state folder, which git ignores, not in docs/. */
@@ -71,7 +71,7 @@ export function loadKnowledge(ws: Workspace): Knowledge {
         continue;
       }
       const ctype = CONTAINER_BY_FOLDER[name];
-      const ftype = FACET_BY_FOLDER[name];
+      const ftype = owner.type === 'application' && name === SECURITY_FOLDER ? 'flow' : FACET_BY_FOLDER[name];
       if (ctype) {
         for (const slug of subdirs(full)) {
           const d = join(full, slug), file = join(d, `${ctype}.md`);

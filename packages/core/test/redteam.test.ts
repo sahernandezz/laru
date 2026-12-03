@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { abuseDraft, initWorkspace, minutesLeft, readRedTeam, redTeamBrief, redTeamLines, redTeams, saveRedTeam, securityContext, type RedTeam } from '../src/index.ts';
+import { abuseDraft, initWorkspace, minutesLeft, readRedTeam, redTeamBrief, redTeamLines, redTeams, saveRedTeam, securityContext, signInRecipe, type RedTeam } from '../src/index.ts';
 
 const round: RedTeam = { session: '50', env: 'f-comprar', goal: 'pedidos de otros', startedAt: '2026-12-02T10:00:00.000Z', until: '2026-12-02T10:30:00.000Z', minutes: 30, found: [] };
 
@@ -22,22 +22,54 @@ test('the plan of attack: open threats, endpoints that ask for nobody, operation
   assert.match(redTeamBrief(securityContext({ pieces: [] }, null, null, []), round, { addresses: [], who: [] }), /nothing open known/);
 });
 
-test('a finding as an abuse case: steps expected refused, its needs, a spec that replays each request and passes when the app refuses it', () => {
-  const d = abuseDraft({ n: 1, at: '', what: 'pedir a nombre de otra clienta', threat: 'spoofing on svc:backend', requests: [
+test('an attack as an abuse case: its steps, its needs, a spec that replays each request and passes when the app holds', () => {
+  const d = abuseDraft({ what: 'pedir a nombre de otra clienta', threat: 'spoofing on svc:backend', requests: [
     { service: 'backend', port: 8080, method: 'POST', path: '/graphql', body: '{"query":"mutation { createOrder(input: {emailCustomer: \\"luis@x\\"}) }"}', got: 200 },
     { service: 'backend', method: 'GET', path: "/api/v1/my-orders/7", as: 'ana', got: 200 },
-  ] }, round);
+  ] }, 'la ronda de equipo rojo 50 en f-tienda');
   assert.deepEqual(d.needs, ['svc:backend']);
   assert.deepEqual((d.fields.steps as Array<{ step: string; actor: string }>).map((s) => `${s.step} · ${s.actor}`), ['POST /graphql sin sesión · Atacante', 'GET /api/v1/my-orders/7 como ana · ana']);
   assert.deepEqual(d.fields.actors, ['ana (identidad del escenario)', 'Atacante sin sesión']);
+  assert.match(String(d.fields.goal), /^El ataque que encontró la ronda de equipo rojo 50 en f-tienda: pedir a nombre de otra clienta\. Amenaza: spoofing on svc:backend\./);
   const spec = d.spec("Abuso: pedir a nombre de otra clienta");
   assert.match(spec, /story\('Abuso: pedir a nombre de otra clienta', async \(\{ api, given \}\) => \{/);
-  assert.match(spec, /const ana = given\.identity\('ana'\);/);
-  assert.match(spec, /await api\('backend', 8080\);[\s\S]*fetch\('\/graphql', \{ method: 'POST', data: \{"query"/);
-  assert.match(spec, /expect\(res\.status\(\) >= 400 \|\| \(body\.errors \?\? \[\]\)\.length > 0, 'la app debe rechazar POST \/graphql \(en la ronda respondió 200\)'\)\.toBe\(true\)/);
-  assert.match(spec, /\(en la ronda respondió 200\)/);
-  assert.match(spec, /todo: sign ana in/);
-  assert.match(abuseDraft({ n: 2, at: '', what: 'x', requests: [{ service: 'web', method: 'POST', path: '/f', body: 'a=1' }] }, round).spec('t'), /data: 'a=1'/);
+  assert.match(spec, /await api\('backend', 8080\);[\s\S]*fetch\('\/graphql', \{ method: 'POST', data: \{ query: 'mutation \{ createOrder\(input: \{emailCustomer: "luis@x"\}\) \}' \} \}\)/);
+  assert.match(spec, /expect\(res\.status\(\) >= 400 \|\| \/"errors"[^,]*\.test\(text\), 'la app debe rechazar POST \/graphql \(en la prueba respondió 200\)'\)\.toBe\(true\)/);
+  // with no sign-in to copy, its identity is left to write: the spec fails until it is
+  assert.match(spec, /todo: no flow signs in[\s\S]*const as_ana: Record<string, string> = todo\(\);[\s\S]*headers: \{ \.\.\.as_ana \}/);
+  assert.match(spec, /import \{ expect, step, story, todo \} from '@laru\/flow';/);
+  assert.match(abuseDraft({ what: 'x', requests: [{ service: 'web', method: 'POST', path: '/f', body: 'a=1', type: 'application/x-www-form-urlencoded' }] }, 'x').spec('t'), /data: 'a=1', headers: \{ 'content-type': 'application\/x-www-form-urlencoded' \}/);
+});
+
+test('the flows\' sign-in as an abuse case sends it: email and password left out of its body, never written', () => {
+  const login = (body: string, type = 'application/json') => [{ participants: [{ id: 'b', type: 'browser' }], exchanges: [
+    { kind: 'http', from: 'b', to: 'backend', method: 'POST', path: '/graphql', req: { text: body }, reqHeaders: { 'content-type': type }, res: { text: '{"data":{"login":{"token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhIn0.s"}}}' } },
+  ] }];
+  const r = signInRecipe(login(JSON.stringify({ query: 'mutation ($i: LoginInput!) { login(input: $i) { token } }', variables: { i: { email: 'ana@tienda.test', password: 'Clave-1' } } })), (pid) => (pid === 'backend' ? 8080 : undefined));
+  assert.deepEqual({ ...r, body: undefined }, { service: 'backend', port: 8080, method: 'POST', path: '/graphql', body: undefined, type: 'application/json', carry: { header: 'authorization', prefix: 'Bearer ' } });
+  assert.equal(r?.body, '{"query":"mutation ($i: LoginInput!) { login(input: $i) { token } }","variables":{"i":{"email":"«user»","password":"«password»"}}}');
+  assert.equal(signInRecipe(login('email=ana%40tienda.test&password=Clave-1', 'application/x-www-form-urlencoded'), () => undefined)?.body, 'email=«user»&password=«password»', 'a form\'s values as the form writes them');
+  assert.equal(signInRecipe(login('email=ana%40tienda.test&password=a+b', 'application/x-www-form-urlencoded'), () => undefined), undefined, 'a password it cannot take out of the body: no recipe, so it is never written');
+  assert.equal(signInRecipe([], () => 8080), undefined);
+});
+
+test('an abuse case signs in the way the flows do, and holds by what its finding asks', () => {
+  const signIn = { service: 'backend', port: 8080, method: 'POST', path: '/graphql', body: '{"query":"mutation { login(email: \\"«user»\\", password: \\"«password»\\") { token } }"}', type: 'application/json', carry: { header: 'authorization', prefix: 'Bearer ' } };
+  const spec = abuseDraft({ what: 'un texto enorme rompe createOrder', requests: [
+    { service: 'backend', port: 8080, method: 'POST', path: '/graphql', body: JSON.stringify({ query: 'q', variables: { id: 'A'.repeat(10_000) } }), as: 'ana', check: 'safe' },
+    { service: 'backend', port: 8080, method: 'GET', path: '/search?q=x%27', hide: 'SQLSTATE|PSQLException' },
+    { service: 'backend', port: 8080, method: 'GET', path: '/q?a=1', check: 'todo' },
+  ] }, 'el fuzzing en f-x', { signIn }).spec('t');
+  assert.match(spec, /import \{ expect, signIn, step, story, todo \} from '@laru\/flow';/);
+  assert.match(spec, /const SIGN_IN = \{ service: 'backend', port: 8080, method: 'POST', path: '\/graphql', body: '\{"query":"mutation \{ login\(email: \\\\"«user»\\\\"/);
+  assert.match(spec, /const as_ana = await signIn\(api, SIGN_IN, given\.identity\('ana'\)\);/);
+  assert.match(spec, /variables: \{ id: 'A'\.repeat\(10000\) \}/, 'a fuzzer\'s long value stays short in the spec');
+  assert.match(spec, /expect\(res\.status\(\) < 500 && !new RegExp\('[^']*INTERNAL_ERROR[^']*'\)\.test\(text\)/);
+  assert.match(spec, /expect\(text, 'la respuesta a GET \/search\?q=x%27 no debe mostrar la señal del ataque'\)\.not\.toMatch\(new RegExp\('SQLSTATE\|PSQLException', 'i'\)\)/);
+  assert.match(spec, /what in the answer shows the app still falls for it[^\n]*\n\s*todo\(\);/);
+  const hand = abuseDraft({ what: 'la clave que firma los tokens está en el código', requests: [], byHand: 'forja un token con la clave y llama como admin' }, 'las pruebas de sesión');
+  assert.deepEqual(hand.fields.steps, [{ step: 'El ataque, por escribir', actor: 'Atacante', expected: 'forja un token con la clave y llama como admin' }]);
+  assert.match(hand.spec('t'), /\/\/ todo: forja un token con la clave y llama como admin\n\s*todo\(\);/);
 });
 
 test('a round kept with its time, its findings as lines, the newest first', () => {

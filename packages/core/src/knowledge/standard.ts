@@ -15,6 +15,10 @@ export const PIECE_TYPES: PieceType[] = ALL_PIECE_TYPES;
 export const isContainer = (t: string): t is ContainerType => (CONTAINERS as readonly string[]).includes(t);
 /** Facets with a folder of their own, beside the files they run: `flows/<slug>/flow.md` and its spec, `scenarios/<slug>/scenario.md` and its setup. */
 export const OWN_FOLDER: PieceType[] = ['flow', 'scenario'];
+/** Where the abuse cases live, apart from the modules' journeys: the application's `security/<slug>/flow.md`. */
+export const SECURITY_FOLDER = 'security';
+/** The folder a facet takes in its container: an abuse case in the application takes security/, the rest their type's. */
+export const folderFor = (p: { type: PieceType; kind?: string }, parent: string) => (p.type === 'flow' && p.kind === 'abuse' && parent === 'application' ? SECURITY_FOLDER : STANDARD[p.type].folder);
 
 import { HINT_ES } from './standard-es.ts';
 
@@ -327,11 +331,13 @@ export const STANDARD: Record<PieceType, PieceStandard> = {
   flow: {
     type: 'flow', prefix: 'flow', label: L('Flow', 'Flujo'), question: L('Which business journey is tested end to end?', '¿Qué recorrido de negocio se prueba de punta a punta?'),
     // abuse: an attack on the app played as a flow (docs/seguridad-plan.md, 7); it passes when the app refuses it
-    folder: 'flows', kinds: ['journey', 'abuse'], kindOptional: true, statuses: LIFECYCLE, livesIn: ['process', 'module'], stage: 'test', anchors: 'no',
+    // an abuse case lives apart from the modules' journeys, in the application's security/ folder (SECURITY_FOLDER)
+    folder: 'flows', kinds: ['journey', 'abuse'], kindOptional: true, statuses: LIFECYCLE, livesIn: ['process', 'module', 'application'], stage: 'test', anchors: 'no',
     meta: [
       { name: 'realizes', ref: ['proc:'], hint: 'The process this journey walks through.' },
       { name: 'needs', ref: ['svc:', 'ds:', 'ext:'], list: true, hint: 'What must be running for it: services, stores and externals.' },
       { name: 'scenario', ref: ['scn:'], hint: 'The state it starts from: applied before it is played, once for every flow of a run that names it.' },
+      { name: 'replays', hint: 'An abuse case only: the vulnerability Laru found that it replays (security_replay lists them by key), so «Seguridad» says whether it still reproduces.' },
       { name: 'timeout', hint: 'How long it may run before it is cut: 30s, 2m, 1h (1 s to 2 h). Without it the runner\'s 5 minutes apply.' },
       { name: 'screen', hint: 'The size of its browser window, width x height in pixels: 1920x1080, 1366x768, 390x844 for a phone. The video is recorded at that size, whole. Without it, 1280x720. Set it when the app needs more room or is used on a phone, never with page.setViewportSize() in the spec (the video would stay 1280x720 and come out cut).' },
       { name: 'device', hint: 'A phone it plays on instead of a browser: ios, android, or the name of a simulator or emulator of this machine (iPhone 17 Pro, laru-pixel). Its spec is then <slug>.maestro.yaml, played with Maestro: each Pasos row is a command or a runFlow with that label, in order; BASE_URL is the env\'s entrance as the phone reaches it, and a variant\'s data and the scenario\'s accounts (USER, PASSWORD, EMAIL) come as its variables. Laru boots the device when it is off and records its screen.' },

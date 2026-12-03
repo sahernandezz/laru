@@ -18,7 +18,9 @@ export function FlowList({ embedded }: { embedded?: boolean }) {
   const flows = useApi<FlowInfo[]>('/api/flows');
   const envs = useApi<EnvSummary[]>('/api/envs');
   const pick = usePick(() => []);
-  const rows = flows.data ?? [];
+  // the abuse cases live in «Seguridad», apart from the business journeys
+  const abuse = useMemo(() => new Set((kd.data?.pieces ?? []).filter((p) => p.type === 'flow' && p.kind === 'abuse').map((p) => p.id)), [kd.data]);
+  const rows = useMemo(() => (flows.data ?? []).filter((f) => !abuse.has(f.id)), [flows.data, abuse]);
   const byEnv = useMemo(() => new Map((envs.data ?? []).map((e) => [e.env, e])), [envs.data]);
   const groups = useMemo(() => {
     const parentOf = new Map((kd.data?.pieces ?? []).filter((p) => p.type === 'flow').map((p) => [p.id, p.parent]));
@@ -37,6 +39,7 @@ export function FlowList({ embedded }: { embedded?: boolean }) {
         <div>{embedded ? <h2 className="section-h">{tr('Flujos')}</h2> : <h1>{tr('Flujos')}</h1>}{!embedded && <p>{tr('Cada flujo es un recorrido de negocio que se documenta y se prueba a la vez. Ábrelo para entenderlo, pruébalo en vivo con sus datos, o ejecútalos juntos.')}</p>}</div>
         <div className="actions">{pick.picked.size > 0 ? <RunFlows chosen={rows.filter((f) => pick.picked.has(f.slug))} envs={envs.data} /> : null}</div>
       </div>
+      {abuse.size > 0 && <p className="faint">{plural(abuse.size, tr('caso de abuso'), tr('casos de abuso'))} {tr('viven aparte, en Seguridad: repiten un ataque y pasan cuando la app lo rechaza.')} <a className="rowlink" href={href('security', 'replay')}>{tr('Ir a Reproducir')}</a></p>}
       {!flows.data ? <Skeleton lines={6} /> : !rows.length ? (
         <section className="panel"><div className="empty">{tr('Todavía no hay flujos. Documenta uno desde la')}{' '}<a className="rowlink" href={href('docs')}>{tr('documentación')}</a>{' '}{tr('o pídeselo a Claude con')}{' '}<code>knowledge_write</code>{' '}{tr('(type: flow).')}</div></section>
       ) : (

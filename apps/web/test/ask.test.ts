@@ -43,7 +43,7 @@ test('every screen that starts a run, applies a scenario or opens a session from
   const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.tsx$/.test(f) && f !== 'api.ts');
   const calls = (text: string) => (text.match(/'\/api\/(runs\/start|scenarios\/apply|session\/start)'/g) ?? []).length;
   const found = files.map((f) => [f, readFileSync(join(src, f), 'utf8')] as const).filter(([, t]) => calls(t));
-  assert.deepEqual(found.map(([f]) => f).sort(), ['pages/Envs.tsx', 'pages/Flows.tsx', 'pages/Live.tsx', 'pages/Runs.tsx', 'pages/Scenarios.tsx', 'pages/Sheets.tsx', 'pages/System.tsx'], 'a new caller is a new line in this list, and an askFirst in its file');
+  assert.deepEqual(found.map(([f]) => f).sort(), ['pages/Envs.tsx', 'pages/Flows.tsx', 'pages/Live.tsx', 'pages/Runs.tsx', 'pages/Scenarios.tsx', 'pages/Security.tsx', 'pages/Sheets.tsx', 'pages/System.tsx'], 'a new caller is a new line in this list, and an askFirst in its file');
   for (const [f, t] of found) assert.ok((t.match(/askFirst\(/g) ?? []).length >= calls(t), `${f} has ${calls(t)} such call(s) and ${(t.match(/askFirst\(/g) ?? []).length} askFirst`);
   assert.match(readFileSync(join(src, 'main.tsx'), 'utf8'), /<AskHost \/>/, 'and the question has somewhere to be asked');
 });

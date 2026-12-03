@@ -18,6 +18,8 @@ import { stateDir, WorkspaceError, type Workspace } from './workspace.ts';
 export interface ContractCase { contract: string; method: string; path: string; status: CaseStatus; got?: number; ms?: number; problems: string[] }
 export interface ContractRun { env: string; at: number; cases: ContractCase[] }
 /** What an env runs, as the runtime's status says it: each service's health and the addresses it answers at. */
+/** A request as a test sent it, to send again in an abuse case: to which service of the env (by its name there), as whom (an identity of the scenario; none: no session). */
+export interface Sent { service?: string; method: string; target: string; body?: string; type?: string; as?: string }
 export interface EnvView { services: Array<{ service: string; health: string }>; addresses: Array<{ service: string; url: string }> }
 
 /** A body as a contract writes it (`{ id: UUID, state: a | b, lines?: [{ sku, qty: int }] }`); a word it does not know is no type. */

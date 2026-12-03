@@ -12,8 +12,8 @@ import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvid
   rebuildText, setVar, status, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testHashesOn, auditInfra, testInjectionOn, testSessionsOn, unsetVar, up, varTable, vaultKey, vaultServices, brokersOf, envFor, envProjects, flowProjects, loadEnvSpec, specFrom, ENV_NAME, appUrl, envUrl, isInstance, diskReport, prune, optimizeVideos, heldByEnvs, envLock, runnerFiles, withLock, workspaceKey, type ComposeDoc, type EnvEvent, type EnvStatus, type Level, type PruneWhat, type VaultService,
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
-import { redTeamLines, redTeams, auditSupply, saveSupply, supplyLines, authzLines, chaosLines, chaosFindings, hashFindings, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
-import { auditImages } from '@laru/runtime';
+import { redTeamLines, redTeams, replayLines, auditSupply, saveSupply, supplyLines, authzLines, chaosLines, chaosFindings, hashFindings, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { auditImages, replays, writeReplay } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
 type Opts = Record<string, string | boolean | undefined>;
@@ -806,6 +806,13 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
         const r = await testZapOn(w, pickEnv(w, args[1] ?? (o.env as string | undefined)), { disposable: Boolean(o.disposable), each: o.json ? undefined : (l) => io.log(`  ${l}`) });
         io.log(o.json ? JSON.stringify(r, null, 2) : zapLines(r).join('\n'));
         return r.error || r.alerts.some((a) => a.risk === 'High' || a.risk === 'Medium') ? 1 : 0;
+      }
+      if (args[0] === 'replay') {
+        // the vulnerabilities an abuse case can replay; with a key, its case written in «Seguridad» (docs/security/)
+        if (!args[1]) { const rs = await replays(w); io.log(o.json ? JSON.stringify(rs, null, 2) : replayLines(rs).join('\n')); return 0; }
+        const r = await writeReplay(w, args[1], { in: o.in as string | undefined });
+        io.log(o.json ? JSON.stringify(r, null, 2) : r.problem ? `${r.id ?? args[1]}: ${r.problem}` : `${r.id} written, spec ${r.spec}: play it (laru flow run ${r.id!.replace(/^flow:/, '')}); it fails while the app falls for it and passes once it refuses it`);
+        return r.problem && !r.replay.flow ? 1 : 0;
       }
       if (args[0] === 'redteam') {
         // the red-team rounds, the newest first (an agent opens and ends them over MCP: redteam_start, redteam_found, redteam_stop)

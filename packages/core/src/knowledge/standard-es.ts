@@ -62,6 +62,7 @@ export const HINT_ES: Record<string, string> = {
   'flow.meta.realizes': 'El proceso que recorre este flujo.',
   'flow.meta.needs': 'Lo que debe estar en marcha para él: servicios, almacenes y externos.',
   'flow.meta.scenario': 'El estado del que parte: se aplica antes de jugarlo, una vez para todos los flujos de un run que lo nombran.',
+  'flow.meta.replays': 'Solo un caso de abuso: la vulnerabilidad que encontró Laru y que repite (security_replay las lista por su clave), para que «Seguridad» diga si aún se reproduce.',
   'flow.meta.timeout': 'Cuánto puede durar antes de cortarlo: 30s, 2m, 1h (de 1 s a 2 h). Sin él rigen los 5 minutos del runner.',
   'flow.meta.device': 'Un teléfono donde se juega en vez de un navegador: ios, android, o el nombre de un simulador o emulador de esta máquina (iPhone 17 Pro, laru-pixel). Su especificación es entonces <slug>.maestro.yaml, que juega Maestro: cada fila de Pasos es un comando o un runFlow con esa label, en orden; BASE_URL es la entrada del entorno tal como la alcanza el teléfono, y los datos de una variante y las cuentas del escenario (USER, PASSWORD, EMAIL) llegan como sus variables. Laru arranca el dispositivo si está apagado y graba su pantalla.',
   'flow.meta.app': 'La app nativa que se instala en el dispositivo antes de jugarlo: una .app (simulador de iOS) o una .apk (emulador de Android), como ruta del workspace o repo:ruta. Sin ella el flujo abre la web en el navegador del teléfono (openLink: ${BASE_URL}).',

@@ -12,7 +12,8 @@ const args = process.env.KS_HOST_RULES ? [`--host-resolver-rules=${process.env.K
 
 export default defineConfig({
   testDir: '/ks/ws',
-  testMatch: ['**/flows/*/*.spec.ts', '**/scenarios/*/*.setup.ts'],
+  // a flow's spec beside it: a journey's in its module's flows/, an abuse case's in the application's security/
+  testMatch: ['**/flows/*/*.spec.ts', '**/docs/security/*/*.spec.ts', '**/scenarios/*/*.setup.ts'],
   // a run grouped by scenario plays one runner per group, each with its own results folder
   outputDir: process.env.KS_RESULTS ?? '/ks/out/results',
   // read from the mounted packages, not the image's copy, so a new alias needs no new image; @keelson/flow is the

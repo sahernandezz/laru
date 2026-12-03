@@ -8,12 +8,18 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { signInOf, swap, type AuthzTrace } from './authztests.ts';
+import { GQL_FAILED, INSIDES } from './fuzztests.ts';
 import type { FieldValue } from './knowledge/piece.ts';
 import type { SecurityContext } from './security.ts';
 import { stateDir, type Workspace } from './workspace.ts';
 
-/** A request as the agent sent it: to which service of the env, as whom (an identity of the scenario), with what body. */
-export interface RedRequest { service: string; port?: number; method: string; path: string; body?: string; as?: string; got?: number }
+/**
+ * A request as the agent sent it: to which service of the env, as whom (an identity of the scenario), with what body.
+ * Replayed in an abuse case, the app holds when it refuses it; `check` safe: when it answers without failing inside;
+ * `hide`: when its answer does not show that (a regex); `check` todo: what shows it is written by hand.
+ */
+export interface RedRequest { service: string; port?: number; method: string; path: string; body?: string; type?: string; as?: string; got?: number; check?: 'safe' | 'todo'; hide?: string }
 export interface RedFinding { n: number; at: string; what: string; threat?: string; requests: RedRequest[]; flow?: string }
 export interface RedTeam { session: string; env: string; goal?: string; startedAt: string; until: string; minutes: number; found: RedFinding[]; stoppedAt?: string }
 
@@ -59,38 +65,84 @@ export function redTeamBrief(c: SecurityContext, r: Pick<RedTeam, 'session' | 'e
   return out.join('\n');
 }
 
-const quote = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+const quote = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}'`;
+/** A JSON value as source: a run of one character as long as a fuzzer sends, made with repeat(). */
+const lit = (v: unknown): string => (typeof v === 'string' ? (/^(.)\1{63,}$/s.test(v) ? `${quote(v[0])}.repeat(${v.length})` : quote(v))
+  : Array.isArray(v) ? `[${v.map(lit).join(', ')}]`
+  : v && typeof v === 'object' ? `{ ${Object.entries(v).map(([k, x]) => `${/^[A-Za-z_$][\w$]*$/.test(k) ? k : quote(k)}: ${lit(x)}`).join(', ')} }`
+  : JSON.stringify(v));
+/** A body as the spec sends it: a JSON one as an object (Playwright sends it as JSON), anything else as it is. */
+const bodyLit = (b: string) => { try { return { data: lit(JSON.parse(b)), json: true }; } catch { return { data: quote(b), json: false }; } };
+/** What shows an answer is the app's insides failing: a server error page, a stack, GraphQL's unhandled error. */
+const UNSAFE = `${INSIDES.source}|${GQL_FAILED.source}`;
+
+/** How the app signs in by its API, read off the flows' own sign-in: the request with «user» and «password» in its body, and how the session travels after. */
+export interface SignInRecipe { service: string; port?: number; method: string; path: string; body: string; type?: string; carry: { header: string; prefix: string } | 'cookie' }
 /**
- * A finding as the draft of an abuse case: its flow's fields (the attack as steps, each expected refused) and its spec,
- * which replays each request through the API as the identity that sent it and passes when the app refuses it (a 4xx or
- * 5xx, or a GraphQL answer with errors).
+ * How the flows sign in, as an abuse case's spec does it: their last sign-in by the API with the email and password
+ * left as «user» and «password», sent to its service's port (`portOf`). None when no flow signs in that way, or when
+ * its values cannot be told apart in its body: a spec never carries an identity's password, nor signs everyone in as one.
  */
-export function abuseDraft(f: RedFinding, r: Pick<RedTeam, 'session' | 'env'>): { fields: Record<string, FieldValue>; needs: string[]; spec: (title: string) => string } {
+export function signInRecipe(traces: AuthzTrace[], portOf: (service: string) => number | undefined): SignInRecipe | undefined {
+  const s = signInOf(traces);
+  if (!s?.req.body) return undefined;
+  // as JSON writes them, or as a form does
+  const out = (b: string, v: string, as: string) => swap(b, v, as).split(encodeURIComponent(v)).join(as);
+  const body = out(out(s.req.body, s.user, '«user»'), s.password, '«password»');
+  // a value left in it would be written, or sign everyone in as whoever the flow was
+  if (!body.includes('«user»') || !body.includes('«password»')) return undefined;
+  const port = portOf(s.pid);
+  return { service: s.pid, ...(port ? { port } : {}), method: s.req.method, path: s.req.target, body, ...(s.req.type ? { type: s.req.type } : {}), carry: s.carry };
+}
+
+/** What an abuse case is about: what was found, the threat it proves, the requests that replay it; `byHand`, what is left to write by hand. */
+export interface AbuseAttack { what: string; threat?: string; requests: RedRequest[]; byHand?: string }
+
+const expected = (q: RedRequest) => (q.check === 'todo' ? 'Por escribir: qué muestra que la app ya no cae' : q.check === 'safe' ? 'La app responde sin un error del servidor ni mostrar su interior' : q.hide ? 'La respuesta no muestra la señal del ataque' : 'La app lo rechaza (un 4xx o un error), y nada cambia');
+/**
+ * An attack as the draft of an abuse case: its flow's fields (the attack as steps, each with what the app must do) and
+ * its spec, which sends each request through the API as the identity that sent it (signed in the way the flows sign
+ * in, when `signIn` says how) and passes when the app holds: it refuses it, answers without failing inside, or does not
+ * show the attack's sign. `origin` says where it was found, as a phrase.
+ */
+export function abuseDraft(f: AbuseAttack, origin: string, o: { signIn?: SignInRecipe } = {}): { fields: Record<string, FieldValue>; needs: string[]; spec: (title: string) => string } {
   const needs = [...new Set(f.requests.map((q) => `svc:${q.service}`))];
   const who = [...new Set(f.requests.map((q) => q.as).filter((x): x is string => Boolean(x)))];
-  const steps = f.requests.map((q) => ({ step: `${q.method} ${q.path}${q.as ? ` como ${q.as}` : ' sin sesión'}`, actor: q.as ?? 'Atacante', service: `svc:${q.service}`, expected: 'La app lo rechaza (un 4xx o un error), y nada cambia' }));
+  const steps = f.requests.length ? f.requests.map((q) => ({ step: `${q.method} ${q.path.length > 80 ? `${q.path.slice(0, 80)}…` : q.path}${q.as ? ` como ${q.as}` : ' sin sesión'}`, actor: q.as ?? 'Atacante', service: `svc:${q.service}`, expected: expected(q) }))
+    : [{ step: 'El ataque, por escribir', actor: 'Atacante', expected: f.byHand ?? 'La app lo rechaza' }];
   const fields: Record<string, FieldValue> = {
-    goal: `El ataque que encontró la ronda de equipo rojo ${r.session} en ${r.env}: ${f.what}.${f.threat ? ` Amenaza: ${f.threat}.` : ''} Pasa cuando la app lo rechaza.`,
-    actors: [...who.map((w) => `${w} (identidad del escenario)`), ...(f.requests.some((q) => !q.as) ? ['Atacante sin sesión'] : [])],
+    goal: `El ataque que encontró ${origin}: ${f.what}.${f.threat ? ` Amenaza: ${f.threat}.` : ''} Falla mientras la app lo deja pasar y pasa cuando lo rechaza.`,
+    actors: [...who.map((w) => `${w} (identidad del escenario)`), ...(f.requests.some((q) => !q.as) || !f.requests.length ? ['Atacante sin sesión'] : [])],
     steps,
   };
+  const v = (s: string) => s.replace(/\W/g, '_');
   const spec = (title: string) => {
+    const todo = !f.requests.length || f.requests.some((q) => q.check === 'todo') || (who.length > 0 && !o.signIn);
     const lines = [
-      `// Caso de abuso de la ronda de equipo rojo ${r.session}: el ataque por el API, que pasa si la app lo rechaza.`,
-      '// ponytail: the requests as the round sent them; a step that needs a value from an earlier answer (an id, a token) is filled by hand',
-      "import { expect, step, story } from '@laru/flow';",
+      `// Caso de abuso: el ataque que encontró ${origin}, por el API. Falla mientras la app lo deja pasar y pasa cuando lo rechaza.`,
+      `import { ${f.requests.some((q) => q.check !== 'todo') ? 'expect, ' : ''}${who.length && o.signIn ? 'signIn, ' : ''}step, story${todo ? ', todo' : ''} } from '@laru/flow';`,
       '',
+      ...(who.length && o.signIn ? [`const SIGN_IN = ${lit(o.signIn)};`, ''] : []),
       `story(${quote(title)}, async ({ api${who.length ? ', given' : ''} }) => {`,
-      ...who.map((w) => `  const ${w.replace(/\W/g, '_')} = given.identity(${quote(w)});`),
     ];
+    for (const w of who) {
+      lines.push(o.signIn ? `  const as_${v(w)} = await signIn(api, SIGN_IN, given.identity(${quote(w)}));`
+        : `  // todo: no flow signs in with an email and a password in the last runs: sign ${w} in and keep the headers that carry its session\n  const as_${v(w)}: Record<string, string> = todo();`);
+    }
+    if (!f.requests.length) lines.push(`  await step('El ataque, por escribir', async () => {`, `    // todo: ${f.byHand ?? f.what}`, '    todo();', '  });');
     for (const [i, q] of f.requests.entries()) {
-      const svc = `api_${q.service.replace(/\W/g, '_')}`;
-      lines.push(`  await step(${quote(steps[i].step)}, async () => {`, `    const ${svc} = await api(${quote(q.service)}${q.port ? `, ${q.port}` : ''});`);
-      if (q.as) lines.push(`    // todo: sign ${q.as} in (${q.as.replace(/\W/g, '_')}.email, .password) and send its token in the authorization header`);
-      lines.push(`    const res = await ${svc}.fetch(${quote(q.path)}, { method: ${quote(q.method)}${q.body ? `, data: ${q.body.trim().startsWith('{') || q.body.trim().startsWith('[') ? q.body.trim() : quote(q.body)}` : ''} });`,
-        // refused: a 4xx or 5xx, or GraphQL's own way, a 200 whose body carries errors
-        '    const body = await res.json().catch(() => ({})) as { errors?: unknown[] };',
-        `    expect(res.status() >= 400 || (body.errors ?? []).length > 0, ${quote(`la app debe rechazar ${q.method} ${q.path}${q.got ? ` (en la ronda respondió ${q.got})` : ''}`)}).toBe(true);`, '  });');
+      const svc = `api_${v(q.service)}`, b = q.body ? bodyLit(q.body) : undefined;
+      const headers = [...(q.as ? [`...as_${v(q.as)}`] : []), ...(b && !b.json && q.type ? [`'content-type': ${quote(q.type)}`] : [])];
+      const said = `${q.method} ${q.path.length > 80 ? `${q.path.slice(0, 80)}…` : q.path}${q.got ? ` (en la prueba respondió ${q.got})` : ''}`;
+      lines.push(`  await step(${quote(steps[i].step)}, async () => {`, `    const ${svc} = await api(${quote(q.service)}${q.port ? `, ${q.port}` : ''});`,
+        `    const res = await ${svc}.fetch(${quote(q.path)}, { method: ${quote(q.method)}${b ? `, data: ${b.data}` : ''}${headers.length ? `, headers: { ${headers.join(', ')} }` : ''} });`,
+        '    const text = await res.text();');
+      if (q.check === 'todo') lines.push(`    // todo: what in the answer shows the app still falls for it${q.got ? ` (in the test it answered ${q.got})` : ''}`, '    todo();');
+      else if (q.check === 'safe') lines.push(`    expect(res.status() < 500 && !new RegExp(${quote(UNSAFE)}).test(text), ${quote(`la app debe responder ${said} sin un error del servidor ni mostrar su interior`)}).toBe(true);`);
+      else if (q.hide) lines.push(`    expect(text, ${quote(`la respuesta a ${said} no debe mostrar la señal del ataque`)}).not.toMatch(new RegExp(${quote(q.hide)}, 'i'));`);
+      // refused: a 4xx or 5xx, or GraphQL's own way, a 200 whose body carries errors
+      else lines.push(`    expect(res.status() >= 400 || /"errors"\s*:\s*\[\s*\{/.test(text), ${quote(`la app debe rechazar ${said}`)}).toBe(true);`);
+      lines.push('  });');
     }
     lines.push('});', '');
     return lines.join('\n');

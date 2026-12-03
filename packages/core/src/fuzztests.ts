@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { requestOf, signInAll, typeHeader, urlIn, type AuthzIdentity, type AuthzRun, type AuthzTrace } from './authztests.ts';
-import { send, type EnvView } from './contracttests.ts';
+import { send, type EnvView, type Sent } from './contracttests.ts';
 import type { Graph } from './graph.ts';
 import { firstLetIn } from './injecttests.ts';
 import type { Row } from './knowledge/piece.ts';
@@ -17,13 +17,14 @@ import type { Knowledge } from './knowledge/store.ts';
 import { stateDir, type Workspace } from './workspace.ts';
 
 export type FuzzKind = 'server-error' | 'internals' | 'slips';
-export interface FuzzHit { op: string; contract: string; service: string; field: string; what: string; kind: FuzzKind; status: number; evidence: string }
+/** `sent`: the changed request, to replay as an abuse case */
+export interface FuzzHit { op: string; contract: string; service: string; field: string; what: string; kind: FuzzKind; status: number; evidence: string; sent?: Sent }
 export interface FuzzRun { env: string; at: string; identities: AuthzRun['identities']; ops: number; sent: number; hits: FuzzHit[]; skipped: Array<{ op: string; why: string }> }
 
 /** What an answer shows of the app's insides: a stack frame, an exception's name, a query or a framework's error page. */
-const INSIDES = /\bat [\w$.]+\([\w$]+\.(?:java|kt|scala):\d+\)|Traceback \(most recent call last\)|\bat .+ \(.+\.(?:js|ts|mjs):\d+:\d+\)|\b(?:java\.lang|javax?|org\.(?:springframework|hibernate|postgresql))\.[\w.]+(?:Exception|Error)\b|SQLSTATE|Whitelabel Error Page|Werkzeug Debugger|DEBUG = True/;
+export const INSIDES = /\bat [\w$.]+\([\w$]+\.(?:java|kt|scala):\d+\)|Traceback \(most recent call last\)|\bat .+ \(.+\.(?:js|ts|mjs):\d+:\d+\)|\b(?:java\.lang|javax?|org\.(?:springframework|hibernate|postgresql))\.[\w.]+(?:Exception|Error)\b|SQLSTATE|Whitelabel Error Page|Werkzeug Debugger|DEBUG = True/;
 /** A GraphQL server's own word for an exception it did not handle, answered with a 200. */
-const GQL_FAILED = /"classification"\s*:\s*"INTERNAL_ERROR"/;
+export const GQL_FAILED = /"classification"\s*:\s*"INTERNAL_ERROR"/;
 const EXTRA = 'laruFuzzExtra', EXTRA_VALUE = 'laru-extra-7f3';
 const MAX_FIELDS = 8;
 
@@ -113,12 +114,13 @@ export async function testFuzz(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: G
     const first = await firstLetIn(callers, (h) => call(req.target, req.body, h), graphql);
     if (!first) { run.skipped.push({ op: op.op, why: 'no caller gets an answer to the request as it was sent' }); continue; }
     run.ops++;
-    const found = new Set<string>();
+    const found = new Set<string>(), as = [...sessions].find(([, s]) => s.headers === first.who)?.[0];
     for (const v of variants(req.target, req.body)) {
       const a = await call(v.target, v.body, first.who), j = judge(a, v.slips);
       o.each?.(op.op, run.sent);
       // one finding per input and what went wrong: the first change that shows it
-      if (j && !found.has(`${v.field}|${j.kind}`)) { found.add(`${v.field}|${j.kind}`); run.hits.push({ op: op.op, contract: op.contract, service: op.service ?? '', field: v.field, what: v.what, kind: j.kind, status: a.status, evidence: j.evidence }); }
+      if (j && !found.has(`${v.field}|${j.kind}`)) { found.add(`${v.field}|${j.kind}`); run.hits.push({ op: op.op, contract: op.contract, service: op.service ?? '', field: v.field, what: v.what, kind: j.kind, status: a.status, evidence: j.evidence,
+        sent: { service: pid, method: req.method, target: v.target, ...(v.body ? { body: v.body } : {}), ...(req.type ? { type: req.type } : {}), ...(as ? { as } : {}) } }); }
     }
   }
   mkdirSync(join(stateDir(ws), 'security'), { recursive: true });

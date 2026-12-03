@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bodyFields } from './canary.ts';
-import { pathRe, RUNNING, send, type EnvView } from './contracttests.ts';
+import { pathRe, RUNNING, send, type EnvView, type Sent } from './contracttests.ts';
 import type { Graph } from './graph.ts';
 import type { Row } from './knowledge/piece.ts';
 import { authzMatrix, nameClass, type AuthzOp, type Need } from './knowledge/security.ts';
@@ -21,7 +21,8 @@ type Ex = { from: string; to: string; kind: string; method?: string; path?: stri
 export interface AuthzTrace { participants?: Array<{ id: string; type?: string; node?: string }>; exchanges: Ex[] }
 export type AuthzGot = 'allowed' | 'denied' | 'unclear';
 /** One operation sent as one caller: `who` is `anon` or an identity; `expected` whether its «Auth» lets that caller in (undefined: it does not say). */
-export interface AuthzCall { contract: string; op: string; service: string; who: string; role?: string; expected?: boolean; got: AuthzGot; status: number; request: string }
+/** `sent`: the request as it went, kept for a call let in where its «Auth» says no, to replay as an abuse case */
+export interface AuthzCall { contract: string; op: string; service: string; who: string; role?: string; expected?: boolean; got: AuthzGot; status: number; request: string; sent?: Sent }
 export interface AuthzRun {
   env: string; at: string;
   identities: Array<{ name: string; role?: string; signedIn: boolean; why?: string }>;
@@ -179,10 +180,10 @@ export async function testAuthz(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: 
   const plan = ops.flatMap((op) => {
     const pid = pidOf(op.service ?? ''), base = urlOf(pid), req = base ? requestOf(op, pid, o.traces) : undefined;
     if (!base || !req) { run.untried.push({ contract: op.contract, op: op.op, why: !base ? `${pid || 'its service'} does not run in ${env}` : 'no example and no flow sends it' }); return []; }
-    return [{ op, base, req }];
+    return [{ op, base, req, pid }];
   });
   const total = plan.length * (1 + sessions.size);
-  for (const { op, base, req } of plan) {
+  for (const { op, base, req, pid } of plan) {
     for (const [who, s] of [['anon', undefined] as const, ...sessions]) {
       let a: { status: number; text: string };
       try { a = await send(`${base}${req.target}`, req.method, req.body, { ...headers(req), ...s?.headers }); } catch { a = { status: 0, text: '' }; }
@@ -191,6 +192,7 @@ export async function testAuthz(ws: Workspace, k: Pick<Knowledge, 'pieces'>, g: 
         contract: op.contract, op: op.op, service: op.service ?? '', who, ...(s?.role ? { role: s.role } : {}), ...(expected !== undefined ? { expected } : {}),
         got: verdict(a, /graphql/i.test(op.path)), status: a.status, request: `${req.method} ${req.target}`,
       };
+      if (expected === false && call.got === 'allowed') call.sent = { service: pid, method: req.method, target: req.target, ...(req.body ? { body: req.body } : {}), ...(req.type ? { type: req.type } : {}), ...(s ? { as: who } : {}) };
       run.calls.push(call);
       o.each?.(call, run.calls.length, total);
     }

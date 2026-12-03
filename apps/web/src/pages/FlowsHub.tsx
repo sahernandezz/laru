@@ -28,7 +28,9 @@ export function FlowsHub({ k }: { k: KnowledgeData }) {
   const envs = useApi<EnvSummary[]>('/api/envs');
   const pick = usePick(() => []);
   const app = k.pieces.find((p) => p.type === 'application');
-  const rows = useMemo(() => flows.data ?? [], [flows.data]), crit = useMemo(() => trace.data ?? [], [trace.data]);
+  // the abuse cases live in «Seguridad», apart from the business journeys
+  const abuse = useMemo(() => new Set(k.pieces.filter((p) => p.type === 'flow' && p.kind === 'abuse').map((p) => p.id)), [k.pieces]);
+  const rows = useMemo(() => (flows.data ?? []).filter((f) => !abuse.has(f.id)), [flows.data, abuse]), crit = useMemo(() => trace.data ?? [], [trace.data]);
   const live = (runs.data ?? []).filter((r) => r.kind === 'session' && r.phase !== 'done');
 
   // each module (or Spec) with its flows and what it still has no flow for, the ones that fail first
@@ -76,6 +78,7 @@ export function FlowsHub({ k }: { k: KnowledgeData }) {
         </section>
       </div>
 
+      {abuse.size > 0 && <p className="faint">{plural(abuse.size, tr('caso de abuso'), tr('casos de abuso'))} {tr('viven aparte, en Seguridad: repiten un ataque y pasan cuando la app lo rechaza.')} <a className="rowlink" href={href('security', 'replay')}>{tr('Ir a Reproducir')}</a></p>}
       {!flows.data || !trace.data ? <Skeleton lines={6} /> : groups.map(({ id, piece, flows: list, gaps }) => {
         const I = piece ? iconOf(piece) : Workflow, mine = crit.filter((r) => r.piece === id);
         return (

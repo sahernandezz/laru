@@ -856,6 +856,24 @@ export async function step<T>(title: string, fn: () => Promise<T>): Promise<T> {
   });
 }
 
+/** How the app signs in by its API (an abuse case's SIGN_IN, read off the flows' own sign-in): the request with «user» and «password» in its body, and how the session travels after. */
+export interface SignInRecipe { service: string; port?: number; method: string; path: string; body: string; type?: string; carry: { header: string; prefix: string } | 'cookie' }
+/** `who` signed in by the API the way the app's own sign-in does: the headers that carry its session, to send with each request made as them. */
+export async function signIn(api: Fixtures['api'], how: SignInRecipe, who: Identity): Promise<Record<string, string>> {
+  const esc = (v = '') => (/form/.test(how.type ?? '') ? encodeURIComponent(v) : JSON.stringify(v).slice(1, -1));
+  const body = how.body.split('«user»').join(esc(who.email ?? who.username)).split('«password»').join(esc(who.password));
+  const res = await (await api(how.service, how.port)).fetch(how.path, { method: how.method, data: body, headers: how.type ? { 'content-type': how.type } : {} });
+  const failed = `${who.name} debe poder iniciar sesión (respondió ${res.status()})`;
+  if (how.carry === 'cookie') {
+    const cookie = res.headersArray().filter((h) => h.name.toLowerCase() === 'set-cookie').map((h) => h.value.split(';')[0]).join('; ');
+    expect(cookie, failed).not.toBe('');
+    return { cookie };
+  }
+  const text = await res.text(), token = /\beyJ[\w-]+\.[\w-]+\.[\w-]*/.exec(text)?.[0] ?? /"(?:access_?|id_?)?token"\s*:\s*"([^"]+)"/i.exec(text)?.[1];
+  expect(token, failed).toBeTruthy();
+  return { [how.carry.header]: `${how.carry.prefix}${token}` };
+}
+
 /** A step the scaffold wrote and nobody filled yet. */
 export function todo(): never {
   throw new Error('step not written yet');

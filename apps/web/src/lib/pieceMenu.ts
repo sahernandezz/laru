@@ -35,10 +35,10 @@ export const iconOf = (p: { type: string; kind?: string }): LucideIcon => {
 };
 export const CONTAINERS = ['application', 'module', 'process', 'project', 'service', 'datastore', 'external'];
 
-/** A container's own flows: the ones below it, and the ones that say they walk it (`realizes`). */
+/** A container's own flows: the ones below it, and the ones that say they walk it (`realizes`); the abuse cases live in «Seguridad», apart. */
 export function ownFlows(k: KnowledgeData, id: string): string[] {
   const out: string[] = [];
-  const walk = (x: string) => { for (const c of k.pieces) if (c.parent === x) { if (c.type === 'flow') out.push(c.id); else if (CONTAINERS.includes(c.type)) walk(c.id); } };
+  const walk = (x: string) => { for (const c of k.pieces) if (c.parent === x) { if (c.type === 'flow') { if (c.kind !== 'abuse') out.push(c.id); } else if (CONTAINERS.includes(c.type)) walk(c.id); } };
   walk(id);
   for (const c of k.pieces) if (c.type === 'flow' && ([] as string[]).concat(c.meta?.realizes ?? []).includes(id) && !out.includes(c.id)) out.push(c.id);
   return out;

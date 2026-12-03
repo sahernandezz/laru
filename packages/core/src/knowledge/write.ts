@@ -14,7 +14,7 @@ import { documentNote, endpointIn, type DocNote } from './lint.ts';
 import { sheetNote } from './sheet.ts';
 import { renderPiece, type FieldValue, type Piece, type Row } from './piece.ts';
 import { agreementPath, anchorResolver, containerOf, DOCS_DIR, fingerprint, freshness, loadKnowledge, type Freshness, type Knowledge, type Loaded } from './store.ts';
-import { isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './standard.ts';
+import { folderFor, isContainer, OWN_FOLDER, STANDARD, type Lang, type PieceType } from './standard.ts';
 import { EXAMPLE_ES } from './standard-es.ts';
 import { validatePiece, type Issue } from './validate.ts';
 import { coverage, endpointsWithoutContract, evaluateConventions, movedOnMap, undocumented } from './coverage.ts';
@@ -35,7 +35,7 @@ import { writeAgentFiles } from '../init.ts';
 import { DIAGRAM_STANDARDS } from '@laru/diagrams';
 
 export const docsLang = (ws: Workspace): Lang => (ws.docsLanguage === 'es' ? 'es' : 'en');
-export const slugify = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'piece';
+export const slugify = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-|-$/g, '') || 'piece';
 
 /** What exists, for reference checks: every piece, every node of the map, and what this same write adds. */
 function knownIds(k: Knowledge, g: Graph | null, extra: string[] = []) {
@@ -212,7 +212,7 @@ function pathFor(ws: Workspace, k: Knowledge, p: Piece, parentId: string | null)
   const base = k.byId.get(parentId!)!.dir;
   const slug = p.id.split(':')[1];
   if (isContainer(p.type)) return join(base, std.folder, slug, `${p.type}.md`);
-  if (OWN_FOLDER.includes(p.type)) return join(base, std.folder, slug, `${p.type}.md`);
+  if (OWN_FOLDER.includes(p.type)) return join(base, folderFor(p, k.byId.get(parentId!)!.type), slug, `${p.type}.md`);
   let file = join(base, std.folder, `${slug}.md`);
   for (let n = 2; existsSync(join(ws.root, file)) && !k.pieces.some((x) => x.path === file && x.id === p.id); n++) file = join(base, std.folder, `${slug}-${n}.md`);
   return file;

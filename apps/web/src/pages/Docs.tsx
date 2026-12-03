@@ -195,7 +195,9 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
   // Opening another piece puts the tab stop back on it.
   useEffect(() => setFocus(undefined), [current]);
   // Filtering by what the flows did: a flow stays if its last run is that, a container if one of its flows below does.
-  const flowOk = (id: string) => !only || flowDot(byFlow.get(id)) === only;
+  // the abuse cases (the application's own flows) are told in «Seguridad»: the chips count and filter the journeys
+  const abuse = new Set(k.pieces.filter((p) => p.type === 'flow' && p.kind === 'abuse').map((p) => p.id));
+  const flowOk = (id: string) => !only || (!abuse.has(id) && flowDot(byFlow.get(id)) === only);
   const below = (id: string): boolean => kids(id).some((c) => (c.type === 'flow' ? flowOk(c.id) : below(c.id)));
   // And by what is typed (search.ts): what it finds shows with what holds it, every branch on the way open, and the rest
   // of the tree goes while it is on; the folds the person left come back when it is cleared.
@@ -267,7 +269,7 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
           const draw = (c: DocPiece) => node(c, depth + 1, p.id, p.title);
           if (types.length < 2) return children.map(draw);
           return types.map((t) => {
-            const name = GROUP_NAME[t][p.type === 'application' ? 0 : 1];
+            const name = p.type === 'application' && t === 'flow' ? tr('Casos de abuso') : GROUP_NAME[t][p.type === 'application' ? 0 : 1];
             const items = children.filter((c) => c.type === t);
             // a group folds as the menu's do: its key is the parent's and the type's, among the branches closed; not while
             // filtering, when it is open and holds only what was found
@@ -327,7 +329,7 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
       {/* the flows by how they did: a chip each, with how many, the one on filtering the tree */}
       <div className="tree-chips" role="radiogroup" aria-label={tr('Filtrar por el estado de los flujos')}>
         {([['', tr('Todos')], ['err', tr('Fallan')], ['idle', tr('Sin ejecutar')], ['ok', tr('Pasan')]] as const).map(([key, label]) => {
-          const n = (flows ?? []).filter((f) => !key || flowDot(f) === key).length;
+          const n = (flows ?? []).filter((f) => !abuse.has(f.id) && (!key || flowDot(f) === key)).length;
           return (key === '' || n > 0) && <button key={key} type="button" role="radio" aria-checked={only === key} className={`tree-chip${key ? ` t-${key}` : ''}`} onClick={() => setOnly(key)}>{key && <Dot state={key} />}{label}<span className="num">{n}</span></button>;
         })}
       </div>
@@ -546,7 +548,8 @@ function PieceSummary({ k, g, p, flows, envs, reload, badge, meta, actions }: { 
   const covRepo = app ? (cov?.repos.find((r) => r.reports.length) ?? cov?.repos[0])?.repo : undefined;
   const covJob = useJob(covRepo ? jobSpec('coverage', { repo: covRepo }) : null, covApi.reload);
   const byId = new Map((flows ?? []).map((f) => [f.id, f]));
-  const own = app ? (flows ?? []).filter((f) => f.exists) : p.type === 'flow' ? [byId.get(p.id)].filter((f): f is FlowInfo => Boolean(f)) : ownFlows(k, p.id).flatMap((id) => byId.get(id) ?? []);
+  // the application's flows are its journeys: the abuse cases are told in «Seguridad»
+  const own = app ? (flows ?? []).filter((f) => f.exists && k.pieces.find((x) => x.id === f.id)?.kind !== 'abuse') : p.type === 'flow' ? [byId.get(p.id)].filter((f): f is FlowInfo => Boolean(f)) : ownFlows(k, p.id).flatMap((id) => byId.get(id) ?? []);
   const failing = own.filter((f) => flowDot(f) === 'err'), passing = own.filter((f) => flowDot(f) === 'ok');
   const conv = p.type === 'convention' ? k.conventions[p.id] : undefined;
   const broken = arch ? new Set(arch.violations.map((v) => v.index)).size : 0;

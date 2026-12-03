@@ -20,7 +20,8 @@ export type ZapRisk = 'High' | 'Medium' | 'Low' | 'Informational';
 export interface ZapAlert {
   ref: string; name: string; risk: ZapRisk; confidence: string; cwe?: string; count: number; desc: string; solution: string;
   /** where ZAP saw it, the first few: the operation, the input and what it sent */
-  at: Array<{ op?: string; service: string; method: string; path: string; param?: string; attack?: string; evidence?: string }>;
+  /** `body`: the operation's body with the input set to the attack, to replay as an abuse case */
+  at: Array<{ op?: string; service: string; method: string; path: string; param?: string; attack?: string; evidence?: string; body?: string; type?: string }>;
 }
 export interface ZapRun {
   env: string; at: string; image: string;
@@ -78,6 +79,21 @@ export function zapPlan(targets: ZapTarget[], minutes: number): string {
 interface ZapReport { site?: Array<{ '@name'?: string; alerts?: Array<{ alertRef?: string; pluginid?: string; alert?: string; name?: string; riskcode?: string; confidence?: string; cweid?: string; count?: string; desc?: string; solution?: string; instances?: Array<{ uri?: string; method?: string; param?: string; attack?: string; evidence?: string }> }> }> }
 const CONFIDENCE = ['False Positive', 'Low', 'Medium', 'High', 'Confirmed'];
 
+/** A body with the input `param` set to `value`: a JSON one at any depth (a GraphQL one's variables too), a form by its field; undefined when it has no such input. */
+export function withParam(body: string, param: string, value: string): string | undefined {
+  let found = false;
+  try {
+    const set = (v: unknown): unknown => (Array.isArray(v) ? v.map(set) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => (k === param && (typeof x !== 'object' || x === null) ? (found = true, [k, value]) : [k, set(x)]))) : v);
+    const out = JSON.stringify(set(JSON.parse(body)));
+    return found ? out : undefined;
+  } catch {
+    const q = new URLSearchParams(body);
+    if (!q.has(param)) return undefined;
+    q.set(param, value);
+    return q.toString();
+  }
+}
+
 /** ZAP's JSON report as alerts, the worst first, each place named by the operation it was sent as. What it says of the mark is left out: the app never reads it. */
 export function readZapReport(json: string, targets: ZapTarget[]): ZapAlert[] {
   const r = JSON.parse(json) as ZapReport, byRef = new Map<string, ZapAlert>();
@@ -94,7 +110,9 @@ export function readZapReport(json: string, targets: ZapTarget[]): ZapAlert[] {
       try { u = new URL(i.uri ?? ''); } catch { continue; }
       const method = i.method ?? 'GET', t = opAt(u.origin, method, u.pathname, u.searchParams.get(ZAP_MARK));
       u.searchParams.delete(ZAP_MARK);
-      x.at.push({ ...(t ? { op: t.op } : {}), service: t?.service ?? site['@name'] ?? u.origin, method, path: cut(`${u.pathname}${u.search}`, 160), ...(i.param ? { param: i.param } : {}), ...(i.attack ? { attack: cut(i.attack, 160) } : {}), ...(i.evidence ? { evidence: cut(i.evidence, 160) } : {}) });
+      const body = t?.body && i.param && i.attack ? withParam(t.body, i.param, i.attack) : undefined;
+      x.at.push({ ...(t ? { op: t.op } : {}), service: t?.service ?? site['@name'] ?? u.origin, method, path: cut(`${u.pathname}${u.search}`, 160), ...(i.param ? { param: i.param } : {}), ...(i.attack ? { attack: cut(i.attack, 160) } : {}), ...(i.evidence ? { evidence: cut(i.evidence, 160) } : {}),
+        ...(body ? { body, ...(t?.type ? { type: t.type } : {}) } : {}) });
     }
     byRef.set(ref, x);
   }

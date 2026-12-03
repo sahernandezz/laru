@@ -11,7 +11,7 @@ import { evidenceDir } from '../evidence.ts';
 import { writeAgentFiles } from '../init.ts';
 import { E2E_GUIDE } from './e2e.ts';
 import { containerOf, loadKnowledge, type Loaded } from './store.ts';
-import { isContainer, OWN_FOLDER, STANDARD, type PieceType } from './standard.ts';
+import { folderFor, isContainer, OWN_FOLDER, STANDARD, type PieceType } from './standard.ts';
 import { knowledgeWrite, slugify, type WriteResult } from './write.ts';
 
 const fail = (id: string, key: string, message: string): WriteResult => ({ ok: false, id, issues: [{ level: 'error', at: 'id', key, message }] });
@@ -21,7 +21,8 @@ export function newPiece(ws: Workspace, g: Graph | null, input: { type: PieceTyp
   const std = STANDARD[input.type];
   if (!std) return fail('', 'unknown-type', `unknown type "${input.type}"`);
   const app = loadKnowledge(ws).pieces.find((p) => p.type === 'application');
-  const parent = input.in ?? (input.type !== 'application' && std.livesIn.includes('application') ? app?.id : undefined);
+  // a journey needs its module or process said; an abuse case goes to the application's security/ by itself
+  const parent = input.in ?? (input.type !== 'application' && std.livesIn.includes('application') && (input.type !== 'flow' || input.kind === 'abuse') ? app?.id : undefined);
   return knowledgeWrite(ws, { type: input.type, title: input.title, in: parent, kind: input.kind ?? (std.kindOptional ? undefined : std.kinds?.[0]), summary: input.title, fields: {} }, g);
 }
 
@@ -36,9 +37,8 @@ export function movePiece(ws: Workspace, id: string, to: string): WriteResult {
   if (!STANDARD[p.type].livesIn.includes(target.type as never)) return fail(id, 'wrong-parent', `a ${p.type} cannot live in a ${target.type}; it lives in ${STANDARD[p.type].livesIn.join(' or ')}`);
   if (p.parent === to) return { ok: true, id, path: p.path, issues: [] };
   if (target.id === id || target.dir.startsWith(`${p.dir}/`)) return fail(id, 'wrong-parent', 'a piece cannot move inside itself');
-  const std = STANDARD[p.type];
   const src = holds(p);
-  const dest = join(target.dir, std.folder, basename(src));
+  const dest = join(target.dir, folderFor(p, target.type), basename(src));
   if (existsSync(join(ws.root, dest))) return fail(id, 'duplicate-id', `${dest} already exists`);
   mkdirSync(dirname(join(ws.root, dest)), { recursive: true });
   renameSync(join(ws.root, src), join(ws.root, dest));

@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { signInAll, swap, typeHeader, urlIn, verdict, type AuthzIdentity, type AuthzRun, type AuthzTrace } from './authztests.ts';
 import { bodyFields } from './canary.ts';
-import { send, type EnvView } from './contracttests.ts';
+import { send, type EnvView, type Sent } from './contracttests.ts';
 import type { Row } from './knowledge/piece.ts';
 import { nameClass } from './knowledge/security.ts';
 import { stateDir, type Workspace } from './workspace.ts';
@@ -21,7 +21,8 @@ export type SinkKind = 'sql' | 'url' | 'reflected';
 export interface Sink { kind: SinkKind; at: string; text: string }
 /** A parameter of a request the browser sent, with the request to send again and where its value went. */
 export interface Tainted { op: string; service: string; pid: string; method: string; target: string; body?: string; type?: string; field: string; value: string; sinks: Sink[] }
-export interface InjectTry { op: string; service: string; field: string; kind: SinkKind; payload: string; hit: boolean; status: number; evidence?: string }
+/** `sent`: the request with the payload, kept for a hit, to replay as an abuse case (a true/false pair keeps none: it takes both answers) */
+export interface InjectTry { op: string; service: string; field: string; kind: SinkKind; payload: string; hit: boolean; status: number; evidence?: string; sent?: Sent }
 export interface InjectRun { env: string; at: string; identities: AuthzRun['identities']; tries: InjectTry[]; skipped: Array<{ op: string; field: string; why: string }> }
 
 const cut = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -65,9 +66,9 @@ export function taintedParams(traces: AuthzTrace[]): Tainted[] {
 }
 
 /** What a database says when a quote breaks the query it was concatenated into. */
-const SQL_ERROR = /SQL syntax|SQLSTATE|PSQLException|org\.postgresql|ORA-\d{5}|SQLITE_ERROR|MySQLSyntax|syntax error at or near|unterminated quoted string|Unclosed quotation mark|SQLGrammarException|JDBC exception/i;
+export const SQL_ERROR = /SQL syntax|SQLSTATE|PSQLException|org\.postgresql|ORA-\d{5}|SQLITE_ERROR|MySQLSyntax|syntax error at or near|unterminated quoted string|Unclosed quotation mark|SQLGrammarException|JDBC exception/i;
 /** What an app says when it tried to reach an address it was handed. */
-const CONNECT = /connection refused|ECONNREFUSED|Connect to (?:127\.0\.0\.1|localhost):9\b|I\/O error on (?:GET|POST|PUT)|connect timed out/i;
+export const CONNECT = /connection refused|ECONNREFUSED|Connect to (?:127\.0\.0\.1|localhost):9\b|I\/O error on (?:GET|POST|PUT)|connect timed out/i;
 const SSRF = 'http://127.0.0.1:9/laru-ssrf';
 /** One value every common template engine evaluates to 1337 (Jinja, Twig, Freemarker, Thymeleaf, ERB, Pug, JS templates). */
 const SSTI = '{{7*191}}${7*191}<%= 7*191 %>#{7*191}*{7*191}';
@@ -104,9 +105,11 @@ export async function testInjection(ws: Workspace, env: string, view: EnvView, o
     // the first caller the app lets in with the request as the flow sent it: what changes after is the payload's doing
     const first = await firstLetIn(callers, (h) => call(t.value, h), gql);
     if (!first) { run.skipped.push({ op: t.op, field: t.field, why: 'no caller gets an answer to the request as the flow sent it' }); continue; }
-    const { who, baseline } = first;
+    const { who, baseline } = first, as = [...sessions].find(([, s]) => s.headers === who)?.[0];
     const tried = (kind: SinkKind, payload: string, hit: boolean, a: { status: number; text: string }, evidence?: string) => {
-      const x: InjectTry = { op: t.op, service: t.service, field: t.field, kind, payload, hit, status: a.status, ...(hit && evidence ? { evidence } : {}) };
+      const r = withValue(t, payload), pair = payload.includes(' / ');
+      const x: InjectTry = { op: t.op, service: t.service, field: t.field, kind, payload, hit, status: a.status, ...(hit && evidence ? { evidence } : {}),
+        ...(hit && !pair ? { sent: { service: t.pid, method: t.method, target: r.target, ...(r.body ? { body: r.body } : {}), ...(t.type ? { type: t.type } : {}), ...(as ? { as } : {}) } } : {}) };
       run.tries.push(x);
       o.each?.(x, run.tries.length);
     };

@@ -30,9 +30,11 @@ import { namesPiece, titles } from '../lib/titles.ts';
  * its debt and its modules. In that order: from understanding it, to its state, to the parts.
  */
 export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocPiece; g: Indexed | null; flows?: FlowInfo[]; envs?: EnvSummary[] }) {
-  const runnable = (flows ?? []).filter((f) => f.exists);
+  // the journeys: the abuse cases are told in «Seguridad»
+  const abuse = new Set(k.pieces.filter((x) => x.type === 'flow' && x.kind === 'abuse').map((x) => x.id)), journeys = (flows ?? []).filter((f) => !abuse.has(f.id));
+  const runnable = journeys.filter((f) => f.exists);
   const failing = runnable.filter((f) => flowDot(f) === 'err'), idle = runnable.filter((f) => flowDot(f) === 'idle');
-  const attention = [...failing, ...idle, ...(flows ?? []).filter((f) => !f.exists)].slice(0, 6);
+  const attention = [...failing, ...idle, ...journeys.filter((f) => !f.exists)].slice(0, 6);
   return (
     <>
       <PieceFields k={k} p={p} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />

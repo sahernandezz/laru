@@ -403,12 +403,13 @@ export function threatProof(row: Row, d: ProofData): Proof[] {
   });
 }
 /** An abuse case (a flow of kind `abuse`): how its last run went, and the threats whose «Evidence» names it. */
-export interface AbuseCase { id: string; title: string; last?: string; threats: Array<{ architecture: string; index: number; element: string; stride: string; status: string }> }
+/** `replays`: the vulnerability Laru found that it replays, by its key (replays.ts) */
+export interface AbuseCase { id: string; title: string; last?: string; replays?: string; threats: Array<{ architecture: string; index: number; element: string; stride: string; status: string }> }
 /** Every abuse case, with its last run (`flows`: `flow:x` → its last status) and the threats it is the evidence of. */
 export function abuseCases(k: Pick<Knowledge, 'pieces'>, flows: Map<string, string>): AbuseCase[] {
   const rows = k.pieces.filter((p) => p.type === 'architecture').flatMap((p) => ((p.fields.threats ?? []) as Row[]).map((r, index) => ({ architecture: p.id, index, r })));
   return k.pieces.filter((p) => p.type === 'flow' && p.kind === 'abuse').map((f) => ({
-    id: f.id, title: f.title, ...(flows.get(f.id) ? { last: flows.get(f.id) } : {}),
+    id: f.id, title: f.title, ...(flows.get(f.id) ? { last: flows.get(f.id) } : {}), ...(typeof f.meta?.replays === 'string' ? { replays: f.meta.replays } : {}),
     threats: rows.filter(({ r }) => refsOf(r).includes(f.id)).map(({ architecture, index, r }) => ({ architecture, index, element: String(r.element ?? ''), stride: String(r.stride ?? ''), status: String(r.status ?? 'open') })),
   }));
 }

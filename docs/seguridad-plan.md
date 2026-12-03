@@ -67,6 +67,20 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
   amenaza escribiéndolo en su «Evidencia», y entonces la prueba o la vuelve a abrir (punto 4). `security_context` lista
   las amenazas que todavía no tienen un caso de abuso que las intente para que el agente lo escriba; un caso de abuso
   que ninguna amenaza nombra es el hallazgo `abuse-unlinked`. El pedido de otro usuario (IDOR/BOLA) se prueba así.
+  - **Viven en Seguridad, aparte de los flujos de los módulos:** en `docs/security/<slug>/flow.md` de la aplicación,
+    con su spec al lado. «Flujos» lista solo los recorridos de negocio y enlaza a ellos.
+  - **Reproducir (`laru security replay [clave]`, `security_replay`, «Seguridad › Reproducir»):** cada vulnerabilidad
+    que encontró Laru, con su clave: una operación que deja entrar a quien su «Auth» no deja (`authz:`), una inyección
+    que acertó (`inject:`), una entrada con la que el fuzzing rompió la app (`fuzz:`), una alerta de ZAP de riesgo alto
+    o medio (`zap:`), una sesión débil (`session:`), un ataque del equipo rojo (`redteam:`) y una amenaza sin caso
+    (`threat:`, salvo las de denegación de servicio, que prueba el caos). Con la clave escribe su caso de abuso como
+    borrador (`replays: <clave>` en su cabecera): el spec manda la petición tal como salió (las pruebas guardan ahora
+    la petición exacta de cada hallazgo), al puerto del servicio en el entorno, como la identidad que la mandó, que
+    inicia sesión como lo hacen los flujos (`signIn` de `@laru/flow`, sin escribir nunca su contraseña), y pasa cuando
+    la app aguanta: la rechaza, responde sin fallar por dentro o ya no enseña la señal del ataque. Lo que ninguna
+    petición muestra (un token falsificado, una amenaza) queda marcado `todo` para escribirlo; el caso de una amenaza
+    entra en su «Evidencia». Cada vulnerabilidad dice cómo está su caso: sin flujo, sin ejecutar, se reproduce o la
+    app la rechaza.
 - **8. Inyección dirigida por las trazas.** De las trazas de los últimos runs, qué parámetro de cada petición del
   navegador llega a una consulta (su valor dentro de un literal SQL que mandó la app), a una URL saliente (a un
   externo) o vuelve en la respuesta. `laru security inject <env>` (y `security_inject`) prueba solo esos, como el
@@ -241,9 +255,9 @@ sus pruebas, su texto en español e inglés, `pnpm check:task` en verde y el esc
     `session_mark`.
   - **`redteam_found`:** apunta cada ataque que funciona con las peticiones que lo hicieron. Con el tiempo agotado,
     se niega.
-  - **`redteam_stop`:** guarda la sesión como run y escribe cada hallazgo como borrador de un caso de abuso: un flujo
-    `kind: abuse` cuyo spec repite las peticiones y pasa cuando la app las rechaza (un 4xx o 5xx, o un GraphQL con
-    errores). Nunca pisa uno que exista.
+  - **`redteam_stop`:** guarda la sesión como run y escribe cada hallazgo como borrador de un caso de abuso en
+    Seguridad (`docs/security/`): un flujo `kind: abuse` cuyo spec repite las peticiones y pasa cuando la app las
+    rechaza (un 4xx o 5xx, o un GraphQL con errores). Nunca pisa uno que exista.
   - **Dónde se ve:** las rondas, con lo que lograron, en `laru security redteam` y en la parte «threats» de
     `security_context`.
 - **23. Avisos al editar.** Antes de editar un fichero, el hook de edición mira su ruta y lo que contiene.
