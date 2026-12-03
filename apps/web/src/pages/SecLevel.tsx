@@ -225,10 +225,10 @@ export function Asvs({ x }: { x: Sec }) {
       <Filter label={tr('Qué requisitos')} value={show} onChange={setShow} options={[{ key: 'missing', label: tr('Lo que falta'), n: a.requirements.filter((r) => (!only || r.chapter === only) && missing(r)).length }, { key: 'all', label: tr('Todos'), n: a.requirements.filter((r) => !only || r.chapter === only).length }]} />
       <section className="panel">
         {!shown.length ? <div className="body"><p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Nada falta en este filtro.')}</p></div> : <Paged key={`${only}${show}`} items={shown}>{(page) => <div className="scroll-x"><table className="t sec-t">
-          <thead><tr><th style={{ width: '9%' }}>{tr('Requisito')}</th><th style={{ width: '30%' }}>{tr('Qué pide')}</th><th style={{ width: '6%' }}>{tr('Nivel')}</th><th style={{ width: '13%' }}>{tr('Estado')}</th><th>{tr('Por qué')}</th></tr></thead>
+          <thead><tr><th style={{ width: '14%' }}>{tr('Requisito')}</th><th style={{ width: '27%' }}>{tr('Qué pide')}</th><th style={{ width: '6%' }}>{tr('Nivel')}</th><th style={{ width: '13%' }}>{tr('Estado')}</th><th>{tr('Por qué')}</th></tr></thead>
           <tbody>{page.map((r) => { const t = asvsText(r); return (
             <tr key={r.id}>
-              <td className="two mono">{r.id}<span className="sub">{ASVS_CHAPTER[r.chapter] ?? r.chapter}</span></td>
+              <td className="two"><span className="mono">{r.id}</span><span className="sub">{ASVS_CHAPTER[r.chapter] ?? r.chapter}</span></td>
               <td className="two">{t.title}</td>
               <td className="two">{`L${r.level}`}</td>
               <td className="two"><Pill tone={ASVS_TONE[r.state] === 't-err' ? 'err' : ASVS_TONE[r.state] === 't-ok' ? 'ok' : 'idle'}>{ASVS_WORD[r.state]}</Pill></td>

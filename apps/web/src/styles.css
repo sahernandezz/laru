@@ -1816,6 +1816,8 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 .t td.two > .sub.mono { font-size: var(--t-12); }
 .t td.two > .sub.path { overflow-wrap: normal; }
 .t td.two > .sub.why { display: flex; gap: 6px; align-items: baseline; color: var(--ink-2); }
+/* why a requirement fails names files and keys whole: a long one breaks rather than leaving its column */
+.sec-t td.two:last-child { overflow-wrap: anywhere; }
 .lib-name, .var-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--ink-1); }
 .libs th:nth-child(1), .var-t th:nth-child(1) { width: 30%; }
 .var-t th:nth-child(3) { width: 22%; }
@@ -3907,7 +3909,7 @@ ul.code-parts { display: grid; gap: 6px; padding: 12px 16px 14px; font-size: var
 .stride-l { grid-row: span 2; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font: 700 var(--t-14)/1 var(--mono); background: var(--fill-2); color: var(--ink-2); }
 .stride-tile.bad .stride-l { background: var(--err-soft); color: var(--err-ink); }
 .stride-tile.good .stride-l { background: var(--ok-soft); color: var(--ok-ink); }
-.stride-n { font-size: var(--t-13); font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stride-n { font-size: var(--t-13); font-weight: 600; color: var(--ink-1); }
 .stride-c { font-size: var(--t-12); color: var(--ink-3); } .stride-c b { color: var(--ink-1); }
 .sec-aside { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
@@ -3917,7 +3919,9 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .check-card > svg { width: 16px; height: 16px; color: var(--ink-3); }
 .check-card.t-err { border-left-color: var(--err); } .check-card.t-err > svg { color: var(--err-ink); }
 .check-card.t-ok { border-left-color: var(--ok); } .check-card.t-ok > svg { color: var(--ok-ink); }
-.check-n { font-size: var(--t-13); font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.check-n { font-size: var(--t-13); font-weight: 600; color: var(--ink-1); }
+/* a tile's name too long for its column goes on to a second line, never cut: the tiles of a row take the height of the tallest */
+:is(.stride-n, .check-n) { line-height: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
 .check-v, .check-at { grid-column: 2; font-size: var(--t-12); color: var(--ink-2); } .check-v b { font-size: var(--t-16); color: var(--ink-1); }
 .sec-evidence { display: block; padding: 6px 8px; border-radius: 6px; background: var(--fill-1); font-size: var(--t-12); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sec-more ul.plain { margin: 0; padding-left: 16px; }
