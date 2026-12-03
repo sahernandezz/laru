@@ -12,7 +12,6 @@ import { nameOf, type Sec } from './secShared.ts';
 import { Cut, inScope } from '../components/Scope.tsx';
 import { homeOf } from '../lib/sysmap.ts';
 import { Filter, Group, Issue, Piece, PieceTitle, Pill, Stat } from './secUi.tsx';
-import { SecurityMap } from '../components/SecurityMap.tsx';
 
 /** How each piece of a threat's evidence stands, in words. */
 const PROOF_WHY: Record<string, string> = {
@@ -246,6 +245,11 @@ export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
   );
 }
 
+const ZONE_ORDER = ['internet', 'perimeter', 'internal', 'data'] as const;
+/** What each zone holds, in a sentence. */
+const ZONE_WHY: Record<string, string> = { internet: tr('Lo que está fuera de tu control: los sistemas de otros.'), perimeter: tr('Lo que recibe llamadas de fuera: lo primero que alcanza un atacante.'), internal: tr('Lo que solo llama el propio sistema.'), data: tr('Donde se guardan los datos: lo que más hay que proteger.') };
+/** Why Laru proposes a zone, in a few words. */
+const WHY: Record<string, string> = { external: tr('sistema externo'), store: tr('almacén'), front: tr('front web'), 'open-endpoints': tr('recibe llamadas sin sesión'), internal: tr('solo lo llama el sistema'), infra: tr('infraestructura del compose') };
 const WAY: Record<string, string> = { out: tr('sale a una zona menos confiable: ¿por TLS, con qué credenciales?'), skips: tr('se salta una zona'), in: tr('entra a la zona siguiente') };
 
 /**
@@ -257,6 +261,7 @@ export function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
   if (!z || !x.ctx) return <Skeleton lines={8} />;
   const found = x.ctx.findings.filter((f) => f.type.startsWith('zone-') && inScope(g, x.scope, f.subject));
   const crossings = z.crossings.filter((c) => inScope(g, x.scope, c.from) || inScope(g, x.scope, c.to));
+  const elements = z.elements.filter((e) => inScope(g, x.scope, e.element));
   const proposed = z.elements.filter((e) => !e.declared).length, exposed = z.elements.filter((e) => (e.zone === 'data' || e.zone === 'internal') && e.ports.length);
   return (
     <>
@@ -267,7 +272,26 @@ export function Zones({ g, x }: { g: Indexed | null; x: Sec }) {
         <Stat k={tr('Publican un puerto fuera')} n={exposed.length} of={exposed.length === 1 ? tr('pieza interna o de datos') : tr('piezas internas o de datos')} tone={exposed.length ? 'bad' : 'ok'} s={exposed.length ? exposed.map((e) => `${e.name} ${e.ports.join(', ')}`).join(' · ') : tr('nada interno se alcanza desde fuera')} />
         <Stat k={tr('Cruces de zona')} n={z.crossings.length} of={tr('llamadas entre zonas')} tone={z.crossings.some((c) => c.way === 'skips') ? 'warn' : undefined} s={tr('{n} se saltan una zona', { n: z.crossings.filter((c) => c.way === 'skips').length })} />
       </div>
-      {g && <SecurityMap g={g} c={x.ctx} />}
+      <section className="panel">
+        <header><h3>{tr('Cada pieza en su zona')}</h3><div className="meta faint">{tr('de la menos confiable a la más')}</div></header>
+        {ZONE_ORDER.map((zone) => ({ zone, list: elements.filter((e) => e.zone === zone) })).filter((grp) => grp.list.length).map(({ zone, list }) => (
+          <Group key={zone} title={<><span className={`zone-dot z-${zone}`} aria-hidden="true" />{ZONE[zone]}</>} n={list.length} why={ZONE_WHY[zone]}>
+            <Cut><div className="scroll-x"><table className="t sec-t">
+              <thead><tr><th style={{ width: '30%' }}>{tr('Pieza')}</th><th>{tr('Por qué está aquí')}</th><th style={{ width: '30%' }}>{tr('Publica en el anfitrión')}</th></tr></thead>
+              <tbody>{list.map((e) => {
+                const out = (zone === 'data' || zone === 'internal') && e.ports.length > 0;
+                return (
+                  <tr key={e.element}>
+                    <td className="two"><Piece g={g} id={e.element} /></td>
+                    <td className="two">{e.declared ? (e.said ?? tr('declarada en la Arquitectura')) : <>{tr('propuesta por Laru')}<span className="sub">{WHY[e.why ?? ''] ?? ''}</span></>}</td>
+                    <td className="two">{e.ports.length ? <Pill tone={out ? 'err' : 'idle'}>{e.ports.join(', ')}</Pill> : <span className="faint">{tr('nada')}</span>}{out && <span className="sub">{tr('se alcanza desde fuera saltándose las demás zonas')}</span>}{(e.local ?? []).length > 0 && <span className="sub">{tr('{p} solo en esta máquina', { p: e.local!.join(', ') })}</span>}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div></Cut>
+          </Group>
+        ))}
+      </section>
       {found.length > 0 && (
         <section className="panel"><header><h3>{tr('Lo que hay que arreglar')}</h3><div className="meta faint">{found.length}</div></header>
           <Cut><div className="scroll-x"><table className="t sec-t">
@@ -310,7 +334,6 @@ export function Data({ g, x }: { g: Indexed | null; x: Sec }) {
           <div key={c} className={`fh-card cls-${c}`}><span className="k">{CLASS[c]}</span><span className="v"><b className="num">{d.columns.filter((y) => y.class === c).length}</b><span className="faint">{tr('columnas')}</span></span><span className="s">{CLASS_HELP[c]}</span></div>
         ))}
       </div>
-      {g && x.ctx && <SecurityMap g={g} c={x.ctx} initial="data" />}
       {!d.columns.length ? <section className="panel"><div className="empty">{tr('Ninguna columna personal, financiera ni secreta: o no hay DDL que leer en los proyectos, o sus nombres no lo dicen. Clasifícalas en un Modelo de datos.')}</div></section> : (
         <section className="panel">
           <header><h3>{tr('Tabla a tabla')}</h3><div className="meta faint">{plural(byTable.size, tr('tabla'), tr('tablas'))}</div></header>

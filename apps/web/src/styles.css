@@ -3937,3 +3937,5 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .scope-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .scope-find { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--line-2); border-radius: 999px; color: var(--ink-3); }
 .scope-find svg { width: 14px; height: 14px; } .scope-find input { width: 150px; border: 0; background: none; color: var(--ink-1); font: inherit; font-size: var(--t-13); outline: none; }
+.zone-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 2px; background: var(--line-3); }
+.zone-dot.z-internet { background: var(--err); } .zone-dot.z-perimeter { background: var(--run); } .zone-dot.z-internal { background: var(--sky); } .zone-dot.z-data { background: var(--violet); }
