@@ -8,7 +8,7 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
-- **El menú de una sección (Infraestructura, Seguridad, Pruebas, la documentación, Ajustes) ya no se desborda hacia el lado.** Un nombre largo con su contador, como «Entornos de producción», ensanchaba la columna, sacaba el contador al borde y ponía una barra de desplazamiento horizontal; ahora el nombre pasa a una segunda línea.
+- **El menú de una sección (Infraestructura, Seguridad, Pruebas, la documentación, Ajustes) ya no se desborda hacia el lado.** Un nombre largo con su contador, como «Entornos de producción», ensanchaba la columna, sacaba el contador al borde y ponía una barra de desplazamiento horizontal; ahora el nombre pasa a una segunda línea. Y el menú ocupa siempre el alto de la ventana: en una pantalla grande su línea ya no se corta donde acaban las entradas, y en una baja el final de un menú largo ya no queda por debajo del borde.
 - **En inglés, el anillo de cobertura de una pieza sin medir ya cabe en su tarjeta.** «not measured» no entraba en el anillo y se montaba sobre las cifras de al lado; ahora dice «no data», en dos líneas como «sin medir».
 - **`cross-spawn` sube a 7.1, la versión que corrige su inyección de órdenes en Windows.** Llegaba en 7.0.6 a través del SDK de MCP, con una vulnerabilidad crítica ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), y la auditoría de dependencias del CI paraba `main`.
 
