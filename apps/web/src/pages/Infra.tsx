@@ -16,7 +16,7 @@ import { INFRA_FEATURE_GROUP, INFRA_FEATURES, INFRA_PARTS } from '../lib/infraPa
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 import { DeliveryPanel, DeploymentPanel, InfraCostPanel, PieceFields, ReleaseLive, RunbookLive, SloLive } from './Docs.tsx';
-import { Infra as Config } from './Security.tsx';
+import { Infra as Config } from './SecLevel.tsx';
 import { DoraStats } from './Sheets.tsx';
 
 const Head = ({ title, short, children }: { title: string; short: string; children: ReactNode }) => <div className="head"><div><h1>{title}</h1><Lead short={short}>{children}</Lead></div></div>;
