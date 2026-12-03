@@ -1726,6 +1726,8 @@ export const EN: Record<string, string> = {
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',
   'Sin regla': 'No rule',
+  'Seguridad · caso de abuso': 'Security · abuse case',
+  'Caso de abuso': 'Abuse case',
   'secreta': 'secret',
   'secretas': 'secret',
   'financiera': 'financial',

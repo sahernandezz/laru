@@ -7,7 +7,7 @@
  * Two shapes: the main menu (the general sections and the application's own, with the one open lit up), or the menu of
  * one thing — a flow, a module, an environment, a service, a kind of piece — with a way back, its card and its sections.
  */
-import { Activity, ArrowLeftRight, BookText, Cable, Container, Database, FileCode, FileText, Flag, FlaskConical, Globe, HardDrive, KeyRound, Mail, Package, Radio, ScrollText, Server, Table2, Workflow, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowLeftRight, BookText, Cable, Container, Database, FileCode, FileText, Flag, FlaskConical, Globe, HardDrive, KeyRound, Mail, Package, Radio, ScrollText, Server, ShieldAlert, Table2, Workflow, type LucideIcon } from 'lucide-react';
 import type { DocPiece, EnvSummary, FlowInfo, Indexed, KnowledgeData, MapNode, RunInfo, StandardData } from '../api.ts';
 import type { DotState } from '../components/ui.tsx';
 import { envState, KIND, lastWord, flowDot, pieceLabel } from './es.ts';
@@ -68,14 +68,13 @@ export function ownerOf(p: DocPiece, byId: Map<string, DocPiece>): DocPiece | un
 
 function flowMenu(id: string, active: string, d: MenuData): ScopeMenu {
   const slug = id.replace(/^flow:/, '');
-  const p = d.k?.pieces.find((x) => x.id === id), info = d.flows?.find((f) => f.id === id);
+  const p = d.k?.pieces.find((x) => x.id === id), info = d.flows?.find((f) => f.id === id), abuse = p?.kind === 'abuse';
   const at = (kind: string) => href('flowdata', slug, kind);
   return {
     kind: 'scope',
-    // a flow opens under «Pruebas», where «Flujos» is
-    app: 'tests',
-    back: { label: tr('Todos los flujos'), to: href('tests', 'flows') },
-    card: { icon: Workflow, kind: tr('Flujo'), title: p?.title ?? slug, sub: info ? lastWord(info)[1] : undefined, state: info ? flowDot(info) : undefined },
+    // a flow opens under «Pruebas», where «Flujos» is; an abuse case under «Seguridad», back to «Reproducir»
+    ...(abuse ? { app: 'security', back: { label: tr('Reproducir'), to: href('security', 'replay') } } : { app: 'tests', back: { label: tr('Todos los flujos'), to: href('tests', 'flows') } }),
+    card: { icon: abuse ? ShieldAlert : Workflow, kind: abuse ? tr('Caso de abuso') : tr('Flujo'), title: p?.title ?? slug, sub: info ? lastWord(info)[1] : undefined, state: info ? flowDot(info) : undefined },
     sections: [
       ...FLOW_TABS.map(([key, label]) => ({ key, label, to: key === 'summary' ? href('docs', id) : href('docs', id, 't', key), icon: { summary: FileText, live: Radio, doc: BookText }[key] })),
       // a flow's data are what its last run left (recorded, with the env off); the env's live data are the env's own menu

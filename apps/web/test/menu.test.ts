@@ -31,6 +31,9 @@ test('the flows\', the scenarios\' and the live pages light up «Pruebas», whic
   assert.deepEqual(menuOf(['docs', 'app:shop', 't', 'flows'], { k }), { kind: 'main', active: 'tests' }, 'and the application\'s flows');
   const flow = menuOf(['docs', 'flow:buy'], { k });
   assert.deepEqual(flow.kind === 'scope' && [flow.app, flow.back.to], ['tests', '#/tests/flows'], 'a flow opens under «Pruebas», back to its «Flujos»');
+  const withAbuse = { ...k, pieces: [...k.pieces, { ...piece('flow:steal', 'flow', 'app:shop', 'Abuso: robar'), kind: 'abuse' }] } as unknown as KnowledgeData;
+  const abuse = menuOf(['docs', 'flow:steal'], { k: withAbuse });
+  assert.deepEqual(abuse.kind === 'scope' && [abuse.app, abuse.back.to, abuse.card.kind], ['security', '#/security/replay', 'Caso de abuso'], 'an abuse case opens under «Seguridad», back to «Reproducir»');
 });
 
 test('a flow\'s data are its last run\'s recording, in the flow\'s menu; its environment\'s live data keep the environment\'s menu', () => {

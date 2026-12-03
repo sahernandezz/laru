@@ -91,6 +91,9 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   // a module lives in «Aplicación»: opened from anywhere (Documentación, Flujos, a link), it opens there, beside the tree
   const isModule = kd.data?.pieces.some((p) => p.id === parts[0] && p.type === 'module');
   useEffect(() => { if (isModule && !section) setTreeSection(true); }, [isModule, section]);
+  // an abuse case lives in «Seguridad»: it opens there, never beside the application's tree
+  const isAbuse = kd.data?.pieces.some((p) => p.id === parts[0] && p.type === 'flow' && p.kind === 'abuse');
+  useEffect(() => { if (isAbuse && section) setTreeSection(false); }, [isAbuse, section]);
   const [away, setAway] = useState(false);
   useEffect(() => { const on = (e: Event) => setAway(!(e as CustomEvent<boolean>).detail); addEventListener('laru:tree', on); return () => removeEventListener('laru:tree', on); }, []);
   const showTree = section && !away;
@@ -184,7 +187,9 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
   const box = useRef<HTMLElement>(null);
   const byFlow = new Map((flows ?? []).map((f) => [f.id, f]));
   const app = k.pieces.find((p) => p.type === 'application');
-  const kids = (id: string) => k.pieces.filter((p) => p.parent === id && (TREE.includes(p.type) || p.type === 'flow')).sort((a, b) => TREE_ORDER.indexOf(a.type) - TREE_ORDER.indexOf(b.type));
+  // an abuse case is no piece of the application to browse: it lives in «Seguridad»
+  const inTreeOf = (p: DocPiece) => TREE.includes(p.type) || (p.type === 'flow' && p.kind !== 'abuse');
+  const kids = (id: string) => k.pieces.filter((p) => p.parent === id && inTreeOf(p)).sort((a, b) => TREE_ORDER.indexOf(a.type) - TREE_ORDER.indexOf(b.type));
   // Opening a piece opens the branches above it.
   useEffect(() => {
     const up: string[] = [];
@@ -202,7 +207,7 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
   // And by what is typed (search.ts): what it finds shows with what holds it, every branch on the way open, and the rest
   // of the tree goes while it is on; the folds the person left come back when it is cleared.
   const ws = words(q), filtering = Boolean(ws.length || only);
-  const hits = search(q, k.pieces.filter((p) => (TREE.includes(p.type) || p.type === 'flow') && (!only || (p.type === 'flow' ? flowOk(p.id) : below(p.id)))), FIELDS);
+  const hits = search(q, k.pieces.filter((p) => inTreeOf(p) && (!only || (p.type === 'flow' ? flowOk(p.id) : below(p.id)))), FIELDS);
   const slip = [...hits.values()].some((h) => h.near);
   const shown = new Set<string>();
   // the best of it, the first in the tree among equals: what Enter in the box opens
@@ -269,7 +274,7 @@ function DocsTree({ k, flows, current, onHide }: { k: KnowledgeData; flows?: Flo
           const draw = (c: DocPiece) => node(c, depth + 1, p.id, p.title);
           if (types.length < 2) return children.map(draw);
           return types.map((t) => {
-            const name = p.type === 'application' && t === 'flow' ? tr('Casos de abuso') : GROUP_NAME[t][p.type === 'application' ? 0 : 1];
+            const name = GROUP_NAME[t][p.type === 'application' ? 0 : 1];
             const items = children.filter((c) => c.type === t);
             // a group folds as the menu's do: its key is the parent's and the type's, among the branches closed; not while
             // filtering, when it is open and holds only what was found
@@ -411,7 +416,8 @@ function Sheet({ k, g, p, byId, reload, flows, envs, seen, view, test, op, tabAr
   );
   return (
     <div className="page">
-      <nav className="crumbs" aria-label={tr('Ruta')}>{[...chain, p].map((x, i) => <span key={x.id} style={{ display: 'contents' }}>{i > 0 && <ChevronRight />}<a href={pageOf(x.id)}>{x.title}</a></span>)}</nav>
+      {/* an abuse case is reached from «Seguridad», not from the application's pieces */}
+      <nav className="crumbs" aria-label={tr('Ruta')}>{(p.type === 'flow' && p.kind === 'abuse' ? [{ id: 'sec', title: tr('Seguridad'), to: href('security') }, { id: 'replay', title: tr('Reproducir'), to: href('security', 'replay') }, { id: p.id, title: p.title, to: pageOf(p.id) }] : [...chain, p].map((x) => ({ id: x.id, title: x.title, to: pageOf(x.id) }))).map((x, i) => <span key={x.id} style={{ display: 'contents' }}>{i > 0 && <ChevronRight />}<a href={x.to}>{x.title}</a></span>)}</nav>
       <PieceSummary k={k} g={g} p={p} flows={flows.data} envs={envs} reload={reload}
         badge={<span className="type-badge" style={{ '--c': typeColor(p.type) } as React.CSSProperties}><Icon />{pieceLabel(p.type)}{p.kind ? `, ${KIND[p.kind] ?? p.kind}` : ''}</span>}
         meta={<>

@@ -94,7 +94,8 @@ export function App() {
     : screen === 'docs' && parts[1] === 'edit' ? [thing, tr('Editar')]
     : screen === 'flowdata' ? [parts[0], ({ data: tr('Bases de datos'), queues: tr('Colas'), storage: tr('Almacenamiento'), mail: tr('Correo y mensajes'), vars: tr('Variables y secretos') } as Record<string, string>)[parts[1] ?? 'data'] ?? parts[1]]
     : parts.map((p, i) => (i === 0 ? thing : (screen === 'studio' || screen === 'runs') && i === 1 && p === 'session' ? tr('Sesión') : VIEW[p] ?? p));
-  const title = [...said.reverse(), screenName, ws.data?.title].filter(Boolean).join(' · ');
+  // an abuse case is «Seguridad»'s, wherever its sheet is drawn
+  const title = [...said.reverse(), piece?.type === 'flow' && piece.kind === 'abuse' ? tr('Seguridad') : screenName, ws.data?.title].filter(Boolean).join(' · ');
   useEffect(() => { document.title = `${title} — Laru`; }, [title]);
   useEffect(() => { const t = setTimeout(preload, 1500); return () => clearTimeout(t); }, []);
   // another screen, or another thing on it, opens at its top: filters and a sheet's own tabs keep their place
@@ -114,7 +115,7 @@ export function App() {
   }) : [];
   // Each piece, and each tab of the classes that have their own sheet: «Compartir › Pruebas».
   const docJumps: Jump[] = (pieces.data?.pieces ?? []).flatMap((p): Jump[] => [
-    { label: p.title, hint: pieceLabel(p.type), icon: iconOf(p), to: pageOf(p.id) },
+    { label: p.title, hint: p.type === 'flow' && p.kind === 'abuse' ? tr('Seguridad · caso de abuso') : pieceLabel(p.type), icon: iconOf(p), to: pageOf(p.id) },
     ...(TABS_OF[p.type] ?? []).filter(([key]) => key !== 'summary').map(([key, label]): Jump => ({ label: `${p.title} › ${label}`, hint: pieceLabel(p.type), icon: iconOf(p), to: href('docs', p.id, 't', key) })),
   ]);
   const counts: Record<string, number> = g ? { repos: g.map.repos.length, overview: g.map.nodes.filter((n) => n.type === 'service').length } : {};
