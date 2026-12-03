@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.laru/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+.DS_Store
+apps/web/dist/
+# local files of the AI plugins: never committed
+.ai-delivery-pa/knowledge.local/
+.ai-dev/knowledge.local/
+.ai-dev/.update-check.json
+.gate-state.json
+.session-state.json
+.playwright/
+# the desktop app built by apps/desktop/scripts/pack.ts
+apps/desktop/out/
+# pnpm test:coverage and the lint cache
+coverage/
+.eslintcache

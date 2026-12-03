@@ -1,0 +1,131 @@
+import { strict as assert } from 'node:assert';
+import { mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { addRepo, codeReview, reviewText, initWorkspace, knowledgeWrite, loadExtraction, loadGraph, loadKnowledge, parsePatch, refreshMap, syncRepos, verifyPiece } from '../src/index.ts';
+import { makeFixture } from './fixture.ts';
+
+test('a piece\'s changed code reads as a pull request: its anchored files only, both line numbers, the work as it is', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'comercio', title: 'Comercio' });
+  // the person's own clone, where the work is; the portal by URL, Laru's own clone
+  const mine = join(fx.tmp, 'mine');
+  fx.sh(fx.tmp, 'clone', '--quiet', fx.billingUrl, mine);
+  await addRepo(ws, mine, { name: 'billing' });
+  await addRepo(ws, fx.portalUrl, { role: 'frontend' });
+  await refreshMap(ws);
+  const g = loadGraph(ws);
+  const w = (x: Parameters<typeof knowledgeWrite>[1]) => { const r = knowledgeWrite(ws, x, g); assert.ok(r.ok, JSON.stringify(r.issues)); };
+  w({ type: 'application', title: 'Comercio', kind: 'product', status: 'active', summary: 'Tienda en línea.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pagos'] } });
+  w({ type: 'module', id: 'mod:devoluciones', in: 'app:comercio', title: 'Devoluciones', summary: 'Devolver pedidos.', kind: 'area', anchors: ['billing:api/src/main/java/acme/RefundResource.java', 'billing:api/src/main/java/acme/new/**'], fields: { purpose: 'Devolver el dinero de un pedido.' } });
+  w({ type: 'module', id: 'mod:portal', in: 'app:comercio', title: 'Portal', summary: 'Lo que ve el cliente.', kind: 'area', anchors: ['portal:src/**'], fields: { purpose: 'Comprar desde el navegador.' } });
+  const piece = (id: string) => loadKnowledge(ws).byId.get(id)!;
+  const billing = loadExtraction(ws, 'billing')!.commit.slice(0, 7);
+
+  assert.deepEqual(await codeReview(ws, piece('mod:devoluciones')), { sides: [{ repo: 'billing', base: billing, since: 'verified', to: 'work' }], files: [], problems: [] });
+
+  // a change in the anchored file, a new file and a secrets file under the anchor, and one outside it
+  writeFileSync(join(mine, 'api/src/main/java/acme/RefundResource.java'), `@Path("/refunds")
+public class RefundResource {
+  @ConfigProperty(name = "stripe.secret") String secret;
+  @Inject @Channel("refunds-out") Emitter<Refund> out;
+  @POST public Response create(RefundRequest r) { return null; }
+
+  @GET public Response all() { return null; }
+}`);
+  mkdirSync(join(mine, 'api/src/main/java/acme/new'), { recursive: true });
+  writeFileSync(join(mine, 'api/src/main/java/acme/new/Audit.java'), 'class Audit {\n  String u = System.getenv("AUDIT_URL");\n}\n');
+  writeFileSync(join(mine, 'api/src/main/java/acme/new/.env'), 'AUDIT_TOKEN=s3cr3t\n');
+  writeFileSync(join(mine, 'api/src/main/java/acme/PaymentResource.java'), 'class PaymentResource {}\n');
+  const said = (r: Awaited<ReturnType<typeof codeReview>>) => r.files.map((f) => `${f.status} ${f.path} +${f.added} -${f.removed}${f.secret ? ' secret' : ''}`);
+  const want = ['M api/src/main/java/acme/RefundResource.java +3 -1', 'A api/src/main/java/acme/new/.env +0 -0 secret', 'A api/src/main/java/acme/new/Audit.java +3 -0'];
+  const r = await codeReview(ws, piece('mod:devoluciones'));
+  assert.deepEqual(said(r), want);
+  const [hunk] = r.files[0].hunks;
+  assert.equal(hunk.at, '@@ -1,6 +1,8 @@');
+  assert.deepEqual(hunk.lines.filter((l) => l.t !== ' ').map((l) => `${l.t}${l.a ?? ''}/${l.b ?? ''} ${l.s.trim()}`), [
+    '-3/ @ConfigProperty(name = "stripe.webhook-secret") String secret;', '+/3 @ConfigProperty(name = "stripe.secret") String secret;', '+/6 ', '+/7 @GET public Response all() { return null; }',
+  ]);
+  assert.deepEqual(hunk.lines.at(-1), { t: ' ', a: 6, b: 8, s: '}' });
+  assert.deepEqual(r.files[1].hunks, [], 'what a secrets file holds is never sent');
+  assert.ok(!JSON.stringify(r).includes('s3cr3t'));
+  // an untracked link is not followed: what it points to, out of the project (a key), is never read
+  const key = join(mkdtempSync(join(tmpdir(), 'laru-out-')), 'id_rsa');
+  writeFileSync(key, 'PRIVATE-KEY-OUT-OF-THE-PROJECT\n');
+  const link = join(mine, 'api/src/main/java/acme/new/Keys.java');
+  symlinkSync(key, link);
+  const linked = await codeReview(ws, piece('mod:devoluciones'));
+  assert.ok(!JSON.stringify(linked).includes('PRIVATE-KEY-OUT-OF-THE-PROJECT'));
+  assert.equal(linked.files.find((f) => f.path.endsWith('Keys.java'))?.binary, true);
+  unlinkSync(link);
+
+  // committed on a branch of its own, the work is the same pull request: from where it left the verified commit
+  fx.sh(mine, 'checkout', '--quiet', '-b', 'feature');
+  fx.sh(mine, 'add', '-A');
+  fx.sh(mine, 'commit', '--quiet', '-m', 'work');
+  assert.deepEqual(said(await codeReview(ws, piece('mod:devoluciones'))), want);
+
+  // Laru's own clone, untouched: nothing changed since the verification
+  const portal = loadExtraction(ws, 'portal')!.commit.slice(0, 7);
+  assert.deepEqual(await codeReview(ws, piece('mod:portal')), { sides: [{ repo: 'portal', base: portal, since: 'verified', to: 'map', head: portal }], files: [], problems: [] });
+  // main moves on: Laru fetches it and the map reads it, while its clone's tree stays behind, never checked out; that tree
+  // is not compared (it would read as main's work undone), what the map read since the verification is
+  const other = join(fx.tmp, 'other');
+  fx.sh(fx.tmp, 'clone', '--quiet', fx.portalUrl, other);
+  writeFileSync(join(other, 'src/server.ts'), `${'import express from \'express\';\n'}const app = express();\napp.listen(process.env.PORT);\n`);
+  fx.sh(other, 'commit', '--quiet', '-am', 'smaller');
+  fx.sh(other, 'push', '--quiet', 'origin', 'main');
+  await syncRepos(ws);
+  await refreshMap(ws);
+  const moved = await codeReview(ws, piece('mod:portal'));
+  assert.deepEqual(moved.sides, [{ repo: 'portal', base: portal, since: 'verified', to: 'map', head: loadExtraction(ws, 'portal')!.commit.slice(0, 7) }]);
+  assert.deepEqual(said(moved), ['M src/server.ts +1 -4']);
+  // someone works in Laru's clone, as in a workspace with no clone of the person's own: its tree is the work
+  writeFileSync(join(ws.checkouts.portal, 'src/server.ts'), 'edited\n');
+  const worked = await codeReview(ws, piece('mod:portal'));
+  assert.deepEqual(worked.sides, [{ repo: 'portal', base: portal, since: 'verified', to: 'work', laru: true }]);
+  assert.deepEqual(said(worked), ['M src/server.ts +1 -6']);
+
+  // main moves on and the piece is verified there, while the branch left main before: what main did since is not shown
+  // undone; the comparison starts where the branch left it, and says so
+  const ahead = join(fx.tmp, 'ahead');
+  fx.sh(fx.tmp, 'clone', '--quiet', fx.billingUrl, ahead);
+  writeFileSync(join(ahead, 'api/src/main/java/acme/RefundResource.java'), '@Path("/refunds")\npublic class RefundResource {}\n');
+  fx.sh(ahead, 'commit', '--quiet', '-am', 'main moves on');
+  fx.sh(ahead, 'push', '--quiet', 'origin', 'main');
+  await syncRepos(ws);
+  await refreshMap(ws);
+  assert.ok(verifyPiece(ws, 'mod:devoluciones').ok);
+  const left = await codeReview(ws, piece('mod:devoluciones'));
+  assert.deepEqual(left.sides, [{ repo: 'billing', base: billing, since: 'verified', to: 'work', from: loadExtraction(ws, 'billing')!.commit.slice(0, 7) }]);
+  assert.deepEqual(said(left), want);
+});
+
+test('a patch whose last line is a blank one keeps it, and a long one says it was cut', () => {
+  const p = parsePatch('diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n \n');
+  assert.deepEqual(p.hunks[0].lines.at(-1), { t: ' ', a: 3, b: 3, s: '' });
+  const long = parsePatch(['@@ -0,0 +1,3001 @@', ...Array.from({ length: 3001 }, (_, i) => `+${i}`)].join('\n'));
+  assert.deepEqual([long.added, long.hunks[0].lines.length, long.cut], [3001, 3000, true]);
+  assert.ok(parsePatch('diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n').binary);
+});
+
+test('the review as an agent reads it: both ends, each file with its hunks and line numbers, a secret never shown, a budget that counts what it leaves', () => {
+  const r = {
+    sides: [{ repo: 'billing', base: 'a1b2c3d', since: 'verified' as const, to: 'work' as const }],
+    files: [
+      { repo: 'billing', path: 'api/Refund.java', status: 'M' as const, added: 1, removed: 1, hunks: [{ at: '@@ -3,2 +3,2 @@', lines: [{ t: ' ' as const, a: 3, b: 3, s: 'class Refund {' }, { t: '-' as const, a: 4, s: '  int max = 5;' }, { t: '+' as const, b: 4, s: '  int max = 10;' }] }] },
+      { repo: 'billing', path: 'api/.env', status: 'A' as const, added: 0, removed: 0, hunks: [], secret: true },
+    ],
+    problems: ['portal: not cloned on this machine'],
+  };
+  assert.equal(reviewText(r), [
+    'billing: from a1b2c3d (its verification) to the working copy',
+    'M billing:api/Refund.java +1 -1', '@@ -3,2 +3,2 @@', ' 3\tclass Refund {', '-4\t  int max = 5;', '+4\t  int max = 10;',
+    'A billing:api/.env +0 -0 (a secrets file: it changed, what it holds is not shown)',
+    '! portal: not cloned on this machine',
+  ].join('\n'));
+  const short = reviewText(r, 90).split('\n');
+  assert.equal(short.at(-2), '… 4 more lines and 1 more file not shown: a larger budget shows them', 'what is left is counted, its hunk header a line too');
+  assert.equal(reviewText({ sides: [], files: [], problems: [] }), 'It anchors no code a project here has.');
+});

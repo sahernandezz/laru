@@ -1,0 +1,15 @@
+{
+  "name": "@laru/quality",
+  "license": "FSL-1.1-ALv2",
+  "private": true,
+  "type": "module",
+  "description": "The lint, format and architecture tools of the root scripts. typescript-eslint and dependency-cruiser need TypeScript 5's JS API, which the typescript 7 of the root (pnpm typecheck) does not ship: here they resolve this package's typescript 5 instead.",
+  "devDependencies": {
+    "dependency-cruiser": "18.7.2",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.0"
+  }
+}

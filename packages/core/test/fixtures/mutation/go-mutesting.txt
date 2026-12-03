@@ -1,0 +1,15 @@
+PASS "/tmp/go-mutesting-1203/shop/price.go.0" with checksum 7c5a0e2f1d
+--- shop/price.go	2026-11-29 10:00:00.000000000 +0100
++++ /tmp/go-mutesting-1203/shop/price.go.1	2026-11-29 10:00:01.000000000 +0100
+@@ -6,7 +6,7 @@
+ func Total(xs []int) int {
+ 	t := 0
+ 	for _, x := range xs {
+-		t += x
++		t -= x
+ 	}
+ 	return t
+ }
+FAIL "/tmp/go-mutesting-1203/shop/price.go.1" with checksum 9b1d33a0c4
+PASS "/tmp/go-mutesting-1203/shop/price.go.2" with checksum 11aa22bb33
+The mutation score is 0.666667 (2 passed, 1 failed, 0 duplicated, 0 skipped, total is 3)

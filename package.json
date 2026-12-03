@@ -1,0 +1,55 @@
+{
+  "name": "laru-monorepo",
+  "version": "0.2.0-beta.1",
+  "private": true,
+  "license": "FSL-1.1-ALv2",
+  "author": "sahernandezz (https://github.com/sahernandezz)",
+  "homepage": "https://github.com/sahernandezz/laru",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sahernandezz/laru.git"
+  },
+  "bugs": "https://github.com/sahernandezz/laru/issues",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "LARU_DOCKER_CLEANUP=0 node --test --test-reporter=spec \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\" \"scripts/test/*.test.ts\"",
+    "test:coverage": "mkdir -p coverage && LARU_DOCKER_CLEANUP=0 node --test --experimental-test-coverage --test-coverage-include='packages/*/src/**' --test-coverage-include='packages/*/tap/**' --test-coverage-include='apps/*/src/**' --test-coverage-lines=91.3 --test-coverage-branches=83.9 --test-coverage-functions=81.4 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\" \"scripts/test/*.test.ts\"",
+    "test:changed": "mkdir -p coverage && : > coverage/lcov.info && LARU_DOCKER_CLEANUP=0 node scripts/changed.ts --tests -- node --test --experimental-test-coverage --test-coverage-include='packages/*/src/**' --test-coverage-include='packages/*/tap/**' --test-coverage-include='apps/*/src/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
+    "test:e2e": "LARU_E2E=1 LARU_DOCKER_CLEANUP=0 node --test --test-reporter=spec --test-concurrency=1 \"packages/*/test/docker-*.test.ts\" \"apps/*/test/docker-*.test.ts\"",
+    "test:heavy": "LARU_HEAVY=1 LARU_DOCKER_CLEANUP=0 node --test --test-reporter=spec --test-concurrency=1 packages/runtime/test/docker-heavy.test.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "lint": "tools/quality/node_modules/.bin/eslint .",
+    "format": "tools/quality/node_modules/.bin/prettier --write .",
+    "format:check": "tools/quality/node_modules/.bin/prettier --check .",
+    "format:changed": "node scripts/changed.ts -- tools/quality/node_modules/.bin/prettier --check --ignore-unknown",
+    "arch": "tools/quality/node_modules/.bin/depcruise packages apps --ignore-known",
+    "floor": "node scripts/floor-guard.ts",
+    "bench:scale": "node scripts/bench-scale.ts",
+    "soft": "node -e \"if (Date.now() >= Date.parse('2026-12-11')) process.exit(1); console.error('  (only a warning until 2026-12-11, then it blocks: CONSTRAINTS.md)')\"",
+    "check:fast": "pnpm -s typecheck && pnpm -s floor && (tools/quality/node_modules/.bin/eslint --cache . || pnpm -s soft)",
+    "check:task": "pnpm -s typecheck && pnpm -s floor && (tools/quality/node_modules/.bin/eslint --cache . || pnpm -s soft) && (pnpm -s format:changed || pnpm -s soft) && pnpm -s test:changed && (node scripts/coverage-diff.ts coverage/lcov.info || pnpm -s soft)",
+    "check:full": "pnpm -s typecheck && pnpm -s floor && (pnpm -s lint || pnpm -s soft) && (pnpm -s format:check || pnpm -s soft) && (pnpm -s arch || pnpm -s soft) && pnpm -s test:coverage && (node scripts/coverage-all.ts coverage/lcov.info --min-total=67 --min-web=35 || pnpm -s soft) && (node scripts/coverage-diff.ts coverage/lcov.info || pnpm -s soft) && (pnpm audit --audit-level high || pnpm -s soft)",
+    "check:nightly": "pnpm -s test:e2e && pnpm -s test:heavy",
+    "laru": "node apps/cli/src/main.ts",
+    "start": "node apps/cli/src/main.ts open --browser",
+    "dev": "pnpm --filter @laru/web dev",
+    "desktop": "pnpm --filter @laru/desktop start",
+    "desktop:pack": "node apps/desktop/scripts/pack.ts",
+    "build": "pnpm --filter @laru/web build"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^24.10.0",
+    "typescript": "^7.0.2"
+  },
+  "prettier": {
+    "printWidth": 120,
+    "singleQuote": true,
+    "semi": true,
+    "trailingComma": "all"
+  }
+}

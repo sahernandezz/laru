@@ -1,0 +1,17 @@
+{
+  "name": "@laru/desktop",
+  "version": "0.2.0-beta.1",
+  "private": true,
+  "description": "Laru as a desktop app for macOS, Windows and Linux: it runs Laru's service, shows it in its window and puts `laru` on the PATH for agents.",
+  "type": "module",
+  "main": "src/main.ts",
+  "scripts": {
+    "start": "node node_modules/electron/install.js && electron .",
+    "pack": "node scripts/pack.ts",
+    "icons": "node scripts/icons.ts"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.4.1"
+  }
+}
