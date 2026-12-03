@@ -1,6 +1,8 @@
 {
   "name": "laru",
   "version": "0.2.0-beta.1",
+  "description": "A local-first, high-level IDE for whole applications: living documentation, AI agent context (MCP), recorded end-to-end tests with full-system traces and security testing.",
+  "keywords": ["ide", "developer-tools", "living-documentation", "documentation", "ai-agents", "mcp", "model-context-protocol", "claude-code", "end-to-end-testing", "e2e-testing", "playwright", "distributed-tracing", "observability", "test-automation", "docker", "local-first", "devsecops", "security-testing", "owasp", "dast", "software-architecture", "system-map"],
   "license": "FSL-1.1-ALv2",
   "author": "sahernandezz (https://github.com/sahernandezz)",
   "homepage": "https://github.com/sahernandezz/laru",

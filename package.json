@@ -1,6 +1,7 @@
 {
   "name": "laru-monorepo",
   "version": "0.2.0-beta.1",
+  "description": "A local-first, high-level IDE for whole applications: living documentation, AI agent context (MCP), recorded end-to-end tests with full-system traces and security testing.",
   "private": true,
   "license": "FSL-1.1-ALv2",
   "author": "sahernandezz (https://github.com/sahernandezz)",

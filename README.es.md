@@ -17,12 +17,14 @@
   <img alt="Local" src="https://img.shields.io/badge/todo%20corre-en%20tu%20m%C3%A1quina-444">
 </p>
 
+<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+
 <p align="center">
   <a href="https://github.com/sahernandezz/laru">github.com/sahernandezz/laru</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/estudio.png" alt="El estudio de Laru: el vídeo de la prueba, el mapa que enciende lo que pasa, la consulta SQL con sus filas y la línea de tiempo por servicio" width="100%">
+  <img src="docs/images/es/estudio.png" alt="El estudio de Laru: el vídeo de la prueba, el mapa que enciende lo que pasa, la consulta SQL con sus filas y la línea de tiempo por servicio" width="100%">
 </p>
 
 > **Beta.** Laru ya se usa a diario sobre aplicativos reales, pero puede cambiar entre versiones `0.x`.
@@ -100,7 +102,7 @@ pull request, qué cambió en el código anclado de cada pieza.
 El agente escribe el contrato de cada endpoint al escanear, y `laru check` señala los que ningún contrato documenta.
 Una pieza que sobra se elimina desde su cabecera o con `laru docs delete`; antes, Laru avisa de qué piezas la nombran.
 
-<img src="docs/images/documentacion.png" alt="La documentación: el árbol del aplicativo con sus módulos y flujos, y la ficha del aplicativo con sus cifras y lo que falta">
+<img src="docs/images/es/documentacion.png" alt="La documentación: el árbol del aplicativo con sus módulos y flujos, y la ficha del aplicativo con sus cifras y lo que falta">
 
 ### Qué falta por documentar
 
@@ -168,7 +170,7 @@ También explica el resto: qué comprueba cada prueba, para qué es cada librer�
 Las pruebas del propio proyecto, en cualquier lenguaje (JUnit con Maven o Gradle, Vitest, Jest, pytest, go test, dotnet test, RSpec, PHPUnit, cargo test), dicen si pasan, caso por caso, y se ejecutan desde allí con su herramienta.
 Aparte, en «Datos reales», está lo que vieron los runs y en qué se aparta del contrato.
 
-<img src="docs/images/mapa.png" alt="La ficha del servicio backend bajo el mapa: endpoints, flujos que pasan, cobertura, librerías vulnerables, pruebas y lo que falta">
+<img src="docs/images/es/mapa.png" alt="La ficha del servicio backend bajo el mapa: endpoints, flujos que pasan, cobertura, librerías vulnerables, pruebas y lo que falta">
 
 ## 3. Probar lo que desarrollaste
 
@@ -186,7 +188,7 @@ listo. Desde la interfaz exploras:
 
 Para volver a un estado, `laru snapshot` lo guarda y `laru reset` lo restaura en segundos.
 
-<img src="docs/images/datos.png" alt="El explorador de bases de datos con lo que dejó un run: los esquemas y sus tablas, las filas y quién escribe en cada una">
+<img src="docs/images/es/datos.png" alt="El explorador de bases de datos con lo que dejó un run: los esquemas y sus tablas, las filas y quién escribe en cada una">
 
 ### Pruebas grabadas, con la traza de todo el sistema
 
@@ -220,7 +222,7 @@ lleva a los quality gates, los desacuerdos entre la documentación, el código y
 trazabilidad, las pantallas (la accesibilidad y el rendimiento de cada paso), las pruebas de código, la cobertura,
 la mutación, los contratos y la carga con sus SLO.
 
-<img src="docs/images/pruebas.png" alt="Pruebas: lo que se prueba de cada pieza sobre el mapa, y lo que cumple, tiene problemas o está pendiente">
+<img src="docs/images/es/pruebas.png" alt="Pruebas: lo que se prueba de cada pieza sobre el mapa, y lo que cumple, tiene problemas o está pendiente">
 
 ### El estudio: un run como en un editor de vídeo
 
@@ -241,7 +243,7 @@ Marcas lo que vas haciendo con `M`, y cada acción aparece con todo lo que provo
 
 Al terminar, la sesión se guarda como un run y se convierte en el borrador de un flujo o de un escenario.
 
-<img src="docs/images/en-vivo.png" alt="Una sesión en vivo guardada: la petición GraphQL de un ataque, con su cuerpo, su respuesta y las marcas de la sesión">
+<img src="docs/images/es/en-vivo.png" alt="Una sesión en vivo guardada: la petición GraphQL de un ataque, con su cuerpo, su respuesta y las marcas de la sesión">
 
 ### Una aplicación que ya corre, por su URL
 
@@ -289,7 +291,7 @@ confianza, cada pieza con su riesgo y por qué, y en rojo el camino de Internet 
 - **El nivel:** el nivel OWASP ASVS que alcanza el aplicativo, por capítulos, y los riesgos aceptados con motivo,
   responsable y fecha de caducidad.
 
-<img src="docs/images/seguridad.png" alt="Seguridad: el riesgo del aplicativo, qué arreglar primero y el mapa por zonas de confianza">
+<img src="docs/images/es/seguridad.png" alt="Seguridad: el riesgo del aplicativo, qué arreglar primero y el mapa por zonas de confianza">
 
 ## 4. Mantener viva la documentación
 
@@ -304,7 +306,7 @@ el mismo dibujo, y cada desacuerdo entre la documentación, el código y lo que 
 Las pantallas se actualizan solas cuando un agente, un editor o la CLI cambia algo del workspace, sin recargar.
 Lo que importa llega como aviso: un run que falló, Docker que dejó de responder o una limpieza que liberó espacio.
 
-<img src="docs/images/estado.png" alt="Mapa y estado: seis cifras y la arquitectura, cada servicio como una tarjeta con su cobertura, sus vulnerabilidades, sus pruebas y sus flujos">
+<img src="docs/images/es/estado.png" alt="Mapa y estado: seis cifras y la arquitectura, cada servicio como una tarjeta con su cobertura, sus vulnerabilidades, sus pruebas y sus flujos">
 
 ### Infraestructura, dibujada desde su código
 
@@ -320,7 +322,7 @@ configuración, los pipelines, las imágenes, las versiones, los SLO, los runboo
 - «Ver el estado del CI» (o `laru ci status`) dice el último run de cada pipeline en GitHub o GitLab, con su rama y su enlace, leído con tu `gh` o `glab` solo cuando lo pides; «Ejecutar en local» (o `laru ci local <repo>`) lo corre en tu máquina antes del push, con `act` o `gitlab-ci-local`; nunca un job que despliega.
 - Su sección «SLO» (latencia p95 y p99, tasa de errores y disponibilidad de un servicio o de una operación de un contrato) se mide con lo que vio el tap en los últimos runs, y su p95 con la última prueba de carga de sus operaciones; la pieza enseña cada objetivo frente a lo medido y `laru check` avisa del que no se cumple.
 
-<img src="docs/images/infraestructura.png" alt="Infraestructura: el despliegue dibujado en perspectiva desde el compose, con su servidor, su red, sus servicios y sus volúmenes">
+<img src="docs/images/es/infraestructura.png" alt="Infraestructura: el despliegue dibujado en perspectiva desde el compose, con su servidor, su red, sus servicios y sus volúmenes">
 
 ### Las piezas, junto a lo que dice el código
 
@@ -405,7 +407,7 @@ policies:
 Un servicio local sirve todos tus workspaces, cada uno en su dirección. También dice cuánta memoria
 usan los entornos en marcha, cuántos pueden correr a la vez y **lo que pesa cada workspace** en disco, parte por parte.
 
-<img src="docs/images/workspaces.png" alt="La página de workspaces: cada aplicativo con sus proyectos, sus entornos y su último run, y lo que pesa cada uno en disco">
+<img src="docs/images/es/workspaces.png" alt="La página de workspaces: cada aplicativo con sus proyectos, sus entornos y su último run, y lo que pesa cada uno en disco">
 
 ### Limpia solo, sin perder nada que necesites
 
@@ -438,7 +440,7 @@ deja un aviso. Los límites se cambian en `~/.laru/config.yaml`, y `laru prune -
 Ajustes › Tema e idioma trae las ocho variantes de [Lusitania](https://sahernandezz.web.app/lab/lusitania-vscode),
 seis oscuras y dos claras, con el contraste medido en todas. Se aplica al momento y se recuerda en tu navegador.
 
-<img src="docs/images/temas.png" alt="Ajustes › Tema e idioma: el idioma y una tarjeta de muestra por cada variante de Lusitania">
+<img src="docs/images/es/temas.png" alt="Ajustes › Tema e idioma: el idioma y una tarjeta de muestra por cada variante de Lusitania">
 
 La interfaz habla español o inglés, en ese mismo panel, que de entrada sigue el idioma del navegador y también se
 recuerda en él. Cambia los textos, las fechas y los números; la documentación de cada workspace sigue en el suyo.
