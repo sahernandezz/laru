@@ -84,8 +84,9 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   const flows = useApi<FlowInfo[]>('/api/flows');
   const envs = useApi<EnvSummary[]>('/api/envs');
   const seen = useApi<Seen>('/api/seen');
-  // The tree stands beside the sheet only in «Aplicación», the menu's section for it; the header's button (⌘B) puts it
-  // away with the menu for a while, and brings both back.
+  // The tree stands beside the sheet only in «Aplicación», the menu's section for it. Its own button puts it away and «Árbol»
+  // brings it back, still in that section (leaving it was undone at once on a module, which always opens there); the
+  // header's button (⌘B) puts it away with the menu for a while, and brings both back.
   const section = useTreeSection();
   // a module lives in «Aplicación»: opened from anywhere (Documentación, Flujos, a link), it opens there, beside the tree
   const isModule = kd.data?.pieces.some((p) => p.id === parts[0] && p.type === 'module');
@@ -120,7 +121,7 @@ export function Docs({ g, parts }: { g: Indexed | null; parts: string[] }) {
   const inner = scoped.kind === 'scope' && scoped.app === DOCS_SECTION.key && !section ? scoped : undefined;
   return (
     <div className={`docs${showTree ? '' : ' no-tree'}`}>
-      {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => setTreeSection(false)} />}
+      {showTree && <DocsTree k={k} flows={flows.data} current={first === 'new' ? third : first ?? app?.id} onHide={() => setAway(true)} />}
       <div className="sheet" key={first ?? ''}>{section && away && <button className="btn sm tree-show" onClick={() => setAway(false)} title={tr('Mostrar el árbol de documentación')}><PanelLeftOpen />{tr('Árbol')}</button>}
         {inner ? <div className="with-docs-menu"><DocsMenu scope={inner} />{main}</div> : main}</div>
     </div>
