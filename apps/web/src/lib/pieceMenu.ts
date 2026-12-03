@@ -108,8 +108,8 @@ export const inDocs = (key: string) => key === 'arch' || key === 'modules' || ke
 export function appMenuOf(k: KnowledgeData, fronts = 0): { sections: Section[] } | undefined {
   const app = k.pieces.find((x) => x.type === 'application');
   if (!app) return undefined;
-  // «Trazabilidad» lives inside «Flujos» now, with the flows that prove it
-  const all = sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs' && x.key !== 'trace');
+  // «Flujos» and its «Trazabilidad» are a part of «Pruebas», not an entry of their own
+  const all = sectionsOf(k, new Map(k.pieces.map((x) => [x.id, x])), app, undefined, fronts).filter((x) => x.key !== 'envs' && x.key !== 'trace' && x.key !== 'flows');
   // its modules, clients and pieces (ADRs, conventions, guides…) are one entry, «Documentación», first of «Ver» (right
   // under «Aplicación»), a section with its own menu of them
   const docs = all.filter((x) => inDocs(x.key)), n = docs.reduce((s, x) => s + (x.n ?? 0), 0);

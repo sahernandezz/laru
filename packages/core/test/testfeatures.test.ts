@@ -15,10 +15,12 @@ test('with nothing written nor run every kind is pending; what ran and failed ha
   w({ type: 'application', title: 'Shop', kind: 'product', status: 'active', summary: 'Tienda.', fields: { purpose: 'Vender.', users: [{ actor: 'Cliente', need: 'Comprar' }], scope: ['Pedidos'] } });
   w({ type: 'module', in: 'app:shop', title: 'Pedidos', kind: 'feature', status: 'active', summary: 'Pedidos.', fields: { purpose: 'Pedir.' } });
   for (const title of ['Pedir', 'Pagar']) w({ type: 'flow', in: 'mod:pedidos', title, status: 'active', summary: 'Se hace.', fields: { goal: 'Hecho.', actors: ['Cliente'], steps: [{ step: 'Hacer', actor: 'Cliente', expected: 'Hecho' }] } });
+  // an abuse case is told in «Seguridad»: failing while the app still falls for it, it is no journey of the tests
+  w({ type: 'flow', in: 'app:shop', kind: 'abuse', title: 'Abuso: pedir sin sesión', status: 'draft', summary: 'El ataque.', fields: { goal: 'Que la app lo rechace.', actors: ['Atacante'], steps: [{ step: 'POST /orders', actor: 'Atacante', expected: 'La app lo rechaza' }] } });
   w({ type: 'contract', in: 'app:shop', id: 'ctr:api', title: 'API', status: 'active', summary: 'Lo que llama el portal.', fields: { purpose: 'Pedir.', auth: 'Token.', operations: [{ method: 'POST', path: '/orders', service: 'svc:api', summary: 'Pide', request: 'Body `{ id: UUID }`', response: '201 with `{ id }`' }] } });
   const put = (file: string, body: string) => { const f = join(stateDir(ws), file); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, body); };
   const run = (flow: string, status: string) => JSON.stringify({ run: '1', flow, status, at: '2026-12-01' });
-  put('runs/index.jsonl', `${run('pedir', 'passed')}\n`);
+  put('runs/index.jsonl', `${run('pedir', 'passed')}\n${run('abuso-pedir-sin-sesion', 'failed')}\n`);
   let f = at();
   assert.deepEqual(f.flows, { key: 'flows', group: 'flows', state: 'pending', n: 1, of: 2 }, 'one has not run');
   assert.deepEqual(f.contracts, { key: 'contracts', group: 'app', state: 'pending', n: 1, of: 1 });

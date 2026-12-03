@@ -574,7 +574,7 @@ function PieceSummary({ k, g, p, flows, envs, reload, badge, meta, actions }: { 
   if (app) {
     const own2 = (envs ?? []).filter((e) => !/^f-/.test(e.env)), ready = own2.filter((e) => e.state === 'ready');
     live.push(
-      flowsTile(own, Boolean(flows), href('docs', p.id, 't', 'flows')),
+      flowsTile(own, Boolean(flows), href('tests', 'flows')),
       { label: tr('Entornos listos'), icon: Container, to: href('envs'), parts: [{ tone: 'ok', n: ready.length }], total: own2.length, value: <>{ready.length}<span className="faint"> / {envs ? own2.length : '…'}</span></>, sub: ready.length ? ready.map((e) => e.env).join(', ') : tr('ninguno levantado') },
       { label: tr('Servicios'), icon: Server, to: href('map'), value: g?.map.nodes.filter((n) => n.type === 'service').length ?? '—', sub: g ? plural(g.map.repos.length, tr('proyecto leído'), tr('proyectos leídos')) : tr('sin leer el código') },
       coverageTile(cov, null, covJob.state === 'running', covRepo ? href('repos', covRepo, 't', 'coverage') : href('repos')),

@@ -37,7 +37,8 @@ export function testFeatures(ws: Workspace, k: Knowledge, g: Graph | null, findi
   const count = <T>(xs: T[], is: (x: T) => boolean) => xs.filter(is).length;
 
   const idx = runIndex(ws), last = new Map(idx.map((r) => [r.flow, r.status])), traces = lastTraces(ws, idx);
-  const flows = k.pieces.filter((p) => p.type === 'flow' && p.status !== 'deprecated'), stateOf = (id: string) => last.get(id.replace(/^flow:/, ''));
+  // the business journeys: an abuse case is told in «Seguridad», with its threat
+  const flows = k.pieces.filter((p) => p.type === 'flow' && p.kind !== 'abuse' && p.status !== 'deprecated'), stateOf = (id: string) => last.get(id.replace(/^flow:/, ''));
   const criteria = traceability(ws, k);
   const endpoints = g?.ofType('endpoint').length ?? 0;
 

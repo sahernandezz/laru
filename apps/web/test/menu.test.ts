@@ -23,11 +23,14 @@ test('a piece of the application opens the «Documentación» section, its kinds
   assert.equal(m.kind === 'scope' && m.active, 'p-guide');
 });
 
-test('the flows\', the scenarios\' and the live pages light up «Flujos», which holds them, with the traceability', () => {
-  assert.deepEqual(menuOf(['flows'], {}), { kind: 'main', active: 'flows', app: 'flows' });
-  assert.deepEqual(menuOf(['scenarios'], { k }), { kind: 'main', active: 'scenarios', app: 'flows' });
-  assert.deepEqual(menuOf(['live'], {}), { kind: 'main', active: 'live', app: 'flows' }, 'trying it live is part of «Flujos»');
-  assert.deepEqual(menuOf(['docs', 'app:shop', 't', 'trace'], { k }), { kind: 'main', active: 'docs', app: 'flows' }, 'so is the traceability matrix');
+test('the flows\', the scenarios\' and the live pages light up «Pruebas», which holds them, with the traceability', () => {
+  assert.deepEqual(menuOf(['flows'], {}), { kind: 'main', active: 'tests' });
+  assert.deepEqual(menuOf(['scenarios'], { k }), { kind: 'main', active: 'tests' });
+  assert.deepEqual(menuOf(['live'], {}), { kind: 'main', active: 'tests' }, 'trying it live is part of «Pruebas»');
+  assert.deepEqual(menuOf(['docs', 'app:shop', 't', 'trace'], { k }), { kind: 'main', active: 'tests' }, 'so is the traceability matrix');
+  assert.deepEqual(menuOf(['docs', 'app:shop', 't', 'flows'], { k }), { kind: 'main', active: 'tests' }, 'and the application\'s flows');
+  const flow = menuOf(['docs', 'flow:buy'], { k });
+  assert.deepEqual(flow.kind === 'scope' && [flow.app, flow.back.to], ['tests', '#/tests/flows'], 'a flow opens under «Pruebas», back to its «Flujos»');
 });
 
 test('a flow\'s data are its last run\'s recording, in the flow\'s menu; its environment\'s live data keep the environment\'s menu', () => {
@@ -69,7 +72,7 @@ test('the application\'s sections go into the group of what the person comes to 
     pieces: [...k.pieces, piece('decision:a', 'decision', 'app:shop'), piece('glossary:a', 'glossary', 'app:shop')],
   } as unknown as KnowledgeData;
   const groups = appMenuOf(app)!.sections.map((x) => `${x.group} ${x.key}`);
-  assert.deepEqual(groups, ['Ver pieces', 'Ver summary', 'Probar flows'], 'its diagrams, modules and pieces are one entry, «Documentación», first of «Ver»; «Trazabilidad» is inside «Flujos»; «Entornos» is the main menu\'s');
+  assert.deepEqual(groups, ['Ver pieces', 'Ver summary'], 'its diagrams, modules and pieces are one entry, «Documentación», first of «Ver»; «Flujos» and «Trazabilidad» are «Pruebas»\'; «Entornos» is the main menu\'s');
   const docs = menuOf(['docs', 'app:shop', 't', 'p-decision'], { k: app });
   assert.deepEqual(docs.kind === 'scope' && docs.sections.map((x) => `${x.group} ${x.key}`), ['Ver arch', 'Construir modules', 'Construir p-glossary', 'Construir p-decision', 'Operar p-guide'], 'kinds written while building first, by stage; the ones that keep it running after');
   assert.deepEqual([SEE, TRY, BUILD, RUN], ['Ver', 'Probar', 'Construir', 'Operar']);

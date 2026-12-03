@@ -77,7 +77,7 @@ export function SettingsLayout({ active, children }: { active: string; children:
 /** Every screen the menu lists, with its group. */
 export const NAV_ITEMS = [...NAV.flatMap(([group, xs]) => xs.flatMap((x) => (x === APP || x.tree || x.hub ? [] : [{ ...x, group }]))), ...SETTINGS.flatMap(({ items }) => items.map((x) => ({ ...x, group: tr('Ajustes') }))), { ...DOCS, group: BUILD }];
 /** Screens reached from another one (a flow, an environment) rather than from the menu: who lights up for them. */
-const PARENT: Record<string, string> = { standard: 'settings', diagrams: 'settings', gc: 'settings', files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs', flows: 'docs', scenarios: 'docs' };
+const PARENT: Record<string, string> = { standard: 'settings', diagrams: 'settings', gc: 'settings', files: 'settings', theme: 'settings', language: 'settings', map: 'overview', data: 'envs', queues: 'envs', storage: 'envs', mail: 'envs', vars: 'envs' };
 
 export interface Jump { label: string; hint?: string; icon: LucideIcon; to: string }
 /** A ⌘K entry: a jump, or an action of the shell (`run`). */
@@ -92,7 +92,7 @@ const SCREENS: Jump[] = [
   { label: tr('Colas'), hint: tr('Datos'), icon: ArrowLeftRight, to: href('queues') },
   { label: tr('Almacenamiento'), hint: tr('Datos'), icon: HardDrive, to: href('storage') },
   { label: tr('Correo y mensajes de texto'), hint: tr('Datos'), icon: Mail, to: href('mail') },
-  { label: tr('Flujos'), hint: tr('Documentación'), icon: Workflow, to: href('flows') },
+  { label: tr('Flujos'), hint: tr('Pruebas'), icon: Workflow, to: href('tests', 'flows') },
   { label: tr('Escenarios'), hint: tr('Flujos'), icon: DatabaseBackup, to: href('scenarios') },
 ];
 
@@ -278,7 +278,8 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
           const link = (i: NavItem): [boolean, ReactNode, string] => {
             const live = i.route === 'runs' && running.length > 0 ? plural(running.length, tr('run en curso'), tr('runs en curso')) : undefined;
             // what belongs to a section of the application (a flow's data, a module) lights that section, not the screen it is on
-            const on = i.tree ? here : !scope?.app && !here && (PARENT[active] ?? active) === i.route;
+            // a scope that opens under an entry of the menu (a flow under «Pruebas») lights it
+            const on = i.tree ? here : scope?.app ? scope.app === i.route : !here && (PARENT[active] ?? active) === i.route;
             return [on, (
               <a key={i.tree ? 'tree' : i.route} href={href(i.route)} title={rail ? undefined : live} aria-current={on ? 'page' : undefined} onClick={() => setTreeSection(Boolean(i.tree))}>
                 <Entry icon={i.icon} label={i.label} n={live ? running.length : counts[i.route]} live={live} />

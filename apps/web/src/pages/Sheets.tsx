@@ -39,7 +39,7 @@ export function AppSummary({ k, p, g, flows, envs }: { k: KnowledgeData; p: DocP
     <>
       <PieceFields k={k} p={p} empty={tr('Todavía no se ha escrito qué es este aplicativo.')} />
       {attention.length > 0 && (
-        <section className="panel" style={{ marginTop: 24 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('docs', p.id, 't', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>
+        <section className="panel" style={{ marginTop: 24 }}><header><h3>{tr('Flujos que piden una mirada')}</h3><div className="meta"><a className="rowlink" href={href('tests', 'flows')}>{tr('Todos los flujos ›')}</a></div></header>
           <ul className="feed">{attention.map((f) => {
             const [dot, word] = lastWord(f);
             return <li key={f.slug}><Dot state={dot} /><a className="main rowlink" href={pageOf(f.id)}>{f.title}</a><span className="faint">{word}</span>

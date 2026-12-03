@@ -25,7 +25,7 @@ export interface ScopeMenu {
   card: { icon?: LucideIcon; kind: string; title: string; sub?: string; state?: DotState };
   sections: Section[];
   active: string;
-  /** the rail's entry of the application this is in (`pieces`: «Documentación») */
+  /** the rail's entry this is in: one of the application's (`pieces`: «Documentación») or of the menu (`tests`: «Pruebas») */
   app?: string;
 }
 /** `active`: the main menu's section; `app`: the section of the application's menu, when a piece of it is open. */
@@ -69,12 +69,12 @@ export function ownerOf(p: DocPiece, byId: Map<string, DocPiece>): DocPiece | un
 function flowMenu(id: string, active: string, d: MenuData): ScopeMenu {
   const slug = id.replace(/^flow:/, '');
   const p = d.k?.pieces.find((x) => x.id === id), info = d.flows?.find((f) => f.id === id);
-  const app = d.k?.pieces.find((x) => x.type === 'application');
   const at = (kind: string) => href('flowdata', slug, kind);
   return {
     kind: 'scope',
-    app: 'flows',
-    back: { label: tr('Todos los flujos'), to: app ? href('docs', app.id, 't', 'flows') : href('docs') },
+    // a flow opens under «Pruebas», where «Flujos» is
+    app: 'tests',
+    back: { label: tr('Todos los flujos'), to: href('tests', 'flows') },
     card: { icon: Workflow, kind: tr('Flujo'), title: p?.title ?? slug, sub: info ? lastWord(info)[1] : undefined, state: info ? flowDot(info) : undefined },
     sections: [
       ...FLOW_TABS.map(([key, label]) => ({ key, label, to: key === 'summary' ? href('docs', id) : href('docs', id, 't', key), icon: { summary: FileText, live: Radio, doc: BookText }[key] })),
@@ -140,7 +140,7 @@ function docsMenu(id: string, rest: string[], d: MenuData): Menu {
     kind: 'scope', back: { label: owner.title, to: pageOf(owner.id) }, card: { icon: DOCS_SECTION.icon, kind: tr('Sección'), title: DOCS_SECTION.label },
     sections: sectionsOf(k, byId, owner, active.startsWith('p-') ? active.slice(2) : undefined, d.fronts ?? 0).filter((s) => inDocs(s.key)), active, app: DOCS_SECTION.key,
   };
-  if (owner.type === 'application') return { kind: 'main', active: 'docs', app: active === 'trace' ? 'flows' : active };
+  if (owner.type === 'application') return active === 'flows' || active === 'trace' ? { kind: 'main', active: 'tests' } : { kind: 'main', active: 'docs', app: active };
   const parent = byId.get(owner.parent ?? '');
   return {
     kind: 'scope',
@@ -183,7 +183,8 @@ export function menuOf(route: string[], d: MenuData): Menu {
   if (screen === 'standard' && a && d.std) return standardMenu(a, d.std);
   // the flows' and the scenarios' pages are the application's «Escenarios y flujos», each whole: that entry lights up
   // the flows, their scenarios and trying them live are «Flujos»
-  if (screen === 'flows' || screen === 'scenarios' || (screen === 'live' && !a)) return { kind: 'main', active: screen, app: 'flows' };
+  // the flows, their scenarios and trying them live are «Pruebas»'
+  if (screen === 'flows' || screen === 'scenarios' || (screen === 'live' && !a)) return { kind: 'main', active: 'tests' };
   return { kind: 'main', active: screen };
 }
 
