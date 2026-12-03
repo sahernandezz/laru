@@ -295,7 +295,7 @@ test('a day reads as a person says it, whatever the clock\'s zone; a count of th
   assert.equal(plural(1, 'entrada', 'entradas'), '1 entrada');
 });
 
-test('Laru\'s own compose checks read in Spanish, its service first; Trivy\'s stay as Trivy says them', async () => {
+test('Laru\'s own compose checks read in Spanish, its service first; Trivy\'s Dockerfile ones too, its Kubernetes and cloud ones as Trivy says them', async () => {
   const { iacText } = await import('../src/lib/es.ts');
   const i = (id: string, message: string) => iacText({ id, title: 'x', message, by: 'laru' });
   assert.deepEqual(i('LARU-DC-002', "ci: mounts Docker's socket: whoever controls it runs any container on the host, as root"), { title: 'Socket de Docker montado', message: 'ci: monta el socket de Docker: quien lo controle arranca cualquier contenedor en el anfitrión, como root', resolution: 'No montes /var/run/docker.sock; una CI que construye imágenes puede usar un constructor sin root (BuildKit, Kaniko).' });
@@ -303,8 +303,21 @@ test('Laru\'s own compose checks read in Spanish, its service first; Trivy\'s st
   assert.equal(i('LARU-DC-006', 'cache: runs redis:latest, with no version: each pull may bring another one').message, 'cache: corre redis:latest sin versión: cada pull puede traer otra');
   assert.equal(i('LARU-DC-005', 'ci: adds SYS_ADMIN: close to privileged').message, 'ci: añade SYS_ADMIN: casi como privilegiado');
   for (const id of ['LARU-DC-001', 'LARU-DC-003', 'LARU-DC-004']) assert.ok(i(id, 'svc: x').message.startsWith('svc: '));
-  const trivy = { id: 'DS-0002', title: "Image user should not be 'root'", message: 'Specify a USER', by: 'trivy' };
-  assert.equal(iacText(trivy), trivy);
+  const ds = (id: string, message: string) => iacText({ id, title: 'x', message, resolution: 'y', by: 'trivy' });
+  assert.deepEqual(ds('DS-0002', 'Specify at least 1 USER command in Dockerfile with non-root user as argument'), { title: 'La imagen corre como root', message: 'ninguna instrucción USER cambia a un usuario que no sea root', resolution: 'Añade una línea USER con un usuario que no sea root.' });
+  assert.equal(ds('DS-0026', 'Add HEALTHCHECK instruction in your Dockerfile').title, 'Sin HEALTHCHECK');
+  assert.equal(ds('DS-0001', "Specify a tag in the 'FROM' statement for image 'node'").message, 'el FROM no fija la versión de la imagen: node', 'with the value Trivy quotes');
+  const k8s = { id: 'KSV-0012', title: 'Runs as root user', message: "Container 'api' should set 'securityContext.runAsNonRoot' to true", by: 'trivy' };
+  assert.equal(iacText(k8s), k8s);
+});
+
+test('a requirement of «Nivel ASVS» says its finding in Spanish: the session check named by its message, a kind of finding by its name', async () => {
+  const { asvsText } = await import('../src/lib/es.ts');
+  const brute = asvsText({ id: 'V2.2.1', title: 'Anti-automation against guessing passwords', why: '', finding: { type: 'session-weak', subject: 'svc:backend', message: 'brute-login: 12 wrong passwords in a row for admin at POST /graphql were answered alike (200), with no limit or lock (on f-atender-pedido)' } });
+  assert.match(brute.why, /^12 contraseñas erróneas seguidas para admin en POST \/graphql se respondieron igual \(200\), sin límite ni bloqueo.*\(en f-atender-pedido\)\.$/);
+  const key = asvsText({ id: 'V3.5.3', title: 'x', why: '', finding: { type: 'session-weak', subject: 'svc:backend', message: 'key-in-code: the session tokens are signed with the key written in e-commerce:back/JwtUtils.java:24: anyone with the code can forge one for any account (on f-atender-pedido)' } });
+  assert.match(key.why, /^Los tokens de sesión se firman con la clave escrita en e-commerce:back\/JwtUtils\.java:24/);
+  assert.equal(asvsText({ id: 'V2.10.4', title: 'x', why: '1 open secret-in-code: e-commerce:JwtUtils.java' }).why, '1 hallazgo «Secreto en el código» abierto: e-commerce:JwtUtils.java.');
 });
 
 test('the Kubernetes exposure check reads in Spanish', async () => {

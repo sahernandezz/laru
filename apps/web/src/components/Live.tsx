@@ -14,6 +14,8 @@ import { api, useApi, type ApiError, type EnvSummary, type Gap, type Job, type J
 import { dec, gapText, pct, plural, secs } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
+import { Inline } from '../lib/md.tsx';
+import { plainOf } from '../lib/titles.ts';
 import { ActionButton, CopyButton, reveal } from './ui.tsx';
 
 /* ------------------------------------------------------------------ donut */
@@ -330,7 +332,7 @@ export function SheetSummary({ badge, title, headRef, sub, states, meta, actions
         <div className="sheet-sum-id">
           {badge}
           <h1 ref={headRef} tabIndex={headRef ? -1 : undefined}>{title}</h1>
-          {sub && <p className="sheet-sum-sub" title={sub}>{sub}</p>}
+          {sub && <p className="sheet-sum-sub" title={plainOf(sub)}><Inline text={sub} /></p>}
           <div className="idline">{states.map((s) => <span key={s.word} className={CHIP[s.tone]} title={s.title}>{s.word}</span>)}{meta}</div>
         </div>
         {actions && <div className="actions" style={{ position: 'relative' }}>{actions}</div>}

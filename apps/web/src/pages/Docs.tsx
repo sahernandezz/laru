@@ -1234,7 +1234,7 @@ export function PieceFields({ k, p, skip, only, empty }: { k: KnowledgeData; p: 
     <section className="panel" id={tabbed ? 'sections-panel' : undefined} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `sections-tab-${cur.name}` : undefined}><div className="body fields">
       {empty && !k.shapes[p.type].fields.some((f) => hasValue(p.fields[f.name]) && (!only || only.includes(f.name))) && <p className="faint">{empty}</p>}
       {tabbed ? section(cur) : shown.map(section)}
-      {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket' && m !== 'pr').sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
+      {Object.entries(p.meta ?? {}).filter(([m]) => m !== 'ticket' && m !== 'pr' && !(m === 'number' && p.type === 'decision')).sort(([a], [b]) => metaAt(a) - metaAt(b)).map(([m, v]) => <section key={m} className="field-view"><h3>{META[m] ?? m}</h3><p className="chips-inline">{(Array.isArray(v) ? v : [v]).map((id) => <a key={id} className="chip" href={pageOf(id)} title={id}>{named(id)}{m === 'realizes' ? ' ›' : ''}</a>)}</p></section>)}
     </div></section>
     </>
   );

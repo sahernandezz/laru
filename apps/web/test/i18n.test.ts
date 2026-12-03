@@ -57,7 +57,7 @@ const codeish = (t: string) => !/\s/.test(t) && /[./~:_<>[\]*@$]/.test(t);
 const UI_ATTRS = new Set(['title', 'aria-label', 'placeholder', 'alt', 'label']);
 const CODE = new Set(['code', 'kbd', 'pre', 'samp', 'Code', 'CodeBlock']);
 /** Spanish that is only ever said in Spanish: the core's English is shown instead in English (lib/es.ts) */
-const SPANISH_ONLY = new Set(['REASON', 'ISSUE', 'DIAGRAM_RULE', 'findingText', 'gateFailureText', 'VULN_SEV', 'WHY', 'checkNote', 'rabbitText', 'laruLine', 'importWarning', 'workspaceError', 'de', 'IAC_ES', 'supplyText', 'ASVS_TITLE', 'ASVS_WHY', 'asvsText']);
+const SPANISH_ONLY = new Set(['REASON', 'ISSUE', 'DIAGRAM_RULE', 'findingText', 'gateFailureText', 'VULN_SEV', 'WHY', 'checkNote', 'rabbitText', 'laruLine', 'importWarning', 'workspaceError', 'de', 'IAC_ES', 'DOCKERFILE_ES', 'supplyText', 'ASVS_TITLE', 'ASVS_WHY', 'asvsText']);
 /** a programming language's own words (its keywords, `final`, `del`): code, not text */
 const CODE_WORDS = new Set(['JAVA', 'KOTLIN', 'TS', 'GO', 'PY', 'C']);
 /** each language says its own name */

@@ -1,7 +1,7 @@
 /** A piece named in a text of the documentation reads as its title: its id, bare or as [[id]], becomes Laru's own link; anything else stays as written. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeBreaks, inlineParts, knowPieces, namesPiece, pathBase, refLinks } from '../src/lib/titles.ts';
+import { codeBreaks, inlineParts, knowPieces, namesPiece, pathBase, plainOf, refLinks } from '../src/lib/titles.ts';
 
 test('a known piece id, bare or between [[ ]], becomes a link of Laru; a word with a colon, a path, a URL or an unknown id does not', () => {
   knowPieces([{ id: 'flow:registro-e-inicio', title: 'Registro e inicio de sesión' }, { id: 'mod:carpetas', title: 'Carpetas' }]);
@@ -46,4 +46,10 @@ test('the folder a table of paths shares is said once; a side that would be left
 test('a text names a piece as [[id]], as code or bare, never inside a longer id or a path', () => {
   for (const t of ['ver [[mod:cuentas]]', '(ver `mod:cuentas`)', 'mod:cuentas, y más', 'mod:cuentas.']) assert.ok(namesPiece(t, 'mod:cuentas'), t);
   for (const t of ['mod:cuentas-v2', 'ext:smtp.gmail.com', '/api/mod:cuentas', 'xmod:cuentas']) assert.ok(!namesPiece(t, t.startsWith('ext') ? 'ext:smtp' : 'mod:cuentas'), t);
+});
+
+test('a summary in a tooltip reads as words: a [[link]] its piece\'s title, no ticks nor bold marks', () => {
+  knowPieces([{ id: 'repo:e-commerce', title: 'e-commerce' }]);
+  assert.equal(plainOf('El servidor que corre el `Jenkinsfile` de [[repo:e-commerce]] y **despliega**'), 'El servidor que corre el Jenkinsfile de e-commerce y despliega');
+  assert.equal(plainOf('lo que nombra [[mod:nadie]]'), 'lo que nombra mod:nadie', 'an id no piece has stays as written');
 });

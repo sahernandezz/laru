@@ -55,7 +55,11 @@ export const STATUS: Record<string, string> = {
   draft: tr('Borrador'), active: tr('Activo'), deprecated: tr('Retirado'), proposed: tr('Propuesto'), accepted: tr('Aceptado'), superseded: tr('Sustituido'), rejected: tr('Rechazado'), implemented: tr('Implementado'),
 };
 /** A piece's links and references by their key in its frontmatter: a flow's, a Spec's. */
-export const META: Record<string, string> = { needs: tr('Necesita'), realizes: tr('Realiza'), ticket: tr('Ticket'), pr: tr('Pull request') };
+export const META: Record<string, string> = {
+  needs: tr('Necesita'), realizes: tr('Realiza'), ticket: tr('Ticket'), pr: tr('Pull request'), supersedes: tr('Sustituye a'), overrides: tr('Endurece o sustituye'),
+  scenario: tr('Escenario'), extends: tr('Parte de'), env: tr('Entorno'), exclusive: tr('Exclusivo'), replays: tr('Repite la vulnerabilidad'),
+  device: tr('Dispositivo'), app: tr('App que instala'), screen: tr('Pantalla'), timeout: tr('Tiempo máximo'),
+};
 /** Where a Spec stands, from its flows and the pieces it changes. */
 export const PROGRESS: Record<string, string> = { pending: tr('Sin empezar'), building: tr('En construcción'), done: tr('Hecha') };
 export const STAGE: Record<string, string> = { plan: tr('Planificar'), design: tr('Diseñar'), build: tr('Construir'), test: tr('Probar'), deploy: tr('Desplegar'), operate: tr('Operar') };
@@ -518,7 +522,8 @@ export function findingText(f: { key: string; type: string; subject: string; mes
         'brute-login': (t) => ((x = /^(\d+) wrong passwords in a row for (\S+) at (.+?) were answered alike \((\d+)\)/.exec(t)) ? `${x[1]} contraseñas erróneas seguidas para ${x[2]} en ${x[3]} se respondieron igual (${x[4]}), sin límite ni bloqueo: se pueden adivinar` : undefined),
         'brute-code': (t) => ((x = /^(\d+) wrong codes in a row at (.+?) were answered alike \((\d+)\)/.exec(t)) ? `${x[1]} códigos erróneos seguidos en ${x[2]} se respondieron igual (${x[3]}), sin límite ni bloqueo: un código se puede adivinar` : undefined),
       };
-      const said = SAY[detail]?.(d);
+      // handed without its key (as «Nivel ASVS» does), the check is the message's first word: «brute-login: …»
+      const said = SAY[detail || (/^([\w-]+): /.exec(m)?.[1] ?? '')]?.(d);
       return said ? `${said[0].toUpperCase()}${said.slice(1)} (en ${env}).` : m;
     }
     case 'injection': {
@@ -711,7 +716,7 @@ export function inTree(title: string, parent: string): string {
   return rest.length >= 3 ? rest.charAt(0).toUpperCase() + rest.slice(1) : title;
 }
 
-/** Laru's own checks of a compose file (core's iac.ts), said in Spanish; Trivy's stay as Trivy words them. */
+/** Laru's own checks of a compose file (core's iac.ts), said in Spanish; Trivy's Dockerfile ones are DOCKERFILE_ES. */
 const IAC_ES: Record<string, (rest: string) => { title: string; message: string; resolution: string }> = {
   'LARU-DC-001': () => ({ title: 'Contenedor privilegiado', message: 'corre privilegiado: puede hacer todo lo que hace el anfitrión', resolution: 'Quita privileged: true y añade solo la capacidad que necesite (cap_add).' }),
   'LARU-DC-002': () => ({ title: 'Socket de Docker montado', message: 'monta el socket de Docker: quien lo controle arranca cualquier contenedor en el anfitrión, como root', resolution: 'No montes /var/run/docker.sock; una CI que construye imágenes puede usar un constructor sin root (BuildKit, Kaniko).' }),
@@ -725,9 +730,44 @@ const IAC_ES: Record<string, (rest: string) => { title: string; message: string;
   },
   'LARU-DC-007': (r) => { const v = /^writes (.+) in the file/.exec(r)?.[1] ?? ''; return { title: 'Secreto escrito en el entorno', message: `escribe ${v} en el fichero: quien lee el repositorio ${v.includes(',') ? 'los tiene' : 'lo tiene'}`, resolution: 'Léelo del entorno (${NOMBRE}) o de un fichero de secretos, y rótalo.' }; },
 };
+/**
+ * Trivy's checks of a Dockerfile (its DS family, the ones nearly any project with a Dockerfile meets), said in Spanish:
+ * what it is, what was found (with the value Trivy quotes when `arg`) and how to fix it. Its Kubernetes, Terraform and
+ * cloud checks, hundreds, stay as Trivy words them.
+ */
+const DOCKERFILE_ES: Record<string, { title: string; message: string; resolution: string; arg?: true }> = {
+  'DS-0001': { title: 'Imagen sin versión en el FROM', message: 'el FROM no fija la versión de la imagen', resolution: 'Fija una versión en el FROM (imagen:1.2.3) o, mejor, su digest.', arg: true },
+  'DS-0002': { title: 'La imagen corre como root', message: 'ninguna instrucción USER cambia a un usuario que no sea root', resolution: 'Añade una línea USER con un usuario que no sea root.' },
+  'DS-0004': { title: 'Puerto 22 expuesto', message: 'el Dockerfile expone el puerto 22 (SSH)', resolution: 'Quita EXPOSE 22.' },
+  'DS-0005': { title: 'ADD en vez de COPY', message: 'usa ADD, que además descarga y descomprime', resolution: 'Usa COPY salvo que necesites lo que solo hace ADD.' },
+  'DS-0006': { title: 'COPY --from de su propia etapa', message: 'un COPY --from apunta a la etapa en la que está', resolution: 'Haz que el --from apunte a otra etapa.' },
+  'DS-0007': { title: 'Varios ENTRYPOINT', message: 'hay más de un ENTRYPOINT y solo cuenta el último', resolution: 'Deja un solo ENTRYPOINT.' },
+  'DS-0008': { title: 'Puerto fuera de rango', message: 'expone un puerto fuera de 0–65535', resolution: 'Expón un puerto válido.' },
+  'DS-0009': { title: 'WORKDIR relativo', message: 'un WORKDIR no es una ruta absoluta', resolution: 'Usa una ruta absoluta en WORKDIR.', arg: true },
+  'DS-0010': { title: 'RUN con sudo', message: 'un RUN usa sudo', resolution: 'Quita sudo y cambia de usuario con USER.' },
+  'DS-0011': { title: 'COPY de varios ficheros a algo que no es una carpeta', message: 'un COPY con varias fuentes no termina su destino en /', resolution: 'Termina el destino en /.' },
+  'DS-0012': { title: 'Alias repetido entre etapas', message: 'dos FROM usan el mismo alias', resolution: 'Da a cada etapa su propio alias.' },
+  'DS-0013': { title: 'RUN cd para cambiar de carpeta', message: 'un RUN cambia de carpeta con cd', resolution: 'Usa WORKDIR.' },
+  'DS-0014': { title: 'RUN con wget y curl', message: 'el Dockerfile usa wget y curl a la vez', resolution: 'Usa solo uno de los dos.' },
+  'DS-0015': { title: 'yum sin limpiar', message: 'falta yum clean all después de instalar', resolution: 'Añade yum clean all en el mismo RUN.' },
+  'DS-0016': { title: 'Varios CMD', message: 'hay más de un CMD y solo cuenta el último', resolution: 'Deja un solo CMD.' },
+  'DS-0017': { title: 'update sin install en el mismo RUN', message: 'un RUN actualiza los índices de paquetes sin instalar en el mismo paso', resolution: 'Junta update e install en un solo RUN.' },
+  'DS-0019': { title: 'dnf sin limpiar', message: 'falta dnf clean all después de instalar', resolution: 'Añade dnf clean all en el mismo RUN.' },
+  'DS-0020': { title: 'zypper sin limpiar', message: 'falta zypper clean después de instalar', resolution: 'Añade zypper clean en el mismo RUN.' },
+  'DS-0021': { title: 'apt-get sin -y', message: 'un apt-get install espera una confirmación a mano', resolution: 'Añade -y.' },
+  'DS-0022': { title: 'MAINTAINER obsoleto', message: 'usa MAINTAINER, que Docker retiró', resolution: 'Usa LABEL maintainer="…".' },
+  'DS-0023': { title: 'Varios HEALTHCHECK', message: 'hay más de un HEALTHCHECK y solo cuenta el último', resolution: 'Deja un solo HEALTHCHECK.' },
+  'DS-0024': { title: 'apt-get dist-upgrade', message: 'un RUN hace apt-get dist-upgrade', resolution: 'Instala solo los paquetes que necesitas.' },
+  'DS-0025': { title: 'apk add sin --no-cache', message: 'un apk add deja su caché en la imagen', resolution: 'Añade --no-cache.' },
+  'DS-0026': { title: 'Sin HEALTHCHECK', message: 'el Dockerfile no dice cómo saber si el contenedor está sano', resolution: 'Añade una instrucción HEALTHCHECK.' },
+  'DS-0029': { title: 'apt-get sin --no-install-recommends', message: 'un apt-get install trae paquetes recomendados que nadie pidió', resolution: 'Añade --no-install-recommends.' },
+};
 /** A failed infrastructure check as the page shows it: Laru's own in Spanish, its service first. */
 export function iacText(i: { id: string; title: string; message: string; resolution?: string; by: string }): { title: string; message: string; resolution?: string } {
   if (LANG === 'en') return i;
+  const ds = i.by === 'trivy' ? DOCKERFILE_ES[i.id] : undefined;
+  // the value it names is the last one it quotes: «… in the 'FROM' statement for image 'node'»
+  if (ds) { const arg = ds.arg ? [...i.message.matchAll(/'([^']+)'/g)].pop()?.[1] : undefined; return { title: ds.title, message: arg ? `${ds.message}: ${arg}` : ds.message, resolution: ds.resolution }; }
   const es = i.by === 'laru' ? IAC_ES[i.id] : undefined, m = /^([^:]+): (.*)$/s.exec(i.message);
   if (!es || !m) return i;
   const t = es(m[2]);
@@ -782,8 +822,9 @@ export const ASVS_CHAPTER: Record<string, string> = { V1: tr('Arquitectura'), V2
 const ASVS_WHY: Array<[RegExp, (x: RegExpMatchArray) => string]> = [
   [/^not checked: play a flow.*$/, () => 'Sin comprobar: juega un flujo (se leen sus trazas).'],
   [/^not checked: (.+)$/, (x) => `Sin comprobar: ${x[1]}.`],
-  [/^no open (\S+)$/, (x) => `Ningún hallazgo ${x[1]} abierto.`],
-  [/^(\d+) open (\S+): (.+)$/, (x) => (x[1] === '1' ? `1 hallazgo ${x[2]} abierto: ${x[3]}.` : `${x[1]} hallazgos ${x[2]} abiertos: ${x[3]}.`)],
+  // a kind of finding by its name in the interface («Secreto en el código»), never its key
+  [/^no open (\S+)$/, (x) => `Ningún hallazgo «${FINDING[x[1]] ?? x[1]}» abierto.`],
+  [/^(\d+) open (\S+): (.+)$/, (x) => (x[1] === '1' ? `1 hallazgo «${FINDING[x[2]] ?? x[2]}» abierto: ${x[3]}.` : `${x[1]} hallazgos «${FINDING[x[2]] ?? x[2]}» abiertos: ${x[3]}.`)],
   [/^no threat model written yet$/, () => 'Sin modelo de amenazas todavía.'],
   [/^(\d+) mitigated threats whose evidence fails$/, (x) => (x[1] === '1' ? '1 amenaza mitigada cuya evidencia falla.' : `${x[1]} amenazas mitigadas cuya evidencia falla.`)],
   [/^(\d+) threats modelled$/, (x) => `${x[1]} amenazas modeladas.`],

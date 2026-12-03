@@ -34,6 +34,9 @@ export function inlineParts(text: string): Part[] {
   return out;
 }
 
+/** The same text as plain words, for a tooltip: each `[[id]]` its piece's title (its id when none has it), no code ticks nor bold marks. */
+export const plainOf = (text: string): string => text.replace(/\[\[([^\]\n]+)\]\]/g, (_, id: string) => titles.get(id) ?? id).replace(/\*\*|`/g, '');
+
 /** A long path or name written as code, cut after each `/`, `.` or `_`: where it may break in a narrow column, never inside a word. A short one stays whole. */
 export const codeBreaks = (code: string): string[] => (code.length < 30 ? [code] : code.split(/(?<=[/._])/));
 
