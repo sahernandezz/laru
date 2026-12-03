@@ -138,7 +138,7 @@ function CardMetrics({ m, to }: { m: CardModel; to: string }) {
         {ring && 'total' in ring ? (
           <Donut size={40} parts={[{ tone: ring.tone, n: ring.covered }]} total={ring.total} figure={pct(ring)} />
         ) : (
-          <span className="mc-ring-none">{tr('sin medir')}</span>
+          <span className="mc-ring-none">{tr('sin medir@@anillo')}</span>
         )}
       </a>
       <div className="mc-metrics">

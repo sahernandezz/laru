@@ -8,6 +8,7 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **En inglés, el anillo de cobertura de una pieza sin medir ya cabe en su tarjeta.** «not measured» no entraba en el anillo y se montaba sobre las cifras de al lado; ahora dice «no data», en dos líneas como «sin medir».
 - **`cross-spawn` sube a 7.1, la versión que corrige su inyección de órdenes en Windows.** Llegaba en 7.0.6 a través del SDK de MCP, con una vulnerabilidad crítica ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), y la auditoría de dependencias del CI paraba `main`.
 
 ## [0.2.0-beta.1] - 2026-12-02

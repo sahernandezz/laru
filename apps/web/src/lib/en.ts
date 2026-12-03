@@ -1722,6 +1722,7 @@ export const EN: Record<string, string> = {
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',
   'Sin regla': 'No rule',
+  'sin medir@@anillo': 'no data',
   'en la rama {b}': 'on branch {b}',
   'Carpeta, sin git': 'Folder, no git',
   'Clon de Laru': "Laru's clone",
