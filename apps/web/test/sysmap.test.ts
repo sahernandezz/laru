@@ -568,3 +568,25 @@ test('the architecture home: cards of their own size, room on the left, a store 
   const plain = layout(index(ns, []), es);
   assert.deepEqual([plain.nw, plain.nh, Math.min(...plain.nodes.map((n) => n.x))], [NODE_W, NODE_H, 24], 'what is not asked stays as it was');
 });
+
+test('a flow map whose first sweep leaves arrows crossing is ordered again until none cross, both across and down', () => {
+  // two entrances, three services, one store, three externals: from the names' order a sweep settles with the store's
+  // two callers apart and the externals in the order that crosses the long arrows
+  const ns: MapNode[] = [
+    ...['g', 'h', 'm', 't'].map((n): MapNode => ({ id: `svc:${n}`, type: 'service', name: n })), { id: 'actor:browser', type: 'service', name: 'Navegador', kind: 'actor' },
+    { id: 'ds:s', type: 'datastore', name: 's' }, ...['e1', 'e2', 'e3'].map((n): MapNode => ({ id: `ext:${n}`, type: 'external', name: n })),
+  ];
+  const es: MapEdge[] = [['call', 'actor:browser', 'svc:m', '29 · 8 fallaron'], ['call', 'svc:g', 'svc:h', '1 · 1 falló'], ['call', 'svc:g', 'svc:t', '3 · 1 falló'],
+    ['store', 'svc:h', 'ds:s', '1 HTTP · t1'], ['store', 'svc:m', 'ds:s', '46 HTTP · t2'], ['store', 'svc:t', 'ext:e1', '3 HTTP'], ['store', 'svc:m', 'ext:e1', '15 HTTP · p1 · 7 fallaron'],
+    ['store', 'svc:m', 'ext:e2', '7 HTTP · p2'], ['store', 'svc:t', 'ext:e3', '4 HTTP · p3 · 1 falló · no está en el código']]
+    .map(([kind, from, to, label]) => ({ id: `${kind}|${from}|${to}`, kind: kind as MapEdge['kind'], from, to, label, origin: 'observed', facts: [] }));
+  for (const dir of ['LR', 'TB'] as const) {
+    const lay = layout(index(ns, []), es, { keep: true, dir, size: { w: 204, h: 100 }, gap: dir === 'TB' ? 48 : 64, row: dir === 'TB' ? 44 : 26, words: 124 });
+    const rows = new Map(lay.nodes.map((n) => [n.node.id, dir === 'TB' ? n.x : n.y]));
+    const before = (a: string, b: string) => rows.get(a)! < rows.get(b)!;
+    // t calls e1 and e3, m calls e1 and e2: e1 stands between the other two, each on its caller's side
+    assert.ok(before('ext:e3', 'ext:e1') === before('svc:t', 'svc:m') && before('ext:e1', 'ext:e2') === before('svc:t', 'svc:m'), `${dir}: externals ${[...rows].filter(([id]) => id.startsWith('ext:')).sort((a, b) => a[1] - b[1]).map(([id]) => id).join(', ')}`);
+    // the store's two callers side by side, so neither of its arrows crosses t's
+    assert.ok(before('svc:h', 'svc:t') === before('svc:m', 'svc:t'), `${dir}: h and m on the same side of t`);
+  }
+});

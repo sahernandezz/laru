@@ -42,7 +42,7 @@ function rankOf(ids: string[], links: Link[]): Map<string, number> {
 }
 
 /** The order of each layer that crosses the fewest arrows, by sweeping barycentres and swapping neighbours. */
-function ordered(layers: Cell[][], edges: Array<[string, string]>): void {
+function ordered(layers: Cell[][], edges: Array<[string, string]>, search = false): void {
   const up = new Map<string, string[]>(), down = new Map<string, string[]>();
   for (const [a, b] of edges) { (down.get(a) ?? down.set(a, []).get(a)!).push(b); (up.get(b) ?? up.set(b, []).get(b)!).push(a); }
   const at = new Map<string, number>();
@@ -57,26 +57,43 @@ function ordered(layers: Cell[][], edges: Array<[string, string]>): void {
   };
   /** The crossings of two neighbours' links, `a` before `b`. */
   const between = (a: Cell, b: Cell) => [up, down].reduce((n, side) => { for (const u of side.get(a.id) ?? []) for (const v of side.get(b.id) ?? []) if (at.get(u)! > at.get(v)!) n++; return n; }, 0);
-  index();
-  let best = layers.map((l) => [...l]), least = crossings();
-  for (let pass = 0; pass < 12 && least > 0; pass++) {
-    const side = pass % 2 ? down : up, seq = pass % 2 ? layers.map((_, i) => layers.length - 1 - i) : layers.map((_, i) => i);
-    for (const i of seq) {
-      const mid = (c: Cell, k: number) => { const ns = (side.get(c.id) ?? []).map((x) => at.get(x)!); return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : k; };
-      layers[i] = layers[i].map((c, k) => [c, mid(c, k), k] as const).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([c]) => c);
-      layers[i].forEach((c, k) => at.set(c.id, k));
+  const first = layers.map((l) => [...l]), cells = first.flat().length;
+  let best = first, least = Infinity;
+  // A sweep stays in the first order it settles into, crossings and all: with `search`, a small drawing starts over from
+  // a few other orders (the same ones every time, so the same drawing comes out the same) and keeps the one that crosses least.
+  // ponytail: restarts only up to 200 cells; a larger drawing keeps one sweep, a smarter search if it ever needs one
+  for (let t = 0; t < (search && cells <= 200 ? 16 : 1) && least > 0; t++) {
+    layers.splice(0, layers.length, ...first.map((l, i) => (t ? shuffled(l, t * 7919 + i) : [...l])));
+    index();
+    const start = crossings();
+    if (start < least) { least = start; best = layers.map((l) => [...l]); }
+    for (let pass = 0; pass < 12 && least > 0; pass++) {
+      const side = pass % 2 ? down : up, seq = pass % 2 ? layers.map((_, i) => layers.length - 1 - i) : layers.map((_, i) => i);
+      for (const i of seq) {
+        const mid = (c: Cell, k: number) => { const ns = (side.get(c.id) ?? []).map((x) => at.get(x)!); return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : k; };
+        layers[i] = layers[i].map((c, k) => [c, mid(c, k), k] as const).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([c]) => c);
+        layers[i].forEach((c, k) => at.set(c.id, k));
+      }
+      // neighbours swapped while it helps: only the links of the two can cross less
+      for (const l of layers) for (let k = 1; k < l.length; k++) {
+        const [a, b] = [l[k - 1], l[k]];
+        if (between(b, a) >= between(a, b)) continue;
+        [l[k - 1], l[k]] = [b, a];
+        at.set(b.id, k - 1); at.set(a.id, k);
+      }
+      const n = crossings();
+      if (n < least) { least = n; best = layers.map((l) => [...l]); }
     }
-    // neighbours swapped while it helps: only the links of the two can cross less
-    for (const l of layers) for (let k = 1; k < l.length; k++) {
-      const [a, b] = [l[k - 1], l[k]];
-      if (between(b, a) >= between(a, b)) continue;
-      [l[k - 1], l[k]] = [b, a];
-      at.set(b.id, k - 1); at.set(a.id, k);
-    }
-    const n = crossings();
-    if (n < least) { least = n; best = layers.map((l) => [...l]); }
   }
   layers.splice(0, layers.length, ...best);
+}
+
+/** The same items in an order of their own for each seed: always that order for that seed. */
+function shuffled<T>(xs: T[], seed: number): T[] {
+  const out = [...xs];
+  let s = seed;
+  for (let i = out.length - 1; i > 0; i--) { s = (s * 1103515245 + 12345) & 0x7fffffff; const j = s % (i + 1); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
 }
 
 /** Places a layer as near as it can to where each cell wants to be, keeping its order and the air between cells. */
@@ -116,7 +133,7 @@ function parts(ids: string[], links: Link[]): string[][] {
 }
 
 /** The layers of some pieces, a long link keeping a lane in each one it crosses, in the order that crosses the fewest links. */
-function inLayers(items: Item[], links: Link[], rank: Map<string, number>, depth: number, across: (i: Item) => number, along: (i: Item) => number): { layers: Cell[][]; edges: Array<[string, string]> } {
+function inLayers(items: Item[], links: Link[], rank: Map<string, number>, depth: number, across: (i: Item) => number, along: (i: Item) => number, search = false): { layers: Cell[][]; edges: Array<[string, string]> } {
   const layers: Cell[][] = Array.from({ length: depth }, () => []), edges: Array<[string, string]> = [];
   for (const i of items) layers[rank.get(i.id)!].push({ id: i.id, w: across(i), h: along(i), rank: rank.get(i.id)!, pos: 0 });
   links.forEach((l, n) => {
@@ -124,7 +141,7 @@ function inLayers(items: Item[], links: Link[], rank: Map<string, number>, depth
     for (let r = rank.get(l.from)! + 1; r < rank.get(l.to)!; r++) { const id = `\0${n}:${r}`; layers[r].push({ id, w: 14, h: 0, rank: r, pos: 0, dummy: true }); edges.push([prev, id]); prev = id; }
     if (rank.get(l.from) !== rank.get(l.to)) edges.push([prev, l.to]);
   });
-  ordered(layers, edges);
+  ordered(layers, edges, search);
   return { layers, edges };
 }
 
@@ -189,20 +206,20 @@ export function arrange(items: Item[], links: Link[], options: LayoutOptions): {
   return { at, w: outer.w, h: outer.h };
 }
 
-/** The order of each given layer that crosses the fewest links: what a column holds, top to bottom. */
-export function ordering(columns: string[][], links: Link[]): string[][] {
+/** The order of each given layer that crosses the fewest links: what a column holds, top to bottom. `search`: looked for from several starts. */
+export function ordering(columns: string[][], links: Link[], search = false): string[][] {
   const rank = new Map(columns.flatMap((c, i) => c.map((id) => [id, i] as const))), items = columns.flat().map((id) => ({ id, w: 1, h: 1 }));
-  return inLayers(items, forward(links, rank), rank, columns.length, () => 1, () => 1).layers.map((l) => l.filter((c) => !c.dummy).map((c) => c.id));
+  return inLayers(items, forward(links, rank), rank, columns.length, () => 1, () => 1, search).layers.map((l) => l.filter((c) => !c.dummy).map((c) => c.id));
 }
 /** The links between two of the given layers, each the way the layers go. */
 const forward = (links: Link[], rank: Map<string, number>): Link[] => links.filter((l) => rank.has(l.from) && rank.has(l.to) && rank.get(l.from) !== rank.get(l.to)).map((l) => (rank.get(l.from)! > rank.get(l.to)! ? { ...l, from: l.to, to: l.from } : l));
 
 /** Pieces whose column (whose row, when it goes `down`) is already known, each one in order and each piece beside what it is joined to; with bands, every band its own rows. */
-export function inColumns(columns: Item[][], links: Link[], gap: number, bandOf?: (id: string) => number, down = false): { y: Map<string, number>; spans: number[] } {
+export function inColumns(columns: Item[][], links: Link[], gap: number, bandOf?: (id: string) => number, down = false, search = false): { y: Map<string, number>; spans: number[] } {
   const rank = new Map(columns.flatMap((c, i) => c.map((x) => [x.id, i] as const))), items = columns.flat(), of = (id: string) => bandOf?.(id) ?? 0;
   const y = new Map<string, number>(), spans: number[] = [];
   for (let b = 0; b <= Math.max(0, ...items.map((i) => of(i.id))); b++) {
-    const mine = items.filter((i) => of(i.id) === b), { layers, edges } = inLayers(mine, forward(links.filter((l) => of(l.from) === b && of(l.to) === b), rank), rank, columns.length, (i) => (down ? i.w : i.h), (i) => (down ? i.h : i.w));
+    const mine = items.filter((i) => of(i.id) === b), { layers, edges } = inLayers(mine, forward(links.filter((l) => of(l.from) === b && of(l.to) === b), rank), rank, columns.length, (i) => (down ? i.w : i.h), (i) => (down ? i.h : i.w), search);
     across(layers, edges, gap);
     const cells = layers.flat().filter((c) => !c.dummy), low = Math.min(...cells.map((c) => c.pos - c.w / 2));
     for (const c of cells) y.set(c.id, Math.round(c.pos - c.w / 2 - low));

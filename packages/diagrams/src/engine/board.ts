@@ -27,6 +27,8 @@ export interface BoardOptions {
   band?: { head: number; foot: number; gap: number };
   /** what nothing may be written on: the columns' titles */
   kept?: (x: number[]) => Box[];
+  /** each column's order looked for from several starts, not only from the one given */
+  search?: boolean;
 }
 export interface Board {
   at: Map<string, Point>;
@@ -66,7 +68,7 @@ function laid(columns: Item[][], links: BoardLink[], words: Map<string, ReturnTy
   const x: number[] = [];
   let at = down ? o.top : o.left;
   columns.forEach((c, i) => { x.push(at); at += Math.max(0, ...c.map((k) => (down ? k.h : k.w))) + gaps[i]; });
-  const { y, spans } = inColumns(columns, links, row, o.bandOf, down), top: number[] = [], bands: Board['bands'] = [], pad = o.bandOf && o.band ? o.band : { head: 0, foot: 0, gap: 0 };
+  const { y, spans } = inColumns(columns, links, row, o.bandOf, down, o.search), top: number[] = [], bands: Board['bands'] = [], pad = o.bandOf && o.band ? o.band : { head: 0, foot: 0, gap: 0 };
   let y0 = o.top;
   spans.forEach((h, n) => { top.push(y0 + pad.head); if (!h) return; if (o.bandOf) bands.push({ n, y: y0, h: pad.head + h + pad.foot }); y0 += pad.head + h + pad.foot + pad.gap; });
   const boxes = new Map<string, Box>(columns.flatMap((c, i) => c.map((k) => [k.id, down ? { x: o.left + y.get(k.id)!, y: x[i], w: k.w, h: k.h } : { x: x[i], y: top[o.bandOf?.(k.id) ?? 0] + y.get(k.id)!, w: k.w, h: k.h }] as const)));

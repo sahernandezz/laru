@@ -183,25 +183,33 @@ export function layout<E extends MapEdge>(g: Indexed, edges: E[], o: { keep?: bo
    * nine boxes tall, which nobody reads at a glance.
    */
   const down = o.dir === 'TB' && !(o.bands && namedGroups(g).length > 1), MAX_ROWS = down ? 3 : 5;
-  const titleOf: number[] = [];
-  const split: MapNode[][] = [];
-  ordering(cols.map((c) => c.map((n) => n.id)), links).forEach((ids, ci) => {
-    const parts = Math.max(1, Math.ceil(ids.length / MAX_ROWS)), per = Math.ceil(ids.length / parts);
-    for (let k = 0; k < parts; k++) { split.push(ids.slice(k * per, (k + 1) * per).map((id) => g.nodes.get(id) ?? cols[ci].find((n) => n.id === id)!)); titleOf.push(k === 0 ? ci : -1); }
-  });
   const grp = o.bands && namedGroups(g).length > 1 ? groupsOf(g, edges) : undefined;
   const title = (x: number, t: string) => ({ x, y: 10, w: t.length * 7 + 8, h: 20 });
   const TITLE: Record<number, string> = { [lastService + 1]: tr('Mensajería'), [lastService + 2]: tr('Datos'), [lastService + 3]: tr('Sistemas externos') };
-  const titles = split.map((_, ci) => {
-    // titled by the rank each column stands for, not by its place once the empty ones are gone; a column split in parts
-    // is titled once, over its first
-    const r = titleOf[ci] < 0 ? undefined : taken[titleOf[ci]];
-    return r === undefined ? '' : TITLE[r] ?? (r === 0 ? tr('Entrada') : tr('Servicios, nivel {r}', { r }));
-  });
-  const b = board(split.map((c) => c.map((n) => ({ id: n.id, w: NODE_W, h: NODE_H }))), links, {
-    gap: COL_GAP, row: o.row ?? ROW_GAP, words: o.words, left: LEFT, top: TOP, edge: EDGE, ...(down ? { dir: 'TB' as const } : {}), kept: (xs) => xs.flatMap((x, i) => (titles[i] ? [down ? { ...title(LEFT, titles[i]), y: x - 24 } : title(x, titles[i])] : [])),
-    ...(grp ? { bandOf: (id: string) => grp.order.indexOf(grp.of.get(id)!), band: { head: BAND_HEAD, foot: 10, gap: BAND_GAP } } : {}),
-  });
+  const laid = (order: string[][], search: boolean) => {
+    const titleOf: number[] = [], split: MapNode[][] = [];
+    order.forEach((ids, ci) => {
+      const parts = Math.max(1, Math.ceil(ids.length / MAX_ROWS)), per = Math.ceil(ids.length / parts);
+      for (let k = 0; k < parts; k++) { split.push(ids.slice(k * per, (k + 1) * per).map((id) => g.nodes.get(id) ?? cols[ci].find((n) => n.id === id)!)); titleOf.push(k === 0 ? ci : -1); }
+    });
+    const titles = split.map((_, ci) => {
+      // titled by the rank each column stands for, not by its place once the empty ones are gone; a column split in parts
+      // is titled once, over its first
+      const r = titleOf[ci] < 0 ? undefined : taken[titleOf[ci]];
+      return r === undefined ? '' : TITLE[r] ?? (r === 0 ? tr('Entrada') : tr('Servicios, nivel {r}', { r }));
+    });
+    const b = board(split.map((c) => c.map((n) => ({ id: n.id, w: NODE_W, h: NODE_H }))), links, {
+      gap: COL_GAP, row: o.row ?? ROW_GAP, words: o.words, left: LEFT, top: TOP, edge: EDGE, search, ...(down ? { dir: 'TB' as const } : {}), kept: (xs) => xs.flatMap((x, i) => (titles[i] ? [down ? { ...title(LEFT, titles[i]), y: x - 24 } : title(x, titles[i])] : [])),
+      ...(grp ? { bandOf: (id: string) => grp.order.indexOf(grp.of.get(id)!), band: { head: BAND_HEAD, foot: 10, gap: BAND_GAP } } : {}),
+    });
+    return { split, titles, b };
+  };
+  // The order whose arrows cross least, unless it leaves more labels with no place of their own than the first order a
+  // sweep settles into: a map with fewer crossings and words over others' lines is not easier to read.
+  const ids = cols.map((c) => c.map((n) => n.id)), least = ordering(ids, links, true), first = ordering(ids, links);
+  let best = laid(least, true);
+  if (best.b.crowded.length && JSON.stringify(least) !== JSON.stringify(first)) { const other = laid(first, false); if (other.b.crowded.length < best.b.crowded.length) best = other; }
+  const { split, titles, b } = best;
   const placed = split.flatMap((c, col) => c.map((node): Placed => ({ node, col, ...b.at.get(node.id)! })));
   const routed = edges.flatMap((e) => { const r = b.edges.get(e.id); return r?.points.length ? [{ ...e, d: r.d, points: r.points, ...(r.label ? { box: r.label, words: o.words } : {}), end: [r.points.at(-1)!.x, r.points.at(-1)!.y] as [number, number] }] : []; });
   return { nodes: placed, edges: routed, width: b.w, height: b.h + BELOW, columns: split.map((_, i) => (down ? { x: LEFT, y: b.x[i] - 10, title: titles[i] } : { x: b.x[i], y: 24, title: titles[i] })), bands: b.bands.map((x) => ({ y: x.y, h: x.h, title: grp!.order[x.n] })), nw: NODE_W, nh: NODE_H };
