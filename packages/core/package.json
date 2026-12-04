@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@laru/detect": "workspace:*",
-    "yaml": "^2.9.1",
-    "@laru/diagrams": "workspace:*"
+    "@laru/diagrams": "workspace:*",
+    "cross-spawn": "^7.1.2",
+    "yaml": "^2.9.1"
   }
 }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { repo } from './repo.ts';
+import { fileURLToPath } from 'node:url';
 
 // A secret-shaped value is built here, so no scanner takes this file for one that leaked.
 const KEY = 'AKIA' + 'Q7'.repeat(8);
@@ -123,7 +124,7 @@ test('it says it could not run (2), never clean, without a merge base or outside
   const bare = mkdtempSync(join(tmpdir(), 'laru-no-repo-'));
   t.after(() => rmSync(bare, { recursive: true, force: true }));
   assert.equal(
-    spawnSync(process.execPath, [new URL('../floor-guard.ts', import.meta.url).pathname], { cwd: bare }).status,
+    spawnSync(process.execPath, [fileURLToPath(new URL('../floor-guard.ts', import.meta.url))], { cwd: bare }).status,
     2,
   );
 });

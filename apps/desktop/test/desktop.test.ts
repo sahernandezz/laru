@@ -16,6 +16,7 @@ import { atWorkspace, homeOf, openRuns, openService, recordApp, running, signIn,
 import { COMMAND_LINE_TOOLS, servicePath, shellPathKept } from '../src/shellenv.ts';
 import { assetName, check, compare, installWhenFree, newest } from '../src/updates.ts';
 import { noZsh } from './guard.ts';
+import { fileURLToPath } from 'node:url';
 
 test('versions go in SemVer\'s order, a beta below its release and beta.10 above beta.9', () => {
   const order = ['0.1.0-beta.9', '0.1.0-beta.10', '0.1.0-beta.21', '0.1.0-rc.1', '0.1.0', '0.1.1-beta.1', '0.2.0', '1.0.0'];
@@ -175,7 +176,7 @@ test('on Windows `laru` is a laru.cmd in the app\'s own folder, put first on the
 
 test('the app starts Laru\'s service, signs in with its token, sees nothing running, finds it again and stops it', { timeout: 90_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'laru-desktop-home-'));
-  const cli = new URL('../../cli/bin/laru.js', import.meta.url).pathname;
+  const cli = fileURLToPath(new URL('../../cli/bin/laru.js', import.meta.url));
   // node runs it as the app's binary would (it ignores ELECTRON_RUN_AS_NODE); a home of its own, never the person's
   const l = { node: process.execPath, cli, env: { ...process.env, LARU_HOME: home, LARU_DOCKER_CLEANUP: '0' } };
   assert.equal(homeOf(l.env), home);
@@ -210,7 +211,7 @@ test('an update waits for a live session in Laru\'s real service, and goes on th
   mkdirSync(join(ws.root, 'envs'), { recursive: true });
   writeFileSync(join(ws.root, 'envs', 'app.yaml'), `url: http://localhost:${port}\n`);
   await register(ws.root);
-  const l = { node: process.execPath, cli: new URL('../../cli/bin/laru.js', import.meta.url).pathname, env: { ...process.env, LARU_HOME: home, LARU_DOCKER_CLEANUP: '0' } };
+  const l = { node: process.execPath, cli: fileURLToPath(new URL('../../cli/bin/laru.js', import.meta.url)), env: { ...process.env, LARU_HOME: home, LARU_DOCKER_CLEANUP: '0' } };
   const s = await openService(l);
   const giveUp = new AbortController();
   try {

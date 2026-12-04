@@ -6,8 +6,9 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCES = ['packages/core/src', 'packages/runtime/src', 'packages/trace/src', 'apps/cli/src/daemon.ts'];
 const files = (p: string): string[] => (statSync(join(root, p)).isDirectory() ? readdirSync(join(root, p)).flatMap((f) => files(join(p, f))) : p.endsWith('.ts') ? [p] : []);
 

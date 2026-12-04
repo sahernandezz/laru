@@ -41,6 +41,20 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **Las pruebas de los proyectos corren en Windows.** Tres fallos lo impedían:
+  - Un repo ligado guardaba su ruta como la da git (`C:/Users/…`), y Laru no encontraba el proyecto de sus pruebas
+    («is in no project with a package.json»). Ahora la ruta se guarda y se lee en la forma de Windows, y lo que ya
+    estaba guardado con `/` se corrige solo.
+  - `npx`, `npm`, `pnpm`, `yarn`, `mvn` y `gradle` son scripts `.cmd` en Windows y no arrancaban (código 127). Ahora se
+    lanzan como Windows los entiende. Una herramienta que se pasa de tiempo se detiene con todo lo que lanzó, y una que
+    falta dice que falta.
+  - Los proyectos Java con `mvnw` o `gradlew` usan `mvnw.cmd` o `gradlew.bat`, porque Windows no tiene `sh`; sin ellos,
+    Maven o Gradle del PATH.
+- **Laru reconoce en Windows desde qué proyecto lo abre el agente.** Comparaba carpetas con `/` y nunca encontraba el
+  workspace desde la carpeta de un proyecto.
+- **`pnpm test`, `pnpm check:task` y los demás scripts del repositorio corren en Windows.** Usaban sintaxis que solo
+  entiende `sh` (`VAR=valor orden`, `mkdir -p`, `: >`, comillas simples, rutas a `.bin`). Ahora son órdenes de Node, y
+  las pruebas que sacaban rutas de una URL o medían CPU con la resolución gruesa de Windows también pasan ahí.
 - **En Windows, el recolector de basura por fin borra los runs.** Antes de borrar un archivo de un run comprobaba que
   estuviera dentro de su carpeta mirando si su ruta empezaba por la carpeta y `/`; en Windows las rutas van con `\`, así
   que rechazaba todos y no borraba nada: ni las copias en bruto, ni los vídeos viejos, ni los runs que ya no son de los 5

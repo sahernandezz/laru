@@ -150,7 +150,7 @@ export async function linkRepo(ws: Workspace, name: string, dir: string): Promis
   checkPlace(ws, name, abs);
   const remote = await tryGit(abs, ['remote', 'get-url', 'origin']);
   if (!remote || normalizeUrl(remote) !== normalizeUrl(repo.url)) throw new WorkspaceError(`${abs} is a clone of ${remote ?? 'nothing'}, not of ${repo.url}`);
-  ws.checkouts[name] = await git(abs, ['rev-parse', '--show-toplevel']);
+  ws.checkouts[name] = resolve(await git(abs, ['rev-parse', '--show-toplevel'])); // git says C:/… on Windows
   saveCheckouts(ws);
 }
 

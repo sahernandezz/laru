@@ -22,7 +22,7 @@ export { LIMIT_MAX, LIMIT_MIN, parseLimit, parseScreen, type ScreenSize } from '
 export { git } from './git.ts';
 export { evidenceDir, importEvidence, shareEvidence, withEvidence, type EvidenceMask } from './evidence.ts';
 export { withLock } from './lock.ts';
-export { agentRoot, appOf, byCwd, idOf, lastOpened, loadRegistry, realRoot, register, resolveId, resolveRoot, touch, unregister, type Registered } from './registry.ts';
+export { agentRoot, appOf, byCwd, idOf, lastOpened, loadRegistry, realRoot, register, resolveId, resolveRoot, touch, unregister, within, type Registered } from './registry.ts';
 export { BIG as FOLDER_BIG, DEFAULT_IGNORE, gitOf, keepTree, refOf, scanFolder, shadowDir, shareFolder, shadowEnv, treeNow, type FolderScan } from './folder.ts';
 
 /** Reads every repo at its reference branch and rebuilds the map. Unchanged files are not read again. */
@@ -101,7 +101,7 @@ export { branchSpec, cli, closeIssue, githubOf, issueState, linkOnly, openPr, pr
 export { dora, doraLines, incidentOf, type DeploySource, type Dora, type DoraRepo } from './dora.ts';
 export { homesOf, liveOf, serviceShapes, serviceTests, testFolders, SECRET_NAME, type Homes, type LiveData, type LiveEndpoint, type LiveShape, type LiveTest } from './knowledge/live.ts';
 export { mutationLines, mutationScore, parseCargoMutants, parseGoMutesting, parseGremlinsJson, parseInfectionJson, parseMutantOutput, parseMutmutMeta, parsePitXml, parseStrykerJson, planMutation, recordMutation, repoMutation, type Mutant, type MutantStatus, type MutationCounts, type MutationReport, type RepoMutation, type Survivor } from './mutation.ts';
-export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationLacks, mutationPlan, mutationDir, runPlan, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';
+export { recordRun, unstableTests, parseJunit, parseJestJson, parseTrx, parseRspecJson, goJsonCases, cargoCases, junitXml, statesOf, withStates, testPlan, coveragePlan, coverageDir, mutationLacks, mutationPlan, mutationDir, runPlan, toolStep, runTests, testFiles, testLines, reportsDir, javaOf, jdks, firstErrors, type CaseState, type CaseStatus, type FileState, type MutationTool, type TestPlan } from './codetests.ts';
 export { sheetNote, acceptKey, owedLine, type SheetNote, type OwedItem } from './knowledge/sheet.ts';
 export { migrateWorkspace, type MigrationReport } from './knowledge/migrate.ts';
 export { documentNote, endpointIn, type DocNote, type NoteItem } from './knowledge/lint.ts';

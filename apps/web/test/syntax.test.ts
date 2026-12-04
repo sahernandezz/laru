@@ -207,7 +207,12 @@ test('a 64 KB body costs one pass, however it is built', () => {
   // of the length costs 16× that.
   // This thread's CPU time. On Linux a thread's own only moves when the scheduler books it (a tick, or the thread
   // stopping), so work shorter than that reads 0 µs: there, the process's, which the kernel brings up to date as it is read.
-  const cpu = () => { const u = process.platform === 'linux' ? process.cpuUsage() : process.threadCpuUsage(); return u.user + u.system; };
+  // On Windows both move in 15.6 ms ticks and the short work reads 0 µs: there, the wall clock (in µs), the best of five.
+  const cpu = () => {
+    if (process.platform === 'win32') return performance.now() * 1000;
+    const u = process.platform === 'linux' ? process.cpuUsage() : process.threadCpuUsage();
+    return u.user + u.system;
+  };
   for (const [name, body] of bodies) for (const lang of LANGS) {
     const small = body.slice(0, K / 16);
     const runs = [() => highlight(body, lang, true), () => { for (let i = 0; i < 16; i++) highlight(small, lang, true); }];

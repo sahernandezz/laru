@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // the machine's git config (hooks, signing, excludes) stays out
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -27,7 +28,7 @@ export function repo(files: Record<string, string>) {
   git('commit', '-q', '-m', 'base');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   const run = (script: string, ...args: string[]) => {
-    const r = spawnSync(process.execPath, [new URL(`../${script}`, import.meta.url).pathname, ...args], {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL(`../${script}`, import.meta.url)), ...args], {
       cwd: dir,
       env,
       encoding: 'utf8',

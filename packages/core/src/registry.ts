@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, type PlatformPath } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { withLock } from './lock.ts';
 import { configFile, findWorkspace, isWorkspace, laruHome, loadWorkspace, workspaceKey, WorkspaceError } from './workspace.ts';
@@ -123,14 +123,21 @@ export function agentRoot(o: { dir?: string; ws?: string; env?: string; cwd: str
   return { root, inside: Boolean(around) && real(around!) === real(root), last: Boolean(last) };
 }
 
-const inside = (a: string, b: string) => a === b || a.startsWith(b + '/');
+/**
+ * Whether `path` is `dir` or inside it, whatever the separator: Windows writes `\\`, and git gives it `/` (`C:/Users/…`), so
+ * a prefix check with either one alone fails there. `p`: Windows' path rules in a test.
+ */
+export function within(path: string, dir: string, p: Pick<PlatformPath, 'relative' | 'isAbsolute'> = { relative, isAbsolute }): boolean {
+  const rel = p.relative(dir, path);
+  return rel === '' || (!/^\.\.($|[\\/])/.test(rel) && !p.isAbsolute(rel));
+}
 
 /** Registered workspaces one of whose projects (clone or folder) holds `cwd`. */
 export function byCwd(cwd: string, all = loadRegistry()): string[] {
   const at = real(cwd);
   return all.filter((x) => {
     // only the projects its laru.yaml names: checkouts.yaml can remember one that was removed
-    try { const w = loadWorkspace(x.root); return w.repos.some((r) => w.checkouts[r.name] && inside(at, real(w.checkouts[r.name]))); } catch { return false; }
+    try { const w = loadWorkspace(x.root); return w.repos.some((r) => w.checkouts[r.name] && within(at, real(w.checkouts[r.name]))); } catch { return false; }
   }).map((x) => x.root);
 }
 

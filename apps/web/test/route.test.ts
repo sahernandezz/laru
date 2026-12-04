@@ -3,9 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { addRouteFix, findingHome, href, idOf, keyAddress, keyMasked, keyOf, leaveFor, moved, partsOf, SCREENS, splitStop, stopIn, whereFailed, withStop } from '../src/lib/route.ts';
+import { fileURLToPath } from 'node:url';
 
 test('the route map: every address written in the web opens a screen App draws, and App draws every screen SCREENS lists', () => {
-  const src = new URL('../src/', import.meta.url).pathname;
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
   const named = new Map<string, string>();
   for (const f of (readdirSync(src, { recursive: true }) as string[]).filter((x) => /\.tsx?$/.test(x))) {
     const text = readFileSync(join(src, f), 'utf8');

@@ -6,6 +6,7 @@
  * files are the tests that reach the change (by imports, dependency-cruiser) plus the tests of each package it touches.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { globSync, readFileSync } from 'node:fs';
 
 export type FileChange = {
@@ -76,11 +77,12 @@ export function changes(base = 'origin/main', cwd = process.cwd()): FileChange[]
 
 /** The tests a change can break: those that import it (transitively) and those of each package it touches. */
 function testsOf(files: string[], base: string, cwd: string): string[] {
-  const depcruise = new URL('../tools/quality/node_modules/.bin/depcruise', import.meta.url).pathname;
+  // its entry run by this Node: .bin holds sh scripts (cmd shims on Windows), and a URL's pathname is /C:/… there
+  const depcruise = fileURLToPath(new URL('../tools/quality/node_modules/dependency-cruiser/bin/dependency-cruiser.mjs', import.meta.url));
   const reached = new Set(
     (
       JSON.parse(
-        execFileSync(depcruise, ['packages', 'apps', '--affected', mergeBase(base, cwd), '-T', 'json'], {
+        execFileSync(process.execPath, [depcruise, 'packages', 'apps', '--affected', mergeBase(base, cwd), '-T', 'json'], {
           cwd,
           encoding: 'utf8',
           maxBuffer: 1 << 30,
@@ -126,5 +128,5 @@ if (import.meta.main) {
     console.log(`changed: nothing changed against ${base}, ${command[0].split('/').pop()} not run`);
     process.exit(0);
   }
-  process.exit(spawnSync(command[0], [...command.slice(1), ...files], { stdio: 'inherit' }).status ?? 2);
+  process.exit(spawnSync(command[0] === 'node' ? process.execPath : command[0], [...command.slice(1), ...files], { stdio: 'inherit' }).status ?? 2);
 }

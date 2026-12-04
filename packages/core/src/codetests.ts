@@ -4,7 +4,8 @@
  * Each case Laru read from the code takes its state there, and a report older than the test file says so. And how to
  * run them: the project's own tool, on this machine, in its checkout.
  */
-import { spawn } from 'node:child_process';
+import { execFile, type spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -12,6 +13,7 @@ import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { loadExtraction } from './extract.ts';
 import type { LiveTest } from './knowledge/live.ts';
 import { stateDir, type Workspace } from './workspace.ts';
+import { within } from './registry.ts';
 
 export type CaseStatus = 'passed' | 'failed' | 'skipped';
 export interface CaseState { status: CaseStatus; ms?: number; message?: string }
@@ -142,11 +144,29 @@ const LANGS: Array<[RegExp, TestLang, (names: string[]) => boolean]> = [
   [/\.php$/, 'php', (n) => n.includes('composer.json')],
   [/\.rs$/, 'rust', (n) => n.includes('Cargo.toml')],
 ];
+/**
+ * How a tool starts on every system: on Windows npx, npm, pnpm, yarn, mvn and gradle are .cmd scripts that spawn alone
+ * cannot run (it ends with ENOENT, 127); cross-spawn finds them on the PATH and quotes their arguments for cmd. Elsewhere
+ * it is spawn itself.
+ */
+const launch = createRequire(import.meta.url)('cross-spawn') as typeof spawn;
+
+/**
+ * A build tool's step: the project's wrapper when it has one (`mvnw`, `gradlew`), as this system runs it (`sh mvnw` here;
+ * `mvnw.cmd` or `gradlew.bat` on Windows, which has no `sh`), else the tool on the PATH. `platform`, `has`: Windows in a test.
+ */
+export function toolStep(wrapper: string | undefined, tool: string, args: string[], platform: NodeJS.Platform = process.platform, has: (f: string) => boolean = existsSync): { cmd: string; args: string[] } {
+  if (!wrapper) return { cmd: tool, args };
+  if (platform !== 'win32') return { cmd: 'sh', args: [wrapper, ...args] };
+  const win = [`${wrapper}.cmd`, `${wrapper}.bat`].find(has);
+  return win ? { cmd: win, args } : { cmd: tool, args };
+}
+
 /** The nearest folder, from a file up to its checkout, that the test says is its project. */
 function projectWhere(checkout: string, file: string, is: (names: string[]) => boolean): string | undefined {
-  for (let d = dirname(file); d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
+  for (let d = dirname(file); within(d, checkout); d = dirname(d)) {
     try { if (is(readdirSync(d))) return d; } catch { /* gone */ }
-    if (d === checkout) break;
+    if (within(checkout, d)) break;
   }
   return undefined;
 }
@@ -154,17 +174,17 @@ function projectWhere(checkout: string, file: string, is: (names: string[]) => b
 const JVM_TEST = /(?:^|\/)src\/([\w-]+)\/(?:java|kotlin)\/(.+)\.(?:java|kt)$/;
 /** The folder of the nearest of `builds` above a file, up to its checkout: the project its tests belong to. */
 function projectOf(checkout: string, file: string, builds: string[]): string | undefined {
-  for (let d = dirname(file); d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
+  for (let d = dirname(file); within(d, checkout); d = dirname(d)) {
     if (builds.some((b) => existsSync(join(d, b)))) return d;
-    if (d === checkout) break;
+    if (within(checkout, d)) break;
   }
   return undefined;
 }
 /** The first of `name` from a folder up to the checkout (a build tool's wrapper: `mvnw`, `gradlew`), or the first folder `name` says yes to. */
 function upward(from: string, checkout: string, name: string | ((dir: string) => boolean)): string | undefined {
-  for (let d = from; d === checkout || d.startsWith(checkout + sep); d = dirname(d)) {
+  for (let d = from; within(d, checkout); d = dirname(d)) {
     if (typeof name === 'string' ? existsSync(join(d, name)) : name(d)) return typeof name === 'string' ? join(d, name) : d;
-    if (d === checkout) break;
+    if (within(checkout, d)) break;
   }
   return undefined;
 }
@@ -341,12 +361,12 @@ export function testPlan(ws: Workspace, files: string[]): TestPlan[] {
         const its = tests.filter((t) => /IT$/.test(simple(t.cls))).map((t) => simple(t.cls)), units = tests.map((t) => simple(t.cls)).filter((c) => !its.includes(c));
         const wrapper = upward(project, g.checkout, 'mvnw');
         const args = ['-B', its.length ? 'verify' : 'test', `-Dtest=${units.join(',') || 'none'}`, '-Dsurefire.failIfNoSpecifiedTests=false', ...(its.length ? [`-Dit.test=${its.join(',')}`, '-Dfailsafe.failIfNoSpecifiedTests=false'] : [])];
-        return { ...base, ...java, tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] };
+        return { ...base, ...java, tool: 'maven', steps: [toolStep(wrapper, 'mvn', args)] };
       }
       // Gradle runs each source set's tests with its task: src/test is `test`, src/integrationTest is `integrationTest`
       const sets = [...new Set(tests.map((t) => t.set))], wrapper = upward(project, g.checkout, 'gradlew');
       const args = sets.flatMap((s) => [s, ...tests.filter((t) => t.set === s).flatMap((t) => ['--tests', t.cls])]);
-      return { ...base, ...java, tool: 'gradle', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] };
+      return { ...base, ...java, tool: 'gradle', steps: [toolStep(wrapper, 'gradle', args)] };
     }
     const pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')) as { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
     const deps = { ...pkg.dependencies, ...pkg.devDependencies }, rels = g.files.map((f) => posix(relative(project, f.abs)));
@@ -398,7 +418,7 @@ export function treePlan(repo: string, checkout: string, project: string, to: st
   if (existsSync(join(project, 'pom.xml'))) {
     const root = reactorOf(project, checkout), wrapper = upward(project, checkout, 'mvnw');
     const args = ['-B', '-q', ...(root === project ? [] : ['-f', join(root, 'pom.xml'), '-pl', posix(relative(root, project)), '-am']), 'dependency:tree', `-DoutputFile=${to}`];
-    return { ...base, tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] };
+    return { ...base, tool: 'maven', steps: [toolStep(wrapper, 'mvn', args)] };
   }
   const build = ['build.gradle', 'build.gradle.kts'].map((f) => join(project, f)).find((f) => existsSync(f));
   if (!build) return null;
@@ -409,7 +429,7 @@ export function treePlan(repo: string, checkout: string, project: string, to: st
   const text = readFileSync(build, 'utf8');
   const conf = /com\.android\.(?:application|library)|android[-.](?:application|library)\b/.test(text) ? 'releaseRuntimeClasspath' : /multiplatform/i.test(text) ? 'jvmRuntimeClasspath' : undefined;
   const wrapper = upward(project, checkout, 'gradlew'), args = ['-q', 'dependencies', ...(conf ? ['--configuration', conf] : [])];
-  return { ...base, tool: 'gradle', print: to, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] };
+  return { ...base, tool: 'gradle', print: to, steps: [toolStep(wrapper, 'gradle', args)] };
 }
 
 /** Where Laru keeps the coverage report of a build whose tests it ran with coverage, when its tool does not leave it in the build's own folder: beside its test reports, out of its code. */
@@ -472,11 +492,11 @@ export function coveragePlan(ws: Workspace, repo: string): { plans: TestPlan[]; 
       const wrapper = upward(project, checkout, 'mvnw');
       // the report runs even when a test fails: what ran is still covered
       const args = ['-B', `${JACOCO}:prepare-agent`, 'test', `${JACOCO}:report`, '-Dmaven.test.failure.ignore=true'];
-      plans.push({ ...base, ...javaEnv(project), tool: 'maven', steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] });
+      plans.push({ ...base, ...javaEnv(project), tool: 'maven', steps: [toolStep(wrapper, 'mvn', args)] });
     } else if (eco === 'gradle') {
       const wrapper = upward(project, checkout, 'gradlew'), script = join(project, '.laru-jacoco.gradle');
       const args = ['--init-script', script, 'test', '--continue'];
-      plans.push({ ...base, ...javaEnv(project), tool: 'gradle', write: { path: script, text: GRADLE_JACOCO }, steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
+      plans.push({ ...base, ...javaEnv(project), tool: 'gradle', write: { path: script, text: GRADLE_JACOCO }, steps: [toolStep(wrapper, 'gradle', args)] });
     } else if (eco === 'npm') {
       if (builds.some((b) => b.dir === project && (b.eco === 'maven' || b.eco === 'gradle'))) continue;
       let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -580,7 +600,7 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
         const wrapper = upward(project, checkout, 'mvnw');
         // ponytail: a pom that configures targetClasses wins over these; its results are still narrowed to what changed
         const args = ['-B', 'test-compile', `${own ? 'org.pitest:pitest-maven' : PIT}:mutationCoverage`, `-DtargetClasses=${classes.join(',')}`, `-DtargetTests=${tests.join(',')}`, '-DoutputFormats=XML', '-DtimestampedReports=false', '-DfailWhenNoMutations=false'];
-        plans.push({ ...base_, ...javaEnv(project), tool: 'pit', mutation: mutation('pit', project), steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'mvn', args }] });
+        plans.push({ ...base_, ...javaEnv(project), tool: 'pit', mutation: mutation('pit', project), steps: [toolStep(wrapper, 'mvn', args)] });
       } else {
         const scripts = filesIn(project, /^build\.gradle(\.kts)?$/).map(read).join('\n'), own = /info\.solidsoft\.pitest/.test(scripts);
         const list = (xs: string[]) => `[${xs.map((x) => `'${x}'`).join(', ')}]`, script = join(project, '.laru-pitest.gradle');
@@ -589,7 +609,7 @@ export function mutationPlan(ws: Workspace, repo: string, changed: string[], bas
           ...(own ? [`allprojects { p -> p.plugins.withId('info.solidsoft.pitest') { p.${conf} } }`]
             : [`initscript { repositories { gradlePluginPortal() }; dependencies { classpath '${GRADLE_PIT}' } }`, `allprojects { p -> p.plugins.withId('java') { p.apply plugin: info.solidsoft.gradle.pitest.PitestPlugin; p.${conf} } }`]), ''].join('\n');
         const wrapper = upward(project, checkout, 'gradlew'), args = ['--init-script', script, 'pitest', '--continue'];
-        plans.push({ ...base_, ...javaEnv(project), tool: 'pit', write: { path: script, text }, mutation: mutation('pit', project), steps: [wrapper ? { cmd: 'sh', args: [wrapper, ...args] } : { cmd: 'gradle', args }] });
+        plans.push({ ...base_, ...javaEnv(project), tool: 'pit', write: { path: script, text }, mutation: mutation('pit', project), steps: [toolStep(wrapper, 'gradle', args)] });
       }
     } else if (eco === 'npm') {
       // its own, or its workspace's above it (a monorepo declares it once, at its root), declared or installed
@@ -730,9 +750,11 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
     for (const s of plan.steps) {
       line(`$ ${s.cmd} ${s.args.join(' ')}`);
       const code = await new Promise<number>((done) => {
-        const p = spawn(s.cmd, s.args, { cwd: plan.project, env: { ...process.env, ...plan.env, CI: 'true', NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+        const p = launch(s.cmd, s.args, { cwd: plan.project, env: { ...process.env, ...plan.env, CI: 'true', NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+        // stopped whole: on Windows the tool runs under cmd, and killing cmd alone leaves the tool (and its JVM) running
+        const stop = () => (process.platform === 'win32' && p.pid ? execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], () => undefined) : p.kill('SIGTERM'));
         // spawn's own `timeout` keeps its timer when the tool is not there (no 'exit'): this one ends with the process
-        const slow = setTimeout(() => { line(`${s.cmd} sigue tras ${timeoutMs / 60_000} min: Laru lo detiene`); p.kill('SIGTERM'); }, timeoutMs);
+        const slow = setTimeout(() => { line(`${s.cmd} sigue tras ${timeoutMs / 60_000} min: Laru lo detiene`); stop(); }, timeoutMs);
         let rest = '';
         // without colors, and its paths from the project (as given or as the tool sees it, links resolved): `src/main/…` says as much
         const say = (l: string) => { if (plan.parse || plan.print) printed.push(l.replace(ANSI, '')); line(here.reduce((t, root) => t.split(root + sep).join(''), l.replace(ANSI, ''))); };
@@ -740,7 +762,7 @@ export async function runPlan(plan: TestPlan, line: (text: string) => void, time
         const feed = (c: Buffer) => { const ls = (rest + c.toString()).split(/\r?\n/); rest = ls.pop() ?? ''; for (const l of ls) if (l.trim()) say(l); else if (plan.print) printed.push(l); };
         p.stdout.on('data', feed);
         p.stderr.on('data', feed);
-        p.on('error', (e) => { clearTimeout(slow); line(e.message); done(127); });
+        p.on('error', (e) => { clearTimeout(slow); line((e as NodeJS.ErrnoException).code === 'ENOENT' ? `${s.cmd}: not found on this machine; install it or put it on the PATH` : e.message); done(127); });
         p.on('close', (c, signal) => { clearTimeout(slow); if (rest.trim()) say(rest); done(c ?? (signal ? 124 : 1)); });
       });
       if (code) return code;

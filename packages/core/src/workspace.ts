@@ -254,7 +254,8 @@ export function saveRepo(ws: Workspace, repo: RepoConfig): void {
 
 const readCheckouts = (app: string): Record<string, string> => {
   const file = join(appHome(app), 'checkouts.yaml');
-  return existsSync(file) ? ((parse(readFileSync(file, 'utf8')) ?? {}) as Record<string, string>) : {};
+  // in this system's form: a path git gave with `/` on Windows (C:/Users/…) is made native, so every comparison holds
+  return existsSync(file) ? Object.fromEntries(Object.entries((parse(readFileSync(file, 'utf8')) ?? {}) as Record<string, string>).map(([k, v]) => [k, typeof v === 'string' ? resolve(v) : v])) : {};
 };
 
 /** Writes this workspace's checkouts over the file's, keeping the entries of another workspace with the same app id. */

@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { askFirst, Cancelled, setAskHost } from '../src/lib/ask.ts';
+import { fileURLToPath } from 'node:url';
 
 const wants = Object.assign(new Error('Se restaura postgres (se pierden las filas de hoy).'), { status: 409 });
 
@@ -39,7 +40,7 @@ test('a 409 is asked once and sent again with confirm; a no is Cancelled and sen
 });
 
 test('every screen that starts a run, applies a scenario or opens a session from one goes through askFirst', () => {
-  const src = new URL('../src/', import.meta.url).pathname;
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
   const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.tsx$/.test(f) && f !== 'api.ts');
   const calls = (text: string) => (text.match(/'\/api\/(runs\/start|scenarios\/apply|session\/start)'/g) ?? []).length;
   const found = files.map((f) => [f, readFileSync(join(src, f), 'utf8')] as const).filter(([, t]) => calls(t));

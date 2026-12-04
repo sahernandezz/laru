@@ -112,6 +112,9 @@ importers:
       '@laru/diagrams':
         specifier: workspace:*
         version: link:../diagrams
+      cross-spawn:
+        specifier: ^7.1.2
+        version: 7.1.2
       yaml:
         specifier: ^2.9.1
         version: 2.9.1

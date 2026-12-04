@@ -10,7 +10,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, type PlatformPath } from 'node:path';
 import { parse } from 'yaml';
 import { promisify } from 'node:util';
-import { appHome, appOf, laruHome, loadRegistry, loadWorkspace, shadowDir, stateDir, withLock, type Workspace } from '@laru/core';
+import { appHome, appOf, laruHome, loadRegistry, loadWorkspace, shadowDir, stateDir, withLock, within, type Workspace } from '@laru/core';
 import { readConfig, type Retention } from './config.ts';
 import { BUILDER, docker, DOCKER_READ, hasBuilder, LABEL, sizeBytes } from './docker.ts';
 import { RUNNER_IMAGE } from './runs.ts';
@@ -454,7 +454,7 @@ export async function diskReport(ws: Workspace) {
     projects: await Promise.all(ws.repos.map(async (r) => {
       const path = ws.checkouts[r.name] ?? null;
       const there = Boolean(path && existsSync(path));
-      return { name: r.name, source: r.source, path, managed: Boolean(path?.startsWith(managed + '/')), bytes: there ? await dirSize(path!) : 0, ...(there ? {} : { problem: path ? 'missing' : 'not cloned' }) };
+      return { name: r.name, source: r.source, path, managed: Boolean(path && within(path, managed)), bytes: there ? await dirSize(path!) : 0, ...(there ? {} : { problem: path ? 'missing' : 'not cloned' }) };
     })),
     snapshots: (await snapshotRows(ws)).map(({ mtime: _m, ...s }) => s),
     runs: {

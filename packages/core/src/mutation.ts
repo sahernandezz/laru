@@ -5,10 +5,11 @@
  * go-mutesting and mutant print), kept in Laru's state with each surviving mutant: a test still to write.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { changedSince, isCode, repoPath } from './codecoverage.ts';
 import { filesIn, mutationPlan, unxml, type MutationTool, type TestPlan } from './codetests.ts';
 import { stateDir, type Workspace } from './workspace.ts';
+import { within } from './registry.ts';
 
 export type MutantStatus = 'killed' | 'survived' | 'no-coverage' | 'timeout' | 'invalid' | 'ignored';
 /** One mutant as its tool says it: where, by which mutator, what it changed, and whether the tests noticed. */
@@ -171,7 +172,7 @@ export function recordMutation(w: Workspace, plan: TestPlan): MutationReport | u
   let counts = ZERO;
   for (const { dir, mutants } of got) {
     for (const x of mutants) {
-      const file = x.file ? repoPath(x.file.startsWith(real + sep) ? join(root, x.file.slice(real.length + 1)) : x.file, dir, root) : '';
+      const file = x.file ? repoPath(within(x.file, real) && x.file !== real ? join(root, relative(real, x.file)) : x.file, dir, root) : '';
       if (file === undefined || (file && !scoped.has(file)) || x.status === 'ignored') continue;
       const one = { ...ZERO, [KEY[x.status]]: 1 };
       counts = add(counts, one);

@@ -126,7 +126,7 @@ test('a .part an encode left when its process was killed is swept; one of a proc
   assert.deepEqual(readdirSync(d).sort(), [`other.mp4.${process.pid}.part.mp4`, 'video.webm']);
   // a process sent SIGTERM mid-encode (cancelRun's to a run's `laru test`): an exit, as `laru serve --stop` or a Ctrl-C of `laru videos optimize` is
   const script = `import { readdirSync } from 'node:fs';
-import { optimizeVideo } from ${JSON.stringify(new URL('../src/encode.ts', import.meta.url).pathname)};
+import { optimizeVideo } from ${JSON.stringify(new URL('../src/encode.ts', import.meta.url).href)};
 void optimizeVideo(${JSON.stringify(FFMPEG)}, ${JSON.stringify(webm)}, { crf: 26 });
 setInterval(() => { if (readdirSync(${JSON.stringify(d)}).some((n) => n.startsWith('video.mp4.'))) process.kill(process.pid, 'SIGTERM'); }, 5);`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: process.env, timeout: 60_000 });

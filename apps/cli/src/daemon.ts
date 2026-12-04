@@ -25,7 +25,7 @@ import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idO
 import { toMermaid } from '@laru/diagrams';
 import { deployMap, deployFeatures, infraDiagram, testFeatures, changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, knowledgeFor, forgetKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, securityContext, securityInputs, systemHealth, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck, stampMeasured } from '@laru/core';
-import { appDebt, architectureOf, debtOf } from '@laru/core';
+import { appDebt, architectureOf, debtOf, within } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
 import { monitorState, noteError, notePage, stopMonitor } from './monitor.ts';
 import { VERSION } from './version.ts';
@@ -1422,7 +1422,7 @@ export async function probeFolder(w: Workspace, path: string, ignore: string[] =
   const tryGit = (args: string[], env: Record<string, string> = {}) => run('git', args, { cwd: real, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...env } }).then((r) => r.stdout.trim(), () => null);
   const isGit = (await tryGit(['rev-parse', '--is-inside-work-tree'])) === 'true';
   const origin = isGit ? await tryGit(['remote', 'get-url', 'origin']) : null;
-  const inside = (a: string, b: string) => a === b || a.startsWith(b + sep);
+  const inside = within;
   const root = realpathSync(w.root);
   let overlap: string | undefined;
   if (inside(real, root) || inside(root, real)) overlap = `el workspace (${root})`;
@@ -1551,7 +1551,7 @@ export async function sweepAll(): Promise<void> {
 
 const home = () => realRoot(homedir()); // compared with real paths, as roots are
 const expand = (p: string) => realRoot(p.replace(/^~(?=\/|$)/, home())); // as registry rows are kept: symlinks resolved
-const inside = (a: string, b: string) => a === b || a.startsWith(b + sep);
+const inside = within;
 
 /** The registered workspaces with what the home page and the switcher show; most recently opened first. */
 async function workspaceRows() {
