@@ -74,6 +74,9 @@
   --t-12: 12px; --t-13: 13px; --t-14: 14px; --t-16: 16px; --t-20: 20px;
   /* layout */
   --top: 48px;
+  /* what floats over the page (notices, the running dock) keeps this from the window's edge, and from the content's
+     scrollbar where it takes room (17 px on Windows; main.tsx measures it into --scrollbar, 0 where it overlays) */
+  --float-gap: 20px;
   --side: 236px;
   --rail: 60px;                  /* the menu folded to its icons */
 }
@@ -260,7 +263,7 @@ a.nt-item:hover, a.nt-item:focus-visible, button.nt-item:hover, button.nt-item:f
 .nt-empty li .nt-tile svg { width: 13px; height: 13px; }
 .nt-foot { margin-top: auto; padding: 9px 16px; border-top: 1px solid var(--line-1); font-size: var(--t-12); color: var(--ink-3); }
 /* the notices that come up by themselves, under the header on the right: alerts stay, the rest go */
-.nt-live { position: fixed; z-index: 55; top: calc(var(--top) + 12px); right: 16px; width: min(360px, calc(100vw - 32px)); display: grid; gap: 8px; pointer-events: none; }
+.nt-live { position: fixed; z-index: 55; top: calc(var(--top) + 12px); right: calc(var(--float-gap) + var(--scrollbar, 0px)); width: min(360px, calc(100vw - 2 * var(--float-gap) - var(--scrollbar, 0px))); display: grid; gap: 8px; pointer-events: none; }
 /* under Docker's bar while it is up, never over it; and out of the way while the panel (which lists them) is open */
 .app:has(.docker-bar) .nt-live { top: calc(var(--top) + 76px); }
 .app:has(.popover.nt) .nt-live { display: none; }
@@ -2141,7 +2144,7 @@ ul.plain { margin: 0; padding: 0; list-style: none; }
 @media (prefers-reduced-motion: reduce) { .offline-bar .spin { animation: none; } }
 .side .count.live { background: var(--run-soft); color: var(--run-ink); }
 /* what is running: a card floating at the bottom right while something runs, folding into a pill */
-.dock { position: fixed; z-index: 50; right: 16px; bottom: 16px; width: min(340px, calc(100vw - 32px)); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--shadow-float); overflow: hidden; animation: dock-in .2s cubic-bezier(.25, 1, .5, 1); }
+.dock { position: fixed; z-index: 50; right: calc(var(--float-gap) + var(--scrollbar, 0px)); bottom: var(--float-gap); width: min(340px, calc(100vw - 2 * var(--float-gap) - var(--scrollbar, 0px))); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--shadow-float); overflow: hidden; animation: dock-in .2s cubic-bezier(.25, 1, .5, 1); }
 .dock-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; border-bottom: 1px solid var(--line-1); }
 .dock-head h2 { margin: 0; font-size: var(--t-13); font-weight: 600; color: var(--ink-1); }
 .dock-n { font-size: var(--t-12); color: var(--ink-2); background: var(--run-soft); border-radius: 999px; padding: 1px 8px; margin-right: auto; }

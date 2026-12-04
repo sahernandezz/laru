@@ -38,6 +38,9 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **Los avisos y el panel «En curso» ya no quedan pegados al borde, ni encima de la barra de scroll.** Flotan a 20 px
+  del borde de la ventana; donde la barra de scroll ocupa sitio (17 px en Windows), a 20 px de ella. Laru mide esa barra
+  en cada equipo al arrancar.
 - **Saltar en el vídeo de un run ya no deja archivos abiertos, y el navegador reaprovecha lo que ya descargó.**
   - Cada salto cancela el trozo que se estaba descargando, y el servicio dejaba ese archivo abierto hasta reiniciarse: 60 saltos, 60 archivos abiertos, y en Windows el vídeo quedaba bloqueado para la limpieza. Ahora se cierra al cancelarse.
   - Los archivos de un run llevan `ETag` y fecha: el navegador vuelve a preguntar con ellos y el servicio responde 304 sin enviar nada si no cambiaron. Un trozo de un archivo reemplazado nunca se mezcla con la copia anterior (`If-Range`).

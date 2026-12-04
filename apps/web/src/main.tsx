@@ -12,6 +12,14 @@ addEventListener('mouseover', (e) => {
   if (el && !el.title && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) el.title = el.textContent?.trim() ?? '';
 });
 
+// The room a scrollbar takes on this machine (17 px on Windows, 0 where scrollbars overlay the content): what floats at
+// the right edge keeps its distance from the content's scrollbar, not from the window's edge (styles.css, --float-gap).
+const probe = document.createElement('div');
+probe.style.cssText = 'position:absolute;top:-200px;width:100px;height:100px;overflow:scroll';
+document.body.append(probe);
+document.documentElement.style.setProperty('--scrollbar', `${probe.offsetWidth - probe.clientWidth}px`);
+probe.remove();
+
 // The machine's home page is fetched only there: a workspace's page never loads it.
 const Home = lazy(() => import('./pages/Home.tsx').then((m) => ({ default: m.Home })));
 
