@@ -14,7 +14,7 @@ import { ContractCheck, ContractReference, DataModelReference, DesignList, type 
 import { ArchitectureRules, DebtPanel, Imports, RULE, rulePaths } from '../components/Quality.tsx';
 import { FIDELITY_WORDS } from '../lib/fidelity.ts';
 import { titles } from '../lib/titles.ts';
-import { ActionButton, copy, copyLater, CopyButton, Dot, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, copy, CopyButton, copyLater, Dot, type DotState, Explain, glide, Lead, Method, Origin, reveal, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { ago, date, dec, findingText, lacksText, lastText, META, secs, FINDING, KIND, pct, pieceLabel, PROGRESS, SEVERITY, piecesLabel, plural, reasonText, runbooksText, STAGE, STATUS, inTree } from '../lib/es.ts';
 import { drawnIn, Inline, Markdown } from '../lib/md.tsx';
 import { href, pageOf, partsOf, splitStop, whereFailed, withStop } from '../lib/route.ts';
@@ -667,7 +667,7 @@ function PieceList({ k, p, type, under }: { k: KnowledgeData; p: DocPiece; type:
     <section className="panel">
       <header><h3 style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><I size={16} />{piecesLabel(type)}</h3>
         <div className="meta"><a className="btn sm" href={href('docs', 'new', type, p.id)}><Plus />{tr('Crear')}{' '}{pieceLabel(type).toLowerCase()}</a></div></header>
-      <p className="api-note">{k.shapes[type as keyof typeof k.shapes]?.question}</p>
+      <Explain as="p" className="api-note">{k.shapes[type as keyof typeof k.shapes]?.question}</Explain>
       {list.length ? <PieceFeed k={k} list={list} />
         : <div className="empty">{tr('Todavía no hay')}{' '}{piecesLabel(type).toLowerCase()}{' '}{tr('aquí.')}</div>}
     </section>
@@ -1353,7 +1353,7 @@ export function FacetList({ k, facets, inherited }: { k: KnowledgeData; facets: 
   };
   return (
     <section className="panel"><div className="facets">
-      {groups.map((t) => { const I = TYPE_ICON[t]; return <div key={t} className="facet-group"><h5><I />{piecesLabel(t)}<span className="faint" style={{ marginLeft: 'auto', fontWeight: 400 }}>{k.shapes[t as keyof typeof k.shapes].question}</span></h5>{facets.filter((f) => f.type === t).map((f) => row(f))}</div>; })}
+      {groups.map((t) => { const I = TYPE_ICON[t]; return <div key={t} className="facet-group"><h5><I />{piecesLabel(t)}<span style={{ marginLeft: 'auto', display: 'inline-flex', fontWeight: 400 }}><Explain className="faint">{k.shapes[t as keyof typeof k.shapes].question}</Explain></span></h5>{facets.filter((f) => f.type === t).map((f) => row(f))}</div>; })}
       {inherited.length > 0 && <div className="facet-group"><h5><Ruler />{tr('Convenciones heredadas')}</h5>{inherited.map(({ c, from }) => row(c, from))}</div>}
     </div></section>
   );

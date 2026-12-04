@@ -11,6 +11,7 @@ import { Diagram, Inline } from '../lib/md.tsx';
 import { DiagramCanvas } from './DiagramCanvas.tsx';
 import { SequenceEditor } from './SequenceEditor.tsx';
 import { tr } from '../lib/i18n.ts';
+import { Explain } from './ui.tsx';
 
 type Drawing = DiagramModel | (SequenceModel & { kind: 'sequence' });
 /** A class with a canvas: the ones of boxes, and the sequence. A roadmap, the branches and some code's classes are written. */
@@ -86,7 +87,7 @@ export function DiagramEditor({ code: initial, kinds, onApply, onClose }: { code
             <optgroup label={suggested.length ? tr('Todas las demás') : tr('Todas')}>{offered.slice(suggested.length).map((c) => <option key={c.kind} value={c.kind}>{c.label}</option>)}</optgroup>
           </select>
         </label>
-        {std && <span className="faint dg-q">{std.question}</span>}
+        {std && <Explain className="faint dg-q">{std.question}</Explain>}
         <span className="grow" />
         <div className="seg" role="group" aria-label={tr('Cómo se edita')}>
           <button type="button" aria-pressed={mode === 'canvas'} disabled={!onCanvas(picked)} title={onCanvas(picked) ? tr('Dibujarlo en el lienzo') : tr('Esta clase se escribe como texto')} onClick={() => toCanvas()}><Waypoints />{tr('Lienzo')}</button>

@@ -9,7 +9,7 @@ import { useApi, type CodeReview, type DiffLine, type DocPiece, type FileDiff } 
 import { date, plural } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { highlight, langOfPath, toLines, type Lang, type Token } from '../lib/syntax.ts';
-import { copy, CopyButton, Skeleton, slashed, tokenClass } from './ui.tsx';
+import { copy, CopyButton, Explain, Skeleton, slashed, tokenClass } from './ui.tsx';
 
 const STATUS = { M: [tr('Modificado'), Changed], A: [tr('Nuevo'), FilePlus], D: [tr('Borrado'), FileMinus] } as const;
 const keyOf = (f: FileDiff) => `${f.repo}:${f.path}`;
@@ -153,7 +153,7 @@ export function Review({ p }: { p: DocPiece }) {
         <button type="button" className="icon-btn" onClick={r.reload} title={tr('Volver a leer los cambios')} aria-label={tr('Volver a leer los cambios')}><RefreshCw /></button>
       </header>
       <Ends r={r.data} p={p} />
-      {files.length > 0 && <p className="review-hint">{tr('El número de una línea copia su referencia (proyecto:ruta:línea), la que entiende un agente.')}</p>}
+      {files.length > 0 && <Explain as="p" className="review-hint">{tr('El número de una línea copia su referencia (proyecto:ruta:línea), la que entiende un agente.')}</Explain>}
       {r.data.problems.map((x) => <p key={x} className="notice warn">{x}</p>)}
       {files.length > 0 && (
         <div className="review-body">

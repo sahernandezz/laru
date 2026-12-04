@@ -2,7 +2,7 @@
 import { FileWarning, KeyRound, Play, Plus, Radar, ShieldCheck, Shuffle, Syringe, Timer, Workflow } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { api, type Indexed, type SecurityContext } from '../api.ts';
-import { ActionButton, Lead, Skeleton } from '../components/ui.tsx';
+import { ActionButton, Explain, Lead, Skeleton } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { ago, FINDING, findingText, plural } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
@@ -291,7 +291,7 @@ export function Replays({ g, x }: { g: Indexed | null; x: Sec }) {
       ))}
       {hand.length > 0 && (
         <section className="panel sec-block">
-          <header><h3>{tr('Casos de abuso escritos a mano')}</h3><div className="meta faint">{tr('el ataque jugado como un flujo: pasa si la app lo rechaza')}</div></header>
+          <header><h3>{tr('Casos de abuso escritos a mano')}</h3><Explain as="div" className="meta faint">{tr('el ataque jugado como un flujo: pasa si la app lo rechaza')}</Explain></header>
           <div className="body"><ul className="sec-items">{hand.map((a) => (
             <li key={a.id} className={a.last === 'passed' ? 't-ok' : a.last === 'failed' ? 't-err' : 't-warn'}>
               <a className="rowlink grow" href={pageOf(a.id)}>{a.title}</a>

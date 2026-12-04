@@ -9,7 +9,7 @@ import { CheckCheck, CircleArrowUp, Container, Eraser, PlayCircle, RefreshCw, Tr
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ago, plural, size } from '../lib/es.ts';
 import { clearNotices, dismiss, markSeen, notices, notify, STAY, subscribe, type Live, type NoticeKind } from '../lib/notices.ts';
-import { Dot, type DotState } from './ui.tsx';
+import { Dot, type DotState, Explain } from './ui.tsx';
 import { tr } from '../lib/i18n.ts';
 
 export { notify } from '../lib/notices.ts';
@@ -176,7 +176,7 @@ export function Notices({ docker }: { docker?: DockerSeen }) {
               })}
             </ul>
           )}
-          <footer className="nt-foot">{tr('Se guardan mientras esta pestaña esté abierta.')}</footer>
+          <footer className="nt-foot"><Explain>{tr('Se guardan mientras esta pestaña esté abierta.')}</Explain></footer>
         </div>
       )}
     </span>

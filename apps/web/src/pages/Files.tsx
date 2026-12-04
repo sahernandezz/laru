@@ -6,7 +6,7 @@ import { Eraser, Film, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { api, useApi, type DiskReport, type PruneReport } from '../api.ts';
 import { Count, jobSpec, LiveAction, phaseText, SummaryHead, useJob } from '../components/Live.tsx';
-import { ActionButton, Dialog, Lead, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
+import { ActionButton, Dialog, Explain, Lead, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, RUN_DOT, RUN_STATUS, size } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr, trx, LOCALE } from '../lib/i18n.ts';
@@ -193,7 +193,7 @@ function Prune({ onClose, onDone }: { onClose: () => void; onDone: () => void })
             {r.shadow.length > 0 && <li>{tr('Compactar')}{' '}{plural(r.shadow.length, tr('sombra'), tr('sombras'))}{' '}{tr('de carpetas (git gc).')}</li>}
           </ul>
         )}
-        <p className="faint">{tr('Nunca se toca el código de los proyectos ni lo que no sea de Laru. Se conservan el último run verde y el último fallido de cada flujo.')}</p>
+        <Explain as="p" className="faint">{tr('Nunca se toca el código de los proyectos ni lo que no sea de Laru. Se conservan el último run verde y el último fallido de cada flujo.')}</Explain>
       </div>
       <footer>
         <button type="button" className="btn" data-autofocus onClick={onClose}>{tr('Cancelar')}</button>

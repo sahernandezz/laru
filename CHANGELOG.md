@@ -18,6 +18,13 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Cambiado
 
+- **Las explicaciones se ven enteras la primera vez y después esperan detrás de ⓘ.** Cuentan como vistas cuando han
+  estado un par de segundos en pantalla; desde la siguiente vez, el ⓘ enseña su texto al pasar el ratón y la abre al
+  pulsarlo. Se pliegan así las leyendas de todos los mapas, la de los carriles del recorrido de un run, las notas del
+  reloj de vídeo y de «Abrir en el estudio», la pregunta de cada sección de la documentación y del editor de diagramas,
+  las notas de las columnas de Seguridad y las pistas de la revisión, las variables, los avisos y el almacenamiento. Los
+  avisos de situación (lo que falta, lo que falló, lo que no se puede deshacer) siguen siempre a la vista. En Ajustes ›
+  Apariencia › Explicaciones se eligen «Mostrar siempre» o volver a ver las que ya viste.
 - **Una interfaz más uniforme: cinco tamaños de texto y un ancho para leer.** La escala pasa de siete tamaños a cinco (12, 13, 14, 16 y 20 px): los títulos y las cifras grandes bajan de 24 a 20, y los contadores, atajos y cabeceras de grupo suben de 11 a 12. Las páginas de lectura y paneles (Seguridad, Pruebas, Infraestructura, la documentación, Ajustes) ocupan como mucho 1.440 px, y las herramientas de varios paneles (entornos, ejecuciones, correo, colas, «Mapa y estado») 1.920 px, centradas: en un monitor grande ya no se estiran a todo lo ancho, con una fila separada de su etiqueta por 2.000 px. Los mapas se abren como mínimo al 85 % (antes, hasta al 42 %, con textos de 6 px) y nunca se agrandan solos por encima del 100 %, así que su texto ya no sale ni mucho más pequeño ni más grande que el de la página; «Verlo entero» los sigue mostrando completos. Revisadas las 76 pantallas a 1440 y 2560 px: los nombres de las tarjetas de «Código y ejecución» y de las amenazas STRIDE pasan a una segunda línea en vez de cortarse, y la columna «Requisito» de «Nivel ASVS» ya no parte palabras.
 
 ### Corregido

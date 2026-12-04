@@ -2,7 +2,7 @@
 import { Check, Minus, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { Indexed, SecurityContext } from '../api.ts';
-import { Lead, Skeleton } from '../components/ui.tsx';
+import { Explain, Lead, Skeleton } from '../components/ui.tsx';
 import { ago, FINDING, findingText, plural, ZONE } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
@@ -118,7 +118,7 @@ function Chaos({ rows }: { rows: ThreatRow[] }) {
   const broke = rows.filter((r) => r.chaos?.outcome === 'broke').length;
   return (
     <section className="panel sec-block">
-      <header><h3>{tr('Caos')}</h3><div className="meta faint">{tr('cada amenaza de denegación de servicio: su pieza caída mientras se juegan los flujos que la usan')}</div></header>
+      <header><h3>{tr('Caos')}</h3><Explain as="div" className="meta faint">{tr('cada amenaza de denegación de servicio: su pieza caída mientras se juegan los flujos que la usan')}</Explain></header>
       <div className="body"><ul className="sec-items">{rows.map((t) => {
         const c = t.chaos, failed = (c?.tested ?? []).filter((x) => x.status !== 'passed' && x.status !== 'cached');
         return (
@@ -186,7 +186,7 @@ export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
           s={t ? tr('{n} llamadas en {env}, {ago}', { n: t.calls.length, env: t.env, ago: ago(t.at) }) : <>{tr('Pruébalo en el entorno de un flujo:')} <code>laru security authz f-…</code></>} />
       </div>
       <section className="panel">
-        <header><h3>{tr('Lo que pide el código')}</h3><div className="meta faint">{tr('cada regla una vez, con las operaciones que cubre')}</div></header>
+        <header><h3>{tr('Lo que pide el código')}</h3><Explain as="div" className="meta faint">{tr('cada regla una vez, con las operaciones que cubre')}</Explain></header>
         <Cut><div className="scroll-x"><table className="t sec-t">
           <thead><tr><th style={{ width: '38%' }}>{tr('Regla del código')}</th><th style={{ width: '18%' }}>{tr('Servicio')}</th><th>{tr('Operaciones')}</th></tr></thead>
           <tbody>{byCode.map(([rule, ops]) => {
@@ -220,7 +220,7 @@ export function Authz({ g, x }: { g: Indexed | null; x: Sec }) {
       )}
       {declared.length > 0 && (
         <section className="panel sec-block">
-          <header><h3>{tr('Quién puede llamar cada operación')}</h3><div className="meta faint">{tr('las que declaran su «Auth»; el punto, lo que hizo la app en marcha')}</div></header>
+          <header><h3>{tr('Quién puede llamar cada operación')}</h3><Explain as="div" className="meta faint">{tr('las que declaran su «Auth»; el punto, lo que hizo la app en marcha')}</Explain></header>
           <div className="scroll-x"><table className="t authz">
             <thead><tr><th>{tr('Operación')}</th>{cols.map((c) => <th key={c.key} className="c">{c.label}</th>)}<th>{tr('Lo que pide el código')}</th></tr></thead>
             {[...Map.groupBy(declared, (o) => o.contract)].map(([contract, ops]) => (
@@ -411,7 +411,7 @@ function Canaries({ g, c }: { g: Indexed | null; c: SecurityContext['data']['can
   const fields = Map.groupBy(c.followed, (f) => f.field);
   return (
     <section className="panel sec-block" style={{ marginTop: 16 }}>
-      <header><h3>{tr('Canarios')}</h3><div className="meta faint">{tr('lo que envía cada flujo, seguido por su traza')}</div></header>
+      <header><h3>{tr('Canarios')}</h3><Explain as="div" className="meta faint">{tr('lo que envía cada flujo, seguido por su traza')}</Explain></header>
       <div className="body">
         {!c.followed.length ? <p className="faint">{tr('Ningún flujo ha enviado todavía un dato con nombre de personal, financiero o secreto: cuando lo hagan, Laru lo sigue por su traza.')}</p> : <>
           <div className="cls-cols">{[...fields].map(([field, fs]) => <span key={field} className={`cls-chip cls-${fs[0].class}`}><code>{field}</code>{plural(fs.length, tr('flujo'), tr('flujos'))}</span>)}</div>

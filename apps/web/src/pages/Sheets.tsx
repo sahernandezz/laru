@@ -7,7 +7,7 @@ import { ArrowLeftRight, CircleDashed, Database, HardDrive, KeyRound, LifeBuoy, 
 import { useEffect, useState, type ReactNode } from 'react';
 import { FIDELITY_WORDS, fidelityText, VERDICT_WORDS } from '../lib/fidelity.ts';
 import { api, useApi, type Dora, type TraceRow, type TraceStatus, type FlowEnvData, type Fidelity, type DerivedInfo, type DocPiece, type EnvSummary, type FlowInfo, type Indexed, type KnowledgeData, type LiveData, type ScenariosData } from '../api.ts';
-import { ActionButton, CopyButton, Dot, Lead, Origin, Segmented, Skeleton, Status, type DotState } from '../components/ui.tsx';
+import { ActionButton, CopyButton, Dot, type DotState, Explain, Lead, Origin, Segmented, Skeleton, Status } from '../components/ui.tsx';
 import { Donut, SummaryHead, type Tone } from '../components/Live.tsx';
 import { DiagramViewer } from '../components/Viewer.tsx';
 import { ServiceEnvMap } from '../components/EnvMap.tsx';
@@ -331,7 +331,7 @@ export function FlowStart({ k, p, flow, envs }: { k: KnowledgeData; p: DocPiece;
         {d!.op!.admission!.offer && <> <ActionButton icon={Play} sm run={() => post('/api/flow-env/up', { flow: slug, from: base, stopOffered: true })}>{tr('Parar {env} y seguir', { env: d!.op!.admission!.offer!.env })}</ActionButton></>}</div></div>}
       {d?.op?.error && !refused && <div className="notice" role="alert" style={{ margin: '0 16px 12px' }}><div><b>{tr('No se pudo.')}</b> <span className="mono">{d.op.error}</span></div></div>}
       {bases.length > 0 && <p className="faint" style={{ margin: '4px 16px 12px' }}>{tr('Es una instancia de')}{' '}{bases.join(' o ')}{' '}{tr('entera (la aplicación llama a más servicios de los que el flujo nombra), con direcciones propias en 127.0.0.1; tu')}{' '}{bases[0]}{' '}{tr('no se toca salvo que confirmes pararlo para que quepa.')}</p>}
-      {urls.length > 0 && <p className="faint" style={{ margin: '4px 16px 12px' }}>{tr('En una aplicación por URL la traza es lo que da el navegador: cada petición de la página y lo que dice en su consola.')}</p>}
+      {urls.length > 0 && <Explain as="p" className="faint" style={{ margin: '4px 16px 12px' }}>{tr('En una aplicación por URL la traza es lo que da el navegador: cada petición de la página y lo que dice en su consola.')}</Explain>}
     </section>
   );
 }

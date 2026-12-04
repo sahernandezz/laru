@@ -10,7 +10,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, CircleX, Footpr
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Act } from '@laru/trace/chain';
 import type { Exchange, Trace } from '../api.ts';
-import { CodeBlock, HttpStatus } from '../components/ui.tsx';
+import { CodeBlock, Explain, HttpStatus } from '../components/ui.tsx';
 import { plural, secs, midCut, faultLabel } from '../lib/es.ts';
 import { brief, chip, say, type SayCtx } from '../lib/say.ts';
 import { ends, route } from '../lib/seq.ts';
@@ -353,7 +353,7 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow, ste
         {/* each lane numbered on its own column, and what each number is, in one line beside: no names standing on end */}
         <div className="jr-names" aria-hidden="true">
           <svg width={W} height={20} className="jr-nums">{lanes.map((l, i) => <g key={l.id}><circle cx={i * LW + LW / 2} cy={10} r={Math.min(8, LW / 2 - 1)} /><text x={i * LW + LW / 2} y={13.5}>{i + 1}</text></g>)}</svg>
-          <span className="jr-legend">{lanes.map((l, i) => <span key={l.id} title={l.name}><b>{i + 1}</b>{midCut(l.name, 24)}</span>)}</span>
+          <Explain id="journey-lanes" className="jr-legend">{lanes.map((l, i) => <span key={l.id} title={l.name}><b>{i + 1}</b>{midCut(l.name, 24)}</span>)}</Explain>
         </div>
       </div>
       {parts.map((p) => {

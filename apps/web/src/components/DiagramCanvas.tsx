@@ -12,6 +12,7 @@ import { logoFinder } from '../lib/diagramView.ts';
 import { tr } from '../lib/i18n.ts';
 import { stillness, usePanZoom } from '../lib/panZoom.ts';
 import { useLogos } from './TechIcon.tsx';
+import { Explain } from './ui.tsx';
 
 const CARDS: Array<[string, () => string]> = [['||', () => tr('uno')], ['o|', () => tr('cero o uno')], ['o{', () => tr('cero o muchos')], ['|{', () => tr('uno o muchos')]];
 const LEFT: Record<string, string> = { '||': '||', 'o|': '|o', 'o{': '}o', '|{': '}|' };
@@ -111,7 +112,7 @@ export function DiagramCanvas({ model, kind, onChange }: { model: DiagramModel; 
         <ul>{pieces.map((p) => <li key={p.shape}><button type="button" title={p.hint || undefined} onClick={() => { if (!drag) insert(p, node && isGroupShape(node.shape) ? node.id : node?.parent); }}
           onPointerDown={(e) => { if (e.button === 0) { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId); const s = { x: e.clientX, y: e.clientY }; const on = (m: PointerEvent) => { if (Math.hypot(m.clientX - s.x, m.clientY - s.y) > 8) { off(); setDrag({ kind: 'new', item: p, x: m.clientX, y: m.clientY }); } }, off = () => { removeEventListener('pointermove', on); removeEventListener('pointerup', off); }; addEventListener('pointermove', on); addEventListener('pointerup', off); } }}>
           <Glyph shape={p.shape} group={p.group} /><span>{p.label}</span></button></li>)}</ul>
-        <p className="faint">{tr('Pulsa o arrastra una pieza al dibujo. Para unir dos, tira del punto de una hasta la otra.')}</p>
+        <Explain as="p" className="faint">{tr('Pulsa o arrastra una pieza al dibujo. Para unir dos, tira del punto de una hasta la otra.')}</Explain>
       </aside>
       <div className={`ed-view${drag ? ` is-${drag.kind}` : ''}`} ref={view} tabIndex={0} role="application" aria-label={tr('Lienzo del diagrama')} onPointerDown={down} onPointerMove={(e) => { if (drag?.kind !== 'new') move(e); }} onPointerUp={(e) => { if (drag?.kind !== 'new') up(e); }} onPointerCancel={() => { setDrag(null); setOver(null); }}
         onDoubleClick={(e) => { const id = (e.target as Element).closest<SVGGElement>('.dg-n, .dg-g')?.dataset.id; if (id) { setChosen(id); setRenaming(id); } else if (pieces[0]) insert(pieces[0]); }}>
@@ -134,7 +135,7 @@ export function DiagramCanvas({ model, kind, onChange }: { model: DiagramModel; 
       <aside className="ed-props" aria-label={tr('Lo elegido')}>
         {node ? <NodeProps key={node.id} {...{ model, node, put }} onDrop={() => drop(node.id)} onChoose={setChosen} />
           : edge ? <EdgeProps key={edge.id} {...{ model, put }} edge={edge} onDrop={() => drop(edge.id)} />
-            : <><h4>{tr('El diagrama')}</h4><Text label={tr('Título')} value={model.title} onSave={(v) => put({ ...model, title: v })} /><p className="faint">{model.nodes.length}{' '}{tr('piezas ·')}{' '}{model.edges.length}{' '}{tr('flechas')}</p><p className="faint">{tr('Elige una pieza o una flecha para cambiarla. Doble clic en una pieza cambia su nombre; Supr la borra.')}</p></>}
+            : <><h4>{tr('El diagrama')}</h4><Text label={tr('Título')} value={model.title} onSave={(v) => put({ ...model, title: v })} /><p className="faint">{model.nodes.length}{' '}{tr('piezas ·')}{' '}{model.edges.length}{' '}{tr('flechas')}</p><Explain as="p" className="faint">{tr('Elige una pieza o una flecha para cambiarla. Doble clic en una pieza cambia su nombre; Supr la borra.')}</Explain></>}
       </aside>
     </div>
   );

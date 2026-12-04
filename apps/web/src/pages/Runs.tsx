@@ -17,7 +17,7 @@ import { Meter, SummaryHead, type Part, type Tone } from '../components/Live.tsx
 import { playsOf, VariantCards, VariantPills } from '../components/Variants.tsx';
 import { FlowMap, type Arch } from '../components/FlowMap.tsx';
 import { momentOf } from '../lib/flowStats.ts';
-import { ActionButton, Choose, Lead, PathChip, Code, CodeBlock, copy, CopyButton, Dialog, Dot, HttpStatus, Kind, Level, Origin, Segmented, Skeleton, Status, Tabs, toast, type DotState } from '../components/ui.tsx';
+import { ActionButton, Choose, Code, CodeBlock, copy, CopyButton, Dialog, Dot, type DotState, Explain, HttpStatus, Kind, Lead, Level, Origin, PathChip, Segmented, Skeleton, Status, Tabs, toast } from '../components/ui.tsx';
 import { askFirst } from '../lib/ask.ts';
 import { devicesOf, isMagenta, onlyDevice } from '../lib/devices.ts';
 import { ago, midCut, plural, RUN_DOT, RUN_PHASE, RUN_STATUS, secs, size, faultLabel, participantName } from '../lib/es.ts';
@@ -880,7 +880,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
             return <FloatingScreen key={name || '·'} index={i} phone={Boolean(name)} title={name ? tr('Pantalla de {name}', { name }) : tr('Grabación de la historia')} src={fsrc} startMs={s?.startMs ?? 0}
               now={c.now} playing={c.playing} speed={c.speed} onClose={() => setFloats((f) => f.filter((x) => x !== name))} />;
           })}
-          <div className="screen-meta"><span>{src ? tr('El vídeo marca el reloj de todas las vistas') : tr('El temporizador marca el reloj de todas las vistas')}</span><span className="num">{src ? dims : ''}</span></div>
+          <div className="screen-meta"><Explain>{src ? tr('El vídeo marca el reloj de todas las vistas') : tr('El temporizador marca el reloj de todas las vistas')}</Explain><span className="num">{src ? dims : ''}</span></div>
         </div>
   );
   const inspector = (
@@ -958,7 +958,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   return (
     <div className="run-player" onKeyDown={keys}>
       {trace.foreign ? <div className="notice warn"><Zap /><div><b>{tr('Tráfico ajeno en la ventana.')}</b> {plural(trace.foreign, tr('petición llegó'), tr('peticiones llegaron'))}{' '}{tr('desde fuera del run mientras corría: la traza puede mezclarlas.')}</div></div> : null}
-      <p className="st-open"><button type="button" className="btn sm" onClick={toggleStudio}><Maximize2 />{tr('Abrir en el estudio')}</button><span className="faint">{tr('Vídeo, arquitectura, mensaje y línea de tiempo en una sola pantalla')}</span></p>
+      <p className="st-open"><button type="button" className="btn sm" onClick={toggleStudio}><Maximize2 />{tr('Abrir en el estudio')}</button><Explain className="faint">{tr('Vídeo, arquitectura, mensaje y línea de tiempo en una sola pantalla')}</Explain></p>
       <section ref={stage} className={`${large ? 'stage-run big' : 'stage-run'}${mode === 'step' ? ' stepping' : ''}`} aria-label={tr('Reproducción')}>
         {screen}
         {/* in the DOM in the order they are seen, so focus and reading follow the screen; keyed, so they move, not remount */}

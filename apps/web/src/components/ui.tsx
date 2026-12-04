@@ -6,6 +6,7 @@ import { Cancelled, setAskHost } from '../lib/ask.ts';
 import { writeLater } from '../lib/clipboard.ts';
 import { highlight, statusClass, toLines, type Lang, type Token } from '../lib/syntax.ts';
 import { tr } from '../lib/i18n.ts';
+import { explanationKey, learned, markSeen } from '../lib/learned.ts';
 import { toast } from '../lib/notices.ts';
 
 export { toast };
@@ -82,6 +83,41 @@ export function Lead({ short, children, className }: { short: ReactNode; childre
       </p>
       {children != null && <div id={id} className="lead-full" hidden={!open}>{children}</div>}
     </div>
+  );
+}
+
+/**
+ * An explanation of how to read what is around it (a legend, what a section holds, what drives a clock): whole the first
+ * time; once it has been on screen a moment, from its next time on it waits behind ⓘ, its words on hover and whole on a
+ * click (lib/learned.ts). `id` names it when its words change with the data; `as` is the element it is.
+ */
+export function Explain({ children, id, as: Tag = 'span', className, style }: { children: ReactNode; id?: string; as?: 'span' | 'p' | 'div'; className?: string; style?: CSSProperties }) {
+  const box = useRef<HTMLElement>(null);
+  const [said, setSaid] = useState<{ key: string; text: string; folded: boolean } | null>(null);
+  const [open, setOpen] = useState(false);
+  // decided once per time it shows, before the first paint, from the words it renders (a component's included)
+  useLayoutEffect(() => {
+    if (said) return;
+    const text = (box.current?.innerText || box.current?.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text) setSaid({ key: id ?? explanationKey(text), text, folded: learned(id ?? explanationKey(text)) });
+  }, [said, id, children]);
+  // read: on screen for 2.5 s at a stretch (a legend under the fold, or a glance past it, is not)
+  useEffect(() => {
+    const el = box.current;
+    if (!said || said.folded || !el || typeof IntersectionObserver === 'undefined') return;
+    const target = getComputedStyle(el).display === 'contents' ? el.firstElementChild ?? el.parentElement : el;
+    if (!target) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const io = new IntersectionObserver(([e]) => { clearTimeout(t); if (e?.isIntersecting) t = setTimeout(() => { markSeen(said.key); io.disconnect(); }, 2500); });
+    io.observe(target);
+    return () => { clearTimeout(t); io.disconnect(); };
+  }, [said]);
+  const cls = `explain${className ? ` ${className}` : ''}`;
+  return (
+    <>
+      {said?.folded && <button type="button" className="lead-i explain-i" aria-expanded={open} aria-label={tr('Cómo leerlo: {text}', { text: said.text })} title={said.text} onClick={() => setOpen((o) => !o)}>ⓘ</button>}
+      <Tag ref={box as never} className={cls} style={style} hidden={said?.folded && !open ? true : undefined}>{children}</Tag>
+    </>
   );
 }
 

@@ -8,6 +8,7 @@ import { NODE_H, NODE_W, type Layout } from '../lib/sysmap.ts';
 import { techOf } from '../lib/tech.ts';
 import { Frame, type FrameProps } from './Frame.tsx';
 import { useLogos } from './TechIcon.tsx';
+import { Explain } from './ui.tsx';
 
 export const ICON: Record<string, LucideIcon> = { service: Server, datastore: Database, external: Globe };
 
@@ -30,7 +31,7 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
   const size = useMemo(() => ({ w: lay.width, h: lay.height }), [lay.width, lay.height]);
   return (
     <div className="mapwrap">
-      <Frame drawn={drawn} size={size} name={label} label={tr('{title}: arrastra para moverlo, +/− para acercar', { title: label })} className={`mapcanvas${className ? ` ${className}` : ''}`} floor={floor} keep={keep} foot={legend ?? <span />}
+      <Frame drawn={drawn} size={size} name={label} label={tr('{title}: arrastra para moverlo, +/− para acercar', { title: label })} className={`mapcanvas${className ? ` ${className}` : ''}`} floor={floor} keep={keep} foot={legend ? <Explain className="contents">{legend}</Explain> : <span />}
         // the page's styles cap it; a panel that fills its room ignores it
         height={(w) => (w ? Math.round(lay.height * Math.min(1, Math.max(floor, w / lay.width))) : undefined)}
         onTell={onTell} onFound={onFound} onRoom={onRoom} follow={follow} mini={mini} idAt={(target) => (target as Element | null)?.closest?.<SVGElement>('[data-node]')?.dataset.node ?? null}

@@ -5,7 +5,7 @@
 import { CircleDashed, CircleX, FileDown, Info, Lock, Plus } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { api, recordedRun, useApi, useRecorded, type EnvSummary, type Level, type VarIssue, type VarRow, type VarsData } from '../api.ts';
-import { Dialog, Lead, Segmented, Skeleton, toast } from '../components/ui.tsx';
+import { Dialog, Explain, Lead, Segmented, Skeleton, toast } from '../components/ui.tsx';
 import { BLOCKS, importWarning, LEVEL, plural, varIssueText } from '../lib/es.ts';
 import { flowOfEnv, useEnvList } from '../lib/useEnvs.ts';
 import { href } from '../lib/route.ts';
@@ -54,11 +54,11 @@ export function Vars({ env: selected, app, repos }: { env?: string; app: string;
           </div>
         </header>
         {data.rows.length ? <VarTable env={env!} rows={data.rows} issues={data.issues} reload={vars.reload} /> : <div className="empty">{tr('Ninguna clave todavía. Añade una o importa el')}{' '}<code>.env.example</code>{' '}{tr('de un repositorio.')}</div>}
-        <div className="legend">
+        <Explain as="div" className="legend">
           <span><i className="win-mark" aria-hidden="true" />{tr('La celda marcada es la que gana')}</span>
           <span><Lock />{tr('Secreto: se ve y se edita aquí; en disco va cifrado con AES-256-GCM')}</span>
           <span>{tr('Personal:')}{' '}<span className="mono">~/.laru/{app}/overrides.yaml</span>{tr(', no se versiona')}</span>
-        </div>
+        </Explain>
       </section>
     </>
   );

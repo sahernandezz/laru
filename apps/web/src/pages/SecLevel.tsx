@@ -3,7 +3,7 @@ import { Server, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useApi, type Indexed, type KnowledgeData, type SecurityContext } from '../api.ts';
 import { SeverityBar } from '../components/Live.tsx';
-import { Lead, Skeleton } from '../components/ui.tsx';
+import { Explain, Lead, Skeleton } from '../components/ui.tsx';
 import { ago, ASVS_CHAPTER, asvsText, FINDING, iacText, plural, supplyText } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
@@ -124,7 +124,7 @@ function ByReach({ g, r }: { g: Indexed | null; r: NonNullable<Sec['ctx']>['libR
   const n = (k: string) => r.filter((l) => l.reach === k).length, shown = r.filter((l) => show === 'all' || l.reach === show);
   return (
     <section className="panel">
-      <header><h3>{tr('Por alcance')}</h3><div className="meta faint">{tr('si el código la importa y si su servicio corrió en los flujos')}</div></header>
+      <header><h3>{tr('Por alcance')}</h3><Explain as="div" className="meta faint">{tr('si el código la importa y si su servicio corrió en los flujos')}</Explain></header>
       <div className="body" style={{ paddingBottom: 0 }}><Filter label={tr('Qué librerías')} value={show} onChange={setShow} options={[{ key: 'used', label: REACH.used.word, n: n('used') }, { key: 'imported', label: REACH.imported.word, n: n('imported') }, { key: 'loaded', label: REACH.loaded.word, n: n('loaded') }, { key: 'tests', label: REACH.tests.word, n: n('tests') }, { key: 'idle', label: REACH.idle.word, n: n('idle') }, { key: 'all', label: tr('Todas'), n: r.length }]} /></div>
       {!shown.length ? <div className="empty">{tr('Ninguna en este filtro.')}</div> : <Paged key={show} items={shown}>{(page) => <div className="scroll-x"><table className="t sec-t">
         <thead><tr><th style={{ width: '28%' }}>{tr('Librería')}</th><th style={{ width: '20%' }}>{tr('Servicio')}</th><th style={{ width: '12%' }}>{tr('Gravedad')}</th><th>{tr('Alcance')}</th><th style={{ width: '13%' }}>{tr('Corrige en')}</th></tr></thead>
@@ -261,7 +261,7 @@ export function Accepted({ x }: { x: Sec }) {
         <div className={`fh-card sec-card${n('incomplete') ? ' warn' : ''}`}><span className="k">{tr('Incompletos')}</span><span className="v"><b className="num">{n('incomplete')}</b></span><span className="s">{tr('sin responsable o sin fecha')}</span></div>
       </div>
       <section className="panel sec-block">
-        <header><h3>{tr('Aceptados')}</h3><div className="meta faint">{tr('en findings.yaml, el primero el que antes caduca')}</div></header>
+        <header><h3>{tr('Aceptados')}</h3><Explain as="div" className="meta faint">{tr('en findings.yaml, el primero el que antes caduca')}</Explain></header>
         <div className="body">
           {!rs.length ? <p className="sec-ok"><ShieldCheck aria-hidden="true" />{tr('Ningún hallazgo de seguridad aceptado.')}</p>
             : <div className="scroll-x" style={{ margin: '0 -16px' }}><table className="t sec-t">
