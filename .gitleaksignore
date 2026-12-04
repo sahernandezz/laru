@@ -1,0 +1,11 @@
+# gitleaks: fake test data that history keeps (CONSTRAINTS.md, E3). Sign-in tokens and a load test URL
+# written as literals in three tests before they were built at runtime (0b462a4); each finding by its
+# exact fingerprint (commit:file:rule:line), never a path or a rule. Nothing new goes here.
+226654ca41e43a32b750e77a3744912afd434a9d:packages/core/test/redteam.test.ts:generic-api-key:46
+226654ca41e43a32b750e77a3744912afd434a9d:packages/trace/test/flow-signin.test.ts:generic-api-key:21
+4da9903aae7b8f4110e1e9ee0dac4e4d84917826:packages/core/test/redteam.test.ts:generic-api-key:46
+4da9903aae7b8f4110e1e9ee0dac4e4d84917826:packages/runtime/test/load.test.ts:generic-api-key:14
+4da9903aae7b8f4110e1e9ee0dac4e4d84917826:packages/runtime/test/load.test.ts:generic-api-key:25
+4da9903aae7b8f4110e1e9ee0dac4e4d84917826:packages/trace/test/flow-signin.test.ts:generic-api-key:21
+d9b0531f453424032918573382c2d53f6d67a0f4:packages/runtime/test/load.test.ts:generic-api-key:14
+d9b0531f453424032918573382c2d53f6d67a0f4:packages/runtime/test/load.test.ts:generic-api-key:24
