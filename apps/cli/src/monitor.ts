@@ -22,7 +22,7 @@ import { VERSION } from './version.ts';
 
 /** How long it measures unless told otherwise, and the most it will: it is a diagnosis, not a way of running. */
 export const MONITOR_MINUTES = 15, MONITOR_MAX_MINUTES = 240;
-const SLOW_MS = 1000, STALL_MS = 200, SAMPLE_MS = 5000, PROFILE_US = 10_000;
+const SLOW_MS = 1000, STALL_MS = 200, SAMPLE_MS = 5000, PROFILE_US = 10_000, LOOP_MS = 10;
 /** Laru's own folder, so the profile names its files from there. */
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 
@@ -94,9 +94,10 @@ export async function startMonitor(minutes = MONITOR_MINUTES, o: { dir?: string;
   const started = Date.now(), until = started + Math.min(Math.max(minutes, 1), MONITOR_MAX_MINUTES) * 60_000;
   const dir = o.dir ?? join(laruHome(), 'monitor');
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `laru-monitor-${new Date(started).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.md`);
+  // named by the local time it started, as every page and the command say it
+  const file = join(dir, `laru-monitor-${new Date(started).toLocaleString('sv').replace(/[: ]/g, '-')}.md`);
   const seen: Run['seen'] = { started, requests: [], stalls: [], spawns: {}, peakProcesses: 0, samples: [], errors: [], warnings: [], output: [], page: {} };
-  const loop = monitorEventLoopDelay({ resolution: 10 });
+  const loop = monitorEventLoopDelay({ resolution: LOOP_MS });
   loop.enable();
   const r: Run = { seen, until, file, off: [() => loop.disable()], loop, onEnd: o.onEnd };
   const on = <T>(channel: string, f: (m: T) => void) => { const g = safe((m: unknown) => f(m as T)); subscribe(channel, g); r.off.push(() => unsubscribe(channel, g)); };
@@ -172,8 +173,9 @@ export async function stopMonitor(why: string): Promise<string | null> {
   if (!r) return null;
   run = null;
   for (const f of r.off) { try { f(); } catch { /* already undone */ } }
-  const ns = (q: number) => r.loop.percentile(q) / 1e6;
-  const seen: Seen = { ...r.seen, ended: Date.now(), why, loop: { p50: ns(50), p99: ns(99), max: r.loop.max / 1e6 } };
+  // the histogram counts each whole interval: what is late is what goes past it
+  const late = (ns: number) => Math.max(0, ns / 1e6 - LOOP_MS);
+  const seen: Seen = { ...r.seen, ended: Date.now(), why, loop: { p50: late(r.loop.percentile(50)), p99: late(r.loop.percentile(99)), max: late(r.loop.max) } };
   if (r.session) {
     try {
       const { profile } = (await r.session.post('Profiler.stop')) as { profile: Profile };
@@ -224,7 +226,9 @@ export function reportOf(s: Seen): string {
   const big = s.stalls.filter((x) => x.ms >= 500);
   if (big.length) look.push(`The service froze ${big.length} time(s) for over 0.5 s (the longest ${ms(Math.max(...big.map((x) => x.ms)))}). Nothing else is answered while it is frozen; it was in the middle of: ${[...new Set(big.flatMap((x) => x.during))].slice(0, 6).join(', ') || 'no request (a timer or a watcher)'}. The CPU profile below says which functions held it.`);
   for (const r of byRoute.filter((x) => x.p95 >= SLOW_MS).slice(0, 5)) look.push(`\`${r.route}\` takes ${ms(r.p95)} at p95 over ${r.n} call(s) (the slowest ${ms(r.max)}).`);
-  for (const [k, x] of spawns.filter(([, x]) => x.n >= 50 * minutes / 15 || x.total >= 30_000).slice(0, 4)) look.push(`\`${k}\` ran ${x.n} time(s), ${ms(x.total)} in all (${ms(x.total / x.n)} each): the service waits on it.`);
+  // a process worth a look takes a twentieth of the time watched, or starts more than once a second
+  const wall = s.ended - s.started;
+  for (const [k, x] of spawns.filter(([, x]) => x.total >= wall / 20 || x.n > wall / 1000).slice(0, 4)) look.push(`\`${k}\` ran ${x.n} time(s), ${ms(x.total)} in all (${ms(x.total / x.n)} each): the service waits on it.`);
   if (first && lastS && lastS.rss > first.rss * 1.5 && lastS.rss - first.rss > 100 * 1048576) look.push(`Memory grew from ${mb(first.rss)} to ${mb(lastS.rss)}: a leak if it keeps growing with nothing new open.`);
   if (first && lastS && lastS.handles > Math.max(first.handles * 2, first.handles + 50)) look.push(`Open handles went from ${first.handles} to ${lastS.handles}: files, sockets, timers or processes left open.`);
   if (s.profile && s.profile.gc / (s.profile.total - s.profile.idle || 1) > 0.1) look.push(`Garbage collection took ${Math.round((100 * s.profile.gc) / (s.profile.total - s.profile.idle || 1))} % of the busy time: too many short-lived objects (big JSON parsed or built again and again).`);

@@ -58,7 +58,7 @@ test('the report: what to look at first, from what it saw; and nothing to look a
   const busy = reportOf(quiet({
     requests: [...Array.from({ length: 20 }, () => ({ route: 'GET /api/w/:ws/flows', status: 200, ms: 1800, at: t })), { route: 'POST /api/w/:ws/env/up', status: 500, ms: 40, at: t }],
     stalls: [{ at: t, ms: 900, during: ['GET /api/w/:ws/flows'] }, { at: t, ms: 250, during: [] }],
-    spawns: { 'docker ps': { n: 400, total: 60_000, max: 900 } }, peakProcesses: 7,
+    spawns: { 'docker ps': { n: 400, total: 60_000, max: 900 }, 'docker version': { n: 180, total: 11_000, max: 99 } }, peakProcesses: 7,
     samples: [{ at: t, rss: 150e6, heap: 80e6, cpu: 20, handles: 40 }, { at: t + 600_000, rss: 420e6, heap: 300e6, cpu: 95, handles: 160 }],
     errors: [{ at: t, route: 'POST /api/w/:ws/env/up', message: 'Docker did not answer' }],
     warnings: ['15:05:00 MaxListenersExceededWarning: 11 listeners'], output: ['15:05:00 laru: hello'],
@@ -78,6 +78,7 @@ test('the report: what to look at first, from what it saw; and nothing to look a
     /CPU profile beside it: `laru-monitor-a\.cpuprofile`/,
     /\| 15:05:00 \| 900 ms \| `GET \/api\/w\/:ws\/flows` \|/,
   ]) assert.match(busy, re);
+  assert.doesNotMatch(busy, /`docker version` ran/, 'a light poll, once every 5 s, is not where the time goes');
 });
 
 test('monitoring a real service: its requests, a process, a stall, its output masked, the page\'s long tasks, ended from the page', async () => {
