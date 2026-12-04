@@ -353,7 +353,7 @@ export function Journey({ trace, ctx, lanes, sel, onPick, hot, time, follow, ste
         {/* each lane numbered on its own column, and what each number is, in one line beside: no names standing on end */}
         <div className="jr-names" aria-hidden="true">
           <svg width={W} height={20} className="jr-nums">{lanes.map((l, i) => <g key={l.id}><circle cx={i * LW + LW / 2} cy={10} r={Math.min(8, LW / 2 - 1)} /><text x={i * LW + LW / 2} y={13.5}>{i + 1}</text></g>)}</svg>
-          <Explain id="journey-lanes" className="jr-legend">{lanes.map((l, i) => <span key={l.id} title={l.name}><b>{i + 1}</b>{midCut(l.name, 24)}</span>)}</Explain>
+          <Explain className="jr-legend">{lanes.map((l, i) => <span key={l.id} title={l.name}><b>{i + 1}</b>{midCut(l.name, 24)}</span>)}</Explain>
         </div>
       </div>
       {parts.map((p) => {
