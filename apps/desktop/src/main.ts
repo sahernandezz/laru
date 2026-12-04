@@ -83,9 +83,31 @@ function show(): void {
   wanted = undefined;
 }
 
-/** Starts the service, or takes the one running; the window follows it. */
-async function serve(): Promise<void> {
-  service = await openService(laru);
+/**
+ * Monitoring mode, only on purpose: a dialog says what it does (Cancel is its default), then the service restarts
+ * measuring itself for 15 minutes, once no run or session is open. Every page shows it, and it ends on its own.
+ */
+async function monitorMode(): Promise<void> {
+  const folder = join(homeOf(laru.env), 'monitor').replace(homedir(), '~');
+  const { response } = await dialog.showMessageBox({
+    type: 'warning', buttons: [say('Reiniciar en modo monitoreo', 'Restart in monitoring mode'), say('Cancelar', 'Cancel')], defaultId: 1, cancelId: 1,
+    message: say('¿Reiniciar Laru en modo monitoreo?', 'Restart Laru in monitoring mode?'),
+    detail: say(
+      `Solo sirve para diagnosticar un Laru lento. Durante 15 minutos el servicio mide su propio rendimiento (peticiones, bloqueos, procesos, memoria y un perfil de CPU) y al terminar deja un informe en ${folder}. Cada página lo muestra mientras dure, con un botón para terminarlo antes. El servicio se reinicia cuando no haya runs ni sesiones abiertos.`,
+      `Only for diagnosing a slow Laru. For 15 minutes the service measures its own performance (requests, stalls, processes, memory and a CPU profile) and, when it ends, leaves a report in ${folder}. Every page shows it while it lasts, with a button to end it sooner. The service restarts once no run or session is open.`,
+    ),
+  });
+  if (response !== 0) return;
+  await whenFree(listOpen, { onWait: (o) => win?.setTitle(Array.isArray(o) ? say(`Laru · se reinicia cuando acaben ${o.length}`, `Laru · restarts when ${o.length} end`) : 'Laru') });
+  await stopService(laru);
+  try { await serve(15); }
+  catch (e) { dialog.showErrorBox(say('No arrancó en modo monitoreo', 'Monitoring mode did not start'), (e as Error).message); await serve(); }
+  win?.setTitle('Laru');
+}
+
+/** Starts the service, or takes the one running; the window follows it. `monitor`: a new one, measuring itself that many minutes. */
+async function serve(monitor?: number): Promise<void> {
+  service = await openService(laru, { monitor });
   api = undefined;
   if (win && !win.isDestroyed()) void win.loadURL(service.url);
 }
@@ -226,7 +248,11 @@ function menu(): void {
       { label: say('Adelante', 'Forward'), accelerator: mac ? 'Cmd+]' : 'Alt+Right', click: () => step(false) },
     ] },
     { role: 'windowMenu', label: say('Ventana', 'Window') },
-    { role: 'help', label: say('Ayuda', 'Help'), submenu: [{ label: say('Laru en GitHub', 'Laru on GitHub'), click: () => void shell.openExternal('https://github.com/sahernandezz/laru') }] },
+    { role: 'help', label: say('Ayuda', 'Help'), submenu: [
+      { label: say('Laru en GitHub', 'Laru on GitHub'), click: () => void shell.openExternal('https://github.com/sahernandezz/laru') },
+      { type: 'separator' },
+      { label: say('Reiniciar en modo monitoreo…', 'Restart in monitoring mode…'), click: () => void monitorMode() },
+    ] },
   ]));
 }
 

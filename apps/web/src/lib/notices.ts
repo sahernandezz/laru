@@ -4,7 +4,7 @@
  */
 import type { DotState } from '../components/ui.tsx';
 
-export type NoticeKind = 'docker' | 'change' | 'run' | 'cleanup' | 'update';
+export type NoticeKind = 'docker' | 'change' | 'run' | 'cleanup' | 'update' | 'monitor';
 /** `id`: its own, never its time: two notices of one pulse share the millisecond. `act`: what pressing it does, when that is not a page to open. */
 export interface Notice { id: number; at: number; kind: NoticeKind; title: string; detail?: string; files?: string[]; state: DotState; to?: string; act?: () => void }
 export type Level = 'alert' | 'info' | 'quiet';

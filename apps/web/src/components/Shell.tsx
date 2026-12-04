@@ -10,7 +10,8 @@ import { ago, plural, RUN_PHASE } from '../lib/es.ts';
 import { inProgress, isOffline, nextMisses } from '../lib/service.ts';
 import type { Menu, ScopeMenu as Scoped, Section } from '../lib/menu.ts';
 import { Dot, Logo, tilde } from './ui.tsx';
-import { LiveNotices, noticeCleanups, Notices, notify, type Cleanups, type DockerSeen } from './Notices.tsx';
+import { LiveNotices, MonitorBar, noticeCleanups, Notices, notify, type Cleanups, type DockerSeen } from './Notices.tsx';
+import { setMonitor, type MonitorState } from '../lib/monitor.ts';
 import { RunningDock } from './RunningDock.tsx';
 import { tr } from '../lib/i18n.ts';
 import { BUILD, DOCS_SECTION, RUN, SEE, TRY } from '../lib/pieceMenu.ts';
@@ -114,7 +115,7 @@ function remember(j: Jump) {
  * or coming back, a refresh and a run that ended become notices.
  */
 const RUN_END: Record<string, string> = { passed: tr('pasó'), failed: tr('falló'), error: tr('no pudo correr'), cancelled: tr('se canceló'), interrupted: tr('se interrumpió') };
-interface Pulse { docker: DockerSeen; changes?: { n: number; files: string[] }; running?: RunInfo[]; cleanup?: Cleanups }
+interface Pulse { docker: DockerSeen; changes?: { n: number; files: string[] }; running?: RunInfo[]; cleanup?: Cleanups; monitor?: MonitorState }
 function useService() {
   const [offline, setOffline] = useState(false);
   const [running, setRunning] = useState<RunInfo[]>([]);
@@ -155,6 +156,7 @@ function useService() {
       const p = await api<Pulse>('/api/pulse').catch(() => undefined);
       if (!p || stop) return;
       setDocker(p.docker);
+      setMonitor(p.monitor);
       if (p.running) {
         setRunning(inProgress(p.running));
         // the home's drawing runs its points faster along what a live run touches
@@ -259,6 +261,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
     <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope && !ownList ? ' scoped' : ''}`}>
       {/* The hash is the router's: following #main would open a screen called «main», so this only moves the focus. */}
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{tr('Saltar al contenido')}</a>
+      <MonitorBar />
       {offline && <div className="offline-bar" role="status"><span className="spin" aria-hidden="true" />{tr('Sin conexión con el servicio, reintentando…')}</div>}
       <header className="top">
         {/* the menu and the documentation's tree together: the menu folds to its rail of icons (on a phone, a drawer opens) */}

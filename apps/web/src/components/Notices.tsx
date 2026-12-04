@@ -5,12 +5,13 @@
  * on a card keeps it. Docker coming back takes its own alert away. Docker's segment in the header opens the session's
  * history, with Docker's state on top, for whoever wants to look back; it counts only the failures not yet seen.
  */
-import { CheckCheck, CircleArrowUp, Container, Eraser, PlayCircle, RefreshCw, Trash2, X, type LucideIcon } from 'lucide-react';
+import { Activity, CheckCheck, CircleArrowUp, Container, Eraser, PlayCircle, RefreshCw, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ago, plural, size } from '../lib/es.ts';
 import { clearNotices, dismiss, markSeen, notices, notify, STAY, subscribe, type Live, type NoticeKind } from '../lib/notices.ts';
 import { Dot, type DotState, Explain } from './ui.tsx';
-import { tr } from '../lib/i18n.ts';
+import { LOCALE, tr } from '../lib/i18n.ts';
+import { endMonitor, monitorNow, onMonitor } from '../lib/monitor.ts';
 
 export { notify } from '../lib/notices.ts';
 
@@ -22,6 +23,7 @@ const KIND: Record<NoticeKind, { icon: LucideIcon; label: string }> = {
   run: { icon: PlayCircle, label: 'Runs' },
   cleanup: { icon: Eraser, label: tr('Limpieza') },
   update: { icon: CircleArrowUp, label: tr('Versión') },
+  monitor: { icon: Activity, label: tr('Monitoreo') },
 };
 
 /** What the service's pulse says about its cleanups: Docker's (the machine's) and the runs' retention (a workspace's). */
@@ -180,5 +182,23 @@ export function Notices({ docker }: { docker?: DockerSeen }) {
         </div>
       )}
     </span>
+  );
+}
+
+/**
+ * Monitoring mode (`laru serve --monitor`), on every page while it lasts: until when, and a button that ends it now and
+ * writes the report. It never starts from here: only the command does, on purpose.
+ */
+export function MonitorBar() {
+  const m = useSyncExternalStore(onMonitor, monitorNow);
+  const [busy, setBusy] = useState(false);
+  if (!m.on) return null;
+  const until = new Date(m.until).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="monitor-bar" role="status">
+      <span className="rec" aria-hidden="true" />
+      <span>{tr('Modo monitoreo: Laru mide su rendimiento hasta las {until}', { until })}</span>
+      <button type="button" className="btn sm" disabled={busy} title={m.file} onClick={() => { setBusy(true); void endMonitor().finally(() => setBusy(false)); }}>{tr('Terminar y guardar el informe')}</button>
+    </div>
   );
 }

@@ -27,6 +27,7 @@ import { deployMap, deployFeatures, infraDiagram, testFeatures, changeText, piec
 import { isRunbook, postmortemActions, runbookCheck, stampMeasured } from '@laru/core';
 import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
+import { monitorState, noteError, notePage, stopMonitor } from './monitor.ts';
 import { VERSION } from './version.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages, writeReplay } from '@laru/runtime';
@@ -1169,7 +1170,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   // what runs now, for the pulse of every open tab: the last 50 runs read at most once a second, not once per tab and pulse
   let runningAt = 0, running: ReturnType<typeof listRuns> = [];
   const runningNow = () => { if (Date.now() - runningAt > 1000) { running = listRuns(ws(), 50).filter((r) => r.phase !== 'done'); runningAt = Date.now(); } return running; };
-  api['GET /api/pulse'] = async () => { follow(); return { docker: look(), changes: { n: changes, files: changedFiles }, running: runningNow(), cleanup: { docker: lastCleanup(), runs: lastRunsPrune(ws()) } }; };
+  api['GET /api/pulse'] = async () => { follow(); return { docker: look(), changes: { n: changes, files: changedFiles }, running: runningNow(), cleanup: { docker: lastCleanup(), runs: lastRunsPrune(ws()) }, monitor: monitorState() }; };
   for (const [k, h] of Object.entries(api)) if (!k.startsWith('GET ')) api[k] = async (...a) => { writing++; try { return await h(...a); } finally { writing--; wroteAt = Date.now(); } };
   // Each data screen's read, live: the same functions a run records its data with (READS), so a recording answers as these do.
   for (const [path, read] of Object.entries(READS)) api[`GET /api/${path}`] = async (_req, url) => {
@@ -1394,6 +1395,7 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
       res.writeHead(200, { 'content-type': TYPES[extname(target)] ?? 'application/octet-stream', 'cache-control': page ? 'no-store' : 'public, max-age=31536000, immutable', 'content-security-policy': uiCsp(page ? body.toString('utf8') : '') });
       res.end(body);
     } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) noteError(req.url, req.method, e);
       if (res.headersSent) { res.end(); return; }
       json(res, e instanceof HttpError ? e.status : 500, { error: e instanceof Error ? e.message : String(e), ...(e instanceof HttpError ? e.extra : {}) });
     }
@@ -1584,7 +1586,10 @@ function machineApi(port: () => number): Record<string, Handler> {
       if (!b?.cwd) throw new HttpError(400, 'a hook says where it runs (cwd)');
       return { out: await hookAnswer(String(b.event ?? ''), b.input ?? {}, b.cwd) };
     },
-    'GET /api/pulse': async () => ({ docker: look(), cleanup: { docker: lastCleanup() } }),
+    'GET /api/pulse': async () => ({ docker: look(), cleanup: { docker: lastCleanup() }, monitor: monitorState() }),
+    // monitoring mode (laru serve --monitor): ended from the page, and the page's long tasks while it lasts
+    'POST /api/monitor/stop': async () => ({ file: await stopMonitor('it was ended from the page') }),
+    'POST /api/monitor/page': async (_req, _url, b: { screen?: unknown; tasks?: unknown }) => { notePage(b ?? {}); return { ok: true }; },
     'GET /api/workspaces/disk': async () => workspacesDisk(),
     'GET /api/workspaces/found': async () => {
       // ~/laru, and the folder where the workspaces made before the rename live

@@ -56,13 +56,16 @@ async function liveService(home: string): Promise<Omit<Service, 'started'> | und
   } catch { return undefined; /* no service, or not this one */ }
 }
 
-/** Starts the service, or finds the one already running: by its file first, else as `laru open --browser` does. */
-export async function openService(l: Laru): Promise<Service> {
+/**
+ * Starts the service, or finds the one already running: by its file first, else as `laru open --browser` does. `monitor`
+ * starts it in monitoring mode, for that many minutes (`laru serve --monitor`), never taking one already running.
+ */
+export async function openService(l: Laru, o: { monitor?: number } = {}): Promise<Service> {
   const home = homeOf(l.env);
-  const live = await liveService(home);
+  const live = o.monitor ? undefined : await liveService(home);
   if (live) return { ...live, started: false };
   const before = running(home);
-  const url = (await laru(l, ['open', '--browser'])).trim().split('\n').pop() ?? '';
+  const url = (await laru(l, ['open', '--browser', ...(o.monitor ? ['--monitor', '--minutes', String(o.monitor)] : [])])).trim().split('\n').pop() ?? '';
   if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) throw new Error('`laru open` gave no address');
   const now = running(home);
   return { url, port: Number(new URL(url).port), version: now?.version, started: !before || before.pid !== now?.pid };

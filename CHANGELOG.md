@@ -8,6 +8,15 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Añadido
 
+- **Modo monitoreo, para diagnosticar un Laru lento, solo a propósito.** `laru serve --monitor [--minutes 15]` (o, en la
+  app, «Ayuda › Reiniciar en modo monitoreo…», que lo explica y pide confirmación) arranca el servicio midiéndose a sí
+  mismo: el tiempo de cada petición por ruta, los bloqueos del event loop con lo que estaba atendiendo, cada proceso que
+  lanza (docker, git…), la memoria, la CPU y los handles abiertos, un perfil de CPU, las tareas largas de la página, sus
+  errores 500 y su salida. Al terminar deja en `~/.laru/monitor/` un informe con «Qué mirar primero» y el perfil para
+  abrir en DevTools. Nunca se activa solo: no hay variable ni ajuste que lo deje puesto, solo arranca con un servicio
+  nuevo, se apaga a los minutos pedidos (240 como mucho) y cada página lo muestra con un botón para terminarlo antes.
+  Las rutas van sin ids de workspace ni parámetros, los procesos solo con su programa y subcomando, y los tokens,
+  secretos y tu carpeta personal enmascarados.
 - **El agente tiene por MCP lo que la 0.2.0 trajo a la CLI.** 18 herramientas nuevas: `tests_coverage`,
   `tests_diff_coverage`, `tests_mutation`, `gate`, `contract_changes`, `traceability`, `release_notes`, `spec_for`,
   `spec_ticket`, `pr_body`, `pr_status`, `ci_status`, `ci_local`, `deps_audit`, `images_audit`, `sbom`, `load_test` y

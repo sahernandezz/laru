@@ -3971,3 +3971,9 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .explain.contents { display: contents; }
 .look-expl { display: grid; gap: 10px; justify-items: start; }
 .look-expl p { margin: 0; max-width: 72ch; font-size: var(--t-13); }
+
+/* monitoring mode (laru serve --monitor), on every page while it lasts: bottom centre, over what is there, never hidden */
+.monitor-bar { position: fixed; z-index: 70; left: 50%; bottom: 64px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 6px 8px 6px 14px; border: 1px solid var(--err); border-radius: 999px; background: var(--bg-100); color: var(--ink-1); font-size: var(--t-13); box-shadow: var(--shadow-float); }
+.monitor-bar .rec { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--err); animation: rec 1.6s ease-in-out infinite; }
+@keyframes rec { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .monitor-bar .rec { animation: none; } }

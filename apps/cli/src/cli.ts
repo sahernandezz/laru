@@ -137,6 +137,7 @@ const HELP = `laru — a workspace around your application's repositories
   laru doctor [--fix]                  what this machine needs (Docker, WSL2, the vault key); --fix sets up Docker Engine in Linux and WSL2 so it answers (each sudo command shown first)
   laru mcp                             MCP server over stdio, for Claude Code
   laru serve [--port 4100] [--quiet] | serve --stop   one service for every workspace, on 127.0.0.1 only; open it at the address it prints (its token signs this browser in)
+  laru serve --monitor [--minutes 15]   monitoring mode, only for diagnosing a slow Laru: the service measures itself (requests by route, event loop stalls, the processes it starts, memory, a CPU profile, the page's long tasks, its errors and its output, masked) and writes a report to ~/.laru/monitor/ when its minutes are up (240 at most) or it is stopped; it starts only with a new service, and every page shows it while it lasts
   laru open [--browser]                open Laru in its desktop app, on this workspace (the default when the app is installed); --browser: start the service if needed and print the address for a browser
 `;
 
@@ -159,6 +160,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
       plan: { type: 'string' },
       file: { type: 'string' }, job: { type: 'string' },
       out: { type: 'string' }, repo: { type: 'string' }, days: { type: 'string' },
+      monitor: { type: 'boolean' }, minutes: { type: 'string' },
     },
   });
   const rootOf = () => resolveRoot({ dir: o.workspace ? String(o.workspace) : undefined, ws: o.ws as string | undefined, env: envOf('WORKSPACE'), cwd });
@@ -504,7 +506,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         return 0;
       }
       case 'serve': case 'open': {
-        const d = await import('./daemon.ts');
+        const d = await import('./daemon.ts'), { MONITOR_MAX_MINUTES, MONITOR_MINUTES, startMonitor, stopMonitor } = await import('./monitor.ts');
         const file = d.daemonFile();
         if (cmd === 'serve' && o.stop) {
           // Only the process daemon.json names answers on its port: a stale file's pid is never signalled, only removed.
@@ -517,6 +519,11 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           io.log(`Stopped the Laru service on 127.0.0.1:${info.port} (pid ${info.pid}).`);
           return 0;
         }
+        // Monitoring mode only when asked for in so many words, and only from a service's start (never one already running).
+        const minutes = o.minutes === undefined ? MONITOR_MINUTES : Number(o.minutes);
+        if (o.minutes !== undefined && !o.monitor) { io.err('--minutes goes with --monitor: laru serve --monitor --minutes 30'); return 2; }
+        if (o.monitor && (!Number.isInteger(minutes) || minutes < 1 || minutes > MONITOR_MAX_MINUTES)) { io.err(`--minutes is a whole number of minutes, from 1 to ${MONITOR_MAX_MINUTES}`); return 2; }
+        if (o.monitor && cmd === 'open' && !o.browser) { io.err('Monitoring starts with the service: laru serve --monitor, or the desktop app\'s Help menu.'); return 2; }
         // Outside a workspace the service starts all the same, on its home page.
         let root: string | null = null;
         try { root = rootOf(); await register(root); } catch { /* none here */ }
@@ -535,6 +542,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         // one that is there and does not answer: never a second one beside it, on the same home
         const stuck = live ? null : await d.stuckDaemon();
         if (stuck) { io.err(`The Laru service (pid ${stuck.pid}, port ${stuck.port}) is running but does not answer. Wait for it, or end it with ${process.platform === 'win32' ? `taskkill /PID ${stuck.pid} /F` : `kill ${stuck.pid}`} and start it again.`); return 1; }
+        if (live && o.monitor) { io.err(`A Laru service is already running on 127.0.0.1:${live.port} (pid ${live.pid}), and monitoring starts with the service. Stop it first (laru serve --stop, and quit the desktop app if it is open), then: laru serve --monitor`); return 1; }
         if (live) {
           if (cmd === 'open') io.log(address(live)); else if (!o.quiet) io.log(`Laru is already running on 127.0.0.1:${live.port}. Open:\n  ${address(live)}`);
           return 0;
@@ -542,7 +550,7 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
         if (cmd === 'open') {
           // Detached, quiet: the token never reaches its log. Nothing launches a browser (that would put it on argv).
           const log = openSync(join(laruHome(), 'daemon.log'), 'a');
-          spawn(process.execPath, [join(import.meta.dirname, '..', 'bin', 'laru.js'), 'serve', '--quiet', ...(o.port ? ['--port', String(o.port)] : [])], { detached: true, stdio: ['ignore', log, log], cwd }).unref();
+          spawn(process.execPath, [join(import.meta.dirname, '..', 'bin', 'laru.js'), 'serve', '--quiet', ...(o.port ? ['--port', String(o.port)] : []), ...(o.monitor ? ['--monitor', '--minutes', String(minutes)] : [])], { detached: true, stdio: ['ignore', log, log], cwd }).unref();
           // asked every 50 ms: the service answers in about 300, and a coarser step only made the window wait
           let info = null;
           for (let i = 0; i < 300 && !info; i++) { await new Promise((r) => setTimeout(r, 50)); info = await d.liveDaemon(); }
@@ -562,9 +570,14 @@ export async function run(argv: string[], io: Out = stdio, cwd = process.cwd()):
           }
         }
         const info = d.writeDaemonFile(server);
-        const bye = () => { d.removeDaemonFile(); process.exit(0); };
-        process.once('SIGTERM', bye);
-        process.once('SIGINT', bye);
+        if (o.monitor) {
+          const m = await startMonitor(minutes, { onEnd: (f, why) => io.log(`laru serve: monitoring ended (${why}); the report: ${f}`) });
+          io.log(`laru serve: MONITORING MODE until ${new Date(m.until).toTimeString().slice(0, 5)}: the service measures itself (requests, stalls, processes, memory, CPU profile) and writes ${m.file} when it ends. Only for diagnosing: every page shows it, and it ends on its own.`);
+        }
+        // a monitoring run still going writes its report before the service goes
+        const bye = async () => { await stopMonitor('the service was stopped'); d.removeDaemonFile(); process.exit(0); };
+        process.once('SIGTERM', () => void bye());
+        process.once('SIGINT', () => void bye());
         void d.sweepAll();
         if (!o.quiet) io.log(`Laru is listening on 127.0.0.1 only${String(info.port) !== String(first) ? ` (port ${first} was busy)` : ''}, for every workspace of this machine. Open:\n  ${address(info)}`);
         await new Promise(() => {}); // until the process is stopped

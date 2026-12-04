@@ -5,7 +5,8 @@
 import { ArrowRight, Check, ChevronDown, Cpu, FolderPlus, Plus, Square, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, useApi, type MachineInfo, type WorkspaceProbe, type WorkspaceRow, type WorkspacesDisk } from '../api.ts';
-import { LiveNotices, noticeCleanups, type Cleanups } from '../components/Notices.tsx';
+import { LiveNotices, MonitorBar, noticeCleanups, type Cleanups } from '../components/Notices.tsx';
+import { setMonitor, type MonitorState } from '../lib/monitor.ts';
 import { Dialog, Dot, Lead, Logo, PathChip, Segmented, Skeleton, Status, tilde, toast } from '../components/ui.tsx';
 import { ago, plural, probeText, RUN_DOT, RUN_STATUS, size, twinText, workspaceError } from '../lib/es.ts';
 import { HOME, homeRedirect, wsPage } from '../lib/route.ts';
@@ -71,6 +72,7 @@ export function Home() {
         </div>
       </main>
       <LiveNotices />
+      <MonitorBar />
       {adding && <AddWorkspace onClose={() => setAdding(false)} />}
     </div>
   );
@@ -93,8 +95,9 @@ function Weights() {
     let last: Cleanups | undefined, stop = false;
     const beat = async () => {
       if (document.hidden) return;
-      const p = await api<{ cleanup?: Cleanups }>('/api/pulse').catch(() => undefined);
+      const p = await api<{ cleanup?: Cleanups; monitor?: MonitorState }>('/api/pulse').catch(() => undefined);
       if (!p || stop) return;
+      setMonitor(p.monitor);
       if (last && p.cleanup?.docker?.at !== last.docker?.at) reload();
       noticeCleanups(last, p.cleanup);
       last = p.cleanup ?? {};

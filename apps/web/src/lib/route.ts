@@ -90,7 +90,7 @@ export const liveHref = (r: { id: string; flow?: string }) => (r.flow ? href('do
 /** The workspace a page serves, from its path (`/w/<id>/`, then the hash route as always); none on the home page. */
 export const wsOf = (pathname: string) => { const m = /^\/w\/([^/]+)\//.exec(pathname); return m ? part(m[1]) : undefined; };
 /** The machine's routes, and a route already under a workspace: never prefixed. */
-const MACHINE = /^\/api\/(ping|workspaces|machine|w)(\/|\?|$)/;
+const MACHINE = /^\/api\/(ping|workspaces|machine|monitor|w)(\/|\?|$)/;
 /** A workspace's API path under its id (`/api/runs` → `/api/w/<id>/runs`); everything else as it is. */
 export const apiUrlFor = (ws: string | undefined, p: string) => (ws && p.startsWith('/api/') && !MACHINE.test(p) ? `/api/w/${encodeURIComponent(ws)}/${p.slice(5)}` : p);
 /** A workspace's page, keeping the hash route: a switch is a full load, so nothing of the other workspace stays. */
