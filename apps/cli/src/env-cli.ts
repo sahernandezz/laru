@@ -13,7 +13,7 @@ import { execIn, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, shareRunEvid
 } from '@laru/runtime';
 import { imageAuditLines } from '@laru/core';
 import { redTeamLines, redTeams, replayLines, auditSupply, saveSupply, supplyLines, authzLines, chaosLines, chaosFindings, hashFindings, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
-import { auditImages, replays, writeReplay } from '@laru/runtime';
+import { auditImages, FFMPEG, replays, runFfmpeg, writeReplay } from '@laru/runtime';
 
 type Out = { log: (s: string) => void; err: (s: string) => void };
 type Opts = Record<string, string | boolean | undefined>;
@@ -180,6 +180,9 @@ export async function doctorChecks(w?: Workspace): Promise<Check[]> {
     checks.push({ name: 'wsl2', ok: !onWindows.length, note: onWindows.length ? `on a Windows drive: ${onWindows.join(', ')}. Move them into the Linux filesystem (~/…): git, file watching and Docker bind mounts are many times slower on /mnt` : 'running inside WSL2; open the interface from Windows at http://localhost:<port> (WSL forwards localhost)' });
     checks.push({ name: 'wsl2 docker', ok: Boolean(process.env.DOCKER_HOST) || existsSync('/var/run/docker.sock'), note: existsSync('/var/run/docker.sock') ? 'docker socket present (Docker Desktop integration or Docker Engine in WSL)' : 'no docker socket: enable Docker Desktop\'s WSL integration for this distro or install Docker Engine in WSL' });
   }
+  // without it every recording stays as recorded (about five times heavier, slow to seek) and nothing else says so
+  const ff = await runFfmpeg(FFMPEG, ['-hide_banner', '-version']);
+  checks.push({ name: 'ffmpeg', ok: ff.code === 0, note: ff.code === 0 ? ff.out.split('\n')[0].replace(/ Copyright.*/, '') : 'not found: reinstall Laru (pnpm install) or install ffmpeg; until then videos stay as recorded, then run laru videos optimize' });
   if (!w) return checks;
   const k = await vaultKey(w).catch(() => null);
   checks.push({ name: 'vault key', ok: !k?.warning, note: k ? `in ${k.store}` : 'none yet (the first secret creates it)' });
@@ -1121,7 +1124,7 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'videos': {
       if (args[0] !== 'optimize') { io.err('usage: laru videos optimize [--dry-run]'); return 2; }
       const w = ws(), dry = Boolean(o['dry-run']);
-      const WHY = { ours: 'encoded by Laru already', unreadable: 'not a video ffmpeg reads', failed: 'ffmpeg could not encode it; kept as recorded', bigger: 'not smaller; kept as recorded', retimed: 'its frames would move; kept as recorded', changed: 'put again or encoded elsewhere meanwhile; left as it is', 'dry-run': 'would be encoded' };
+      const WHY = { ours: 'encoded by Laru already', 'no-ffmpeg': 'no ffmpeg on this machine: reinstall Laru (pnpm install) or install ffmpeg, then run this again; kept as recorded', unreadable: 'not a video ffmpeg reads', failed: 'ffmpeg could not encode it; kept as recorded', bigger: 'not smaller; kept as recorded', retimed: 'its frames would move; kept as recorded', changed: 'put again or encoded elsewhere meanwhile; left as it is', 'dry-run': 'would be encoded' };
       // Ctrl-C ends it as an exit: the encode going on and its .part go with it (encode.ts)
       const bye = () => process.exit(130);
       process.once('SIGINT', bye);

@@ -12,6 +12,12 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **Saltar en el vídeo de un run ya no deja archivos abiertos, y el navegador reaprovecha lo que ya descargó.**
+  - Cada salto cancela el trozo que se estaba descargando, y el servicio dejaba ese archivo abierto hasta reiniciarse: 60 saltos, 60 archivos abiertos, y en Windows el vídeo quedaba bloqueado para la limpieza. Ahora se cierra al cancelarse.
+  - Los archivos de un run llevan `ETag` y fecha: el navegador vuelve a preguntar con ellos y el servicio responde 304 sin enviar nada si no cambiaron. Un trozo de un archivo reemplazado nunca se mezcla con la copia anterior (`If-Range`).
+  - Una pantalla que sigue al reloj tampoco vuelve a saltar mientras espera los datos que ya pidió.
+  - `/api/overview` y `/api/impact` ya no lanzan dos `git` por proyecto en cada petición: los cambios de los proyectos se calculan como mucho cada 15 s, y otra vez tras cualquier acción que se le pida al servicio. Con varios proyectos, `/api/flows` se guarda hasta que cambian sus archivos o el estado de Docker.
+- **Sin ffmpeg, Laru lo dice en vez de dejar los vídeos pesados en silencio.** Sin ffmpeg, cada grabación se queda en WebM, unas cinco veces más pesada (un flujo de 13 min pesaba 286 MB) y lenta de recorrer, y `laru videos optimize` decía «not a video ffmpeg reads». Ahora dice que falta ffmpeg y cómo instalarlo, y `laru doctor` lo comprueba.
 - **El servicio deja de repetir en cada petición el trabajo que no cambió.** Tras el arreglo anterior seguía ocupado todo el tiempo en un workspace grande con la interfaz abierta: cada pulso de cada pestaña volvía a leer el registro de workspaces y el `laru.yaml` de cada uno, a comprobar enlace por enlace y a leer el `evidence.json` de cada flujo con evidencia compartida, y a leer las últimas 50 ejecuciones. Cada pantalla que muestra huecos volvía a repasar toda la documentación. Y cada estado de un entorno lanzaba su `docker ps` y su `docker inspect`, y cada 5 s otros tres procesos de Docker, aunque nada hubiera cambiado. En Windows cada proceso bloquea el servicio una décima de segundo al arrancar. Ahora:
   - El servicio lee el workspace una vez por segundo y, tras cualquier cambio que se le pida, en la siguiente petición.
   - El registro y los `laru.yaml` se releen solo cuando cambian.

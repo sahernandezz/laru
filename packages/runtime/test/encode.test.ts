@@ -70,7 +70,7 @@ test('the recorded video stays as it was when it cannot be kept smaller: no ffmp
     assert.deepEqual(readFileSync(webm), bytes, `${why}: byte for byte`);
     assert.deepEqual(readdirSync(d), ['video.webm'], `${why}: no .mp4 and no .part left`);
   };
-  await stays({}, 'unreadable', join(d, 'no-ffmpeg'));
+  await stays({}, 'no-ffmpeg', join(d, 'no-ffmpeg'));
   await stays({ crf: -5 }, 'failed'); // ffmpeg refuses it
   await stays({ crf: 0 }, 'bigger');
   await stays({ dryRun: true }, 'dry-run');

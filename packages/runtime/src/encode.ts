@@ -72,9 +72,11 @@ export function runFfmpeg(bin: string, args: string[]): Promise<{ code: number |
  * Each frame's instant in ms, in order (its packet's pts, when a player shows it), and whether the file is one of
  * Laru's; nothing when ffmpeg reads no video in it. `decode`: every frame is decoded too, and one that does not ends it.
  */
-export async function instants(bin: string, file: string, decode = false): Promise<{ ms: number[]; ours: boolean } | undefined> {
+export async function instants(bin: string, file: string, decode = false): Promise<{ ms: number[]; ours: boolean } | undefined | null> {
   const r = await runFfmpeg(bin, ['-hide_banner', '-nostats', ...(decode ? ['-xerror'] : []), '-i', file, ...(decode ? ['-map', '0:v:0', '-f', 'null', '-'] : []), '-map', '0:v:0', '-c', 'copy', '-f', 'framecrc', '-']);
   const tb = /^#tb 0: (\d+)\/(\d+)$/m.exec(r.out);
+  // null: there is no ffmpeg to ask, which says nothing of the video
+  if (r.code === null) return null;
   if (r.code !== 0 || !tb) return undefined;
   const ms = r.out.split('\n').filter((l) => l.startsWith('0,')).map((l) => (Number(l.split(',')[2]) * Number(tb[1]) * 1000) / Number(tb[2])).sort((a, b) => a - b);
   return ms.length && ms.every(Number.isFinite) ? { ms, ours: new RegExp(`^\\s*comment\\s*: ${MARK}$`, 'm').test(r.err) } : undefined;
@@ -88,9 +90,9 @@ export interface KeptVideo {
   file: string;
   before: number;
   after: number;
-  /** why it stays as it was: Laru's already, no video ffmpeg reads, ffmpeg failed (or is not there), not smaller, not
+  /** why it stays as it was: Laru's already, no ffmpeg on this machine, no video ffmpeg reads, ffmpeg failed, not smaller, not
    * the same frames at the same instants, or put again or gone while it was encoded; `dry-run`: it would be encoded */
-  kept?: 'ours' | 'unreadable' | 'failed' | 'bigger' | 'retimed' | 'changed' | 'dry-run';
+  kept?: 'ours' | 'no-ffmpeg' | 'unreadable' | 'failed' | 'bigger' | 'retimed' | 'changed' | 'dry-run';
 }
 
 /** each video being encoded in this process, by its path and the file it is (its inode) */
@@ -132,6 +134,8 @@ async function encodeOne(bin: string, file: string, o: { crf?: number; renamed?:
       sweepParts(dirname(file));
       try { was = statSync(file); } catch { return 'unreadable'; }
       const had = await instants(bin, file);
+      // said apart: every video of the machine stays as recorded, five times heavier, until ffmpeg is there
+      if (had === null) return 'no-ffmpeg';
       if (!had) return 'unreadable';
       if (had.ours) return 'ours';
       if (o.dryRun) return 'dry-run';

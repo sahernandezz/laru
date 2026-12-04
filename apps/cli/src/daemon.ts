@@ -12,11 +12,12 @@ import { execFile, spawn } from 'node:child_process';
 import { chmodSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, watch, watchFile, unwatchFile, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { promisify } from 'node:util';
+import { pipeline } from 'node:stream';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { CLEANUP_EVERY_MS, FFMPEG, followDocker, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, dirSize, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
+import { CLEANUP_EVERY_MS, FFMPEG, followDocker, dockerChanges, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, dirSize, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
 import { testContractsOn, mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
@@ -167,6 +168,29 @@ async function watchDocker() {
 const heldNow = async () => (Date.now() - watched.heldAt < 10_000 ? watched.held : (await dockerAnswers()) ? envsHeld().catch(() => []) : []);
 const look = () => { const first = !watched.lookedAt; watched.lookedAt = Date.now(); if (first) void watchDocker(); return dockerState(); };
 
+/**
+ * A file by ranges (a video seeks by asking for one range at a time), with what lets the browser keep what it already has:
+ * an ETag and a date it asks again with (304 while the file is the same, and that costs a stat), and If-Range, so a range
+ * of a file put again is never spliced into the copy it had. The file is closed as soon as the browser gives up a range,
+ * which every seek does: piped, it stayed open (and, on Windows, locked) until the service ended.
+ */
+export function sendFile(req: IncomingMessage, res: ServerResponse, file: string, type: string): void {
+  const st = statSync(file), size = st.size, etag = `"${size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, modified = new Date(st.mtimeMs).toUTCString();
+  const head = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', etag, 'last-modified': modified };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, head).end(); return; }
+  const same = req.headers['if-range'] === undefined || req.headers['if-range'] === etag || req.headers['if-range'] === modified;
+  const m = same ? /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? '')) : null;
+  let start = 0, end = size - 1;
+  if (m && (m[1] || m[2])) {
+    start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }).end(); return; }
+    res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+  } else res.writeHead(200, { ...head, 'content-length': size });
+  if (!size) { res.end(); return; }
+  pipeline(createReadStream(file, { start, end }), res, () => undefined);
+}
+
 /** One workspace's routes, as they were when the service served one workspace: only where `ws()` comes from changed. */
 export function makeApi(root: Workspace['root']): { api: Record<string, Handler>; streams: Record<string, Stream>; recorded: Record<string, Stream> } {
   // One workspace for every request of a second (a screen's burst asks for it a dozen times, and each read laru.yaml, the
@@ -221,8 +245,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
    * walk (the projects' coverage reports); asked twice at once, it is computed once.
    */
   const kept = new Map<string, { sig: string; at: number; value: Promise<unknown> }>();
-  const keep = <T>(name: string, w: Workspace, f: () => Promise<T>, ms = Infinity): Promise<T> => {
-    const sig = sigOf(w), hit = kept.get(name);
+  const keep = <T>(name: string, w: Workspace, f: () => Promise<T>, ms = Infinity, also = ''): Promise<T> => {
+    const sig = sigOf(w) + also, hit = kept.get(name);
     if (hit && hit.sig === sig && Date.now() - hit.at < ms) return hit.value as Promise<T>;
     const value = f();
     kept.set(name, { sig, at: Date.now(), value });
@@ -570,19 +594,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       // Only the masked evidence: out/ holds the runner's raw output. And a real file: evidence is moved from what the runner wrote.
       const file = /^\d+$/.test(id) && /^(flows|raw)\//.test(rel) ? runnerFile(join(runsDir(w), id), rel) : undefined;
       if (!file) { res.writeHead(403).end('not a file of this run'); return; }
-      const size = statSync(file).size;
-      const type = { '.webm': 'video/webm', '.mp4': 'video/mp4', '.png': 'image/png', '.json': 'application/json' }[extname(file)] ?? 'application/octet-stream';
-      const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
-      if (m) {
-        const start = m[1] ? Number(m[1]) : size - Number(m[2]);
-        const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-        if (start >= size || start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }).end(); return; }
-        res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1, 'cache-control': 'no-store' });
-        createReadStream(file, { start, end }).pipe(res);
-        return;
-      }
-      res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'no-store' });
-      createReadStream(file).pipe(res);
+      sendFile(req, res, file, { '.webm': 'video/webm', '.mp4': 'video/mp4', '.png': 'image/png', '.json': 'application/json' }[extname(file)] ?? 'application/octet-stream');
     },
     'GET /api/env/logs': (req, url, res) => {
       const w = ws(), env = envName(url), m = maskerFor(w, env);
@@ -592,6 +604,15 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       logs(w, env, { service: url.searchParams.get('service') || undefined, tail: Number(url.searchParams.get('tail') ?? 200), follow: true, signal: ac.signal },
         (service, line) => res.write(`data: ${JSON.stringify({ service, line: m.text(line) })}\n\n`)).catch((e: Error) => res.write(`event: error\ndata: ${JSON.stringify(e.message)}\n\n`));
     },
+  };
+
+  // The projects' changes against what the map read, for the overview and the impact: two git processes per project, so
+  // asked at most every 15 s (the projects may live outside the workspace, where the watch does not see), and again after
+  // anything this service is asked to do.
+  let affectedAt = 0, affectedKept: ReturnType<typeof affected> | undefined;
+  const affectedNow = (w: Workspace) => {
+    if (!affectedKept || Date.now() - affectedAt > 15_000) { const p = affected(w); affectedKept = p; affectedAt = Date.now(); p.catch(() => { if (affectedKept === p) affectedKept = undefined; }); }
+    return affectedKept;
   };
 
   /** Every flow with its last ten results and its last one read whole (and, with several projects, the env that runs it). */
@@ -935,7 +956,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'POST /api/env/snapshot': async (_req, url, b: { env: string; service?: string }) => { const w = ws(), env = envName(url, b); return withLock(`snapshot ${w.app}/${env}`, async () => { const out = []; for (const s of b.service ? [await storeOf(w, env, b.service)] : (await dbStores(w, env)).filter((x) => x.kind === 'postgres')) out.push({ service: s.service, ...(await dbSnapshot(s)) }); return out; }, undefined, envLock(w, env)); },
     'POST /api/env/reset': async (_req, url, b: { env: string; service?: string }) => { const w = ws(), env = envName(url, b); return withLock(`reset ${w.app}/${env}`, async () => { const out = []; for (const s of b.service ? [await storeOf(w, env, b.service)] : (await dbStores(w, env)).filter((x) => x.kind === 'postgres')) out.push({ service: s.service, ...(await dbReset(s)) }); return out; }, undefined, envLock(w, env)); },
     // with several projects a flow's results name the env that runs it, whose state is live; otherwise they are files only
-    'GET /api/flows': async () => { const w = ws(); return w.repos.length > 1 ? flowsNow(w) : keep('flows', w, () => flowsNow(w)); },
+    // (whose state is kept until Docker's events say something changed: with none followed, it is asked each time)
+    'GET /api/flows': async () => { const w = ws(), d = dockerChanges(); return w.repos.length > 1 && d === undefined ? flowsNow(w) : keep('flows', w, () => flowsNow(w), Infinity, w.repos.length > 1 ? `:${d}` : ''); },
     'GET /api/runs/env': async (_req, url) => {
       const w = ws(), env = await runEnv(w, (url.searchParams.get('flows') ?? '').split(',').filter(Boolean));
       return { env, ready: (await status(w, env)).state === 'ready' };
@@ -1098,7 +1120,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'POST /api/mail/sms-reply': async (_req, url, b: { env?: string; from: string; body: string }) => mail.smsReply(ws(), envName(url, b), b.from, b.body),
     'GET /api/findings': async (_req, url) => { const w = ws(), env = url.searchParams.get('env') ?? undefined; return keep(`findings:${env ?? ''}`, w, () => screenFindings(w, env)); },
     'POST /api/findings/accept': async (_req, _url, b: { key: string; reason: string; owner?: string; until?: string }) => { acceptFinding(ws(), b.key, { reason: b.reason, owner: b.owner, until: b.until, by: process.env.USER }); return { ok: true }; },
-    'GET /api/impact': async () => affected(ws()),
+    'GET /api/impact': async () => affectedNow(ws()),
     // how each piece of the system stands, for the architecture's home: the same findings /api/overview counts
     // ponytail: computed per request; cache with keep() once sigOf stats vulnerabilities.json, images.json and the coverage/test reports.
     'GET /api/system': async () => {
@@ -1112,7 +1134,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       const [envs, findings, im] = await Promise.all([
         Promise.all(listEnvs(w).map((e) => envStatus(w, e))),
         keep('findings:', w, () => screenFindings(w)).catch(() => []),
-        affected(w).catch(() => null),
+        affectedNow(w).catch(() => null),
       ]);
       const open = findings.filter((f) => !f.accepted);
       return {
@@ -1155,7 +1177,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     catch (e) { const status = (e as { status?: number }).status; throw status ? new HttpError(status, (e as Error).message) : e; }
   };
   // what this service did may have changed the files the kept answers come from: the next one reads them again
-  for (const [key, handler] of Object.entries(api)) if (!key.startsWith('GET ')) api[key] = async (...a) => { try { return await handler(...a); } finally { sigAt = 0; wsAt = 0; forgetKnowledge(); } };
+  for (const [key, handler] of Object.entries(api)) if (!key.startsWith('GET ')) api[key] = async (...a) => { try { return await handler(...a); } finally { sigAt = 0; wsAt = 0; affectedAt = 0; forgetKnowledge(); } };
   return { api, streams, recorded: recordedApi(ws) };
 }
 

@@ -6,7 +6,7 @@ import { keepOn } from '../src/lib/videoClock.ts';
 
 /** A <video> as keepOn sees it: a seek starts when its time is set and lands when told. */
 class Video extends EventTarget {
-  seeking = false; duration = 60; playbackRate = 1; seeks: number[] = [];
+  seeking = false; paused = false; readyState = 4; duration = 60; playbackRate = 1; seeks: number[] = [];
   #t = 0;
   get currentTime() { return this.#t; }
   set currentTime(x: number) { this.#t = x; this.seeks.push(x); this.seeking = true; }
@@ -48,4 +48,19 @@ test('paused, a tenth of a second is put right, and a scrub that ended while it 
   v.land();
   on(v, 40, false);
   assert.equal(v.seeks.at(-1), 30, 'never past its end');
+});
+
+test('playing with no data yet (the service still sending it), it waits for the data before it is put back', () => {
+  const v = new Video();
+  v.readyState = 2;
+  on(v, 20, true);
+  assert.deepEqual(v.seeks, [], 'no seek while it waits for bytes: one more would be one more request');
+  v.readyState = 4;
+  on(v, 20.5, true);
+  assert.deepEqual(v.seeks, [20.5]);
+  v.land();
+  v.paused = true;
+  v.readyState = 1;
+  on(v, 30, true);
+  assert.ok(Math.abs(v.seeks.at(-1)! - 30) < 0.05, `a paused one that has no data is put where the clock is: ${v.seeks.at(-1)}`);
 });

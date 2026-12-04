@@ -66,6 +66,8 @@ export function untilChange<T>(ask: () => Promise<T>): () => Promise<T> {
     return me.p;
   };
 }
+/** How many times Docker's state changed, while this process follows its events; undefined when it does not (then nothing is known to hold). */
+export const dockerChanges = (): number | undefined => (following ? generation : undefined);
 /** The events that change a container's or a network's state; not a healthcheck's exec, which comes every few seconds. */
 const EVENTS = ['create', 'start', 'restart', 'stop', 'die', 'kill', 'destroy', 'pause', 'unpause', 'oom', 'rename', 'update', 'health_status', 'connect', 'disconnect', 'remove'];
 let follower: ReturnType<typeof spawn> | undefined;
