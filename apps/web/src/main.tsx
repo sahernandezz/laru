@@ -20,6 +20,18 @@ document.body.append(probe);
 document.documentElement.style.setProperty('--scrollbar', `${probe.offsetWidth - probe.clientWidth}px`);
 probe.remove();
 
+// Scrollbars as a Mac draws them on every system (styles.css; index.html marks data-os before the first paint): thin and
+// round, shown while their pane scrolls, a moment after it stops, or under the pointer. A Mac keeps its own.
+if (document.documentElement.dataset.os !== 'mac') {
+  const quiet = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+  addEventListener('scroll', (e) => {
+    const el = e.target instanceof Element ? e.target : document.documentElement;
+    el.setAttribute('data-scrolling', '');
+    clearTimeout(quiet.get(el));
+    quiet.set(el, setTimeout(() => el.removeAttribute('data-scrolling'), 900));
+  }, { capture: true, passive: true });
+}
+
 // The machine's home page is fetched only there: a workspace's page never loads it.
 const Home = lazy(() => import('./pages/Home.tsx').then((m) => ({ default: m.Home })));
 

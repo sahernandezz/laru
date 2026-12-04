@@ -27,6 +27,9 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Cambiado
 
+- **Las barras de scroll son como las de Mac en todos los sistemas.** En Windows y Linux ya no salen las clásicas,
+  grises y con flechas: son finas y redondeadas, sin flechas ni carril, y aparecen al desplazar un panel, un momento
+  después de parar o al pasar el ratón, en los colores del tema. En Mac siguen siendo las del sistema.
 - **Las explicaciones esperan detrás de ⓘ.** Las leyendas de todos los mapas, la de los carriles del recorrido de un
   run, las notas del reloj de vídeo y de «Abrir en el estudio», la pregunta de cada sección de la documentación y del
   editor de diagramas, las notas de las columnas de Seguridad y las pistas de la revisión, las variables, los avisos y

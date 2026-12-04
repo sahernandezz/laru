@@ -3980,3 +3980,16 @@ button.fh-card.sec-card { font: inherit; text-align: left; cursor: pointer; }
 .monitor-bar .rec { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--err); animation: rec 1.6s ease-in-out infinite; }
 @keyframes rec { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .monitor-bar .rec { animation: none; } }
+
+/* Scrollbars as a Mac draws them, on every system (index.html marks data-os; a Mac keeps its own overlay ones): thin and
+   round, no arrows and no track, the thumb shown while its pane scrolls (main.tsx, data-scrolling) or under the pointer */
+html:not([data-os="mac"]) ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+html:not([data-os="mac"]) ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+html:not([data-os="mac"]) ::-webkit-scrollbar-track, html:not([data-os="mac"]) ::-webkit-scrollbar-corner { background: transparent; }
+html:not([data-os="mac"]) ::-webkit-scrollbar-thumb { min-height: 36px; min-width: 36px; border: 2px solid transparent; border-radius: 999px; background-color: transparent; background-clip: padding-box; }
+html:not([data-os="mac"]) :hover::-webkit-scrollbar-thumb, html:not([data-os="mac"]) [data-scrolling]::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--ink-2) 45%, transparent); }
+html:not([data-os="mac"]) ::-webkit-scrollbar-thumb:hover, html:not([data-os="mac"]) ::-webkit-scrollbar-thumb:active { border-width: 1px; background-color: color-mix(in srgb, var(--ink-1) 60%, transparent); }
+/* a browser with no ::-webkit-scrollbar (Firefox): its own thin ones, in the same colours */
+@supports not selector(::-webkit-scrollbar) {
+  html:not([data-os="mac"]) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-2) 45%, transparent) transparent; }
+}
