@@ -1233,6 +1233,8 @@ ol.phases { list-style: none; padding: 0; margin: 0 0 16px; }
 .player video { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
 .novideo { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 16px; color: var(--ink-3); font-size: var(--t-13); text-align: center; background: var(--bg-200); }
 .novideo svg { width: 20px; height: 20px; }
+/* a video on its way to a moment (seeking, or with no data yet): said over its frame, which would read as frozen */
+.vid-wait { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px; background: var(--bg-100); border: 1px solid var(--line-2); color: var(--ink-2); font-size: var(--t-12); pointer-events: none; }
 .player .caption { bottom: 12px; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; font-size: var(--t-12); }
 .screen-tools { display: inline-flex; align-items: center; gap: 2px; }
 .screen-tools .icon-btn { width: 24px; height: 24px; margin: -4px 0; }

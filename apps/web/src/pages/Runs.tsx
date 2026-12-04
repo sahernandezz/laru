@@ -30,6 +30,7 @@ import { actName, Said, StepCard, whereOf, type Where } from './Chain.tsx';
 import { ExchangeIO, Journey, RouteStrip } from './Journey.tsx';
 import { tr, LOCALE } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
+import { keepOn } from '../lib/videoClock.ts';
 import type { WebBudget } from '../api.ts';
 import type { VisualDiff, VisualStep } from '@laru/core';
 
@@ -495,7 +496,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
   // A story that failed stops there: the rest of flow.md's steps never ran, and the Steps tab lists them as such.
   const stepsTotal = story && trace.status === 'failed' ? Math.max(trace.steps.length, trace.stepsTotal ?? flow?.steps.length ?? 0) : trace.steps.length;
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
-  const blank = useBlank(video);
+  const blank = useBlank(video), waiting = useWaiting(video);
   const [dims, setDims] = useState('');
   const [ratio, setRatio] = useState<number>();
   // The video at the stage's full width, the sequence under it; kept for the next run this browser opens.
@@ -864,6 +865,7 @@ function Player({ run, slug, trace, story, main, flow, g, view: asked, onView, k
               onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setVideoMs(e.currentTarget.duration * 1000)} />
               : <div className="novideo"><Film /><span>{tr('Sin vídeo: el reloj es un temporizador de')}{' '}{secs(layout.duration)}.</span></div>}
             {blank && <div className="novideo">{tr('Abriendo el navegador…')}</div>}
+            {waiting && !blank && <div className="vid-wait" role="status">{tr('Cargando el vídeo…')}</div>}
             {step && !burned && <div className="caption">{step.n}. {step.title}</div>}
           </div>
           {peers && <figcaption><span>{tr('Pantalla principal')}</span></figcaption>}
@@ -1723,11 +1725,26 @@ function PeerScreen({ who, closed, src, label, register, onOpen, staged, onStage
   );
 }
 
+/** A video that has been on its way to a moment for a while (seeking, or playing with no data to go on): its frame would read as frozen. */
+function useWaiting(v: HTMLVideoElement | null): boolean {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!v) return;
+    let timer = 0;
+    const start = () => { clearTimeout(timer); timer = window.setTimeout(() => setWaiting(v.seeking || (!v.paused && v.readyState < 3)), 400); };
+    const stop = () => { clearTimeout(timer); setWaiting(false); };
+    v.addEventListener('seeking', start); v.addEventListener('waiting', start);
+    v.addEventListener('seeked', stop); v.addEventListener('playing', stop); v.addEventListener('pause', stop);
+    return () => { clearTimeout(timer); for (const [e, f] of [['seeking', start], ['waiting', start], ['seeked', stop], ['playing', stop], ['pause', stop]] as const) v.removeEventListener(e, f); };
+  }, [v]);
+  return waiting;
+}
+
 /** One screen in its own window over the page, to see it large: moved by its bar, resized by its corner, on the clock of the main video. */
 function FloatingScreen({ title, src, startMs, now, playing, speed, index, phone, onClose }: { title: string; src: string; startMs: number; now: number; playing: boolean; speed: number; index: number; phone: boolean; onClose: () => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [el, setEl] = useState<HTMLVideoElement | null>(null);
-  const blank = useBlank(el);
+  const blank = useBlank(el), waiting = useWaiting(el);
   const [pos, setPos] = useState({ x: 120 + index * 36, y: 90 + index * 36 });
   // the window opens at the video's own shape, up to 720 wide and most of the window's height (34: its bar)
   const [box, setBox] = useState<{ width: number; height: number }>();
@@ -1739,9 +1756,8 @@ function FloatingScreen({ title, src, startMs, now, playing, speed, index, phone
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    const want = Math.max(0, now - startMs) / 1000;
     v.playbackRate = speed;
-    if (Math.abs(v.currentTime - want) > 0.1) v.currentTime = Math.min(want, Number.isFinite(v.duration) ? v.duration : want);
+    keepOn(v, Math.max(0, now - startMs) / 1000, playing);
     if (playing && now >= startMs && v.paused) void v.play().catch(() => undefined);
     if ((!playing || now < startMs) && !v.paused) v.pause();
   }, [now, playing, speed, startMs]);
@@ -1761,6 +1777,7 @@ function FloatingScreen({ title, src, startMs, now, playing, speed, index, phone
       </div>
       <video ref={(v) => { ref.current = v; setEl(v); }} src={src} muted playsInline preload="auto" aria-label={title} onLoadedMetadata={(e) => fit(e.currentTarget)} />
       {blank && <div className="novideo float-cover">{tr('Abriendo el navegador…')}</div>}
+      {waiting && !blank && <div className="vid-wait" role="status">{tr('Cargando el vídeo…')}</div>}
     </div>
   );
 }
@@ -1785,7 +1802,7 @@ const peerScreens = (trace: Trace) => (trace.screens ?? []).filter((s) => s.vide
 
 /**
  * The test's other screens (Luis's browser beside Ana's), each its own video on the clock of the main one: it plays when the clock plays, pauses
- * when it pauses and is put back when it drifts more than a tenth of a second. Before its video begins, and after it ends, it shows the first or
+ * when it pauses and is put back when it drifts (keepOn). Before its video begins, and after it ends, it shows the first or
  * last frame, as a person's screen that has not opened yet.
  */
 function OtherScreens({ run, slug, trace, now, playing, speed, onOpen, stage, onStage }: { run: string; slug: string; trace: Trace; now: number; playing: boolean; speed: number; onOpen?: (name: string) => void; stage: string; onStage: (name: string) => void }) {
@@ -1795,9 +1812,8 @@ function OtherScreens({ run, slug, trace, now, playing, speed, onOpen, stage, on
     for (const s of screens) {
       const v = els.current.get(s.name);
       if (!v) continue;
-      const want = Math.max(0, now - s.startMs!) / 1000;
       v.playbackRate = speed;
-      if (Math.abs(v.currentTime - want) > 0.1) v.currentTime = Math.min(want, Number.isFinite(v.duration) ? v.duration : want);
+      keepOn(v, Math.max(0, now - s.startMs!) / 1000, playing);
       if (playing && now >= s.startMs! && v.paused) void v.play().catch(() => undefined);
       if ((!playing || now < s.startMs!) && !v.paused) v.pause();
     }

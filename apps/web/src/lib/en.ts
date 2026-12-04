@@ -1722,6 +1722,7 @@ export const EN: Record<string, string> = {
   '{violations} incumplimientos': '{violations} violations',
   'Se cumple': 'Met',
   'Sin regla': 'No rule',
+  'Cargando el vídeo…': 'Loading the video…',
   'Sustituye a': 'Supersedes',
   'Endurece o sustituye': 'Hardens or overrides',
   'Exclusivo': 'Exclusive',
