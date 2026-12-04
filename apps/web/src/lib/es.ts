@@ -108,6 +108,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   'criterion-unproven': (p) => `«${p?.criterion}» no está probado: ${[({ 'flow-failed': `${p?.flow} falló en el run ${p?.run}`, 'flow-not-run': `${p?.flow} no se ha ejecutado`, 'flow-passed-before': `${p?.flow} pasó antes de su último cambio o del de la Spec: vuelve a ejecutarlo` } as Record<string, string>)[String(p?.why)], p?.tests ? `fallan ${p.tests}` : ''].filter(Boolean).join('; ')}.`,
   'convention-unchecked': (p) => `No se pudo comprobar «${p?.rule}»: ${String(p?.reason).replace(/^semgrep is not installed: .*/, 'semgrep no está instalado; instálalo con pip install semgrep o brew install semgrep y vuelve a comprobar')}. No cuenta como cumplida.`,
   'runbook-stale': (p) => `Nombra lo que ya no existe: ${p?.list}. Ponlo al día con lo que tienen ahora el mapa y Laru.`,
+  'off-map': (p) => `El mapa no tiene ${p?.id}, así que ninguna pantalla muestra esta pieza: decláralo en laru.yaml (${p?.entry}) y corre laru map.`,
   'moved-on-map': (p) => `El mapa lo lee ahora como ${pieceLabel(String(p?.type)).toLowerCase()}, ${p?.to}: escríbelo de nuevo con ese tipo y ese id, y borra ${p?.id}. Hasta entonces documenta ${p?.to}.`,
   'postmortem-action-overdue': (p) => `«${p?.action}» vencía el ${p?.due} y no está hecha${p?.spec ? ` (${p.spec}: ${p.state === 'missing' ? 'sin escribir' : PROGRESS[String(p.state)]?.toLowerCase()})` : ''}.`,
   'postmortem-no-regression': () => 'Ningún flujo repite lo que pasó: escribe un flujo de regresión (un caso de abuso si fue un ataque) y nómbralo en «Regresión».',

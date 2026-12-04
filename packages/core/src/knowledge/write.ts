@@ -8,7 +8,7 @@ import { loadExtraction } from '../extract.ts';
 import { checkFlowSpec, messagesOf, type FlowCheck } from '../flows.ts';
 import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Graph } from '../graph.ts';
+import { onMap, type Graph } from '../graph.ts';
 import type { Workspace } from '../workspace.ts';
 import { documentNote, endpointIn, type DocNote } from './lint.ts';
 import { sheetNote } from './sheet.ts';
@@ -354,6 +354,12 @@ async function checkOnce(ws: Workspace, g: Graph | null): Promise<CheckResult> {
   if (g) for (const [to, p] of movedOnMap(g, k)) {
     const type = g.nodes.get(to)!.type;
     out.push({ level: 'warning', at: 'id', key: 'moved-on-map', message: `the map reads it as a ${type} now, ${to}: write it again as a ${type} with that id (knowledge_write, type ${type}, id ${to}) and delete ${p.id}; until then it documents ${to}`, params: { id: p.id, to, type }, path: p.path, id: p.id, block: 'contrast' });
+  }
+  // A service, store or external system the map has no node for: its page lives on the map, so no screen shows it until
+  // laru.yaml declares it (what the code does not show: a folder of files, a source fetched by hand, a partner's site).
+  if (g) for (const p of k.pieces.filter((x) => (x.type === 'service' || x.type === 'datastore' || x.type === 'external') && !onMap(g, x.id))) {
+    const name = p.id.replace(/^\w+:/, ''), entry = p.type === 'service' ? `services: ${name}` : `stores: ${name}${p.type === 'external' ? ', external: true' : ''}`;
+    out.push({ level: 'warning', at: 'id', key: 'off-map', message: `the map has no ${p.id}, so no screen shows this piece: declare it in laru.yaml (${entry}) and run laru map`, params: { id: p.id, entry }, path: p.path, id: p.id, block: 'contrast' });
   }
   // A data model against the migrations that make the schema: an entity whose table none of them creates.
   if (g) for (const u of unmigrated(g, k)) out.push({ level: 'warning', at: 'fields.entities', key: 'entity-no-migration', message: `${u.entity}: no migration creates its table ${u.table}`, params: { entity: u.entity, table: u.table }, path: u.piece.path, id: u.piece.id, block: 'contrast' });

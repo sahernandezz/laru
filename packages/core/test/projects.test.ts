@@ -323,6 +323,29 @@ test('a documented compose service the map reads as a store now keeps its docume
   assert.match(said, /\(docs\/services\/postgres-replica\/service\.md\)/);
 });
 
+test('a store or an external system the map has no node for says how to put it there, and once laru.yaml declares it the map has it', async () => {
+  const fx = makeFixture();
+  const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
+  const code = join(fx.tmp, 'code', 'shop');
+  fx.write(code, { 'docker-compose.yml': 'services:\n  postgres-master:\n    image: postgres:16\n' });
+  await addRepo(ws, code, { name: 'shop' });
+  const e = STANDARD.application.example;
+  const ok = (r: { ok: boolean }) => assert.ok(r.ok, JSON.stringify(r));
+  ok(knowledgeWrite(ws, { type: 'application', title: e.title, kind: e.kind, status: e.status, summary: e.summary, fields: e.fields as never }));
+  // a supplier's catalogue fetched by hand and a folder of files: nothing in the code makes either a node
+  ok(knowledgeWrite(ws, { type: 'external', in: 'app:tienda', id: 'ext:proveedor', title: 'Proveedor', kind: 'partner', status: 'active', summary: 'El catálogo del proveedor, bajado a mano.', fields: { purpose: 'Trae el catálogo del proveedor.' } }));
+  ok(knowledgeWrite(ws, { type: 'datastore', in: 'app:tienda', id: 'ds:archivo', title: 'Archivo', kind: 'file', status: 'active', summary: 'Las descargas, tal como llegaron.', fields: { ownership: 'La escribe el extractor.', dataflow: 'Del proveedor al archivo.' } }));
+  await refreshMap(ws);
+  const off = (await checkWorkspace(ws, loadGraph(ws))).issues.filter((i) => i.key === 'off-map').map((i) => [i.id, i.params?.entry, i.block]);
+  assert.deepEqual(off.sort(), [['ds:archivo', 'stores: archivo', 'contrast'], ['ext:proveedor', 'stores: proveedor, external: true', 'contrast']]);
+  writeFileSync(join(ws.root, 'laru.yaml'), `${readFileSync(join(ws.root, 'laru.yaml'), 'utf8')}stores:\n  proveedor: { external: true, kind: partner }\n  archivo: { kind: file }\n`);
+  const again = loadWorkspace(ws.root);
+  await refreshMap(again);
+  const g = loadGraph(again);
+  assert.ok(g.nodes.has('ext:proveedor') && g.nodes.has('ds:archivo'), 'each declared one is a node of the map, where its page is');
+  assert.deepEqual((await checkWorkspace(again, g)).issues.filter((i) => i.key === 'off-map'), []);
+});
+
 test('a project’s group (the application it belongs to) is read, kept when the project is added again, reaches the map, and is refused empty', async () => {
   const fx = makeFixture();
   const ws = initWorkspace(join(fx.tmp, 'ws'), { app: 'tienda', title: 'Tienda' });
