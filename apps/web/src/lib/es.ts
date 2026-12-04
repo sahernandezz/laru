@@ -20,6 +20,7 @@ const PIECE: Record<string, string> = {
   flow: tr('Flujo'), scenario: tr('Escenario'), artifact: tr('Artefacto'), architecture: tr('Arquitectura'), versioning: tr('Versionamiento'), stack: tr('Stack'), infrastructure: tr('Infraestructura'), secrets: tr('Secretos'), postmortem: tr('Postmortem'), glossary: tr('Glosario'),
 };
 const PIECES: Record<string, string> = {
+  project: tr('Proyectos'), service: tr('Servicios'), datastore: tr('Almacenes'), external: tr('Sistemas externos'),
   agreement: tr('Working agreements'), plan: tr('Planes'), specification: tr('Specs'), decision: tr('ADRs'), contract: tr('Contratos'), 'data-model': tr('Modelos de datos'), convention: tr('Convenciones'), guide: tr('Guías'), 'test-plan': tr('Planes de pruebas'),
   flow: tr('Flujos'), scenario: tr('Escenarios'), artifact: tr('Artefactos'), architecture: tr('Arquitecturas'), versioning: tr('Versionamientos'), stack: tr('Stacks'), infrastructure: tr('Infraestructuras'), secrets: tr('Secretos'), postmortem: tr('Postmortems'), glossary: tr('Glosarios'),
 };

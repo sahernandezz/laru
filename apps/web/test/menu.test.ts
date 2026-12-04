@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { Fact, Indexed, KnowledgeData, MapNode } from '../src/api.ts';
 import { docsTab, menuOf } from '../src/lib/menu.ts';
-import { appMenuOf, BUILD, RUN, SEE, TRY } from '../src/lib/pieceMenu.ts';
+import { addsHere, appMenuOf, BUILD, RUN, SEE, TRY } from '../src/lib/pieceMenu.ts';
 
 const piece = (id: string, type: string, parent?: string, title = id) => ({ id, type, parent, title, status: 'active', summary: '', meta: {} });
 const k = {
@@ -82,6 +82,32 @@ test('the application\'s sections go into the group of what the person comes to 
   // a module's own tabs go in the same groups (its summary under «Ver», its flows under «Probar», its code under «Construir»); its kinds keep theirs
   const mod = menuOf(['docs', 'mod:pay'], { k: app });
   assert.deepEqual(mod.kind === 'scope' && mod.sections.map((x) => x.group ?? '-'), ['Ver', 'Probar', 'Construir', 'Operar']);
+});
+
+test('the application\'s «Documentación» lists every kind written anywhere in it, those that live on the map and in a service too', () => {
+  const shapes = {
+    ...k.shapes,
+    service: { type: 'service', stage: 'design', livesIn: ['application'] },
+    datastore: { type: 'datastore', stage: 'design', livesIn: ['application'] },
+    project: { type: 'project', stage: 'build', livesIn: ['application'] },
+    contract: { type: 'contract', stage: 'design', livesIn: ['module', 'service', 'external'] },
+    process: { type: 'process', stage: 'plan', livesIn: ['application', 'process'] },
+    'data-model': { type: 'data-model', stage: 'design', livesIn: ['application', 'module', 'datastore'] },
+  };
+  const all = {
+    ...k, shapes,
+    pieces: [...k.pieces, piece('svc:api', 'service', 'app:shop'), piece('ctr:orders', 'contract', 'svc:api'), piece('ds:files', 'datastore', 'app:shop'), piece('dm:raw', 'data-model', 'ds:files'), piece('repo:shop', 'project', 'app:shop'), piece('proc:sync', 'process', 'app:shop')],
+  } as unknown as KnowledgeData;
+  const docs = menuOf(['docs', 'app:shop', 't', 'p-guide'], { k: all });
+  const keys = docs.kind === 'scope' ? docs.sections.map((x) => x.key) : [];
+  for (const kind of ['p-service', 'p-datastore', 'p-project', 'p-contract', 'p-data-model', 'p-guide']) assert.ok(keys.includes(kind), `${kind} in ${keys.join(',')}`);
+  assert.ok(keys.includes('processes') && !keys.includes('p-process'), 'a process is in «Procesos», its own section, once');
+  assert.ok(!keys.includes('p-module'), 'and a module in «Módulos»');
+  // a module still lists what lives in it: no contract of a service, no store
+  const mod = menuOf(['docs', 'mod:pay'], { k: all });
+  assert.ok(mod.kind === 'scope' && !mod.sections.some((x) => x.key === 'p-contract' || x.key === 'p-datastore'));
+  // a list creates only what lives where it is: a guide in the application; a contract, a store or a project elsewhere
+  assert.deepEqual(['guide', 'contract', 'datastore', 'project'].map((t) => addsHere(all, { type: 'application' }, t)), [true, false, false, false]);
 });
 
 test('a service\'s menu: its documentation, then what it does, how it is tested and what it depends on', () => {

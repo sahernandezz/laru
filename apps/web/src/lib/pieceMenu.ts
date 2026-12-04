@@ -61,13 +61,20 @@ export const TABS_OF: Record<string, Array<[string, string]>> = {
 export const CODE_OF: Record<string, string> = { contract: 'interfaces', 'data-model': 'data', 'test-plan': 'tests', secrets: 'vars' };
 /** What a piece does not list among its pieces: these have their own place (the tree, the map, the scenarios and flows tab). */
 const NOT_HERE = ['module', 'process', 'project', 'service', 'datastore', 'external', 'flow', 'scenario'];
+/** What the application's «Documentación» has a section of its own for: its «Módulos» and «Procesos». */
+const OWN_SECTION = ['application', 'module', 'process'];
+/** Whether a piece of this kind is created from a list of the owner's: one that lives in it, and not on the map or among the flows. */
+export const addsHere = (k: KnowledgeData, owner: Pick<DocPiece, 'type'>, type: string) => ((k.shapes[type as keyof typeof k.shapes]?.livesIn ?? []) as string[]).includes(owner.type) && !NOT_HERE.includes(type);
 
 /** The kinds of piece that may live in a container, with how many there are under it. */
 /** A kind with nothing in it is not listed (the «Añadir» menu still creates one); the one open stays, so its page does not vanish under the person. */
 export function kindsOf(k: KnowledgeData, byId: Map<string, DocPiece>, owner: DocPiece, keep?: string) {
   if (owner.type !== 'application' && owner.type !== 'module') return [];
   const under = (x: DocPiece): boolean => { for (let c = byId.get(x.parent ?? ''); c; c = byId.get(c.parent ?? '')) if (c.id === owner.id) return true; return false; };
-  return Object.values(k.shapes).filter((s) => (s.livesIn as string[]).includes(owner.type) && !NOT_HERE.includes(s.type)).map((s) => ({ type: s.type as string, stage: s.stage as string, n: k.pieces.filter((x) => x.type === s.type && under(x)).length })).filter((x) => x.n > 0 || keep === x.type || (owner.type === 'application' && (x.type === 'secrets' || x.type === 'agreement')) || (owner.type === 'module' && Boolean(owner.anchors?.length) && x.type in CODE_OF));
+  // the application's is the whole documentation, every kind written anywhere in it (each piece opens where its page is: a
+  // store on the map, a project in «Proyectos», a flow in «Pruebas»); a module's, the kinds that live in it
+  const listed = (s: { type: string; livesIn: readonly string[] }) => (owner.type === 'application' ? !OWN_SECTION.includes(s.type) : (s.livesIn as string[]).includes(owner.type) && !NOT_HERE.includes(s.type));
+  return Object.values(k.shapes).filter(listed).map((s) => ({ type: s.type as string, stage: s.stage as string, n: k.pieces.filter((x) => x.type === s.type && under(x)).length })).filter((x) => x.n > 0 || keep === x.type || (owner.type === 'application' && (x.type === 'secrets' || x.type === 'agreement')) || (owner.type === 'module' && Boolean(owner.anchors?.length) && x.type in CODE_OF));
 }
 
 

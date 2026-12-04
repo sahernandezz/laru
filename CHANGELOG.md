@@ -27,6 +27,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Cambiado
 
+- **«Documentación» muestra toda la documentación del workspace.** Antes listaba solo las piezas que viven en la
+  aplicación; los proyectos, servicios, almacenes, sistemas externos, contratos y flujos había que buscarlos en otras
+  pantallas. Ahora cada clase de pieza escrita en cualquier parte tiene su lista ahí, y cada pieza abre donde está su
+  página (un almacén en el mapa, un proyecto en «Proyectos»). «Crear» solo aparece donde la pieza vive.
 - **Las barras de scroll son como las de Mac en todos los sistemas.** En Windows y Linux ya no salen las clásicas,
   grises y con flechas: son finas y redondeadas, sin flechas ni carril, y aparecen al desplazar un panel, un momento
   después de parar o al pasar el ratón, en los colores del tema. En Mac siguen siendo las del sistema.

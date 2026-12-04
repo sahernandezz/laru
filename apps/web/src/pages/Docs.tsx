@@ -24,7 +24,7 @@ import { docsTab, menuOf, type ScopeMenu } from '../lib/menu.ts';
 import { setTreeSection, useTreeSection } from '../lib/treeSection.ts';
 import { AgreementView } from './Agreement.tsx';
 import { Vars } from './Vars.tsx';
-import { BUILD, CONTAINERS, DOCS_SECTION, iconOf, inDocs, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
+import { addsHere, BUILD, CONTAINERS, DOCS_SECTION, iconOf, inDocs, kindsOf, ownFlows, RUN, SEE, sectionsOf, TABS_OF, TRY, TYPE_ICON } from '../lib/pieceMenu.ts';
 /** The menu's groups in the order a person goes through them. */
 const GROUPS = [SEE, TRY, BUILD, RUN];
 import { FlowList } from './FlowList.tsx';
@@ -666,7 +666,7 @@ function PieceList({ k, p, type, under }: { k: KnowledgeData; p: DocPiece; type:
   return (
     <section className="panel">
       <header><h3 style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><I size={16} />{piecesLabel(type)}</h3>
-        <div className="meta"><a className="btn sm" href={href('docs', 'new', type, p.id)}><Plus />{tr('Crear')}{' '}{pieceLabel(type).toLowerCase()}</a></div></header>
+        {addsHere(k, p, type) && <div className="meta"><a className="btn sm" href={href('docs', 'new', type, p.id)}><Plus />{tr('Crear')}{' '}{pieceLabel(type).toLowerCase()}</a></div>}</header>
       <Explain as="p" className="api-note">{k.shapes[type as keyof typeof k.shapes]?.question}</Explain>
       {list.length ? <PieceFeed k={k} list={list} />
         : <div className="empty">{tr('Todavía no hay')}{' '}{piecesLabel(type).toLowerCase()}{' '}{tr('aquí.')}</div>}
