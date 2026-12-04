@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, type PlatformPath } from 'node:path';
 import { parse } from 'yaml';
 import { promisify } from 'node:util';
 import { appHome, appOf, laruHome, loadRegistry, loadWorkspace, shadowDir, stateDir, withLock, type Workspace } from '@laru/core';
@@ -186,26 +186,42 @@ export function planPrune(rows: RunRow[], index: Array<{ run: string; flow: stri
   ];
 }
 
+/** Whether `p` names a file inside the run folder `dir`, whatever the system's separator (`path`: Windows' in a test). */
+export function inRun(dir: string, p: string, path: Pick<PlatformPath, 'join' | 'relative' | 'isAbsolute'> = { join, relative, isAbsolute }): boolean {
+  const rel = path.relative(dir, path.join(dir, p));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 /**
  * Removes what a plan names, only under the runs folder: an id that is not a number, a path that leaves its run, or a
- * run folder that resolves elsewhere (a symlink) is refused.
+ * run folder that resolves elsewhere (a symlink) is refused. A file that cannot go now (Windows keeps a file another
+ * process holds open) leaves that one action undone and the rest goes on; the next retention tries it again. What
+ * could not go is counted.
  */
-export function applyPrune(ws: Pick<Workspace, 'root'>, actions: PruneAction[]): void {
+export function applyPrune(ws: Pick<Workspace, 'root'>, actions: PruneAction[]): { failed: number } {
   const base = realpathSync(runsOf(ws));
+  let failed = 0;
   for (const a of actions) {
     if (!/^\d+$/.test(a.run)) throw new Error(`refused: run id "${a.run}"`);
     const dir = join(base, a.run);
     if (!existsSync(dir)) continue;
     if (realpathSync(dir) !== dir) throw new Error(`refused: runs/${a.run} resolves outside ${base}`);
-    if (a.what === 'run') { rmSync(dir, { recursive: true, force: true }); continue; }
-    for (const p of a.paths) {
+    // inside its run whatever the system's separator: a check on '/' alone refused every file on Windows
+    const files = a.what === 'run' ? [] : a.paths.map((p) => {
       const f = join(dir, p);
-      if (!f.startsWith(dir + '/') || (existsSync(f) && realpathSync(f) !== f)) throw new Error(`refused: ${p} is not a file of run ${a.run}`);
-      if (existsSync(f)) unlinkSync(f);
-    }
-    if (a.what === 'media') forgetMedia(dir);
+      if (!inRun(dir, p) || (existsSync(f) && realpathSync(f) !== f)) throw new Error(`refused: ${p} is not a file of run ${a.run}`);
+      return f;
+    });
+    try {
+      if (a.what === 'run') rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      else {
+        for (const f of files) if (existsSync(f)) unlinkSync(f);
+        if (a.what === 'media') forgetMedia(dir);
+      }
+    } catch { failed++; /* held open now: the next retention tries it again */ }
   }
   forgetSizes();
+  return { failed };
 }
 
 /**
@@ -387,8 +403,8 @@ export async function prune(ws: Workspace, o: { dryRun?: boolean; what?: PruneWh
   if (what.has('runs') && existsSync(runsOf(ws))) {
     report.runs = planPrune(runRows(ws), indexOf(ws), readConfig().retention, Date.now());
     if (!o.dryRun) {
-      applyPrune(ws, report.runs);
-      writeFileSync(join(runsOf(ws), 'prune.json'), JSON.stringify({ at: new Date().toISOString(), removed: { media: report.runs.filter((a) => a.what !== 'run').length, runs: report.runs.filter((a) => a.what === 'run').length, bytes: sum(report.runs) } }, null, 2));
+      const { failed } = applyPrune(ws, report.runs);
+      writeFileSync(join(runsOf(ws), 'prune.json'), JSON.stringify({ at: new Date().toISOString(), failed, removed: { media: report.runs.filter((a) => a.what !== 'run').length, runs: report.runs.filter((a) => a.what === 'run').length, bytes: sum(report.runs) } }, null, 2));
     }
   }
   if (what.has('snapshots')) {
@@ -461,15 +477,25 @@ export async function diskReport(ws: Workspace) {
 }
 export type DiskReport = Awaited<ReturnType<typeof diskReport>>;
 
+type DfImage = { ID?: string; Repository: string; Size: string; SharedSize: string; UniqueSize: string };
+/**
+ * An app's images as the disk holds them (`docker system df -v`): the layers they share once, then each image's own, an
+ * image once however many tags point at it. Summing each image's size counts a base and its dependencies once per
+ * version. Known limit: the shared part is the largest one reported; exact needs per-layer ids.
+ */
+export function appImagesBytes(images: DfImage[], app: string): number {
+  const seen = new Set<string>();
+  const mine = images.filter((i) => i.Repository.startsWith(`ks-${app}/`) && (!i.ID || (!seen.has(i.ID) && Boolean(seen.add(i.ID)))));
+  return Math.max(0, ...mine.map((i) => sizeBytes(i.SharedSize))) + mine.reduce((n, i) => n + sizeBytes(i.UniqueSize), 0);
+}
+const dockerDf = async () => JSON.parse(await docker(['system', 'df', '-v', '--format', 'json'], { timeoutMs: 120_000 })) as { Images?: DfImage[]; Volumes?: Array<{ Name: string; Size: string }> };
+
 /** Docker's own sizes for this app's volumes and images (`docker system df -v`: seconds, so only on demand). */
 export async function dockerSizes(app: string): Promise<{ volumes: Array<{ name: string; bytes: number }>; imagesBytes: number }> {
-  const df = JSON.parse(await docker(['system', 'df', '-v', '--format', 'json'], { timeoutMs: 120_000 })) as { Images?: Array<{ Repository: string; Size: string; SharedSize: string; UniqueSize: string }>; Volumes?: Array<{ Name: string; Size: string }> };
-  const mine = (df.Images ?? []).filter((i) => i.Repository.startsWith(`ks-${app}/`));
-  // Known limit: shared layers counted once as the largest shared part plus each image's own; exact needs per-layer ids
-  const shared = Math.max(0, ...mine.map((i) => sizeBytes(i.SharedSize)));
+  const df = await dockerDf();
   return {
     volumes: (df.Volumes ?? []).filter((v) => v.Name.startsWith(`ks-${app}`)).map((v) => ({ name: v.Name, bytes: sizeBytes(v.Size) })),
-    imagesBytes: shared + mine.reduce((n, i) => n + sizeBytes(i.UniqueSize), 0),
+    imagesBytes: appImagesBytes(df.Images ?? [], app),
   };
 }
 
@@ -481,22 +507,29 @@ export const lastRunsPrune = (ws: Pick<Workspace, 'root'>): { at: string; remove
 /**
  * What each registered workspace weighs on this machine, part by part: its own folder (without its state), the runs,
  * the envs, the rest of its state, the snapshots of its app (shared by the workspaces of one app) and its app's Docker
- * images (before Docker shares layers); then Laru's home without the snapshots (they live in it), Docker's build cache,
+ * images (the layers they share once, as Docker counts them); then Laru's home without the snapshots (they live in it), Docker's build cache,
  * and the whole, where an app's snapshots and images count once. Folder sizes are kept a minute.
  */
 export async function workspacesDisk() {
   const images = new Map<string, number>();
-  const rows = await docker(['image', 'ls', '--format', '{{json .}}']).then((o) => o.split('\n').filter(Boolean).map((l) => JSON.parse(l) as ImageRow), () => null);
-  // an image once, however many tags point at it (an env and a flow's env built from the same inputs share it)
-  const counted = new Set<string>();
-  for (const r of rows ?? []) { const m = /^ks-([^/]+)\//.exec(r.Repository); if (m && !counted.has(r.ID)) { counted.add(r.ID); images.set(m[1], (images.get(m[1]) ?? 0) + sizeBytes(r.Size)); } }
+  // what each app's images take on disk, shared layers once (Docker's own count); without it, each image's whole size
+  const df = await dockerDf().catch(() => null);
+  let measured = Boolean(df?.Images);
+  if (df?.Images) for (const app of new Set(df.Images.map((i) => /^ks-([^/]+)\//.exec(i.Repository)?.[1]).filter((a): a is string => Boolean(a)))) images.set(app, appImagesBytes(df.Images, app));
+  else {
+    const rows = await docker(['image', 'ls', '--format', '{{json .}}']).then((o) => o.split('\n').filter(Boolean).map((l) => JSON.parse(l) as ImageRow), () => null);
+    measured = rows !== null;
+    // an image once, however many tags point at it (an env and a flow's env built from the same inputs share it)
+    const counted = new Set<string>();
+    for (const r of rows ?? []) { const m = /^ks-([^/]+)\//.exec(r.Repository); if (m && !counted.has(r.ID)) { counted.add(r.ID); images.set(m[1], (images.get(m[1]) ?? 0) + sizeBytes(r.Size)); } }
+  }
   const workspaces = (await Promise.all(loadRegistry().map(async (x) => {
     let w: Workspace;
     try { w = loadWorkspace(x.root); } catch { return []; }
     const state = stateDir(w), runs = runsOf(w);
     const stateBytes = existsSync(state) ? await dirSize(state) : 0, runsBytes = existsSync(runs) ? await dirSize(runs) : 0;
     const envsBytes = (await Promise.all(listEnvs(w).map((e) => (existsSync(envDir(w, e)) ? dirSize(envDir(w, e)) : 0)))).reduce((n, b) => n + b, 0);
-    const bytes = { workspace: await dirSize(w.root, state), runs: runsBytes, envs: envsBytes, state: Math.max(0, stateBytes - runsBytes - envsBytes), snapshots: (await snapshotRows(w)).reduce((n, s) => n + s.bytes, 0), images: rows ? images.get(w.app) ?? 0 : null };
+    const bytes = { workspace: await dirSize(w.root, state), runs: runsBytes, envs: envsBytes, state: Math.max(0, stateBytes - runsBytes - envsBytes), snapshots: (await snapshotRows(w)).reduce((n, s) => n + s.bytes, 0), images: measured ? images.get(w.app) ?? 0 : null };
     return [{ root: w.root, app: w.app, title: w.title, bytes, total: bytes.workspace + stateBytes + bytes.snapshots + (bytes.images ?? 0) }];
   }))).flat();
   const buildCache = { bytes: await buildCacheBytes().catch(() => null), gb: readConfig().buildCacheGB };

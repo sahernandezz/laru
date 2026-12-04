@@ -1,11 +1,11 @@
 /** Storage in plain sight: sizes, the retention plan and its execution, the machine's config file. No Docker. */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import { test } from 'node:test';
 import type { Workspace } from '@laru/core';
-import { applyPrune, CONFIG_DEFAULTS, diskReport, dirBytes, dirSize, forgetSizes, planPrune, prune, readConfig, retained, runRows, staleImages, writeConfig, RUNNER_IMAGE, type RunRow } from '../src/index.ts';
+import { applyPrune, CONFIG_DEFAULTS, diskReport, inRun, dirBytes, dirSize, forgetSizes, planPrune, prune, readConfig, retained, runRows, staleImages, writeConfig, RUNNER_IMAGE, type RunRow } from '../src/index.ts';
 
 const NOW = Date.parse('2026-10-23T12:00:00Z');
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -212,4 +212,28 @@ test('retention counts the raw media the runner left, in out/results and out/res
   assert.ok(existsSync(join(home, 'photo.png')), 'what the link pointed at is untouched, and the prune did not stop for it');
   assert.ok(!existsSync(join(run, 'out', 'results-1', 'case', 'video.webm')) && !existsSync(join(run, 'out', 'results-2', 's.png')) && !existsSync(join(run, 'out', 'results-900', 'case', 'video.mp4')), 'the real raw media went');
   assert.ok(existsSync(join(run, 'out', 'results-1', 'notes.txt')), 'only video and screenshots');
+});
+
+test('a run\'s file is told by its path on any system: Windows\' backslashes included, a way out never', () => {
+  const dir = 'C:\\Users\\ana\\.laru\\shop\\runs\\4';
+  assert.equal(win32.join(dir, 'flows/a/video.webm').startsWith(`${dir}/`), false, 'the check this replaces refused every file on Windows, so nothing was ever pruned there');
+  assert.equal(inRun(dir, 'flows/a/video.webm', win32), true, 'the paths a plan names use / and Windows reads them');
+  assert.equal(inRun(dir, 'out\\results\\a\\video.webm', win32), true);
+  for (const p of ['..\\..\\outside\\keep.txt', '../5/run.json', '..\\4b\\x', '.', '']) assert.equal(inRun(dir, p, win32), false, p);
+  assert.equal(inRun('/home/ana/.laru/shop/runs/4', 'flows/a/video.webm'), true);
+  assert.equal(inRun('/home/ana/.laru/shop/runs/4', '../../outside/keep.txt'), false);
+});
+
+test('a file that cannot go now leaves its one action undone and the rest goes on; the next retention tries again', (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'laru-held-')), ws = { root: join(tmp, 'ws') } as Workspace;
+  const runs = join(tmp, 'ws', '.laru', 'runs');
+  for (const id of ['1', '2']) { mkdirSync(join(runs, id, 'flows', 'a'), { recursive: true }); writeFileSync(join(runs, id, 'flows', 'a', 'video.webm'), 'x'); }
+  // run 2's video is held: its folder takes no change, as Windows keeps a file another process has open
+  chmodSync(join(runs, '2', 'flows', 'a'), 0o555);
+  t.after(() => chmodSync(join(runs, '2', 'flows', 'a'), 0o755));
+  const r = applyPrune(ws, [{ run: '2', what: 'media', bytes: 1, paths: ['flows/a/video.webm'] }, { run: '1', what: 'run', bytes: 1, paths: ['.'] }]);
+  assert.deepEqual([r.failed, existsSync(join(runs, '1')), existsSync(join(runs, '2', 'flows', 'a', 'video.webm'))], [1, false, true], 'run 1 went all the same; 2 keeps its video for the next time');
+  chmodSync(join(runs, '2', 'flows', 'a'), 0o755);
+  assert.deepEqual(applyPrune(ws, [{ run: '2', what: 'media', bytes: 1, paths: ['flows/a/video.webm'] }]), { failed: 0 });
+  assert.equal(existsSync(join(runs, '2', 'flows', 'a', 'video.webm')), false);
 });

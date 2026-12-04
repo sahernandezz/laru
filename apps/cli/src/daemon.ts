@@ -1532,12 +1532,20 @@ export async function olderLaru(port: number): Promise<boolean> {
   try { const r = await ping(port); return r.status === 401 && /Open the address printed by `laru serve`/.test(await r.text()); } catch { return false; }
 }
 /**
- * Leftovers of finished ephemeral runs, in every registered workspace that still exists; then the machine's Docker:
- * Laru's images and volumes nothing uses, and the build cache down to its cap (prune's `images`, for every app at once).
+ * In every registered workspace that still exists: its runs to their retention (a run's end does it too, but a backlog
+ * waits for no run) and the leftovers of finished ephemeral runs; then the machine's Docker: Laru's images and volumes
+ * nothing uses, and the build cache down to its cap (prune's `images`, for every app at once).
  */
 export async function sweepAll(): Promise<void> {
   let one: Workspace | undefined;
-  for (const x of loadRegistry()) { try { const w = loadWorkspace(x.root); one ??= w; await sweepOrphans(w); } catch { /* gone, or Docker is down */ } }
+  for (const x of loadRegistry()) {
+    let w: Workspace;
+    try { w = loadWorkspace(x.root); } catch { continue; /* gone */ }
+    one ??= w;
+    // each workspace's runs to their retention, at the start and on the clock too: not only when a run ends
+    await prune(w, { what: ['runs'] }).catch(() => undefined);
+    await sweepOrphans(w).catch(() => undefined);
+  }
   if (one) await prune(one, { what: ['images'] }).catch(() => undefined);
 }
 

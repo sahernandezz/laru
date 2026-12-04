@@ -4,7 +4,7 @@
  * never "trimmed". Against a fake docker first on PATH (one process per test file).
  */
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -22,6 +22,7 @@ echo "$*" >> "${bin}/calls"
 mode=$(cat "${bin}/mode")
 case "$*" in
   "image ls"*) [ -f "${bin}/images" ] || exit 0; if echo "$*" | grep -q "label=keelson.app"; then grep '"Labels":"keelson.app' "${bin}/images" || true; else cat "${bin}/images"; fi;;
+  "system df"*) [ -f "${bin}/df" ] || exit 1; cat "${bin}/df";;
   "buildx inspect laru"*) [ "$mode" = none ] && exit 1; [ "$mode" = theirs ] || echo 'Driver Options:        env.LARU_BUILDER="1"';;
   "buildx du --builder laru"*) [ "$mode" = hang ] && sleep 5; printf 'Reclaimable:\\t1GB\\nTotal:\\t\\t%sGB\\n' "$(cat "${bin}/size")";;
   "buildx prune --builder laru"*)
@@ -135,11 +136,14 @@ test('an app registered only in the machine\'s own Laru home is never a leftover
 
 test('ups and runs in a row start one cleanup, not one each', async () => {
   rmSync(join(tmp, 'home', 'docker-cleanup.started'), { force: true });
+  const record = join(tmp, 'home', 'docker-cleanup.json'), before = existsSync(record) ? statSync(record).mtimeMs : 0;
   cleanDockerDetached('shop');
   const first = readFileSync(join(tmp, 'home', 'docker-cleanup.started'), 'utf8');
   await new Promise((r) => setTimeout(r, 20));
   cleanDockerDetached('shop');
   assert.equal(readFileSync(join(tmp, 'home', 'docker-cleanup.started'), 'utf8'), first, 'the second one did not start');
+  // the one that started ends before the next test: its calls to the fake docker would land in that test's
+  for (let i = 0; i < 100 && !(existsSync(record) && statSync(record).mtimeMs > before); i++) await new Promise((r) => setTimeout(r, 100));
 });
 
 test('only what Laru built goes: an image named like Laru\'s but without its label stays, an unused older runner goes', async () => {
@@ -166,4 +170,21 @@ test('Docker\'s own build cache, shared with every project on the machine, is ne
   mode('theirs');
   assert.deepEqual(await cache(), { gb: 5, days: 7, trimmed: false, before: 0, after: 0 });
   assert.deepEqual(prunes(), []);
+});
+
+test('an app\'s images weigh what they take on disk: the layers its versions share once, then each one\'s own', async () => {
+  mode('ok', 2);
+  // two versions of api over the same base and dependencies (900 MB they share, 100 MB each its own), one of them
+  // tagged twice, and another app's image: summed whole they would say 3 GB for shop
+  const df = { Images: [
+    { ID: 'v1', Repository: 'ks-shop/api', Size: '1GB', SharedSize: '900MB', UniqueSize: '100MB' },
+    { ID: 'v1', Repository: 'ks-shop/api', Size: '1GB', SharedSize: '900MB', UniqueSize: '100MB' },
+    { ID: 'v2', Repository: 'ks-shop/api', Size: '1GB', SharedSize: '900MB', UniqueSize: '100MB' },
+    { ID: 'o1', Repository: 'ks-other/web', Size: '2GB', SharedSize: '0B', UniqueSize: '2GB' },
+  ], Volumes: [] };
+  writeFileSync(join(bin, 'df'), JSON.stringify(df));
+  forgetSizes();
+  const r = await workspacesDisk();
+  assert.deepEqual(r.workspaces.map((w) => w.bytes.images), [1.1e9, 1.1e9], 'shared once, each version\'s own, an image once however many tags');
+  rmSync(join(bin, 'df'));
 });

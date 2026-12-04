@@ -41,6 +41,15 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **En Windows, el recolector de basura por fin borra los runs.** Antes de borrar un archivo de un run comprobaba que
+  estuviera dentro de su carpeta mirando si su ruta empezaba por la carpeta y `/`; en Windows las rutas van con `\`, así
+  que rechazaba todos y no borraba nada: ni las copias en bruto, ni los vídeos viejos, ni los runs que ya no son de los 5
+  últimos de su flujo. Ahora se comprueba igual en cualquier sistema; un archivo que otro proceso tiene abierto deja solo
+  esa parte para el siguiente barrido, y el resto se borra. El servicio aplica además la retención de cada workspace al
+  arrancar y cada 6 horas, así que lo acumulado se va sin esperar a que termine un run.
+- **El peso de las imágenes de Docker es el que ocupan en disco.** «Lo que pesa cada workspace» sumaba el tamaño
+  entero de cada imagen, así que la base y las dependencias que comparten todas las versiones de un servicio contaban
+  una vez por versión. Ahora cuenta lo compartido una sola vez, como Docker.
 - **Los avisos y el panel «En curso» ya no quedan pegados al borde, ni encima de la barra de scroll.** Flotan a 20 px
   del borde de la ventana; donde la barra de scroll ocupa sitio (17 px en Windows), a 20 px de ella. Laru mide esa barra
   en cada equipo al arrancar.

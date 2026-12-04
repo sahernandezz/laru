@@ -131,7 +131,7 @@ function Weights() {
           <span className="faint">·</span>
           <span>{tr('Caché de compilación de Docker')}{' '}<span className="num">{x.buildCache.bytes === null ? '—' : size(x.buildCache.bytes)}</span>{x.buildCache.gb ? <span className="faint">{tr(', tope')}{' '}{x.buildCache.gb}{' '}{tr('GB')}</span> : <span className="faint">{tr(', sin tope')}</span>}</span>
         </div>
-        <Lead short={tr('En disco puede ocupar menos; Docker se limpia solo')}>{tr('Las imágenes se cuentan antes de que Docker comparta capas, y los workspaces de una misma app comparten instantáneas: en disco puede ser menos.')}{' '}{tr('Laru limpia Docker tras cada levantamiento y cada run, al arrancar y cada 6 horas, y avisa cuando borra algo.')}{lc ? tr(' Última limpieza: {ago}{p1}.', { ago: ago(lc.at), p1: lc.buildCache?.error ? tr(', la caché no se pudo recortar: {error}', { error: lc.buildCache.error }) : '' }) : ''}
+        <Lead short={tr('Lo que ocupa en disco; Docker se limpia solo')}>{tr('Las imágenes cuentan lo que ocupan en disco, las capas que comparten una sola vez, y los workspaces de una misma app comparten instantáneas.')}{' '}{tr('Laru limpia Docker tras cada levantamiento y cada run, al arrancar y cada 6 horas, y avisa cuando borra algo.')}{lc ? tr(' Última limpieza: {ago}{p1}.', { ago: ago(lc.at), p1: lc.buildCache?.error ? tr(', la caché no se pudo recortar: {error}', { error: lc.buildCache.error }) : '' }) : ''}
         </Lead>
       </>}
     </section>
