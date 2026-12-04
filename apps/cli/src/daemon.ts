@@ -166,7 +166,8 @@ async function watchDocker() {
 }
 // what the watch saw when it is fresh; with no page watching (the home page alone), asked as before
 const heldNow = async () => (Date.now() - watched.heldAt < 10_000 ? watched.held : (await dockerAnswers()) ? envsHeld().catch(() => []) : []);
-const look = () => { const first = !watched.lookedAt; watched.lookedAt = Date.now(); if (first) void watchDocker(); return dockerState(); };
+// the first page that watches also starts following Docker's events: what Docker said of an env holds until one comes
+const look = () => { const first = !watched.lookedAt; watched.lookedAt = Date.now(); if (first) { followDocker(); void watchDocker(); } return dockerState(); };
 
 /**
  * A file by ranges (a video seeks by asking for one range at a time), with what lets the browser keep what it already has:
@@ -1309,8 +1310,6 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
   watcher.unref();
   // Docker Engine in a WSL distribution stays on while this service runs, not only while its containers do (docker.ts)
   void keepEngineOn();
-  // what Docker said of Laru's containers holds until its events say something changed: a screen no longer starts a docker each time
-  followDocker();
   // Docker is cleaned on a clock too, not only when something is built or run: what an agent built by hand gets trimmed
   const cleaner = setInterval(() => void sweepAll(), CLEANUP_EVERY_MS);
   cleaner.unref();
