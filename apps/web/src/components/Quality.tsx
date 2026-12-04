@@ -7,12 +7,12 @@
 import { CircleDashed, ShieldCheck } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useApi, type AppDebt, type ArchitectureCheck, type Debt, type DebtFunction, type Gap, type Gate, type GatesData, type KnowledgeData, type LoadRowContrast, type SloResult } from '../api.ts';
-import { dec, gateFailureText, plural, unmeasuredText } from '../lib/es.ts';
+import { dec, gateFailureText, plural, SEVERITIES, type Severity, unmeasuredText } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { pathBase, titles } from '../lib/titles.ts';
 import { LOCALE, tr } from '../lib/i18n.ts';
 import { pageOf } from '../lib/route.ts';
-import { Count, GapButton, jobSpec, LiveAction, Meter, SEVERITIES, SeverityBar, SummaryHead, useJob, type Severity } from './Live.tsx';
+import { Count, GapButton, jobSpec, LiveAction, Meter, SeverityBar, SummaryHead, useJob } from './Live.tsx';
 import { CopyButton, Lead, Origin, Skeleton, slashed, Status } from './ui.tsx';
 
 export const RULE: Record<string, string> = { forbidden: tr('Prohibida'), allowed: tr('Permitida') };

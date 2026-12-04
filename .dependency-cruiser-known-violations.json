@@ -1,36 +1,6 @@
 [
   {
     "type": "cycle",
-    "from": "apps/web/src/api.ts",
-    "to": "apps/web/src/components/ui.tsx",
-    "unresolvedTo": "./components/ui.tsx",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-cycle"
-    },
-    "cycle": [
-      {
-        "name": "apps/web/src/components/ui.tsx",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      },
-      {
-        "name": "apps/web/src/api.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      }
-    ]
-  },
-  {
-    "type": "cycle",
     "from": "apps/web/src/pages/Docs.tsx",
     "to": "apps/web/src/pages/PieceForm.tsx",
     "unresolvedTo": "./PieceForm.tsx",

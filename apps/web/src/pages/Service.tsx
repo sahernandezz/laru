@@ -5,12 +5,12 @@
 import { Braces, Database, Download, GitBranch, Globe, Package, Pencil, Plug, Plus, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { api, useApi, type AppCoverage, type ContractRun, type ImageAudit, type ImageScan, type Audit, type DbMigration, type PackageVulns, type DocPiece, type EnvSummary, type Fact, type Finding, type FlowInfo, type Gap, type Indexed, type KnowledgeData, type MapNode, type MockContract, type Seen, type VarsData, type VersionFrom } from '../api.ts';
-import { Count, Donut, Gaps, jobSpec, LiveAction, SEVERITIES, SEVERITY_WORDS, SeverityBar, SheetSummary, SummaryHead, useJob, type Part, type Severity, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
+import { Count, Donut, Gaps, jobSpec, LiveAction, SeverityBar, SheetSummary, SummaryHead, useJob, type Part, type SheetState, type Tile, type Todo, type Tone } from '../components/Live.tsx';
 import { Accept } from '../components/Accept.tsx';
 import { AllButton, DesignList, Drift, EndpointBody, EntityRow, EventRow, Missing, MockContractView, Operation, slug, useOpen, type Loaded, type Shape } from '../components/Contract.tsx';
 import { ActionButton, CopyButton, Dot, Lead, Origin, Skeleton, Status, Tabs } from '../components/ui.tsx';
 import { contractsText, diffsOf, entitiesOf, errorsOf, eventsOf, groupApi, moduleApi, norm, noteParts, opOfEndpoint, opsOf, seenOfOp, serviceApi, strayDrift, type ApiGroup, type ApiRow, type Ev } from '../lib/contracts.ts';
-import { ago, FINDING, findingText, findingTextAfter, KIND, kindOf, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITY, STATUS } from '../lib/es.ts';
+import { ago, FINDING, findingText, findingTextAfter, KIND, kindOf, lastText, MOCK_MODE, pieceLabel, plural, secs, SEVERITIES, SEVERITY, type Severity, SEVERITY_WORDS, STATUS } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { href, queryOf } from '../lib/route.ts';
 import { appsOf, groupsOf, pieceOn } from '../lib/sysmap.ts';

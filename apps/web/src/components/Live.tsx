@@ -11,7 +11,7 @@
 import { CircleDashed, CircleX, Gauge, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { api, useApi, type ApiError, type EnvSummary, type Gap, type Job, type JobName, type JobPhase } from '../api.ts';
-import { dec, gapText, pct, plural, secs } from '../lib/es.ts';
+import { dec, gapText, pct, secs, severityCount, SEVERITIES, SEVERITY_WORDS } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { fromService } from '../lib/service-es.ts';
 import { Inline } from '../lib/md.tsx';
@@ -351,14 +351,6 @@ export function SheetSummary({ badge, title, headRef, sub, states, meta, actions
 
 /* ------------------------------------------------------------ severities */
 
-export type Severity = 'MALICIOUS' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
-export const SEVERITIES: Severity[] = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
-/** Each severity in words, one and many: «1 crítica», «3 altas». */
-export const SEVERITY_WORDS: Record<Severity, [string, string]> = {
-  MALICIOUS: [tr('maliciosa'), tr('maliciosas')], CRITICAL: [tr('crítica'), tr('críticas')], HIGH: [tr('alta'), tr('altas')], MEDIUM: [tr('media'), tr('medias')],
-  LOW: [tr('baja@@gravedad'), tr('bajas@@gravedad')], UNKNOWN: [tr('sin gravedad'), tr('sin gravedad')],
-};
-export const severityCount = (s: Severity, n: number) => plural(n, SEVERITY_WORDS[s][0], SEVERITY_WORDS[s][1]);
 
 /**
  * How many there are of each severity as one stacked bar, the gravest first, each its colour and, under it (`legend`),

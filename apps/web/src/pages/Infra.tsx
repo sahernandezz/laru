@@ -8,9 +8,9 @@ import { useApi, type DeployFeature, type DeployMap, type DocPiece, type ImageAu
 import { FeatureList } from '../components/FeatureList.tsx';
 import { InfraDiagram } from '../components/InfraDiagram.tsx';
 import { SectionMap } from '../components/SectionMap.tsx';
-import { Count, jobSpec, LiveAction, SeverityBar, SEVERITIES, useJob } from '../components/Live.tsx';
+import { Count, jobSpec, LiveAction, SeverityBar, useJob } from '../components/Live.tsx';
 import { Lead, Skeleton } from '../components/ui.tsx';
-import { ago, findingText, plural, SEVERITY } from '../lib/es.ts';
+import { ago, findingText, plural, SEVERITIES, SEVERITY } from '../lib/es.ts';
 import { Inline } from '../lib/md.tsx';
 import { INFRA_FEATURE_GROUP, INFRA_FEATURES, INFRA_PARTS } from '../lib/infraParts.ts';
 import { href, pageOf } from '../lib/route.ts';

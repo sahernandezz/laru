@@ -37,3 +37,13 @@ export function notify(n: Omit<Notice, 'at' | 'id'>) {
   emit();
 }
 export const dismiss = (id: number) => { live = live.filter((x) => x.id !== id); emit(); };
+
+/** What just happened, said for a few seconds in a status line of its own (read by a screen reader). */
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function toast(message: string) {
+  let el = document.querySelector<HTMLDivElement>('.toast');
+  if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el?.remove(), 2600);
+}

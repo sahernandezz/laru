@@ -10,9 +10,10 @@ import type { Indexed, SecurityContext } from '../api.ts';
 import { tr } from '../lib/i18n.ts';
 import { href } from '../lib/route.ts';
 import { INTERNET, securityLayout, securityModel, ZONE_TITLE, type DataClass, type Level, type SecLink, type SecPiece } from '../lib/secmap.ts';
-import { EdgeLabel, fitText, ICON, MapCanvas } from './MapCanvas.tsx';
+import { EdgeLabel, ICON, MapCanvas } from './MapCanvas.tsx';
 import { Segmented } from './ui.tsx';
 import { TechIcon } from './TechIcon.tsx';
+import { fitText } from '../lib/es.ts';
 
 const CARD = { w: 236, h: 118 };
 const FONT = '600 14px Geist, ui-sans-serif, system-ui, sans-serif';

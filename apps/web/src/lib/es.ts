@@ -705,6 +705,18 @@ export function midCut(name: string, max: number): string {
   return `${words.slice(0, i).join('')}…${words.slice(j).join('')}`;
 }
 
+/** A text cut to what fits in `max` pixels of this font, with «…» where it was cut (measured, as the browser draws it). */
+let pen: CanvasRenderingContext2D | null | undefined;
+export function fitText(text: string, font: string, max: number, middle = true): string {
+  pen ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  if (!pen) return text;
+  pen.font = font;
+  if (pen.measureText(text).width <= max) return text;
+  // cut in the middle, by words: the start and the end of a long name are what tell it from its neighbours
+  for (let n = text.length - 1; n > 4; n--) { const cut = middle ? midCut(text, n) : `${text.slice(0, n).trimEnd()}…`; if (pen.measureText(cut).width <= max) return cut; }
+  return text.slice(0, 4) + '…';
+}
+
 /**
  * A piece's name in the tree, under its parent: what its title repeats of the parent's is left out (under «Conciliación
  * bancaria», «Conciliación bancaria: subproceso 0 …» reads «subproceso 0 …»), so the part that tells siblings apart is
@@ -858,3 +870,22 @@ export function asvsText(r: { id: string; title: string; why: string; finding?: 
   for (const [re, f] of ASVS_WHY) { const x = r.why.match(re); if (x) return { title, why: f(x) }; }
   return { title, why: r.why };
 }
+
+/* ------------------------------------------------------------ severities */
+
+export type Severity = 'MALICIOUS' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+export const SEVERITIES: Severity[] = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
+/** Each severity in words, one and many: «1 crítica», «3 altas». */
+export const SEVERITY_WORDS: Record<Severity, [string, string]> = {
+  MALICIOUS: [tr('maliciosa'), tr('maliciosas')], CRITICAL: [tr('crítica'), tr('críticas')], HIGH: [tr('alta'), tr('altas')], MEDIUM: [tr('media'), tr('medias')],
+  LOW: [tr('baja@@gravedad'), tr('bajas@@gravedad')], UNKNOWN: [tr('sin gravedad'), tr('sin gravedad')],
+};
+export const severityCount = (s: Severity, n: number) => plural(n, SEVERITY_WORDS[s][0], SEVERITY_WORDS[s][1]);
+
+/** A service's health in an env: its dot and its word. */
+export const HEALTH_ON_MAP: Record<string, [DotState, string]> = {
+  healthy: ['ok', tr('sano')], running: ['ok', tr('corriendo')], host: ['ok', tr('en tu máquina')], done: ['ok', tr('terminó')],
+  starting: ['run', tr('arrancando')], waiting: ['run', tr('esperando')], unhealthy: ['err', tr('enfermo')], exited: ['err', tr('caído')], oom: ['err', tr('sin memoria')], absent: ['idle', tr('sin levantar')],
+};
+/** A service's name as an env and the map both say it. */
+export const serviceKey = (x: string) => x.toLowerCase().replace(/^(svc|ds|ext):/, '').replace(/-real$/, '');

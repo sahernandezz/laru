@@ -8,17 +8,10 @@ import { TechIcon } from './TechIcon.tsx';
 import { type EnvSummary, type Indexed } from '../api.ts';
 import { href } from '../lib/route.ts';
 import { appsOf, groupsOf } from '../lib/sysmap.ts';
-import { Dot, Skeleton, type DotState } from './ui.tsx';
-import { KIND } from '../lib/es.ts';
+import { Dot, Skeleton } from './ui.tsx';
+import { HEALTH_ON_MAP, KIND, serviceKey } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 
-/** A service's health in an env: its dot and its word. */
-export const HEALTH: Record<string, [DotState, string]> = {
-  healthy: ['ok', tr('sano')], running: ['ok', tr('corriendo')], host: ['ok', tr('en tu máquina')], done: ['ok', tr('terminó')],
-  starting: ['run', tr('arrancando')], waiting: ['run', tr('esperando')], unhealthy: ['err', tr('enfermo')], exited: ['err', tr('caído')], oom: ['err', tr('sin memoria')], absent: ['idle', tr('sin levantar')],
-};
-/** A service's name as an env and the map both say it. */
-export const norm = (x: string) => x.toLowerCase().replace(/^(svc|ds|ext):/, '').replace(/-real$/, '');
 
 export function ServiceEnvMap({ g, envs, limit }: { g: Indexed | null; envs?: EnvSummary[]; limit?: number }) {
   if (!g) return <div className="empty">{tr('Sin mapa todavía: pulsa «Releer el código» en')}{' '}<a className="rowlink" href={href('repos')}>{tr('Proyectos')}</a>.</div>;
@@ -45,9 +38,9 @@ export function ServiceEnvMap({ g, envs, limit }: { g: Indexed | null; envs?: En
               <td><a className="rowlink" href={href('map', n.id)}><TechIcon g={g} node={n} size={13} fallback={I} style={{ marginRight: 6, verticalAlign: -2 }} />{n.name}</a><span className="faint sub"> {n.type === 'datastore' ? KIND[n.kind ?? ''] ?? n.kind : ''}</span></td>
               {apps && <td>{apps.get(n.id)}</td>}
               {cols.map((e) => {
-                const s = e.services.find((x) => norm(x.service) === norm(n.name) || norm(x.compose) === norm(n.name));
+                const s = e.services.find((x) => serviceKey(x.service) === serviceKey(n.name) || serviceKey(x.compose) === serviceKey(n.name));
                 if (!s) return <td key={e.env} className="c faint" title={tr('No forma parte de este entorno')}>—</td>;
-                const [dot, word] = HEALTH[s.health] ?? ['idle', s.health];
+                const [dot, word] = HEALTH_ON_MAP[s.health] ?? ['idle', s.health];
                 return <td key={e.env} className="c" title={tr('{name} en {env}: {word}', { name: n.name, env: e.env, word })}><Dot state={dot} /><span className="sr-only">{word}</span></td>;
               })}
             </tr>

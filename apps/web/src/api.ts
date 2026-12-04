@@ -1,6 +1,6 @@
 /** The local service's API. Types come from the core and the runtime as type-only imports: one definition, never a copy. */
 import { useCallback, useEffect, useReducer, useSyncExternalStore } from 'react';
-import { toast } from './components/ui.tsx';
+import { toast } from './lib/notices.ts';
 import { apiUrlFor, queryOf, wsOf } from './lib/route.ts';
 import type { Dora, IssueState, LinkOnly, PrBody, PrState, Ticket, Tracker, ThreatHint, InfraCost, CiSkip, RepoCi, TraceRow, TraceStatus, RepoMutation, MutationCounts, LoadRowContrast, ReleaseNotes, DiffCoverage, PlanRowContrast, SloResult, Counted, Pipeline, Audit, PackageVulns, AppCoverage, RepoCoverage, CodeReview, DiffLine, FileDiff, ReviewSide, Impact, TopicContract, LiveData, OwedItem, SheetNote, SpecProgress, DocNote, ConventionResult, Fact, FileIssue, Finding, FindingType, Freshness, Issue, knowledgeShape, Loaded, MapNode, PieceType, RepoConfig, RepoStatus, StageCoverage, SystemMap, WriteInput, WriteResult } from '@laru/core';
 import type { Mounted, Fidelity, Applied, Scenario, ScenarioState, Shown, Address, Admission, Browse, Column, Connection, DestroyReport, DiskReport, EnvEvent, EnvSpec, PruneReport, EnvStatus, FaultRule, Filter, FlowSpec, kafka, Level, MockContract, MockOperation, MockSpec, mongo, rabbit, redis, RowUpdate, ServiceStatus, storage, Store, Table, TapRoute, TapRules, TrafficRecord, VarIssue, VarRow, WorkspacesDisk } from '@laru/runtime';

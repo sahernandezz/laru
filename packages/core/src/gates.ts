@@ -249,9 +249,9 @@ const ACTIONS = {
 /** The pipeline's comments in the workspace's language, as the rest of what it writes for the team. */
 type Say = (en: string, es: string) => string;
 const PRIVATE = (how: string, t: Say) => `${t('The projects are cloned by `laru sync`; a private one needs git to have a token, e.g.', '`laru sync` clona los proyectos; uno privado necesita que git tenga un token, p. ej.')}\n${how}`;
-const comment = (text: string, indent: string, mark = '#') => text.split('\n').map((l) => `${indent}${mark} ${l}`.trimEnd()).join('\n');
+const comment = (indent: string, text: string, mark = '#') => text.split('\n').map((l) => `${indent}${mark} ${l}`.trimEnd()).join('\n');
 /** An env reads the vault's secrets: the CI machine gets the key from a CI secret, kept in a file (a runner has no keychain). */
-const VAULT = (secret: string, t: Say) => t(`The env reads the secrets of vault/secrets.enc: ${secret} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`, `El entorno lee los secretos de vault/secrets.enc: ${secret} LARU_VAULT_KEY guarda lo que\nimprime \`laru vault key export\` en una máquina que tiene la clave.`);
+const VAULT = (where: [string, string], t: Say) => t(`The env reads the secrets of vault/secrets.enc: ${t(...where)} LARU_VAULT_KEY holds what\n\`laru vault key export\` prints on a machine that has the key.`, `El entorno lee los secretos de vault/secrets.enc: ${t(...where)} LARU_VAULT_KEY guarda lo que\nimprime \`laru vault key export\` en una máquina que tiene la clave.`);
 /** Where a failed flow's evidence goes, masked, for the job's artifact: the run itself stays on the job's machine. */
 const EVIDENCE = 'laru-evidence';
 /** The gates' own JUnit report, beside laru ci's: laru gate writes it last. */
@@ -277,13 +277,13 @@ export function ciPipeline(o: { tool: CiTool; env?: string; branch: string; dir:
   const ci = (base: string, junit: string, summary: string) => `${laru} ci${env ? ` --env ${env} --yes --base "${base}" --evidence ${EVIDENCE}` : ''} --no-gates --junit ${junit} --summary ${summary}`;
   const run = (x: CiStep, junit: string, summary: string) => (x.name === 'laru gate' ? `${x.run} --junit ${junit} --summary ${summary}` : x.run);
   const asked = o.steps.filter((x) => x.name !== 'laru gate').map((x) => x.name);
-  const head = (flag: string, mark = '#') => comment(t(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\` with Laru ${o.version}: the documentation checked
+  const head = (flag: string, mark = '#') => comment('', t(`Laru's pipeline for this workspace, written by \`laru ci init --${flag}\` with Laru ${o.version}: the documentation checked
 and the quality gates of laru.yaml (policies)${env ? `, and the flows a change affects played on the env ${env}` : ''}.${asked.length ? `
 Then what the documentation asks: ${asked.join(', ')}; a step whose result a policy holds
 does not stop the job, laru gate decides on it.` : ''} It is yours to change.`, `El pipeline de Laru de este workspace, escrito por \`laru ci init --${flag}\` con Laru ${o.version}: la documentación comprobada
 y los quality gates de laru.yaml (policies)${env ? `, y los flujos a los que afecta un cambio jugados en el entorno ${env}` : ''}.${asked.length ? `
 Después, lo que pide la documentación: ${asked.join(', ')}; un paso cuyo resultado vigila una política
-no para el job: lo decide laru gate.` : ''} Es tuyo: cámbialo si hace falta.`), '', mark);
+no para el job: lo decide laru gate.` : ''} Es tuyo: cámbialo si hace falta.`), mark);
   const held = (x: CiStep) => t(`policies.${x.policy}: laru gate decides`, `policies.${x.policy}: lo decide laru gate`);
 
   if (o.tool === 'github') return {
@@ -322,8 +322,8 @@ jobs:
           ${clone('"$RUNNER_TEMP/laru"')}
           cd "$RUNNER_TEMP/laru"
           ${install.join('\n          ')}${env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
-${comment(PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"', t), '      ')}${env ? `
-${comment(VAULT(t('the repository\'s secret', 'el secreto del repositorio'), t), '      ')}
+${comment('      ', PRIVATE('  git config --global url."https://x-access-token:${{ secrets.LARU_REPOS_TOKEN }}@github.com/".insteadOf "https://github.com/"', t))}${env ? `
+${comment('      ', VAULT(['the repository\'s secret', 'el secreto del repositorio'], t))}
       - name: the vault key
         env:
           LARU_VAULT_KEY: \${{ secrets.LARU_VAULT_KEY }}
@@ -351,7 +351,7 @@ ${o.steps.map((x) => `      - name: ${x.name}\n        run: ${run(x, GATES, '"$G
     file: '.gitlab-ci.yml',
     text: `${head('gitlab')}
 laru:
-${env ? comment(SHELL(t('a shell runner', 'un runner shell'), t), '  ') : '  image: node:24'}
+${env ? comment('  ', SHELL(t('a shell runner', 'un runner shell'), t)) : '  image: node:24'}
   variables:
     GIT_DEPTH: "0"${env ? '\n    LARU_VAULT_KEYSTORE: file' : ''}
   rules:
@@ -361,8 +361,8 @@ ${env ? comment(SHELL(t('a shell runner', 'un runner shell'), t), '  ') : '  ima
     - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${env ? '' : '\n    - corepack enable'}
     - LARU_SRC="$(mktemp -d)/laru" && ${clone('"$LARU_SRC"')}
     - (cd "$LARU_SRC" && ${install.join(' && ')}${env ? ' && pnpm exec playwright install chromium' : ''})
-${comment(PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"', t), '    ')}${env ? `
-${comment(VAULT(t('a masked CI/CD variable', 'una variable CI/CD enmascarada'), t), '    ')}
+${comment('    ', PRIVATE('  git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/".insteadOf "https://gitlab.com/"', t))}${env ? `
+${comment('    ', VAULT(['a masked CI/CD variable', 'una variable CI/CD enmascarada'], t))}
     - ${key}` : ''}
     - ${ci('${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}', 'laru-junit.xml', 'laru-summary.md')}
 ${o.steps.map((x) => `    - ${run(x, GATES, 'laru-summary.md')}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}
@@ -378,13 +378,13 @@ ${o.steps.map((x) => `    - ${run(x, GATES, 'laru-summary.md')}${x.policy ? ` ||
     const stage = (name: string, body: string[]) => `    stage(${groovy(name)}) {\n      steps {\n${body.flatMap((l) => l.split('\n')).map((l) => `        ${l}`).join('\n')}\n      }\n    }`;
     const install_ = [
       "sh '''", '  rm -rf "$WORKSPACE_TMP/laru"', `  ${clone('"$WORKSPACE_TMP/laru"')}`, '  cd "$WORKSPACE_TMP/laru"', ...install.map((l) => `  ${l}`), ...(env ? ['  pnpm exec playwright install chromium'] : []), "'''",
-      comment(PRIVATE(`  withCredentials([gitUsernamePassword(credentialsId: '${t('<the credential>', '<la credencial>')}')]) { … }`, t), '', '//'),
+      comment('', PRIVATE(`  withCredentials([gitUsernamePassword(credentialsId: '${t('<the credential>', '<la credencial>')}')]) { … }`, t), '//'),
     ];
-    const vault = [comment(VAULT(t('a secret text credential', 'una credencial de texto secreto'), t), '', '//'), "withCredentials([string(credentialsId: 'LARU_VAULT_KEY', variable: 'LARU_VAULT_KEY')]) {", `  sh ${groovy(key)}`, '}'];
+    const vault = [comment('', VAULT(['a secret text credential', 'una credencial de texto secreto'], t), '//'), "withCredentials([string(credentialsId: 'LARU_VAULT_KEY', variable: 'LARU_VAULT_KEY')]) {", `  sh ${groovy(key)}`, '}'];
     return {
       file: 'Jenkinsfile',
       text: `${head('jenkins', '//')}
-${comment(t(`An agent with Node 24, pnpm 10 and git${env ? ", Docker and Chromium's libraries (the env runs in its Docker, reached on localhost)" : ''} runs it.`, `Lo corre un agente con Node 24, pnpm 10${env ? ', git, Docker y las librerías de Chromium (el entorno corre en su Docker y se alcanza en localhost)' : ' y git'}.`), '', '//')}
+${comment('', t(`An agent with Node 24, pnpm 10 and git${env ? ", Docker and Chromium's libraries (the env runs in its Docker, reached on localhost)" : ''} runs it.`, `Lo corre un agente con Node 24, pnpm 10${env ? ', git, Docker y las librerías de Chromium (el entorno corre en su Docker y se alcanza en localhost)' : ' y git'}.`), '//')}
 pipeline {
   agent any
   options {
@@ -455,8 +455,8 @@ jobs:
           ${install.join('\n          ')}${env ? '\n          pnpm exec playwright install --with-deps chromium' : ''}
           echo "##vso[task.prependpath]$PNPM_HOME"
         displayName: install Laru ${o.version}
-${comment(PRIVATE('  git config --global url."https://x:$SYSTEM_ACCESSTOKEN@dev.azure.com/".insteadOf "https://dev.azure.com/"', t), '      ')}${env ? `
-${comment(VAULT(t('a secret variable', 'una variable secreta'), t), '      ')}
+${comment('      ', PRIVATE('  git config --global url."https://x:$SYSTEM_ACCESSTOKEN@dev.azure.com/".insteadOf "https://dev.azure.com/"', t))}${env ? `
+${comment('      ', VAULT(['a secret variable', 'una variable secreta'], t))}
 ${step(key, 'the vault key', '\n        env:\n          LARU_VAULT_KEY: $(LARU_VAULT_KEY)')}` : ''}
 ${step(ci('${SYSTEM_PULLREQUEST_TARGETBRANCH:+origin/${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}}', 'laru-junit.xml', 'laru-summary.md'), 'laru ci')}
 ${o.steps.map((x) => step(run(x, GATES, 'laru-summary.md'), x.name, x.policy ? `\n        continueOnError: true # ${held(x)}` : '')).join('\n')}
@@ -479,15 +479,15 @@ ${env ? '' : 'image: node:24\n\n'}definitions:
   steps:
     - step: &laru
         name: laru
-        max-time: 60${env ? `\n${comment(SHELL(t('a self-hosted Linux shell runner', 'un runner shell Linux propio'), t), '        ')}\n        runs-on: [self.hosted, linux.shell]` : ''}
+        max-time: 60${env ? `\n${comment('        ', SHELL(t('a self-hosted Linux shell runner', 'un runner shell Linux propio'), t))}\n        runs-on: [self.hosted, linux.shell]` : ''}
         clone:
           depth: full
         script:
           - export PNPM_HOME="$HOME/.local/share/pnpm" PATH="$HOME/.local/share/pnpm:$PATH"${env ? '\n          - export LARU_VAULT_KEYSTORE=file' : '\n          - corepack enable'}
           - LARU_SRC="$(mktemp -d)/laru" && ${clone('"$LARU_SRC"')}
           - (cd "$LARU_SRC" && ${install.join(' && ')}${env ? ' && pnpm exec playwright install chromium' : ''})
-${comment(PRIVATE('  git config --global url."https://x-token-auth:$LARU_REPOS_TOKEN@bitbucket.org/".insteadOf "https://bitbucket.org/"', t), '          ')}${env ? `
-${comment(VAULT(t('a secured repository variable', 'una variable segura del repositorio'), t), '          ')}
+${comment('          ', PRIVATE('  git config --global url."https://x-token-auth:$LARU_REPOS_TOKEN@bitbucket.org/".insteadOf "https://bitbucket.org/"', t))}${env ? `
+${comment('          ', VAULT(['a secured repository variable', 'una variable segura del repositorio'], t))}
           - ${key}` : ''}
           - ${ci('${BITBUCKET_PR_DESTINATION_BRANCH:+origin/$BITBUCKET_PR_DESTINATION_BRANCH}', 'test-results/laru-junit.xml', 'laru-summary.md')}
 ${o.steps.map((x) => `          - ${run(x, `test-results/${GATES}`, 'laru-summary.md')}${x.policy ? ` || true # ${held(x)}` : ''}`).join('\n')}

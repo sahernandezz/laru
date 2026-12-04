@@ -1,8 +1,7 @@
 /** A piece's card in the deployment layer: what it runs, how it is declared, and what is wrong with it. */
 import type { Deployed } from '../api.ts';
 import { firstChips, type CardModel } from './cards.ts';
-import { fitText } from './MapCanvas.tsx';
-import { iacText, plural } from '../lib/es.ts';
+import { fitText, iacText, plural } from '../lib/es.ts';
 import { href } from '../lib/route.ts';
 import { tr } from '../lib/i18n.ts';
 

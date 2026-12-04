@@ -8,12 +8,12 @@ import { Server, User } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Indexed, MapNode, Trace } from '../api.ts';
 import { bestWay } from '../lib/diagramView.ts';
-import { KIND, plural, secs } from '../lib/es.ts';
+import { fitText, KIND, plural, secs } from '../lib/es.ts';
 import { pieceRuns, type PieceRun } from '../lib/flowStats.ts';
 import { tr } from '../lib/i18n.ts';
 import { stillness } from '../lib/panZoom.ts';
 import { layout, type FlowEdge, type Layout, type Lit, type MapEdge } from '../lib/sysmap.ts';
-import { EdgeLabel, fitText, ICON, MapCanvas, NodeBox } from './MapCanvas.tsx';
+import { EdgeLabel, ICON, MapCanvas, NodeBox } from './MapCanvas.tsx';
 import { TechIcon } from './TechIcon.tsx';
 
 const KIND_LEGEND: Array<[string, string]> = [['call', tr('llamada')], ['event', tr('evento')], ['store', tr('almacén')], ['observed', tr('no está en el código')]];

@@ -6,6 +6,9 @@ import { Cancelled, setAskHost } from '../lib/ask.ts';
 import { writeLater } from '../lib/clipboard.ts';
 import { highlight, statusClass, toLines, type Lang, type Token } from '../lib/syntax.ts';
 import { tr } from '../lib/i18n.ts';
+import { toast } from '../lib/notices.ts';
+
+export { toast };
 
 export const ORIGIN: Record<Fact['origin'], { icon: LucideIcon; label: string }> = {
   declared: { icon: PencilLine, label: tr('Declarado') },
@@ -22,15 +25,6 @@ export function Origin({ of, label = true }: { of: Fact['origin']; label?: boole
 export type DotState = 'ok' | 'err' | 'run' | 'warn' | 'idle' | 'queue';
 export const Dot = ({ state }: { state: DotState }) => <span className={`dot ${state}`} aria-hidden="true" />;
 export const Status = ({ state, children }: { state: DotState; children: ReactNode }) => <span className="status"><Dot state={state} />{children}</span>;
-
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function toast(message: string) {
-  let el = document.querySelector<HTMLDivElement>('.toast');
-  if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.textContent = message;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el?.remove(), 2600);
-}
 
 export const copy = (value: string, done = tr('Copiado')) => navigator.clipboard.writeText(value).then(() => toast(done), () => toast(tr('No se pudo copiar')));
 /** Copies what is still being fetched (call it within the click, before any await): the fetch's error is the service's. */

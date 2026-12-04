@@ -144,7 +144,7 @@ const LEGACY_AAD = 'keelson'; // legacy-name
 function seal(app: string, key: Buffer, secrets: Record<string, string>): string {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', key, iv).setAAD(aad(app));
-  const data = Buffer.concat([c.update(JSON.stringify(secrets), 'utf8'), c.final()]);
+  const data = Buffer.concat([c.update(JSON.stringify(secrets)), c.final()]);
   return JSON.stringify({ v: 1, iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') }) + '\n';
 }
 

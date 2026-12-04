@@ -1339,7 +1339,8 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
         if (token && !good && !authed) { res.writeHead(403).end('Wrong token'); return; }
         url.searchParams.delete('token');
         // one slash: `/.//other.example` reads as `//other.example`, which a browser takes for another site
-        res.writeHead(303, { ...(good ? { 'set-cookie': `laru_${actual}=${session}; HttpOnly; SameSite=Strict; Path=/` } : {}), location: '/' + url.pathname.replace(/^\/+/, '') + url.search + url.hash });
+        const back = '/' + url.pathname.replace(/^\/+/, '') + url.search + url.hash;
+        res.writeHead(303, { ...(good ? { 'set-cookie': `laru_${actual}=${session}; HttpOnly; SameSite=Strict; Path=/` } : {}), location: back });
         res.end();
         return;
       }

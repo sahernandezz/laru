@@ -46,6 +46,12 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 - **`laru serve --stop` y `laru serve` ya no confunden un servicio ocupado con uno parado.** Si el servicio vive y su puerto acepta conexiones pero no contesta a tiempo, lo dicen con su pid y cómo terminarlo, en vez de responder «No Laru service is running» y arrancar un segundo servicio junto al primero.
 - **El menú de una sección (Infraestructura, Seguridad, Pruebas, la documentación, Ajustes) ya no se desborda hacia el lado.** Un nombre largo con su contador, como «Entornos de producción», ensanchaba la columna, sacaba el contador al borde y ponía una barra de desplazamiento horizontal; ahora el nombre pasa a una segunda línea. Y el menú ocupa siempre el alto de la ventana: en una pantalla grande su línea ya no se corta donde acaban las entradas, y en una baja el final de un menú largo ya no queda por debajo del borde.
 - **En inglés, el anillo de cobertura de una pieza sin medir ya cabe en su tarjeta.** «not measured» no entraba en el anillo y se montaba sobre las cifras de al lado; ahora dice «no data», en dos líneas como «sin medir».
+- **Laru ya cumple lo que su CI empieza a exigir el 11 de diciembre.**
+  - Semgrep: de 13 hallazgos altos a 0, todos falsos positivos de reglas pensadas para Express, sin silenciar ninguna
+    regla. Los 20 pipelines que escribe `laru ci init` salen idénticos byte a byte.
+  - `minimatch` sube a 11.0.9: deja atrás sus dos ReDoS, y osv-scanner y `pnpm audit` ya no encuentran nada.
+  - La cobertura real de la web pasa del 33,2 % al 35,6 % con tests de las tarjetas del mapa, el cliente de la API, las
+    librerías y las variables.
 - **`cross-spawn` sube a 7.1, la versión que corrige su inyección de órdenes en Windows.** Llegaba en 7.0.6 a través del SDK de MCP, con una vulnerabilidad crítica ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), y la auditoría de dependencias del CI paraba `main`.
 
 ## [0.2.0-beta.1] - 2026-12-02

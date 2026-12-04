@@ -15,11 +15,10 @@ import type {
   TraceRow,
 } from '../api.ts';
 import { coverGap } from './cards.ts';
-import { fitText } from './MapCanvas.tsx';
 import { Count, Donut, SeverityBar, type Part } from './Live.tsx';
 import { StrideStrip } from './NodeCard.tsx';
 import { Dot } from './ui.tsx';
-import { ago, dec, ENV_STATE, flowDot, gapText, pct, plural, STATE_DOT } from '../lib/es.ts';
+import { ago, dec, ENV_STATE, fitText, flowDot, gapText, pct, plural, STATE_DOT } from '../lib/es.ts';
 import { href, pageOf } from '../lib/route.ts';
 import { coverTone, hasCode, strideCells } from '../lib/system.ts';
 import { tr } from '../lib/i18n.ts';

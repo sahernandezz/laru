@@ -3,7 +3,6 @@ import { labelSize, piece, STYLE, wrap, type Logo, type SceneNode } from '@laru/
 import { Database, Globe, Server, type LucideIcon } from 'lucide-react';
 import { useMemo, type ReactNode, type SVGProps } from 'react';
 import type { Indexed, MapNode } from '../api.ts';
-import { midCut } from '../lib/es.ts';
 import { tr } from '../lib/i18n.ts';
 import { NODE_H, NODE_W, type Layout } from '../lib/sysmap.ts';
 import { techOf } from '../lib/tech.ts';
@@ -52,17 +51,6 @@ export function MapCanvas({ lay, label, keep, onBackground, className, legend, o
   );
 }
 
-/** A text cut to what fits in `max` pixels of this font, with «…» where it was cut (measured, as the browser draws it). */
-let pen: CanvasRenderingContext2D | null | undefined;
-export function fitText(text: string, font: string, max: number, middle = true): string {
-  pen ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  if (!pen) return text;
-  pen.font = font;
-  if (pen.measureText(text).width <= max) return text;
-  // cut in the middle, by words: the start and the end of a long name are what tell it from its neighbours
-  for (let n = text.length - 1; n > 4; n--) { const cut = middle ? midCut(text, n) : `${text.slice(0, n).trimEnd()}…`; if (pen.measureText(cut).width <= max) return cut; }
-  return text.slice(0, 4) + '…';
-}
 
 const TONE: Record<string, SceneNode['tone']> = { service: 'runtime', datastore: 'store', external: 'external' }, GLYPH: Record<string, string> = { service: 'service', datastore: 'database', external: 'external' };
 /** A piece on a map, as the engine draws it: its technology's logo when Laru knows it, its name and one line under it, each cut to the box (whole on hover). */

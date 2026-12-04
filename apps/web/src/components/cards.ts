@@ -4,11 +4,9 @@
  * strip, its shield, the secrets it holds and the env it runs in, and everything said in words (`cardWords`).
  */
 import type { EnvSummary, FlowInfo, Gap, Indexed, MapNode, NodeHealth, Seen, SystemHealth } from '../api.ts';
-import { SEVERITIES, SEVERITY_WORDS, type Severity, type Tone } from './Live.tsx';
-import { HEALTH, norm } from './EnvMap.tsx';
-import { fitText } from './MapCanvas.tsx';
+import type { Tone } from './Live.tsx';
 import type { DotState } from './ui.tsx';
-import { dec, gapText, KIND, kindOf, pct, plural } from '../lib/es.ts';
+import { dec, fitText, gapText, HEALTH_ON_MAP, KIND, kindOf, pct, plural, serviceKey, SEVERITIES, SEVERITY_WORDS, type Severity } from '../lib/es.ts';
 import {
   authText,
   bareAuth,
@@ -217,9 +215,9 @@ function pillOf(h?: NodeHealth): CardModel['pill'] {
 function envOf(ready: EnvSummary[], n: MapNode): CardModel['env'] {
   const s = ready
     .flatMap((e) => e.services)
-    .find((x) => norm(x.service) === norm(n.name) || norm(x.compose) === norm(n.name));
+    .find((x) => serviceKey(x.service) === serviceKey(n.name) || serviceKey(x.compose) === serviceKey(n.name));
   if (!s) return undefined;
-  const [state, word] = HEALTH[s.health] ?? ['idle', s.health];
+  const [state, word] = HEALTH_ON_MAP[s.health] ?? ['idle', s.health];
   return { state, word };
 }
 

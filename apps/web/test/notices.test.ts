@@ -1,7 +1,7 @@
 /** The session's notices: each is its own, failures stay on screen, and what resolves a notice takes it away. */
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { clearNotices, dismiss, notices, notify } from '../src/lib/notices.ts';
+import { clearNotices, dismiss, notices, notify, toast } from '../src/lib/notices.ts';
 
 test('two notices of one pulse are two: closing one leaves the other, a failure included', () => {
   const now = Date.now;
@@ -39,4 +39,29 @@ test('a new version of the service stays on screen until it is pressed or closed
   assert.equal(reloaded, 1);
   dismiss(card.id);
   clearNotices();
+});
+
+test('a toast says what just happened in one status line, the next one in the same line, gone after a while', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  type El = { className: string; textContent: string; role?: string; setAttribute: (k: string, v: string) => void; remove: () => void };
+  const dom: { shown: El | null } = { shown: null };
+  const page = globalThis as { document?: unknown };
+  page.document = {
+    querySelector: () => dom.shown,
+    createElement: (): El => ({ className: '', textContent: '', setAttribute(k, v) { if (k === 'role') this.role = v; }, remove() { dom.shown = null; } }),
+    body: { appendChild: (el: El) => { dom.shown = el; } },
+  };
+  try {
+    toast('Copiado');
+    assert.deepEqual([dom.shown?.className, dom.shown?.role, dom.shown?.textContent], ['toast', 'status', 'Copiado']);
+    const first = dom.shown;
+    t.mock.timers.tick(2000);
+    toast('No se pudo copiar');
+    assert.equal(dom.shown, first, 'one line for all of them');
+    assert.equal(dom.shown?.textContent, 'No se pudo copiar');
+    t.mock.timers.tick(2000);
+    assert.ok(dom.shown, 'the last one gets its own time');
+    t.mock.timers.tick(600);
+    assert.equal(dom.shown, null);
+  } finally { delete page.document; }
 });
