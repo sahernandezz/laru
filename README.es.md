@@ -123,7 +123,7 @@ sabes tú, como el plan, te lo pregunta.
 Abre `claude` (o Codex) en el workspace y ya sabe dónde está todo. Cuando le pides una feature, empieza por su
 documentación (su Spec, el módulo, el contrato, los pasos del flujo), construye el código para que la cumpla, la prueba con su
 flujo y verifica que la documentación sigue diciendo lo que el código hace:
-- **Servidor MCP:** `.mcp.json` lo declara, con herramientas para el mapa, la documentación, los entornos, los runs y las sesiones en vivo.
+- **Servidor MCP:** `.mcp.json` lo declara, con herramientas para el mapa, la documentación, los entornos, los runs y las sesiones en vivo, la seguridad, y las pruebas, los quality gates y la entrega del proyecto (cobertura, mutación, gates, cambios de contrato, trazabilidad, notas de versión, Specs y pull requests, CI, vulnerabilidades, SBOM, pruebas de carga, DORA).
 - **Guías del workspace:** `CLAUDE.md` y `AGENTS.md` explican cómo se documenta y cómo se prueba. Se reescriben
   con cada versión de Laru, así una actualización le llega al agente en la siguiente sesión.
 - **Empieza sabiendo dónde está:** cada sesión arranca con la aplicación y sus módulos, el estado de cada entorno,

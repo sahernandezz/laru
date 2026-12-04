@@ -42,8 +42,9 @@ test('an attack as an abuse case: its steps, its needs, a spec that replays each
 });
 
 test('the flows\' sign-in as an abuse case sends it: email and password left out of its body, never written', () => {
+  const jwt = `${[{ alg: 'HS256' }, { sub: 'a' }].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.')}.s`;
   const login = (body: string, type = 'application/json') => [{ participants: [{ id: 'b', type: 'browser' }], exchanges: [
-    { kind: 'http', from: 'b', to: 'backend', method: 'POST', path: '/graphql', req: { text: body }, reqHeaders: { 'content-type': type }, res: { text: '{"data":{"login":{"token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhIn0.s"}}}' } },
+    { kind: 'http', from: 'b', to: 'backend', method: 'POST', path: '/graphql', req: { text: body }, reqHeaders: { 'content-type': type }, res: { text: JSON.stringify({ data: { login: { token: jwt } } }) } },
   ] }];
   const r = signInRecipe(login(JSON.stringify({ query: 'mutation ($i: LoginInput!) { login(input: $i) { token } }', variables: { i: { email: 'ana@tienda.test', password: 'Clave-1' } } })), (pid) => (pid === 'backend' ? 8080 : undefined));
   assert.deepEqual({ ...r, body: undefined }, { service: 'backend', port: 8080, method: 'POST', path: '/graphql', body: undefined, type: 'application/json', carry: { header: 'authorization', prefix: 'Bearer ' } });

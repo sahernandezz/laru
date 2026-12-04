@@ -70,14 +70,14 @@ vulnerabilidades), gitleaks y Semgrep (reglas de terceros).
 
 | Métrica | Hoy | Dirección | Objetivo |
 |---|---|---|---|
-| Tests | 996 (975 pasan, 21 con Docker real saltados) | no baja | — |
+| Tests | 1.429 (1.408 pasan, 21 con Docker real saltados) | no baja | — |
 | Tiempo de `pnpm test` | 47 s de reloj | no sube de 60 s | ≤ 60 s |
 | `any` explícito en `src` | 87 | baja | ≤ 20 |
 | `as unknown as` en `src` · `!` no nulos | 14 · 1.142 | baja | — |
 | `catch` que devuelve un valor por defecto sin comentario ni registro | 224 | baja | 0 en código nuevo |
-| Promesas flotantes o mal usadas en `src` | 54 | baja | 0 |
+| Promesas flotantes o mal usadas en `src` | 51 | baja | 0 |
 | `eslint-disable` sin motivo | 17 (los 4 que no hacían nada ya no están) | baja | 0 |
-| Imports y variables sin uso | 88 | baja | 0 |
+| Imports y variables sin uso | 57 | baja | 0 |
 | Líneas de más de 120 caracteres | 13.057 | baja | solo en ficheros de datos (`en.ts`, `techIcons.ts`) |
 | Funciones con complejidad > 15 | 323 | baja | 15 como límite para lo nuevo |
 | Funciones de más de 80 líneas · ficheros de más de 500 líneas de código | 68 · 19 | baja | 0 nuevos |
@@ -85,7 +85,7 @@ vulnerabilidades), gitleaks y Semgrep (reglas de terceros).
 | Imports de página a página en la web | 19 | baja | 0 |
 | `export *` en los `index.ts` de servidor | 34 | baja | 0 |
 | `noUncheckedIndexedAccess` | 3.249 errores | baja | activo paquete a paquete (desktop, cli, …) |
-| Tools MCP con un test que las llama · rutas HTTP con test | 9/64 · 28/130 | sube | todas |
+| Tools MCP con un test que las llama · rutas HTTP con test | 52/99 · 28/130 | sube | todas |
 | Pantallas de la web con smoke e2e | 0/31 | sube | 31/31 |
 | Hallazgos medios de Semgrep (`--severity WARNING`) | 46: 38 `regex_dos`, 7 `node_sha1`, 1 `Math.random` | baja | 0 en código nuevo |
 

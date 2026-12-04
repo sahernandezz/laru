@@ -7,6 +7,7 @@ import { vaultServices, brokersOf, replays, writeReplay, flowEnvDown, flowEnvSta
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { visualLines } from '@laru/core';
 import { redTeamBrief, redTeamLines, replayLines, SECURITY_PARTS, auditSupply, saveSupply, supplyLines, authzLines, chaosLines, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { affected, findingsOf, lastResults, pickBroker, pickEnv, runEnv, whereText } from './env-cli.ts';
@@ -721,6 +722,112 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     const open = (await findingsOf(ws(), env)).filter((f) => !f.accepted && (!type || f.type === type));
     return text(open.length ? open.map((f) => `${f.type} ${f.key}: ${f.message}${f.evidence ? ` (${f.evidence})` : ''}`).join('\n') : 'no open findings');
   });
+
+  // ---------- what the CLI measures and reports ----------
+  // The answer is what `laru <command>` prints for this workspace, both streams in order: the CLI's own command, so the
+  // two never say different things. A command that finds something to fix ends with 1: that is an answer, not an error.
+  const laru = (argv: string[]) => new Promise<ReturnType<typeof text>>((done) => {
+    const out: string[] = [];
+    const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'bin', 'laru.js'), '-C', root, ...argv], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', (b: Buffer) => out.push(String(b)));
+    child.stderr.on('data', (b: Buffer) => out.push(String(b)));
+    child.on('error', (e) => done(text(e.message)));
+    child.on('close', () => done(text(cap(out.join('').trimEnd() || `laru ${argv.join(' ')}: nothing to say`, 20000))));
+  });
+  const opt = (flag: string, v: string | number | boolean | undefined) => (v === undefined || v === false ? [] : v === true ? [flag] : [flag, String(v)]);
+  const repoArg = z.string().describe('a project of the workspace (its repo name)');
+  const specArg = z.string().optional().describe('sp:<id>; default the Spec of the branch the project\'s checkout is on');
+  const read = { readOnlyHint: true };
+
+  server.registerTool('tests_coverage', {
+    description: 'Every test of a project with coverage (JaCoCo for Maven and Gradle, Vitest\'s or Jest\'s own): what its tests run of its code, by file. Kept as the project\'s coverage, which tests_diff_coverage reads.',
+    inputSchema: { repo: repoArg },
+  }, async ({ repo }) => laru(['tests', 'coverage', repo]));
+
+  server.registerTool('tests_diff_coverage', {
+    description: 'How much of the lines changed since the reference the project\'s tests run, against the minimum (policies.cobertura, 80 %): each file\'s lines that did not run. Reads the last tests_coverage; it says when that is older than the change.',
+    inputSchema: { repo: repoArg, base: z.string().optional().describe('the commit to compare with; default the reference branch') }, annotations: read,
+  }, async ({ repo, base }) => laru(['tests', 'diff-coverage', repo, ...opt('--base', base)]));
+
+  server.registerTool('tests_mutation', {
+    description: 'Mutation testing of what changed since the reference, with each ecosystem\'s own tool (Stryker, PIT…): the mutants the tests did not kill, by file and line, and the score against policies.mutacion. Slow: minutes.',
+    inputSchema: { repo: repoArg, base: z.string().optional().describe('the commit to compare with; default the reference branch') },
+  }, async ({ repo, base }) => laru(['tests', 'mutation', repo, ...opt('--base', base)]));
+
+  server.registerTool('gate', {
+    description: 'The quality gates, as the CI decides them: the check\'s errors and each policy of laru.yaml (documentation, coverage, mutation, vulnerabilities, images, secrets, flaky tests, visual regression…), each passed or failed with why.',
+    inputSchema: {}, annotations: read,
+  }, async () => laru(['gate']));
+
+  server.registerTool('contract_changes', {
+    description: 'What changed in the contracts since their last version (contract pieces since the workspace\'s tag, OpenAPI files since their project\'s), each change BREAKING or compatible. Run it before publishing a contract change.',
+    inputSchema: { since: z.string().optional().describe('a git ref to compare with instead of the last tag') }, annotations: read,
+  }, async ({ since }) => laru(['docs', 'contract-changes', ...opt('--since', since)]));
+
+  server.registerTool('traceability', {
+    description: 'The traceability matrix: each acceptance criterion (Specs, modules) and use case, the flow and the code tests that prove it, and its last result; what nothing proves yet.',
+    inputSchema: {}, annotations: read,
+  }, async () => laru(['docs', 'trace']));
+
+  server.registerTool('release_notes', {
+    description: 'What each project\'s next version brings since its last tag, from the documentation and git: Specs done, ADRs accepted, commits by kind, and the next semver.',
+    inputSchema: { repo: z.string().optional().describe('one project; default every git project'), since: z.string().optional().describe('the tag to start from; default the last one') }, annotations: read,
+  }, async ({ repo, since }) => laru(['docs', 'release-notes', ...(repo ? [repo] : []), ...opt('--since', since)]));
+
+  server.registerTool('spec_for', {
+    description: 'The Spec a ticket (key, URL, #123), a pull request\'s URL or a branch is about; by default, the branch the project\'s checkout is on.',
+    inputSchema: { ref: z.string().optional().describe('a ticket, a pull request URL or a branch'), repo: z.string().optional() }, annotations: read,
+  }, async ({ ref, repo }) => laru(['spec', 'for', ...(ref ? [ref] : []), ...opt('--repo', repo)]));
+
+  server.registerTool('spec_ticket', {
+    description: 'A Spec\'s ticket (its meta ticket: a URL, PROJ-123 or #123): its link, and its state read with the person\'s gh, glab or jira.',
+    inputSchema: { spec: z.string().describe('sp:<id>') }, annotations: read,
+  }, async ({ spec }) => laru(['spec', 'ticket', spec]));
+
+  server.registerTool('pr_body', {
+    description: 'The pull request description of a Spec, written from it: what changes, its acceptance criteria with the flows that prove them, and what the change reaches. Only the text: opening the pull request is the person\'s `laru pr open`.',
+    inputSchema: { spec: specArg, repo: z.string().optional() }, annotations: read,
+  }, async ({ spec, repo }) => laru(['pr', 'body', ...(spec ? [spec] : []), ...opt('--repo', repo)]));
+
+  server.registerTool('pr_status', {
+    description: 'The pull request of a Spec (its meta pr) read with the person\'s gh or glab: open, draft, reviewed or merged.',
+    inputSchema: { spec: specArg }, annotations: read,
+  }, async ({ spec }) => laru(['pr', 'status', ...(spec ? [spec] : [])]));
+
+  server.registerTool('ci_status', {
+    description: 'The last run of each pipeline of the projects on GitHub or GitLab, read with the person\'s gh or glab: state, branch, when and its link.',
+    inputSchema: {}, annotations: read,
+  }, async () => laru(['ci', 'status']));
+
+  server.registerTool('ci_local', {
+    description: 'Run a project\'s pipeline on this machine before pushing: act for GitHub Actions, gitlab-ci-local for GitLab CI (when installed). A job that deploys never runs here. Its output, and whether it passed.',
+    inputSchema: { repo: repoArg, file: z.string().optional().describe('the pipeline file, when it has more than one'), job: z.string().optional().describe('only this job') },
+  }, async ({ repo, file, job }) => laru(['ci', 'local', repo, ...opt('--file', file), ...opt('--job', job)]));
+
+  server.registerTool('deps_audit', {
+    description: 'The known vulnerabilities of every service\'s libraries, in every language: OSV\'s database, downloaded and matched on this machine (nothing of the workspace leaves it). resolve has Maven and Gradle resolve the whole tree first.',
+    inputSchema: { resolve: z.boolean().optional() }, annotations: read,
+  }, async ({ resolve }) => laru(['deps', 'audit', ...opt('--resolve', resolve)]));
+
+  server.registerTool('images_audit', {
+    description: 'The known vulnerabilities of the images Laru built for the envs (Trivy), by service and severity.',
+    inputSchema: { env: z.string().optional().describe('one env; default all'), service: z.string().optional().describe('svc:<name>') }, annotations: read,
+  }, async ({ env, service }) => laru(['images', 'audit', ...(env ? [env] : []), ...opt('--service', service)]));
+
+  server.registerTool('sbom', {
+    description: 'The SBOM of a service or a project, CycloneDX 1.5 JSON: its libraries at the version their lockfile resolved, in every language, and its base image.',
+    inputSchema: { target: z.string().describe('svc:<name> or repo:<name>') }, annotations: read,
+  }, async ({ target }) => laru(['sbom', target]));
+
+  server.registerTool('load_test', {
+    description: 'The load rows of the test plans, played with k6 against an env: on an env that is up: p95, error rate and rps beside each row\'s budgets; the ones over budget or failed.',
+    inputSchema: { env: envArg, plan: z.string().optional().describe('one test plan: tp:<id>') },
+  }, async ({ env, plan }) => laru(['test', 'load', ...(env ? [env] : []), ...opt('--plan', plan)]));
+
+  server.registerTool('dora', {
+    description: 'The DORA metrics of the application: deployment frequency, lead time for changes, change failure rate and time to restore, from tags, pipelines, fixes and postmortems.',
+    inputSchema: { days: z.number().int().min(1).max(3650).optional().describe('the window, 90 days by default') }, annotations: read,
+  }, async ({ days }) => laru(['dora', ...opt('--days', days)]));
 
   // what is offered follows the map as it is now: read again on every listing and after map_refresh, so a store the map
   // gains (a `laru map` from the CLI included) brings its tools back, and the client is told the list changed

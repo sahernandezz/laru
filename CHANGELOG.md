@@ -6,6 +6,16 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ## [Sin publicar]
 
+### Añadido
+
+- **El agente tiene por MCP lo que la 0.2.0 trajo a la CLI.** 18 herramientas nuevas: `tests_coverage`,
+  `tests_diff_coverage`, `tests_mutation`, `gate`, `contract_changes`, `traceability`, `release_notes`, `spec_for`,
+  `spec_ticket`, `pr_body`, `pr_status`, `ci_status`, `ci_local`, `deps_audit`, `images_audit`, `sbom`, `load_test` y
+  `dora`. Cada una responde lo mismo que su orden de `laru`, porque es esa orden. Un agente sin terminal (cualquier
+  cliente MCP) ya puede medir la cobertura de lo que cambió, como pide su procedimiento, y comprobar los gates antes de
+  dar algo por terminado. Abrir un pull request, cerrar un ticket y pedir precios a infracost siguen siendo órdenes de la
+  persona.
+
 ### Cambiado
 
 - **Una interfaz más uniforme: cinco tamaños de texto y un ancho para leer.** La escala pasa de siete tamaños a cinco (12, 13, 14, 16 y 20 px): los títulos y las cifras grandes bajan de 24 a 20, y los contadores, atajos y cabeceras de grupo suben de 11 a 12. Las páginas de lectura y paneles (Seguridad, Pruebas, Infraestructura, la documentación, Ajustes) ocupan como mucho 1.440 px, y las herramientas de varios paneles (entornos, ejecuciones, correo, colas, «Mapa y estado») 1.920 px, centradas: en un monitor grande ya no se estiran a todo lo ancho, con una fila separada de su etiqueta por 2.000 px. Los mapas se abren como mínimo al 85 % (antes, hasta al 42 %, con textos de 6 px) y nunca se agrandan solos por encima del 100 %, así que su texto ya no sale ni mucho más pequeño ni más grande que el de la página; «Verlo entero» los sigue mostrando completos. Revisadas las 76 pantallas a 1440 y 2560 px: los nombres de las tarjetas de «Código y ejecución» y de las amenazas STRIDE pasan a una segunda línea en vez de cortarse, y la columna «Requisito» de «Nivel ASVS» ya no parte palabras.

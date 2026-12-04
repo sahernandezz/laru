@@ -142,7 +142,7 @@ and it asks you about what only you know, such as the plan.
 Open `claude` (or Codex) in the workspace and it already knows where everything is. When you ask it for a feature, it starts with its
 documentation (its Spec, the module, the contract, the flow's steps), builds the code to match it, tests it with its
 flow, and checks that the documentation still says what the code does:
-- **MCP server:** `.mcp.json` declares it, with tools for the map, the documentation, the environments, the runs and live sessions.
+- **MCP server:** `.mcp.json` declares it, with tools for the map, the documentation, the environments, the runs and live sessions, security, and the project's tests, quality gates and delivery (coverage, mutation, gates, contract changes, traceability, release notes, Specs and pull requests, CI, vulnerabilities, SBOM, load tests, DORA).
 - **Workspace guides:** `CLAUDE.md` and `AGENTS.md` explain how to document and how to test. They are rewritten
   with every Laru version, so an update reaches the agent in its next session.
 - **It starts out knowing where it is:** every session opens with the app and its modules, the state of each environment,

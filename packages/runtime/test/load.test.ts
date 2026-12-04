@@ -11,7 +11,7 @@ import { K6_IMAGE, k6Script, loadCalls, parseK6Summary, runLoad, type LoadCall }
 const summary = (p95: number, failed: number, rate: number, count: number, denied = 0) => `\nLARU-K6-SUMMARY ${JSON.stringify({ metrics: { http_req_duration: { values: { avg: p95 / 2, 'p(95)': p95 } }, http_req_failed: { values: { rate: failed } }, http_reqs: { values: { count, rate } }, ...(denied ? { laru_denied: { values: { count: denied } } } : {}) } })}\n`;
 
 test('a row becomes a k6 script: its load as a scenario, its calls made in order each iteration, its summary on stdout behind a mark', async () => {
-  const calls: LoadCall[] = [{ method: 'GET', url: 'http://frontend-real:80/', body: null, headers: { Host: 'frontend' } }, { method: 'POST', url: 'http://shop-api-real:8080/api/refunds', body: '{"order":"42"}', headers: { Host: 'shop-api:8080', 'Content-Type': 'application/json' } }];
+  const calls: LoadCall[] = [{ method: 'GET', url: 'http://frontend-real:80/', body: null, headers: { Host: 'frontend' } }, { method: 'POST', url: 'http://shop-api-real:8080/refunds', body: '{"order":"42"}', headers: { Host: 'shop-api:8080', 'Content-Type': 'application/json' } }];
   const run = async (script: string, answer = 200) => {
     const made: unknown[][] = [], denied: number[] = [];
     Object.assign(globalThis, { __k6http: { request: (...a: unknown[]) => { made.push(a); return { status: answer }; } }, __k6Counter: class { add(n: number) { denied.push(n); } } });
@@ -22,7 +22,7 @@ test('a row becomes a k6 script: its load as a scenario, its calls made in order
   };
   const vus = await run(k6Script(calls, { vus: 20, durationMs: 60_000 }));
   assert.deepEqual(vus.load, { executor: 'constant-vus', vus: 20, duration: '60s' });
-  assert.deepEqual(vus.made, [['GET', 'http://frontend-real:80/', null, { headers: { Host: 'frontend' } }], ['POST', 'http://shop-api-real:8080/api/refunds', '{"order":"42"}', { headers: { Host: 'shop-api:8080', 'Content-Type': 'application/json' } }]]);
+  assert.deepEqual(vus.made, [['GET', 'http://frontend-real:80/', null, { headers: { Host: 'frontend' } }], ['POST', 'http://shop-api-real:8080/refunds', '{"order":"42"}', { headers: { Host: 'shop-api:8080', 'Content-Type': 'application/json' } }]]);
   assert.deepEqual(vus.denied, [], 'answered: nothing refused');
   assert.deepEqual((await run(k6Script(calls, { vus: 1, durationMs: 1000 }), 401)).denied, [1, 1], 'a 401 is counted as refused');
   const out = vus.mod.handleSummary({ metrics: { http_req_duration: { values: { 'p(95)': 120.44 } }, http_req_failed: { values: { rate: 0.0123 } }, http_reqs: { values: { count: 900, rate: 15.04 } }, laru_denied: { values: { count: 3 } } } }).stdout;

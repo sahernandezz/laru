@@ -18,8 +18,9 @@ const how: SignInRecipe = { service: 'backend', port: 8080, method: 'POST', path
 const ana = { name: 'ana', email: 'ana@tienda.test', password: 'cl"ave' };
 
 test('a token in the answer becomes the header the flows carry it in; the values go JSON-escaped', async () => {
-  const { api, sent } = fake({ status: 200, text: '{"data":{"login":{"token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbmEifQ.sig"}}}' });
-  assert.deepEqual(await signIn(api, how, ana), { authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbmEifQ.sig' });
+  const jwt = `${[{ alg: 'HS256' }, { sub: 'ana' }].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.')}.sig`;
+  const { api, sent } = fake({ status: 200, text: JSON.stringify({ data: { login: { token: jwt } } }) });
+  assert.deepEqual(await signIn(api, how, ana), { authorization: `Bearer ${jwt}` });
   assert.equal(sent[0].service, 'backend');
   assert.equal(sent[0].port, 8080);
   assert.equal(sent[0].o.data, '{"query":"mutation { login(email: \\"ana@tienda.test\\", password: \\"cl\\"ave\\") { token } }"}');

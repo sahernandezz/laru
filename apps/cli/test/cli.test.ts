@@ -131,7 +131,7 @@ test('the MCP server answers through the real SDK client', async () => {
   const listed = (await client.listTools()).tools, tools = listed.map((t) => t.name).sort();
   const peek = listed.find((t) => t.name === 'queue_peek')!;
   assert.deepEqual([peek.annotations?.readOnlyHint, /marks each one redelivered/.test(peek.description ?? '')], [false, true], 'a RabbitMQ peek is not a pure read, and says so');
-  assert.deepEqual(tools, ['ask', 'behavior_approve', 'behavior_diff', 'check', 'code_changes', 'context', 'contract_test', 'db_query', 'db_schema', 'db_write', 'env_down', 'env_list', 'env_logs', 'env_reset', 'env_status', 'env_up', 'fault_set', 'fidelity', 'findings', 'flow_env', 'flow_list', 'flow_run', 'flow_scaffold', 'impact', 'knowledge_delete', 'knowledge_shape', 'knowledge_todo', 'knowledge_verify', 'knowledge_write', 'mail_clear', 'mail_enable', 'mail_list', 'map_refresh', 'mock_list', 'mock_mode', 'path', 'queue_peek', 'queue_publish', 'queue_topics', 'redteam_found', 'redteam_start', 'redteam_stop', 'repo_status', 'repo_sync', 'run_cancel', 'run_evidence', 'run_status', 'scenario_apply', 'scenario_list', 'scenario_synth', 'security_authz', 'security_chaos', 'security_context', 'security_fuzz', 'security_hashes', 'security_infra', 'security_inject', 'security_replay', 'security_session', 'security_supply', 'security_zap', 'service_exec', 'session_events', 'session_mark', 'session_start', 'session_stop', 'session_to_flow', 'session_to_scenario', 'sms', 'storage_ls', 'tests_run', 'tree', 'vars_list', 'where']);
+  assert.deepEqual(tools, ['ask', 'behavior_approve', 'behavior_diff', 'check', 'ci_local', 'ci_status', 'code_changes', 'context', 'contract_changes', 'contract_test', 'db_query', 'db_schema', 'db_write', 'deps_audit', 'dora', 'env_down', 'env_list', 'env_logs', 'env_reset', 'env_status', 'env_up', 'fault_set', 'fidelity', 'findings', 'flow_env', 'flow_list', 'flow_run', 'flow_scaffold', 'gate', 'images_audit', 'impact', 'knowledge_delete', 'knowledge_shape', 'knowledge_todo', 'knowledge_verify', 'knowledge_write', 'load_test', 'mail_clear', 'mail_enable', 'mail_list', 'map_refresh', 'mock_list', 'mock_mode', 'path', 'pr_body', 'pr_status', 'queue_peek', 'queue_publish', 'queue_topics', 'redteam_found', 'redteam_start', 'redteam_stop', 'release_notes', 'repo_status', 'repo_sync', 'run_cancel', 'run_evidence', 'run_status', 'sbom', 'scenario_apply', 'scenario_list', 'scenario_synth', 'security_authz', 'security_chaos', 'security_context', 'security_fuzz', 'security_hashes', 'security_infra', 'security_inject', 'security_replay', 'security_session', 'security_supply', 'security_zap', 'service_exec', 'session_events', 'session_mark', 'session_start', 'session_stop', 'session_to_flow', 'session_to_scenario', 'sms', 'spec_for', 'spec_ticket', 'storage_ls', 'tests_coverage', 'tests_diff_coverage', 'tests_mutation', 'tests_run', 'traceability', 'tree', 'vars_list', 'where']);
   // what every session pays before it does anything: no store tools the map has no store for, no SDK boilerplate, no guide twice
   assert.ok(!tools.some((t) => /^(mongo|redis)_/.test(t)), 'no MongoDB or Redis in this application: no tools for them');
   assert.ok(listed.every((t) => !('$schema' in (t.inputSchema as object)) && !('execution' in t)), 'the list carries no schema dialect nor task-support note');
@@ -164,6 +164,47 @@ test('the MCP server answers through the real SDK client', async () => {
   assert.match(await text('context', { target: 'ep:billing-api:POST /refunds' }), /is called by svc:portal/);
   assert.match(await text('path', { from: 'portal', to: 'tbl:billing.refunds' }), /maps table/);
   assert.match(await text('contract_test', {}), /^no envs yet/, 'contracts are tested against an env: none, and it says how to make one');
+  // what the CLI measures and reports: each tool answers what its own command prints, both streams in order
+  const same: Array<[string, Record<string, unknown>, string[]]> = [
+    ['gate', {}, ['gate']], ['traceability', {}, ['docs', 'trace']], ['contract_changes', {}, ['docs', 'contract-changes']],
+    ['release_notes', { repo: 'portal' }, ['docs', 'release-notes', 'portal']], ['spec_for', {}, ['spec', 'for']],
+    ['spec_ticket', { spec: 'sp:nope' }, ['spec', 'ticket', 'sp:nope']], ['pr_body', { repo: 'portal' }, ['pr', 'body', '--repo', 'portal']],
+    ['pr_status', { spec: 'sp:nope' }, ['pr', 'status', 'sp:nope']], ['ci_status', {}, ['ci', 'status']], ['ci_local', { repo: 'portal' }, ['ci', 'local', 'portal']],
+    ['tests_diff_coverage', { repo: 'portal' }, ['tests', 'diff-coverage', 'portal']], ['tests_coverage', { repo: 'nope' }, ['tests', 'coverage', 'nope']],
+    ['tests_mutation', { repo: 'nope' }, ['tests', 'mutation', 'nope']], ['images_audit', {}, ['images', 'audit']], ['load_test', {}, ['test', 'load']], ['dora', { days: 30 }, ['dora', '--days', '30']],
+  ];
+  const answers = await Promise.all(same.map(([name, args]) => text(name, args)));
+  for (const [i, [name, , argv]] of same.entries()) {
+    const all: string[] = [];
+    await run(argv, { log: (s) => all.push(s), err: (s) => all.push(s) }, root);
+    assert.equal(answers[i], all.join('\n').trimEnd(), `${name} answers what laru ${argv.join(' ')} prints`);
+  }
+  assert.match(answers[0], /check\s+2 pieces, no errors/, 'the gate is the check and the policies');
+  assert.match(await text('sbom', { target: 'repo:portal' }), /"bomFormat": "CycloneDX"[\s\S]*pkg:npm\/shared-model@1\.0\.0/);
+  // the tools 0.2.0 added, each called through the client: what attacks an env refuses one that is not a flow's own
+  for (const n of ['security_authz', 'security_fuzz', 'security_chaos', 'security_zap', 'security_session', 'security_inject']) assert.match(await text(n, { env: 'local' }), /^local is not a flow's env: .*Run (it|them) on a flow's env/, n);
+  assert.match(await text('security_hashes', { env: 'local' }), /^local is absent; bring it up first/);
+  assert.match(await text('redteam_start', { env: 'f-pago' }), /^f-pago is absent/);
+  assert.match(await text('redteam_found', { session: 's-nope', what: 'x', requests: [{ service: 'billing', method: 'GET', path: '/' }] }), /^no red-team round s-nope: redteam_start opens one/);
+  assert.match(await text('redteam_stop', { session: 's-nope' }), /^no red-team round s-nope/);
+  assert.match(await text('security_context', { part: 'surface' }), /## Attack surface[\s\S]*with no auth in their code/);
+  assert.match(await text('security_replay', {}), /^## Vulnerabilities an abuse case can replay: 0/);
+  assert.match(await text('security_supply', {}), /^## Supply chain[\s\S]*no-lock svc:portal/);
+  assert.match(await text('scenario_synth', { target: 'ds:postgres', rows: 2 }), /^no CREATE TABLE in the repos for billing\.refunds/);
+  assert.match(await text('knowledge_todo', {}), /^Documenting the application still owes this[\s\S]*## Projects «Proyectos»\n- repo:billing: knowledge_write type project/, 'the application written, its projects come next');
+  await client.close();
+});
+
+test('the MCP deps_audit answers what laru deps audit prints: with no map, that there is none, and nothing downloaded', async () => {
+  const fx = makeFixture();
+  const root = join(fx.tmp, 'ws');
+  await run(['init', root, '--app', 'vacia'], capture().io);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await createServer(root).connect(a);
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(b);
+  const said = (await client.callTool({ name: 'deps_audit', arguments: {} })).content as Array<{ text: string }>;
+  assert.equal(said[0].text, 'there is no map yet: run `laru map`');
   await client.close();
 });
 

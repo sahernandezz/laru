@@ -171,7 +171,7 @@ test('each request also brings how Laru does that kind of task, the same steps t
   assert.match(dev[0].steps((t) => t).join('\n'), /starts in the documentation, before the code: its Spec first/);
   assert.match(dev[0].steps((t) => t).join('\n'), /Done when[^\n]*its Spec says done/, 'done is what its Spec says, from its flows');
   assert.deepEqual(playbooksFor('construye la especificación sp:devolucion-parcial').map((p) => p.id), ['code']);
-  assert.match(dev[0].steps((t) => t).join('\n'), /laru tests diff-coverage <repo>`, the changed lines covered at the workspace's minimum/, 'what changed is done when its tests run it');
+  assert.match(dev[0].steps((t) => t).join('\n'), /tests_coverage and tests_diff_coverage, the changed lines covered at the workspace's minimum/, 'what changed is done when its tests run it');
   assert.match(agentGuide(ws), /never translated: an ADR \(type decision, `dec:`, numbered DEC-0001\), a Spec \(type specification, `sp:`\)/, 'the agent says them as the industry does');
   const say = (session: string, prompt: string) => (onPrompt(ws, { session_id: session, prompt }) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
   const first = say('b1', 'documenta la aplicación');
