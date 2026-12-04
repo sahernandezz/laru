@@ -16,13 +16,13 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { CLEANUP_EVERY_MS, FFMPEG, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, dirSize, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
+import { CLEANUP_EVERY_MS, FFMPEG, followDocker, optimizeVideo, optimizeVideos, putInPlace, renamedInFlow, lastCleanup, lastRunsPrune, workspacesDisk, combineScreens, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, instancesOf, prepareInstance, diskReport, dirBytes, dirSize, retainedOf, checkDocker, keepEngineOn, dockerAnswers, dockerState, dockerSizes, envLock, heldByEnvs, prune, readConfig, readRunnerFile, runnerFile, runnerFiles, recentStats, docker, withLock, workspaceKey, writeConfig, type PruneWhat } from '@laru/runtime';
 import { testContractsOn, mail, sqs, vaultServices, shareRunEvidence, recordingOf, blobOf, browseRecorded, readKey, READS, STATE_LIMITS, WITHHELD, type Recording, envFor, envProjects, flowDir, flowProjects, runDir, proposeJoint, maskJson, mockContracts, sweepOrphans, readRules, saveFaults, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, custom, cancelRun, compareRuns, failedFlows, markSession, openSessionBrowser, phonesOf, screenOf, sessionToFlow, sessionToScenario, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, applyScenario, provisionScenario, appliedOn, listScenarios, scenarioState, ScenarioConfirm, shown, sessionBrowser, sessionTrace, startSession, stopSession, listFlows, listRuns, readRun, readTrace, runsDir, startRun, connection, query as dbQuery, reset as dbReset, rows as dbRows, schema as dbSchema, snapshot as dbSnapshot, storeOf, stores as dbStores, storePassword, updateRow, updateSql, type Browse, type RowUpdate, down, envDir, envMasker, missingVars, listEnvs, loadEnvSpec, logs, revealVar, varValues, mountAll, mountedOf, rebuildText, setVar, status, unsetVar, up, varTable, importEnvFile, type Level } from '@laru/runtime';
 import { endpointMatcher, flowLast, pulseOf, seenIn, seenInJournal, type EndpointMatch, type FlowLast, type Seen, type Trace, type TrafficRecord } from '@laru/trace';
 import { affected, doctorChecks, hookAnswer, pickEnv, runEnv, screenFindings, writeJoint, writeUrlEnv } from './env-cli.ts';
 import { agreementText, appHome, byCwd, envOf, keepKnowledge, loadAgreement, idOf, initWorkspace, isWorkspace, laruHome, loadRegistry, realRoot, register, resolveId, stateDir, touch, unregister, type HookInput } from '@laru/core';
 import { toMermaid } from '@laru/diagrams';
-import { deployMap, deployFeatures, infraDiagram, testFeatures, changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, securityContext, securityInputs, systemHealth, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
+import { deployMap, deployFeatures, infraDiagram, testFeatures, changeText, pieceChanges, infraCost, lastCost, webBudget, loadContrast, acceptFinding, ciLocalPlan, ciStatus, contractReports, withEvidence, addRepo, queueContracts, CONTAINERS, codeReview, coverage, coveragePlan, diffCoverage, planMutation, recordMutation, repoMutation, recordRun, releaseNotes, releaseNotesMd, dora, issueState, prBody, specTicket, testPlanContrast, sloContrast, traceability, specProgress, appCoverage, pieceCoverageIn, auditWorkspace, deliveryOf, lastAudit, homesOf, DEFAULT_IGNORE, docsLang, documentNote, endpointIn, deriveDiagram, derivedList, evaluateConventions, freshness, liveOf, runPlan, firstErrors, testFiles, serviceShapes, serviceTests, sheetNote, testPlan, withStates, git, gitOf, isContainer, knowledgeShape, knowledgeWrite, deletePiece, linkRepo, loadExtraction, loadGraph, loadKnowledge, knowledgeFor, forgetKnowledge, loadWorkspace, PIECE_TYPES, refreshMap, repoStatus, syncRepos, verifyPiece, writeAgentFiles, WorkspaceError, threatsToConsider, securityContext, securityInputs, systemHealth, type RepoRole, type TestPlan, type Workspace, type WriteInput } from '@laru/core';
 import { isRunbook, postmortemActions, runbookCheck, stampMeasured } from '@laru/core';
 import { appDebt, architectureOf, debtOf } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
@@ -169,7 +169,10 @@ const look = () => { const first = !watched.lookedAt; watched.lookedAt = Date.no
 
 /** One workspace's routes, as they were when the service served one workspace: only where `ws()` comes from changed. */
 export function makeApi(root: Workspace['root']): { api: Record<string, Handler>; streams: Record<string, Stream>; recorded: Record<string, Stream> } {
-  const ws = () => withEvidence(loadWorkspace(root));
+  // One workspace for every request of a second (a screen's burst asks for it a dozen times, and each read laru.yaml, the
+  // machine's registry and every shared evidence again); anything this service is asked to do reads it again at once.
+  let wsAt = 0, wsKept: ReturnType<typeof loadWorkspace> | undefined;
+  const ws = () => { if (!wsKept || Date.now() - wsAt > 1000) { wsKept = withEvidence(loadWorkspace(root)); wsAt = Date.now(); } return wsKept; };
 
   const envMembers = async (w: Workspace) => Promise.all(listEnvs(w).map(async (e) => ({ env: e, services: (await envStatus(w, e)).services.map((s) => s.service) })));
   const graph = (w: Workspace) => { try { return loadGraph(w); } catch { return null; } };
@@ -195,7 +198,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     };
     for (const d of ['docs', 'envs', 'vault']) walk(join(w.root, d));
     for (const f of ['laru.yaml', 'laru.lock', 'findings.yaml']) stat(join(w.root, f));
-    for (const f of ['map.json', 'observed.json', 'agreement.md', join('runs', 'index.jsonl')]) stat(join(st, f));
+    for (const f of ['map.json', 'observed.json', 'agreement.md', join('runs', 'index.jsonl'), 'vulnerabilities.json']) stat(join(st, f));
     walk(join(st, 'extract'));
     // a contract tested against an env is a finding when it broke
     walk(join(st, 'contract-tests'));
@@ -213,13 +216,16 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     sigAt = Date.now();
     return (sigLast = h.digest('hex'));
   };
-  /** An answer kept until what it is made from changes (sigOf); asked twice at once, it is computed once. */
-  const kept = new Map<string, { sig: string; value: Promise<unknown> }>();
-  const keep = <T>(name: string, w: Workspace, f: () => Promise<T>): Promise<T> => {
+  /**
+   * An answer kept until what it is made from changes (sigOf), or for at most `ms` when it also reads what sigOf does not
+   * walk (the projects' coverage reports); asked twice at once, it is computed once.
+   */
+  const kept = new Map<string, { sig: string; at: number; value: Promise<unknown> }>();
+  const keep = <T>(name: string, w: Workspace, f: () => Promise<T>, ms = Infinity): Promise<T> => {
     const sig = sigOf(w), hit = kept.get(name);
-    if (hit && hit.sig === sig) return hit.value as Promise<T>;
+    if (hit && hit.sig === sig && Date.now() - hit.at < ms) return hit.value as Promise<T>;
     const value = f();
-    kept.set(name, { sig, value });
+    kept.set(name, { sig, at: Date.now(), value });
     value.catch(() => { if (kept.get(name)?.value === value) kept.delete(name); });
     return value;
   };
@@ -655,10 +661,11 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     },
     'GET /api/map/refresh': async () => jobOf(ws(), 'map'),
     // what Laru could not work out here, each with the command that gets it and the job the page starts when it can
-    'GET /api/gaps': async () => { const w = ws(), g = graph(w); return gaps(w, g, { gates: await gates(w, g) }); },
+    // the whole documentation checked, every piece: once per change, not once per screen that shows a gap
+    'GET /api/gaps': async () => { const w = ws(); return keep('gaps', w, async () => { const g = graph(w); return gaps(w, g, { gates: await gates(w, g) }); }, 60_000); },
     'GET /api/map': async () => { try { return loadGraph(ws()).map; } catch { return null; } },
     'GET /api/knowledge': async () => { const w = ws(); return keep('knowledge', w, async () => {
-      const k = loadKnowledge(w), g = graph(w);
+      const k = knowledgeFor(w), g = graph(w);
       const conventions = await evaluateConventions(w, k);
       const endpoint = g ? { endpoint: endpointIn(g) } : {};
       const memo = new Map();
@@ -671,9 +678,9 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
         pieces: k.pieces.map((p) => { const { source: _s, ...rest } = p; return { ...rest, note: documentNote(p, endpoint), sheet: isContainer(p.type) ? sheetNote(w, k, g, p, conventions, memo) : undefined, freshness: freshness(w, p), coverage: isContainer(p.type) ? coverage(w, k, g, p, conventions) : undefined, progress: p.type === 'specification' ? specProgress(w, k, p) : undefined, homes: g && p.anchors?.length ? homesOf(g, p.anchors) : undefined }; }),
       };
     }); },
-    'GET /api/live': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const d = liveOf(w, k, graph(w), p); return { ...d, tests: withStates(w, d.tests) }; },
+    'GET /api/live': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const d = liveOf(w, k, graph(w), p); return { ...d, tests: withStates(w, d.tests) }; },
     // what changed in a piece's anchored code, file by file and hunk by hunk, as a pull request shows it
-    'GET /api/changes': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p); },
+    'GET /api/changes': async (_req, url) => { const w = ws(), p = knowledgeFor(w).byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return codeReview(w, p); },
     'GET /api/service-tests': async (_req, url) => { const w = ws(), g = graph(w); return g ? withStates(w, serviceTests(w, g, url.searchParams.get('id') ?? '')) : []; },
     // A project's tests, run with its own tool: detached, one run per project at a time; the page asks for /api/tests/runs while one goes.
     'POST /api/tests/run': async (_req, _url, b: { files?: unknown }) => {
@@ -747,9 +754,9 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     // how a change reaches each environment, by the repos' pipelines, beside what the infrastructure piece names
     // a test plan against what proves it, and how much of a piece's code its tests run
     // a runbook against the map and Laru (null for a guide that is no runbook); a postmortem's actions against what became of them
-    'GET /api/runbook': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return isRunbook(p) ? runbookCheck(w, k, graph(w), p) : null; },
-    'GET /api/postmortem': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'postmortem') throw new WorkspaceError('no such postmortem', 'id'); return postmortemActions(w, k, p); },
-    'GET /api/testplan': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return testPlanContrast(w, k, graph(w), p); },
+    'GET /api/runbook': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); return isRunbook(p) ? runbookCheck(w, k, graph(w), p) : null; },
+    'GET /api/postmortem': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'postmortem') throw new WorkspaceError('no such postmortem', 'id'); return postmortemActions(w, k, p); },
+    'GET /api/testplan': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return testPlanContrast(w, k, graph(w), p); },
     // a contract against an env: each operation sent to its service there; its newest result on any env
     // one test of contracts at a time in a workspace: asked while one goes, it answers that one; `detach`, at once (GET /api/contract-tests/job follows it)
     'POST /api/contract-tests': async (_req, _url, b: { env?: unknown; contract?: unknown }) => {
@@ -761,13 +768,13 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'GET /api/contract-tests/job': async () => jobOf(ws(), 'contracts'),
     'GET /api/contract-tests': async (_req, url) => contractReports(ws()).find((r) => r.cases[0]?.contract === url.searchParams.get('id')) ?? null,
     // a test plan's load rows with their last k6 result against their budgets (laru test load runs them)
-    'GET /api/testplan-load': async (_req, url) => { const w = ws(), p = loadKnowledge(w).byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return loadContrast(w, p); },
-    'GET /api/piece-coverage': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const c = pieceCoverageIn(w, k, graph(w), p); return c.counted ? { ...c.counted, measured: c.measured, unmeasured: c.unmeasured } : null; },
+    'GET /api/testplan-load': async (_req, url) => { const w = ws(), p = knowledgeFor(w).byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'test-plan') throw new WorkspaceError('no such test plan', 'id'); return loadContrast(w, p); },
+    'GET /api/piece-coverage': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p) throw new WorkspaceError('no such piece', 'id'); const c = pieceCoverageIn(w, k, graph(w), p); return c.counted ? { ...c.counted, measured: c.measured, unmeasured: c.unmeasured } : null; },
     'GET /api/diff-coverage': async (_req, url) => diffCoverage(ws(), url.searchParams.get('repo') ?? ''),
     // every acceptance criterion and use case, the flow and the code tests that prove it, and how they last went
-    'GET /api/traceability': async () => { const w = ws(); return traceability(w, loadKnowledge(w)); },
+    'GET /api/traceability': async () => { const w = ws(); return traceability(w, knowledgeFor(w)); },
     // what each project's next version brings, since its last tag
-    'GET /api/release-notes': async () => { const w = ws(), k = loadKnowledge(w); return Promise.all(w.repos.filter((r) => r.source === 'git').map(async (r) => { try { const n = await releaseNotes(w, k, r.name); return { ...n, md: releaseNotesMd(n, w.docsLanguage === 'es' ? 'es' : 'en') }; } catch (e) { return { repo: r.name, error: (e as Error).message }; } })); },
+    'GET /api/release-notes': async () => { const w = ws(), k = knowledgeFor(w); return Promise.all(w.repos.filter((r) => r.source === 'git').map(async (r) => { try { const n = await releaseNotes(w, k, r.name); return { ...n, md: releaseNotesMd(n, w.docsLanguage === 'es' ? 'es' : 'en') }; } catch (e) { return { repo: r.name, error: (e as Error).message }; } })); },
     // what the repos' Terraform costs a month, by the person's own infracost: the last price, and a new one only when they
     // ask, in the background (it sends infracost's pricing API each resource's type, size and region, never the code)
     'GET /api/infra-cost': async () => { const w = ws(), job = costs.get(w.root); return { last: lastCost(w), running: job?.running ?? false, error: job?.error }; },
@@ -782,23 +789,23 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     },
     // a Spec's ticket (its state only when asked: the person's gh), its pull request's description, and the DORA metrics
     'GET /api/spec-ticket': async (_req, url) => {
-      const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? '');
+      const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? '');
       if (p?.type !== 'specification') throw new HttpError(404, 'no such piece');
       const ticket = specTicket(w, k, p), reads = ticket ? trackerOf(ticket) : undefined;
       return { ticket: ticket ?? null, reads: reads ?? null, ...(ticket && !reads ? { linkOnly: linkOnly(ticket) } : {}), pr: prOf(p) ?? null, ...(url.searchParams.get('state') ? { issue: await issueState(w, k, p) } : {}) };
     },
     // the state of its pull request (its meta pr), read with the person's gh or glab only when they press it
-    'GET /api/spec-pr': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return prState(w, k, p); },
-    'GET /api/pr-body': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return prBody(w, k, graph(w), p); },
-    'GET /api/dora': async (_req, url) => { const w = ws(); return dora(w, loadKnowledge(w), { days: Number(url.searchParams.get('days')) || undefined }); },
-    'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, loadKnowledge(w)); },
+    'GET /api/spec-pr': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return prState(w, k, p); },
+    'GET /api/pr-body': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (p?.type !== 'specification') throw new HttpError(404, 'no such piece'); return prBody(w, k, graph(w), p); },
+    'GET /api/dora': async (_req, url) => { const w = ws(); return dora(w, knowledgeFor(w), { days: Number(url.searchParams.get('days')) || undefined }); },
+    'GET /api/delivery': async () => { const w = ws(); return deliveryOf(w, knowledgeFor(w)); },
     // the quality gates as laru gate says them, from what was last measured here, beside the policies they hold
     // the infrastructure the repos declare, drawn as what it is: a cloud, a Kubernetes or an on-premise one
     'GET /api/infra/diagram': async (_req, url) => { const w = ws(), d = infraDiagram(w, graph(w), url.searchParams.get('source') ?? undefined); return { ...d, mermaid: d.model ? toMermaid(d.model) : '' }; },
     'GET /api/deploy/map': async () => { const w = ws(); return deployMap(w, graph(w), await keep('findings:', w, () => screenFindings(w))); },
-    'GET /api/deploy/summary': async () => { const w = ws(); return deployFeatures(w, loadKnowledge(w), graph(w), await keep('findings:', w, () => screenFindings(w))); },
-    'GET /api/tests/summary': async () => { const w = ws(); return testFeatures(w, loadKnowledge(w), graph(w), await keep('findings:', w, () => screenFindings(w))); },
-    'GET /api/gates': async () => { const w = ws(); return { gates: await gates(w, graph(w)), policies: w.policies ?? {} }; },
+    'GET /api/deploy/summary': async () => { const w = ws(); return deployFeatures(w, knowledgeFor(w), graph(w), await keep('findings:', w, () => screenFindings(w))); },
+    'GET /api/tests/summary': async () => { const w = ws(); return testFeatures(w, knowledgeFor(w), graph(w), await keep('findings:', w, () => screenFindings(w))); },
+    'GET /api/gates': async () => { const w = ws(); return keep('gates', w, async () => ({ gates: await gates(w, graph(w)), policies: w.policies ?? {} }), 60_000); },
     // the workspace's own pipeline from its documentation: shown first, written at the root of its git only when asked
     // (`write`; over one that is there, with `force`), never in a project's repo
     'POST /api/ci/init': async (_req, _url, b: { tool?: unknown; env?: unknown; write?: unknown; force?: unknown }) => {
@@ -829,30 +836,30 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     // how the newest pipeline run of a project on this machine goes
     'GET /api/ci/local': async (_req, url) => runsJob(ws(), `ci:${url.searchParams.get('repo') ?? ''}`),
     // the threats the map suggests the Architecture's threat model consider, each marked when a row already does
-    'GET /api/threats': async () => { const w = ws(); return threatsToConsider(loadKnowledge(w), graph(w)); },
-    'GET /api/security': async (_req, url) => { const w = ws(), k = loadKnowledge(w); return securityContext(k, graph(w), lastAudit(w), await screenFindings(w), url.searchParams.get('service') ?? undefined, await securityInputs(w, k)); },
+    'GET /api/threats': async () => { const w = ws(); return threatsToConsider(knowledgeFor(w), graph(w)); },
+    'GET /api/security': async (_req, url) => { const w = ws(), k = knowledgeFor(w); return securityContext(k, graph(w), lastAudit(w), await screenFindings(w), url.searchParams.get('service') ?? undefined, await securityInputs(w, k)); },
     // each SLO of an infrastructure piece against what the last runs measured through the tap
-    'GET /api/slo': async (_req, url) => { const w = ws(), k = loadKnowledge(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'infrastructure') throw new WorkspaceError('no such infrastructure piece', 'id'); return sloContrast(w, k, graph(w), p); },
+    'GET /api/slo': async (_req, url) => { const w = ws(), k = knowledgeFor(w), p = k.byId.get(url.searchParams.get('id') ?? ''); if (!p || p.type !== 'infrastructure') throw new WorkspaceError('no such infrastructure piece', 'id'); return sloContrast(w, k, graph(w), p); },
     // the Architecture piece's dependency rules against the imports of the code; a module's debt, or (no id) the application's worst
-    'GET /api/architecture': async () => { const w = ws(); return architectureOf(w, loadKnowledge(w), graph(w)); },
+    'GET /api/architecture': async () => { const w = ws(); return architectureOf(w, knowledgeFor(w), graph(w)); },
     // a contract piece against its file at the workspace's last tag: what changed, breaking or not, said in both languages
     'GET /api/contract-changes': async (_req, url) => {
-      const w = ws(), d = pieceChanges(w, loadKnowledge(w)).find((x) => x.id === url.searchParams.get('id'));
+      const w = ws(), d = pieceChanges(w, knowledgeFor(w)).find((x) => x.id === url.searchParams.get('id'));
       return d ? { since: d.since, changes: d.changes.map((c) => ({ breaking: c.breaking, en: changeText(c), es: changeText(c, 'es') })) } : { changes: [] };
     },
-    'GET /api/debt': async (_req, url) => { const w = ws(), k = loadKnowledge(w), id = url.searchParams.get('id'); if (!id) return appDebt(w, k); if (!k.byId.has(id)) throw new WorkspaceError('no such piece', 'id'); return debtOf(w, k).get(id) ?? null; },
+    'GET /api/debt': async (_req, url) => { const w = ws(), k = knowledgeFor(w), id = url.searchParams.get('id'); if (!id) return appDebt(w, k); if (!k.byId.has(id)) throw new WorkspaceError('no such piece', 'id'); return debtOf(w, k).get(id) ?? null; },
     // Derived diagrams: read from the map and the documentation; the page places and paints them.
-    'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), loadKnowledge(w), await envMembers(w)); },
+    'GET /api/diagrams': async () => { const w = ws(); return derivedList(w, graph(w), knowledgeFor(w), await envMembers(w)); },
     'GET /api/diagram': async (_req, url) => {
       const w = ws(), id = url.searchParams.get('id') ?? '';
-      const model = deriveDiagram(w, graph(w), loadKnowledge(w), await envMembers(w), id);
+      const model = deriveDiagram(w, graph(w), knowledgeFor(w), await envMembers(w), id);
       if (!model) throw new WorkspaceError('no such diagram, or the map is missing', 'id');
       return { id, kind: model.kind, title: model.title, model, mermaid: toMermaid(model), pieces: model.nodes.length, links: model.edges.length };
     },
     // A working agreement as the agent gets it: the very text it reads, whether it is the one in force, and how it reaches
     // the agent here (Claude Code's import, the MCP server, the hooks that enforce its branches and commands).
     'GET /api/agreement': async (_req, url) => {
-      const w = ws(), id = url.searchParams.get('id') ?? '', p = loadKnowledge(w).pieces.find((x) => x.id === id && x.type === 'agreement');
+      const w = ws(), id = url.searchParams.get('id') ?? '', p = knowledgeFor(w).pieces.find((x) => x.id === id && x.type === 'agreement');
       if (!p) throw new HttpError(404, `no agreement ${id}`);
       const read = (f: string) => { try { return readFileSync(join(w.root, f), 'utf8'); } catch { return ''; } };
       const hooks = read('.claude/settings.json');
@@ -1065,7 +1072,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     'POST /api/mocks/save': async (_req, url, b: { env: string }) => { saveFaults(ws(), envName(url, b)); return { ok: true }; },
     // The topics against their contracts, the code and the runs: files only, so it answers with every env stopped.
     // SQS, read only: the queues with their counts, and a look at one's messages that hides none of them.
-    'GET /api/queue/contracts': async () => { const w = ws(); return queueContracts(w, graph(w), loadKnowledge(w)); },
+    'GET /api/queue/contracts': async () => { const w = ws(); return queueContracts(w, graph(w), knowledgeFor(w)); },
     'POST /api/queue/publish': async (_req, url, b: { env: string; topic: string; value: string; key?: string }) => { await kafka.publish(await kafka.brokerOf(ws(), envName(url, b)), b.topic, b.value, b.key); return { ok: true }; },
     // «Colas» for whichever broker the env has; the Kafka routes above keep their shapes.
     'POST /api/rabbit/route': async (_req, url, b: { env: string; exchange?: string; routingKey: string }) => { const w = ws(), env = envName(url, b); return { route: await rabbit.route(await rabbit.rabbitOf(w, env), b.exchange ?? '', b.routingKey, maskerFor(w, env)) }; },
@@ -1098,10 +1105,10 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       const w = ws(), g = graph(w);
       if (!g) return null;
       const findings = await keep('findings:', w, () => screenFindings(w)).catch(() => []);
-      return systemHealth(w, loadKnowledge(w), g, findings);
+      return systemHealth(w, knowledgeFor(w), g, findings);
     },
     'GET /api/overview': async () => {
-      const w = ws(), k = loadKnowledge(w);
+      const w = ws(), k = knowledgeFor(w);
       const [envs, findings, im] = await Promise.all([
         Promise.all(listEnvs(w).map((e) => envStatus(w, e))),
         keep('findings:', w, () => screenFindings(w)).catch(() => []),
@@ -1136,7 +1143,10 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   };
 
   // What every open page asks every 3 s: Docker as last seen, what changed from outside, and the runs not finished.
-  api['GET /api/pulse'] = async () => { follow(); return { docker: look(), changes: { n: changes, files: changedFiles }, running: listRuns(ws(), 50).filter((r) => r.phase !== 'done'), cleanup: { docker: lastCleanup(), runs: lastRunsPrune(ws()) } }; };
+  // what runs now, for the pulse of every open tab: the last 50 runs read at most once a second, not once per tab and pulse
+  let runningAt = 0, running: ReturnType<typeof listRuns> = [];
+  const runningNow = () => { if (Date.now() - runningAt > 1000) { running = listRuns(ws(), 50).filter((r) => r.phase !== 'done'); runningAt = Date.now(); } return running; };
+  api['GET /api/pulse'] = async () => { follow(); return { docker: look(), changes: { n: changes, files: changedFiles }, running: runningNow(), cleanup: { docker: lastCleanup(), runs: lastRunsPrune(ws()) } }; };
   for (const [k, h] of Object.entries(api)) if (!k.startsWith('GET ')) api[k] = async (...a) => { writing++; try { return await h(...a); } finally { writing--; wroteAt = Date.now(); } };
   // Each data screen's read, live: the same functions a run records its data with (READS), so a recording answers as these do.
   for (const [path, read] of Object.entries(READS)) api[`GET /api/${path}`] = async (_req, url) => {
@@ -1145,7 +1155,7 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
     catch (e) { const status = (e as { status?: number }).status; throw status ? new HttpError(status, (e as Error).message) : e; }
   };
   // what this service did may have changed the files the kept answers come from: the next one reads them again
-  for (const [key, handler] of Object.entries(api)) if (!key.startsWith('GET ')) api[key] = async (...a) => { try { return await handler(...a); } finally { sigAt = 0; } };
+  for (const [key, handler] of Object.entries(api)) if (!key.startsWith('GET ')) api[key] = async (...a) => { try { return await handler(...a); } finally { sigAt = 0; wsAt = 0; forgetKnowledge(); } };
   return { api, streams, recorded: recordedApi(ws) };
 }
 
@@ -1277,6 +1287,8 @@ export async function startDaemon(port = 4100, webDist = WEB_DIST, o: { token?: 
   watcher.unref();
   // Docker Engine in a WSL distribution stays on while this service runs, not only while its containers do (docker.ts)
   void keepEngineOn();
+  // what Docker said of Laru's containers holds until its events say something changed: a screen no longer starts a docker each time
+  followDocker();
   // Docker is cleaned on a clock too, not only when something is built or run: what an agent built by hand gets trimmed
   const cleaner = setInterval(() => void sweepAll(), CLEANUP_EVERY_MS);
   cleaner.unref();

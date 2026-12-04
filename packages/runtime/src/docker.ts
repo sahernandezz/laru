@@ -45,9 +45,52 @@ export class DockerError extends Error {
 export const DOCKER_READ = { ms: 20_000 };
 const isRead = (args: string[]) => ['ps', 'inspect', 'stats', 'info', 'version'].includes(args[0]) || ['ls', 'inspect'].includes(args[1]);
 
+/**
+ * What Docker says of Laru's containers and networks, asked once for every screen that wants it. Callers at once share
+ * one question. In Laru's service, which follows Docker's events (followDocker), an answer is kept until an event says a
+ * container or network changed, a docker command of Laru's changes one, or 30 s pass: every `docker` a screen started was
+ * a process, and from Windows each one holds the service's only thread for about a tenth of a second while it starts.
+ * Anywhere else (a command, a test) every call asks.
+ */
+let generation = 0, following = false;
+/** Commands that change no container or network: they leave what was asked as it was. */
+const KEEPS = new Set(['exec', 'logs', 'cp', 'stats', 'events', 'build', 'buildx', 'pull', 'push', 'image', 'images', 'tag', 'save', 'load', 'history', 'top', 'port', 'diff', 'export', 'login', 'logout', 'context', 'manifest']);
+const changing = (args: string[]) => { if (!isRead(args) && !KEEPS.has(args[0] ?? '')) generation++; };
+export function untilChange<T>(ask: () => Promise<T>): () => Promise<T> {
+  let kept: { p: Promise<T>; at: number; done: boolean; gen: number } | undefined;
+  return () => {
+    if (kept && kept.gen === generation && (!kept.done || (following && Date.now() - kept.at < 30_000))) return kept.p;
+    const me = { p: ask(), at: Date.now(), done: false, gen: generation };
+    kept = me;
+    me.p.then(() => { me.done = true; me.at = Date.now(); }, () => { if (kept === me) kept = undefined; });
+    return me.p;
+  };
+}
+/** The events that change a container's or a network's state; not a healthcheck's exec, which comes every few seconds. */
+const EVENTS = ['create', 'start', 'restart', 'stop', 'die', 'kill', 'destroy', 'pause', 'unpause', 'oom', 'rename', 'update', 'health_status', 'connect', 'disconnect', 'remove'];
+let follower: ReturnType<typeof spawn> | undefined;
+/** Follows Docker's events for as long as this process lives (Laru's service): what untilChange keeps lasts until one comes. */
+export function followDocker(): void {
+  if (follower) return;
+  const p = spawn('docker', ['events', '--format', '{{.Type}}', '--filter', 'type=container', '--filter', 'type=network', ...EVENTS.flatMap((e) => ['--filter', `event=${e}`])], { env: dockerEnv(), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  follower = p;
+  p.stdout?.on('data', () => { generation++; });
+  p.once('spawn', () => { generation++; following = true; });
+  // Docker down, restarted or not there: every call asks again until it follows again
+  let over = false;
+  const end = () => { if (over) return; over = true; following = false; generation++; follower = undefined; setTimeout(followDocker, 30_000).unref(); };
+  p.once('close', end).once('error', end);
+  p.unref();
+  (p.stdout as { unref?: () => void } | null)?.unref?.();
+  if (!exitHook) { exitHook = true; process.once('exit', () => follower?.kill()); }
+}
+let exitHook = false;
+
 export function docker(args: string[], opts: { env?: Record<string, string>; input?: string; cwd?: string; timeoutMs?: number; watch?: boolean } = {}): Promise<string> {
+  changing(args);
   return new Promise((resolve, reject) => {
     const child = execFile('docker', args, { env: dockerEnv(opts.env), cwd: opts.cwd, maxBuffer: 512 * 1024 * 1024, timeout: opts.timeoutMs ?? (isRead(args) ? DOCKER_READ.ms : 0) }, (err, stdout, stderr) => {
+      changing(args);
       // a question that ran out of time: until the next ask, screens take Docker as not answering
       // a question that ran out of time: until the next ask, screens take Docker as not answering (a hung engine holds no screen)
       // (the watch's own question is judged by checkDocker, which tells a slow engine from a hung one)
@@ -79,6 +122,7 @@ export const BUILDER_REACH = /failed to resolve source metadata|pull access deni
 
 export function dockerStream(args: string[], onLine: (line: string) => void, opts: { env?: Record<string, string>; cwd?: string; signal?: AbortSignal; input?: string } = {}): Promise<number> {
   return new Promise((resolve, reject) => {
+    changing(args);
     const child = spawn('docker', args, { env: dockerEnv(opts.env), cwd: opts.cwd, signal: opts.signal });
     if (opts.input !== undefined) child.stdin.end(opts.input);
     let buf = '';
@@ -86,7 +130,7 @@ export function dockerStream(args: string[], onLine: (line: string) => void, opt
     child.stdout.on('data', feed);
     child.stderr.on('data', feed);
     child.on('error', (e) => (e.name === 'AbortError' ? resolve(0) : reject(e)));
-    child.on('close', (code) => { if (buf) onLine(buf); resolve(code ?? 1); });
+    child.on('close', (code) => { changing(args); if (buf) onLine(buf); resolve(code ?? 1); });
   });
 }
 
@@ -266,14 +310,25 @@ export interface ContainerState {
 }
 
 /** Every container of this env with its state, health, IP and published ports, in one inspect. */
+/** Each env's containers as Docker inspects them, asked once for every screen that wants them (untilChange). */
+const asked = new Map<string, () => Promise<any[]>>();
+const containersOf = (ws: Pick<Workspace, 'root'>, env: string, run?: string): Promise<any[]> => {
+  const key = `${ws.root}\0${env}\0${run ?? ''}`;
+  const ask = asked.get(key) ?? asked.set(key, untilChange(async (): Promise<any[]> => {
+    for (let tries = 1; ; tries++) {
+      const list = ids(await docker(['ps', '-aq', ...byLabel(ws, { env, run })]));
+      if (!list.length) return [];
+      // While compose recreates a service, a container listed a moment ago can be gone: list again.
+      const raw = await dockerJson<any[]>(['inspect', ...list]).catch((e: Error) => { if (tries < 3 && /no such object/i.test(e.message)) return null; throw e; });
+      if (raw) return raw;
+    }
+  })).get(key)!;
+  return ask();
+};
+
+/** Every container of this env with its state, health, IP and published ports, in one inspect. */
 export async function inspectEnv(ws: Pick<Workspace, 'root'>, env: string, run?: string): Promise<ContainerState[]> {
-  let raw: any[] | null = null;
-  for (let tries = 1; !raw; tries++) {
-    const list = ids(await docker(['ps', '-aq', ...byLabel(ws, { env, run })]));
-    if (!list.length) return [];
-    // While compose recreates a service, a container listed a moment ago can be gone: list again.
-    raw = await dockerJson<any[]>(['inspect', ...list]).catch((e: Error) => { if (tries < 3 && /no such object/i.test(e.message)) return null; throw e; });
-  }
+  const raw = await containersOf(ws, env, run);
   return raw.map((c) => ({
     id: c.Id.slice(0, 12), name: String(c.Name).replace(/^\//, ''), service: c.Config.Labels?.[LABEL.service] ?? c.Config.Labels?.['com.docker.compose.service'] ?? '',
     state: c.State.Status, health: c.State.Health?.Status, exitCode: c.State.ExitCode, oomKilled: Boolean(c.State.OOMKilled), image: c.Config.Image,

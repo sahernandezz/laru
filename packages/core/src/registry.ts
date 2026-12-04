@@ -4,7 +4,7 @@
  * is registered, and kept: its app id, or `<app>~<key4>` when another workspace holds that id. Roots are kept with
  * symlinks resolved.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse, stringify } from 'yaml';
@@ -22,10 +22,17 @@ export function realRoot(p: string): string {
   try { return realpathSync(abs); } catch { const up = dirname(abs); return up === abs ? abs : join(realRoot(up), basename(abs)); }
 }
 
+/** A file's stats as a key, '' when it is not there: read again only once it changed (the service asks on every request). */
+const statOf = (f: string): string => { try { const s = statSync(f, { bigint: true }); return `${f}:${s.mtimeNs}:${s.ctimeNs}:${s.size}:${s.ino}`; } catch { return ''; } };
+let rows: { key: string; list: Registered[] } | undefined;
 export function loadRegistry(): Registered[] {
-  if (!existsSync(file())) return [];
-  const raw = parse(readFileSync(file(), 'utf8')) as unknown;
-  return withIds(Array.isArray(raw) ? raw.filter((x) => typeof x?.root === 'string').map((x) => ({ root: realRoot(x.root), addedAt: String(x.addedAt ?? ''), ...(x.openedAt ? { openedAt: String(x.openedAt) } : {}), ...(typeof x.id === 'string' ? { id: x.id } : {}) })) : []);
+  const key = statOf(file());
+  if (!key) return [];
+  if (rows?.key !== key) {
+    const raw = parse(readFileSync(file(), 'utf8')) as unknown;
+    rows = { key, list: Array.isArray(raw) ? raw.filter((x) => typeof x?.root === 'string').map((x) => ({ root: realRoot(x.root), addedAt: String(x.addedAt ?? ''), ...(x.openedAt ? { openedAt: String(x.openedAt) } : {}), ...(typeof x.id === 'string' ? { id: x.id } : {}) })) : [] };
+  }
+  return withIds(rows.list);
 }
 
 /**
@@ -63,8 +70,15 @@ async function edit(fn: (list: Registered[]) => Registered[] | null): Promise<vo
 }
 
 /** The app id in a root's laru.yaml, or null when there is none to read. */
+const apps = new Map<string, { key: string; app: string | null }>();
 export function appOf(root: string): string | null {
-  try { return String((parse(readFileSync(configFile(root), 'utf8')) as { app?: unknown } | null)?.app ?? '') || null; } catch { return null; }
+  const f = configFile(root), key = statOf(f), hit = apps.get(f);
+  if (!key) return null;
+  if (hit?.key === key) return hit.app;
+  let app: string | null = null;
+  try { app = String((parse(readFileSync(f, 'utf8')) as { app?: unknown } | null)?.app ?? '') || null; } catch { /* unreadable: none */ }
+  apps.set(f, { key, app });
+  return app;
 }
 
 const real = realRoot;

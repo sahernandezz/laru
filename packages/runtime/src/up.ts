@@ -15,7 +15,7 @@ import { addEmulators, emulatorsOf, jointProjects } from './emulators.ts';
 import { closure, composeFiles, importCompose, interpolations, leftOut, OTEL, OTEL_CONFIG, renderCompose, sharedTcp, type ComposeDoc, type RenderContext, type Service, type Target } from './compose.ts';
 import { readConfig } from './config.ts';
 import { cleanDockerDetached, prune } from './disk.ts';
-import { BUILDER, BUILDER_REACH, destroyByLabel, docker, laruBuilder, dockerAnswers, DockerError, dockerStream, envLock, hold, inspectEnv, keepEngineOn, LABEL, machineLock, recentStats, stats, withLock, workspaceKey, type ContainerState, type DestroyReport } from './docker.ts';
+import { BUILDER, BUILDER_REACH, destroyByLabel, docker, untilChange, laruBuilder, dockerAnswers, DockerError, dockerStream, envLock, hold, inspectEnv, keepEngineOn, LABEL, machineLock, recentStats, stats, withLock, workspaceKey, type ContainerState, type DestroyReport } from './docker.ts';
 import { checkShare, ENV_KEYS, envDir, envKeys, envMasker, envUrl, forgetValues, isInstance, jointSpec, loadEnvSpec, projectName, readState, translateSpec, writeState, type EnvState } from './env.ts';
 import { joinComposes, jointRouting } from './join.ts';
 import { nameOf, provisional } from './names.ts';
@@ -158,8 +158,8 @@ async function freePort(from: number, taken: Set<number>): Promise<number> {
 }
 
 const ipv4 = (a: string) => a.split('.').reduce((n, o) => n * 256 + Number(o), 0);
-/** Every Docker network with its address ranges and Laru labels (none for a network that is not Laru's). */
-async function networks(): Promise<Array<{ name: string; ranges: Array<readonly [number, number]>; ws: string; app: string; env: string; run: string }>> {
+/** Every Docker network with its address ranges and Laru labels (none for a network that is not Laru's); asked again once something changed (untilChange). */
+const networks = untilChange(async (): Promise<Array<{ name: string; ranges: Array<readonly [number, number]>; ws: string; app: string; env: string; run: string }>> => {
   const ids = (await docker(['network', 'ls', '-q'])).split('\n').filter(Boolean);
   if (!ids.length) return [];
   const out = await docker(['network', 'inspect', '--format', `{{.Name}}|{{range .IPAM.Config}}{{.Subnet}} {{end}}|{{index .Labels "${LABEL.workspace}"}}|{{index .Labels "${LABEL.app}"}}|{{index .Labels "${LABEL.env}"}}|{{index .Labels "${LABEL.run}"}}`, ...ids]);
@@ -168,7 +168,7 @@ async function networks(): Promise<Array<{ name: string; ranges: Array<readonly 
     const ranges = subnets.split(/\s+/).filter((c) => /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(c)).map((c) => { const [a, bits] = c.split('/'); const size = 2 ** (32 - Number(bits)); const start = Math.floor(ipv4(a) / size) * size; return [start, start + size] as const; });
     return { name, ranges, ws: ws ?? '', app: app ?? '', env: env ?? '', run: run ?? '' };
   });
-}
+});
 const gib = (b: number) => `${(b / 2 ** 30).toFixed(1)} GiB`;
 
 const secs = (d: unknown, dflt: number) => {
@@ -258,8 +258,8 @@ async function claims(ws: Workspace, env: string, run?: string) {
   return { running: rows.some(mineRow), mine: rows.filter(mineRow).map((x) => x.id), others, ports };
 }
 
-/** What every running Laru env holds on this machine: its host ports and subnets, by workspace key, env and run. */
-export async function heldByEnvs(): Promise<Array<{ key: string; app: string; env: string; run: string; ids: string[]; ports: number[]; subnets: string[]; since: string }>> {
+/** What every running Laru env holds on this machine: its host ports and subnets, by workspace key, env and run; asked again once something changed (untilChange). */
+export const heldByEnvs = untilChange(async (): Promise<Array<{ key: string; app: string; env: string; run: string; ids: string[]; ports: number[]; subnets: string[]; since: string }>> => {
   const rows = (await docker(['ps', '--filter', `label=${LABEL.env}`, '--format', `{{.ID}}|{{.Label "${LABEL.workspace}"}}|{{.Label "${LABEL.app}"}}|{{.Label "${LABEL.env}"}}|{{.Label "${LABEL.run}"}}|{{.CreatedAt}}|{{.Ports}}`])).split('\n').filter(Boolean);
   const nets = await networks();
   const out = new Map<string, { key: string; app: string; env: string; run: string; ids: string[]; ports: number[]; subnets: string[]; since: string }>();
@@ -276,7 +276,7 @@ export async function heldByEnvs(): Promise<Array<{ key: string; app: string; en
     e.subnets = nets.filter((n) => n.ws === e.key && n.env === e.env && n.run === e.run).flatMap((n) => n.ranges.map(([a, b]) => `${[24, 16, 8, 0].map((sh) => (a >>> sh) & 255).join('.')}/${32 - Math.log2(b - a)}`));
   }
   return [...out.values()];
-}
+});
 
 /** `docker ps` shows a start as «2026-10-26 10:00:00 -0500 -05»: a date `Date` reads. */
 const startedOf = (created: string | undefined) => { const m = (created ?? '').match(/^(\S+) (\S+) ([+-]\d\d)(\d\d)/); return m ? `${m[1]}T${m[2]}${m[3]}:${m[4]}` : undefined; };

@@ -11,6 +11,7 @@
  */
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { statKey } from './cache.ts';
 import { plainPath as inside, stateDir, type Workspace } from './workspace.ts';
 
 const NAME = /^[\w-]+$/;
@@ -107,10 +108,21 @@ export function shareEvidence(ws: Workspace, id: string, slug: string, mask: Evi
   return true;
 }
 
+/**
+ * The evidence as importEvidence last found it, per workspace: each flow's evidence.json and the list of what was
+ * imported, as file stats. Found the same, there is nothing new to import, and nothing is read: the service asks on every
+ * request, and a few hundred flows were a few hundred files read each time.
+ */
+const lastFound = new Map<string, string>();
+const statOf = (f: string) => { try { return statKey(f); } catch { return '-'; } };
+const foundNow = (ws: Pick<Workspace, 'root'>, root: string) => [statOf(seenFile(ws)), ...readdirSync(root).filter((n) => NAME.test(n)).sort().map((n) => `${n}:${statOf(join(root, n, 'evidence.json'))}`)].join('\n');
+
 /** Imports the shared evidence this machine has not seen yet as runs of its own. Returns the new run ids. */
 export function importEvidence(ws: Workspace): string[] {
   const root = inside(ws.root, 'evidence');
   if (!root) return [];
+  const before = foundNow(ws, root);
+  if (lastFound.get(ws.root) === before) return [];
   const known = seen(ws), added: string[] = [];
   for (const slug of readdirSync(root).filter((n) => NAME.test(n))) {
     const dir = inside(ws.root, 'evidence', slug);
@@ -131,6 +143,7 @@ export function importEvidence(ws: Workspace): string[] {
     known[keyOf(slug, s.run.startedAt)] = id;
     added.push(id);
   }
+  lastFound.set(ws.root, added.length ? foundNow(ws, root) : before);
   return added;
 }
 

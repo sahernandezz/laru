@@ -121,6 +121,8 @@ export function loadKnowledge(ws: Workspace): Knowledge {
  */
 let kept: Map<string, { k?: Knowledge; stale: boolean; agreement: string; watcher: FSWatcher }> | undefined;
 export const keepKnowledge = () => { kept ??= new Map(); };
+/** The kept documentation read again on its next ask, without waiting for the watch: what was just saved shows at once. */
+export const forgetKnowledge = () => { for (const e of kept?.values() ?? []) e.stale = true; };
 export function knowledgeFor(ws: Workspace): Knowledge {
   if (!kept) return loadKnowledge(ws);
   let e = kept.get(ws.root);
