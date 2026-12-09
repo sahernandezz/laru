@@ -309,6 +309,8 @@ export interface ContainerState {
   image: string; ip?: string; ips: string[]; ports: Array<{ container: number; host?: number }>; startedAt: string; labels: Record<string, string>;
   /** output of the last failed health probe */
   probe?: string;
+  /** what Docker does when it stops (`on-failure`, `always`, `unless-stopped`, or `no`), and how many times it started it again */
+  restartPolicy?: string; restarts?: number;
 }
 
 /** Every container of this env with its state, health, IP and published ports, in one inspect. */
@@ -339,6 +341,7 @@ export async function inspectEnv(ws: Pick<Workspace, 'root'>, env: string, run?:
     ports: Object.entries(c.NetworkSettings?.Ports ?? {}).map(([k, v]: [string, any]) => ({ container: parseInt(k, 10), host: v?.[0]?.HostPort ? Number(v[0].HostPort) : undefined })),
     startedAt: c.State.StartedAt, labels: c.Config.Labels ?? {},
     probe: (c.State.Health?.Log ?? []).filter((l: any) => l.ExitCode !== 0).map((l: any) => String(l.Output).trim()).pop() || undefined,
+    restartPolicy: c.HostConfig?.RestartPolicy?.Name ?? '', restarts: Number(c.RestartCount ?? 0),
   }));
 }
 

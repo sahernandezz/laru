@@ -45,6 +45,14 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **Varios agentes trabajando a la vez ya no se esperan unos a otros para levantar sus entornos.** Cada agente que
+  trabaja un flujo levanta su propio entorno (`laru flow env`). Antes la máquina los levantaba de uno en uno hasta que
+  sus servicios estaban sanos: con tres agentes, el tercero esperaba unos dos minutos, y bajo esa carga fallaban dos de
+  cada tres. Ahora la espera por la máquina dura lo que tarda en crear los contenedores, y el resto arranca a la vez:
+  tres entornos de ecommerce quedan listos en 54 s, casi lo mismo que uno solo.
+  - Un servicio que falla una vez al arrancar y su política de reinicio levanta de nuevo (una réplica de Postgres con la
+    máquina ocupada) se espera hasta el plazo, en vez de dar el entorno por caído.
+  - Cuando `docker compose` falla, el error dice la causa que dio compose, no «el log de arriba».
 - **Un almacén o un sistema externo documentado que el mapa no tiene ya no queda escondido.** Su página vive en el mapa,
   así que una pieza `ds:` o `ext:` sin nodo (una carpeta de archivos, una fuente que se baja a mano) no salía en ninguna
   pantalla. Ahora `laru check` lo avisa (`off-map`) y dice qué declarar en `laru.yaml` (`stores: <nombre>`, con

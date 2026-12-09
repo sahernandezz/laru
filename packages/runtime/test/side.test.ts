@@ -32,29 +32,45 @@ const st = JSON.parse(fs.readFileSync(file, 'utf8'));
 const save = () => { fs.writeFileSync(file + '.tmp', JSON.stringify(st)); fs.renameSync(file + '.tmp', file); };
 const out = (s) => process.stdout.write(s);
 const filters = []; a.forEach((x, i) => { if (x === '--filter') filters.push(a[i + 1].replace(/^label=/, '').split('=')); });
-const pass = (labels) => filters.every(([k, v]) => v === undefined ? k in labels : labels[k] === v);
+// a container is running unless only created (compose create): plain ps lists running ones, ps -a every one
+const pass = (c) => filters.every(([k, v]) => k === 'status' ? (c.status || 'running') === v : v === undefined ? k in c.labels : c.labels[k] === v) && (a.includes('-a') || (c.status || 'running') === 'running');
 const fmt = a.includes('--format') ? a[a.indexOf('--format') + 1] : null;
 const render = (t, x) => t.replace(/\\{\\{\\.Label "([^"]+)"\\}\\}/g, (_, k) => x.labels[k] || '').replace(/\\{\\{\\.(\\w+)\\}\\}/g, (_, k) => x[k] ?? '');
 if (a[0] === 'compose' && a.includes('config')) out(JSON.stringify({ name: 'x', services: { web: { image: 'nginx:alpine', ports: [{ target: 80 }] } } }));
-else if (a[0] === 'compose' && a.includes('up')) {
+else if (a[0] === 'compose' && a.includes('create')) {
+  // created as Docker does: the network, and containers whose ports are in their configuration and bound by none yet
   const p = a[a.indexOf('-p') + 1], y = fs.readFileSync(a[a.indexOf('-f') + 1], 'utf8');
   const labels = { 'keelson.workspace': /keelson.workspace: (\\S+)/.exec(y)[1], 'keelson.app': /keelson.app: (\\S+)/.exec(y)[1], 'keelson.env': /keelson.env: (\\S+)/.exec(y)[1] };
   const body = y.slice(y.indexOf('services:'), y.search(/^(networks|volumes):/m));
   const services = [...body.matchAll(/^  ([\\w.-]+):$/gm)].map((m) => m[1]);
-  const ports = [...y.matchAll(/127\\.0\\.0\\.1:(\\d+):(\\d+)/g)].map((m) => '127.0.0.1:' + m[1] + '->' + m[2] + '/tcp').join(', ');
+  const bound = [...y.matchAll(/127\\.0\\.0\\.1:(\\d+):(\\d+)/g)].map((m) => [m[1], m[2]]);
   st.containers = st.containers.filter((c) => c.project !== p);
-  services.forEach((s, i) => st.containers.push({ ID: (p + s).replace(/[^a-z0-9]/g, '').slice(-12).padStart(12, '0'), Names: p + '-' + s + '-1', project: p, CreatedAt: '2026-10-23 08:00:00 -0500 -05', Ports: i ? '' : ports, labels: { ...labels, 'keelson.service': s, 'com.docker.compose.service': s, 'com.docker.compose.project': p } }));
+  services.forEach((s, i) => st.containers.push({ ID: (p + s).replace(/[^a-z0-9]/g, '').slice(-12).padStart(12, '0'), Names: p + '-' + s + '-1', project: p, CreatedAt: '2026-10-23 08:00:00 -0500 -05', status: 'created', Ports: '', bound: i ? [] : bound, labels: { ...labels, 'keelson.service': s, 'com.docker.compose.service': s, 'com.docker.compose.project': p } }));
   if (!st.networks.some((n) => n.Name === p)) st.networks.push({ Name: p, subnet: /subnet: (\\S+)/.exec(y)[1], labels });
   save();
+} else if (a[0] === 'compose' && a.includes('up')) {
+  const p = a[a.indexOf('-p') + 1];
   unlock();
   nap(Number(process.env.DOCKER_FAKE_UP_MS || 0));
+  // a dependency compose gives up on, once: its restart policy brings it back, and the next up starts the rest
+  const once = process.env.DOCKER_FAKE_UP_FAIL_ONCE;
+  if (once && !fs.existsSync(once)) { fs.writeFileSync(once, ''); out('dependency failed to start: container ' + p + '-db-1 is unhealthy\\n'); process.exit(1); }
+  for (let i = 0; ; i++) { try { fs.mkdirSync(lock); break; } catch { if (i > 4000) throw new Error('fake docker: ' + lock + ' held'); nap(5); } }
+  held = true;
+  const now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const c of now.containers.filter((x) => x.project === p)) { c.status = 'running'; c.Ports = (c.bound || []).map(([h, t]) => '127.0.0.1:' + h + '->' + t + '/tcp').join(', '); }
+  st.containers = now.containers; st.networks = now.networks;
+  save();
+} else if (a[0] === 'inspect' && a[1] === '--format') {
+  // what a created container's configuration binds: {{.Id}}|{{json .HostConfig.PortBindings}}
+  out(a.slice(3).map((id) => st.containers.find((c) => c.ID === id)).filter(Boolean).map((c) => c.ID + '|' + JSON.stringify(Object.fromEntries((c.bound || []).map(([h, t]) => [t + '/tcp', [{ HostIp: '127.0.0.1', HostPort: h }]])))).join('\\n') + '\\n');
 } else if (a[0] === 'ps') {
-  const rows = st.containers.filter((c) => pass(c.labels));
+  const rows = st.containers.filter((c) => pass(c));
   out(rows.map((c) => (fmt ? render(fmt, c) : c.ID)).join('\\n') + (rows.length ? '\\n' : ''));
 } else if (a[0] === 'inspect') {
   out(JSON.stringify(a.slice(1).map((id) => st.containers.find((c) => c.ID === id)).filter(Boolean).map((c) => ({ Id: c.ID, Name: '/' + c.Names, Config: { Labels: c.labels, Image: 'nginx:alpine' }, State: { Status: 'running', ExitCode: 0, StartedAt: new Date().toISOString() }, NetworkSettings: { Networks: { [c.project]: { IPAddress: '172.30.9.' + (2 + st.containers.indexOf(c)) } }, Ports: {} } }))));
 } else if (a[0] === 'network' && a[1] === 'ls') {
-  const rows = st.networks.filter((n) => pass(n.labels));
+  const rows = st.networks.filter((n) => pass({ labels: n.labels }));
   out(rows.map((n) => (fmt ? render(fmt, n) : n.Name)).join('\\n') + (rows.length ? '\\n' : ''));
 } else if (a[0] === 'network' && a[1] === 'inspect') {
   out(a.slice(4).map((name) => st.networks.find((n) => n.Name === name)).filter(Boolean).map((n) => [n.Name, n.subnet + ' ', n.labels['keelson.workspace'] || '', n.labels['keelson.app'] || '', n.labels['keelson.env'] || '', n.labels['keelson.run'] || ''].join('|')).join('\\n') + '\\n');
@@ -125,12 +141,17 @@ test('side by side: two workspaces up at once; a persisted subnet, entrance and 
   const entrance = await freePort(), port = await freePort();
   for (const w of [one, two]) writeState(w, 'local', { subnet: 7, entrance, ports: { web: { 80: port } } });
   const logs = new Map<Workspace, string[]>([[one, []], [two, []]]);
-  const onEvent = (w: Workspace) => (e: EnvEvent) => { if (e.kind === 'log' && e.source === 'laru') logs.get(w)!.push(e.line); };
+  const phases = new Map<Workspace, Record<string, number>>([[one, {}], [two, {}]]);
+  const onEvent = (w: Workspace) => (e: EnvEvent) => { if (e.kind === 'log' && e.source === 'laru') logs.get(w)!.push(e.line); if (e.kind === 'phase') phases.get(w)![e.phase] = e.t; };
 
   await t.test('two ups at once: one waits for the machine, none fails', async () => {
     await Promise.all([up(one, { env: 'local', onEvent: onEvent(one) }), up(two, { env: 'local', onEvent: onEvent(two) })]);
     const waited = [...logs.values()].flat().filter((l) => /^waiting for up /.test(l));
     assert.equal(waited.length, 1, waited.join('\n'));
+    // the machine goes free once compose has created the first's containers, not once they are up: the second builds
+    // while the first's compose up still runs (1.5 s here), and its ports stay apart all the same (below)
+    const [first, second] = logs.get(one)!.some((l) => /^waiting for up /.test(l)) ? [two, one] : [one, two];
+    assert.ok(phases.get(second)!.build < phases.get(first)!.ready, `${second.app} built at ${phases.get(second)!.build}, ${first.app} ready at ${phases.get(first)!.ready}`);
     // what passed through each env (its journal, its mail, mask.json) is this user's alone
     for (const w of [one, two]) assert.equal(statSync(join(envDir(w, 'local'), 'tap')).mode & 0o777, 0o700);
   });
@@ -197,5 +218,14 @@ test('side by side: two workspaces up at once; a persisted subnet, entrance and 
       assert.match(logs.get(two)!.join('\n'), new RegExp(`web:80 moves from ${busy} to \\d+: another program holds it`));
       assert.notEqual(readState(two, 'local')!.ports.web['80'], busy);
     } finally { other.close(); }
+  });
+
+  await t.test('a dependency compose gave up on while it came back: compose up again, and the env is ready', async () => {
+    process.env.DOCKER_FAKE_UP_FAIL_ONCE = join(tmp, 'failed-once');
+    logs.set(two, []);
+    try {
+      await up(two, { env: 'local', onEvent: onEvent(two) });
+      assert.ok(logs.get(two)!.some((l) => /is unhealthy: it started again, so docker compose up goes on$/.test(l)), logs.get(two)!.join('\n'));
+    } finally { delete process.env.DOCKER_FAKE_UP_FAIL_ONCE; }
   });
 });

@@ -197,6 +197,12 @@ function classify(c: ContainerState | undefined, s: Service): Health {
 }
 const OK = new Set<Health>(['healthy', 'running', 'done', 'host']);
 const FAILED = new Set<Health>(['unhealthy', 'exited', 'oom']);
+/** A container Docker starts again by itself after it fails, and that has not failed over and over yet. */
+export const comesBack = (c: Pick<ContainerState, 'restartPolicy' | 'restarts'>) => ['on-failure', 'always', 'unless-stopped'].includes(c.restartPolicy ?? '') && (c.restarts ?? 0) < 3;
+/** What docker compose says when a service it waits on was not ready in time: one with a restart policy may come back. */
+const DEPENDENCY = /dependency failed to start|is unhealthy|exited \(\d+\)/;
+/** The line of compose's output that says why it failed: its last error, or its last line. */
+export const causeOf = (lines: string[]): string => [...lines].reverse().find((l) => /error|failed|unhealthy|denied|conflict|already/i.test(l))?.trim() ?? lines.at(-1)?.trim() ?? 'docker compose said nothing';
 
 // a reference pinned by digest is that digest, whatever tag it also names (`node:24-alpine@sha256:…` is `node@sha256:…`)
 const normImage = (i: string) => { const x = i.replace(/^docker\.io\/(library\/)?/, '').replace(/:[^/@]+@/, '@'); return /:[^/]+$/.test(x) || x.includes('@') ? x : `${x}:latest`; };
@@ -254,7 +260,19 @@ async function claims(ws: Workspace, env: string, run?: string) {
   const mineRow = (x: { key: string; env: string; run: string }) => x.key === key && x.env === env && x.run === (run ?? '');
   const others = rows.filter((x) => !mineRow(x));
   const ports = new Map<number, string>();
-  for (const x of others) for (const m of x.ports.matchAll(/:(\d+)->/g)) ports.set(Number(m[1]), `${x.app}/${x.env}${x.run ? ` (run ${x.run})` : ''}`);
+  const who = (x: { app: string; env: string; run: string }) => `${x.app}/${x.env}${x.run ? ` (run ${x.run})` : ''}`;
+  for (const x of others) for (const m of x.ports.matchAll(/:(\d+)->/g)) ports.set(Number(m[1]), who(x));
+  // An up lets the machine go once its containers are created, before its dependencies are healthy: one created and not
+  // started yet binds no port, so `ps` shows none, but its configuration has them taken.
+  const created = (await docker(['ps', '-a', '--filter', `label=${LABEL.workspace}`, '--filter', 'status=created', '--format', `{{.ID}}|{{.Label "${LABEL.workspace}"}}|{{.Label "${LABEL.app}"}}|{{.Label "${LABEL.env}"}}|{{.Label "${LABEL.run}"}}`]).catch(() => ''))
+    .split('\n').filter(Boolean).map((l) => { const [id, w, app, e, r] = l.split('|'); return { id, key: w, app, env: e, run: r }; }).filter((x) => !mineRow(x));
+  if (created.length) {
+    const bound = (await docker(['inspect', '--format', '{{.Id}}|{{json .HostConfig.PortBindings}}', ...created.map((x) => x.id)]).catch(() => '')).split('\n').filter(Boolean);
+    for (const l of bound) {
+      const x = created.find((c) => l.startsWith(c.id));
+      if (x) for (const m of l.matchAll(/"HostPort":"(\d+)"/g)) ports.set(Number(m[1]), who(x));
+    }
+  }
   return { running: rows.some(mineRow), mine: rows.filter(mineRow).map((x) => x.id), others, ports };
 }
 
@@ -667,23 +685,42 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
         emit({ kind: 'log', source: 'laru', line: `internet access ${isClosed(rendered.yaml) ? 'closed' : 'opened'}: the containers start again on the new network` });
         await dockerStream(['compose', '-p', project, '-f', composePath.replace(/compose\.yml$/, 'compose.prev.yml'), 'down', '--remove-orphans'], (l) => emit({ kind: 'log', source: 'compose', line: l }), { env }).catch(() => undefined);
       }
-      const upDone = dockerStream(['compose', '-p', project, '-f', composePath, 'up', '-d', '--no-build', '--remove-orphans'], (l) => emit({ kind: 'log', source: 'compose', line: l }), { env })
-        .then((c) => { upCode = c; });
-      // the machine is free again once compose has created and started everything
-      const free = release!;
+      // Networks, volumes and containers are created under the machine's lock, with the ports they bind in their
+      // configuration (claims reads them): the machine is free again then, not after the wait for their health, so the
+      // ups of several envs (an agent's flow env each) overlap their slowest part.
+      const said: string[] = [];
+      const composeLine = (l: string) => { said.push(l); if (said.length > 200) said.shift(); emit({ kind: 'log', source: 'compose', line: l }); };
+      const created = await dockerStream(['compose', '-p', project, '-f', composePath, 'create', '--no-build', '--remove-orphans'], composeLine, { env });
+      if (created !== 0) throw new EnvError(`docker compose create failed (exit ${created}): ${causeOf(said)}`);
+      release!();
       release = undefined;
-      void upDone.then(free, free);
+      const start = () => dockerStream(['compose', '-p', project, '-f', composePath, 'up', '-d', '--no-build', '--remove-orphans'], composeLine, { env }).then((c) => { upCode = c; });
+      let upDone = start();
+      let again = 0;
       const deadline = Date.now() + deadlineOf(rendered.doc) * 1000;
       let last: Awaited<ReturnType<typeof look>> = [];
       for (;;) {
         await new Promise((r) => setTimeout(r, 2000));
         last = await look();
-        const failed = last.find((x) => FAILED.has(x.health));
+        // one its restart policy brings back (a replica that failed once while the machine was busy) is waited for up to
+        // the deadline; one that keeps failing, or that nothing starts again, has failed
+        const failed = last.find((x) => FAILED.has(x.health) && !(x.c && comesBack(x.c)));
         if (failed && failed.c) {
           await upDone;
           throw new EnvError(`${svcOf(failed.k)} is ${failed.health}${failed.c.probe ? ` (probe: ${failed.c.probe.split('\n').pop()})` : failed.health === 'exited' ? ` with code ${failed.c.exitCode}` : ''}`, { service: svcOf(failed.k), logs: await lastLines(failed.c.id) });
         }
-        if (upCode !== null && upCode !== 0) throw new EnvError(`docker compose up failed (exit ${upCode}); the log above names the cause`);
+        if (upCode !== null && upCode !== 0) {
+          // A dependency compose gave up on while its restart policy brought it back (a replica that failed once while the
+          // machine was busy): compose is asked again while the deadline holds, and it waits for it from where it is.
+          if (again < 2 && DEPENDENCY.test(said.slice(-20).join('\n')) && Date.now() < deadline) {
+            again++;
+            emit({ kind: 'log', source: 'laru', line: `${causeOf(said)}: it started again, so docker compose up goes on` });
+            upCode = null;
+            upDone = start();
+            continue;
+          }
+          throw new EnvError(`docker compose up failed (exit ${upCode}): ${causeOf(said)}`);
+        }
         if (upCode === 0 && last.every((x) => OK.has(x.health))) break;
         if (Date.now() > deadline) {
           const slow = last.filter((x) => !OK.has(x.health));
