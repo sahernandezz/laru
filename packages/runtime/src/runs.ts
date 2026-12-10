@@ -549,6 +549,13 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   const pace = readConfig().storyPaceMs; // and before each action; unset, the runner's own
   const save = () => writeFileSync(join(dir, 'run.json'), JSON.stringify(run, null, 2));
   const phase = (p: RunInfo['phase']) => { run.phase = p; save(); o.onEvent?.({ e: 'phase', phase: p, t: Date.now() }); };
+  const born = Date.now();
+  let since = 0; // when the env's part, then the evidence's, began
+  /** Adds a span to where the run's time went (several runners add theirs: their work, not the wall clock). */
+  const timed = async <T>(part: keyof NonNullable<RunInfo['timings']>, f: () => Promise<T>): Promise<T> => {
+    const t0 = Date.now();
+    try { return await f(); } finally { (run.timings ??= {})[part] = (run.timings[part] ?? 0) + Date.now() - t0; }
+  };
   save();
   // a session is recording on this env: the run waits for it to be saved, and says so
   const rec = o.ephemeral ? undefined : recordingOn(ws, o.env);
@@ -586,6 +593,8 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   try {
     await withLock(`run ${id}`, async () => {
       // up: an ephemeral env of its own, or the persistent one, started if it is not ready.
+      (run.timings ??= {}).waiting = Date.now() - born;
+      since = Date.now();
       phase('up');
       // an env by URL is not brought up: `up` says so, and why, when it does not answer
       if (byUrl) urlTap(ws, o.env);
@@ -594,6 +603,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       // an env that was up already (by an older Laru, or WSL's loop ended): its engine's distribution stays on too
       else await keepEngineOn();
       await ensureRunner();
+      run.timings.env = Date.now() - since;
       const st = readState(ws, o.env);
       if (st?.sources ?? st?.source) { run.sources = st.sources ?? [st.source!]; save(); }
 
@@ -663,24 +673,24 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
         let given = '', ids: Array<{ name: string; username?: string; email?: string; password?: string }> = [];
         if (u.scn && u.seed) {
           log(`laru: seeding ${u.scn} for ${u.flows[0].slug}\n`);
-          const a = await seedScenario(ws, u.scn, { env: o.env, run: runLabel, as: `${id}-seed${i}`, out: join(dir, 'seed', String(i)) });
+          const a = await timed('scenario', () => seedScenario(ws, u.scn, { env: o.env, run: runLabel, as: `${id}-seed${i}`, out: join(dir, 'seed', String(i)) }));
           rmSync(join(dir, 'seed', String(i)), { recursive: true, force: true });
           ids = a.identities;
           given = `KS_SCENARIO_JSON=${JSON.stringify({ scenario: u.scn, identities: a.identities })}\n`;
         } else if (u.scn) {
           log(`laru: applying ${u.scn} for ${u.flows.map((f) => f.slug).join(', ')}\n`);
-          const a = await applyScenario(ws, u.scn, { env: o.env, confirm: true }); // said yes in `confirmRun`, or the env keeps nothing
+          const a = await timed('scenario', () => applyScenario(ws, u.scn, { env: o.env, confirm: true })); // said yes in `confirmRun`, or the env keeps nothing
           ids = a.identities;
           given = `KS_SCENARIO_JSON=${JSON.stringify({ scenario: u.scn, identities: a.identities })}\n`;
         }
         if (u.phone) { exit = Math.max(exit, await onPhone(i, u.flows[0], ids)); return; }
-        const runner = await startRunner(ws, o.env, runLabel, id, out, join(dir, `.runner-${i}.env`), `KS_RUN=${id}\nKS_BASE_URL=${baseUrl(ws, o.env, runLabel)}\n${Object.keys(perFlow).length ? `KS_BASE_URLS_JSON=${JSON.stringify(perFlow)}\n` : ''}${Object.keys(limits).length ? `KS_FLOW_TIMEOUTS_JSON=${JSON.stringify(limits)}\n` : ''}${Object.keys(screens).length ? `KS_FLOW_SCREENS_JSON=${JSON.stringify(screens)}\n` : ''}${Object.keys(variantsOfUnit(u)).length ? `KS_VARIANTS_JSON=${JSON.stringify(variantsOfUnit(u))}\n` : ''}KS_FLOW_VARS_JSON=${JSON.stringify(await flowsVars(ws))}\nKS_RETRIES=${o.retries ?? 0}\n${hold ? `KS_STEP_HOLD_MS=${hold}\n` : ''}${pace !== undefined ? `KS_STORY_PACE_MS=${pace}\n` : ''}${o.pwTrace ? 'KS_PW_TRACE=1\n' : ''}KS_EVENTS=/ks/out/events-${i}.jsonl\n${i ? `KS_RESULTS=/ks/out/results-${i}\nKS_SHARD=${i}\n` : ''}${byUrl ? URL_RUNNER(i) : ''}${given}`, u.flows.map((f) => f.spec));
+        const runner = await timed('runner', async () => startRunner(ws, o.env, runLabel, id, out, join(dir, `.runner-${i}.env`), `KS_RUN=${id}\nKS_BASE_URL=${baseUrl(ws, o.env, runLabel)}\n${Object.keys(perFlow).length ? `KS_BASE_URLS_JSON=${JSON.stringify(perFlow)}\n` : ''}${Object.keys(limits).length ? `KS_FLOW_TIMEOUTS_JSON=${JSON.stringify(limits)}\n` : ''}${Object.keys(screens).length ? `KS_FLOW_SCREENS_JSON=${JSON.stringify(screens)}\n` : ''}${Object.keys(variantsOfUnit(u)).length ? `KS_VARIANTS_JSON=${JSON.stringify(variantsOfUnit(u))}\n` : ''}KS_FLOW_VARS_JSON=${JSON.stringify(await flowsVars(ws))}\nKS_RETRIES=${o.retries ?? 0}\n${hold ? `KS_STEP_HOLD_MS=${hold}\n` : ''}${pace !== undefined ? `KS_STORY_PACE_MS=${pace}\n` : ''}${o.pwTrace ? 'KS_PW_TRACE=1\n' : ''}KS_EVENTS=/ks/out/events-${i}.jsonl\n${i ? `KS_RESULTS=/ks/out/results-${i}\nKS_SHARD=${i}\n` : ''}${byUrl ? URL_RUNNER(i) : ''}${given}`, u.flows.map((f) => f.spec)));
         runners.add(runner);
         const [raw] = await dockerJson<any[]>(['inspect', runner]);
         runnerIps[i] = Object.values(raw.NetworkSettings?.Networks ?? {}).map((n: any) => n.IPAddress).find(Boolean) ?? '';
         const tag = units.length > 1 ? `[${i}] ` : '';
         const follow = dockerStream(['logs', '-f', runner], (l) => log(tag + masker.text(l) + '\n'));
-        exit = Math.max(exit, Number((await docker(['wait', runner])).trim()));
+        exit = Math.max(exit, Number((await timed('playing', () => docker(['wait', runner]))).trim()));
         await follow;
         await docker(['rm', '-f', runner]).catch(() => undefined);
         runners.delete(runner);
@@ -756,6 +766,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
       maskOutput(out, masker);
 
       // evidence: the window's traffic, SQL, Kafka and logs, masked, assembled per flow.
+      since = Date.now();
       phase('evidence');
       // ponytail: a fixed wait for the last export of the services' SDKs (Laru sets them to every 500 ms) and the collector's flush; poll the file if a run ever misses its last spans
       if (loadEnvSpec(ws, o.env).otel) await new Promise((r) => setTimeout(r, 1500));
@@ -834,6 +845,7 @@ export async function runFlows(ws: Workspace, o: RunOptions): Promise<RunInfo> {
   } finally {
     if (runners.size) await docker(['rm', '-f', ...runners]).catch(() => undefined);
     if (o.ephemeral) { phase('destroy'); await destroyByLabel(ws, { env: o.env, run: id }).catch(() => undefined); forgetValues(ws, o.env, id); }
+    if (since && run.phase === 'evidence') (run.timings ??= {}).evidence = Date.now() - since;
     run.phase = 'done';
     run.endedAt = new Date().toISOString();
     save();

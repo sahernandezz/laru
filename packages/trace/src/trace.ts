@@ -244,6 +244,11 @@ export interface RunInfo {
   env: string;
   ephemeral: boolean;
   flows: string[];
+  /**
+   * Where the run's time went, in ms: waiting for its env (another run on it), bringing the env and the runner's image
+   * up, its scenarios, starting each runner, playing (the browser and the stories), and keeping the evidence.
+   */
+  timings?: Partial<Record<'waiting' | 'env' | 'scenario' | 'runner' | 'playing' | 'evidence', number>>;
   phase: 'queued' | 'build' | 'up' | 'tests' | 'evidence' | 'destroy' | 'done';
   status: 'running' | 'passed' | 'failed' | 'error' | 'cancelled' | 'interrupted';
   startedAt: string;

@@ -8,6 +8,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Añadido
 
+- **Cada corrida dice dónde se le fue el tiempo.** Debajo de su línea, `laru test`, `flow_run` y `run_status` muestran
+  cuánto tardó cada parte: esperar el entorno, levantarlo, los escenarios, arrancar el runner, la reproducción (con
+  cuánto fue de las historias) y guardar la evidencia, por ejemplo
+  `time 1m 48s: scenarios 1 s · playing 1m 38s (stories 1m 35s) · evidence 8 s`. Queda en `run.json` (`timings`).
 - **Modo monitoreo, para diagnosticar un Laru lento, solo a propósito.** `laru serve --monitor [--minutes 15]` (o, en la
   app, «Ayuda › Reiniciar en modo monitoreo…», que lo explica y pide confirmación) arranca el servicio midiéndose a sí
   mismo: el tiempo de cada petición por ruta, los bloqueos del event loop con lo que estaba atendiendo, cada proceso que

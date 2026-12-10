@@ -263,6 +263,7 @@ export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}):
 
   const flows = Object.keys(run.results).filter((f) => !q.flow || f === q.flow);
   const parts: string[] = [`run ${run.id} on ${run.env}: ${run.status}${run.error ? ` (${run.error})` : ''}, ${flows.length} flows`];
+  if (run.timings) parts.push(timingsLine(run.timings, Object.values(run.results).reduce((n, r) => n + (r.ms ?? 0), 0)));
   for (const flow of flows) {
     const r = run.results[flow];
     if (r?.status === 'cached') { parts.push(`= ${flow} cached: same inputs as run ${r.cachedFrom}, which passed`); continue; }
@@ -290,4 +291,13 @@ export function summarize(run: RunInfo, traces: Trace[], q: EvidenceQuery = {}):
     }
   }
   return fit(parts, budget, (n) => `… ${n} more lines left out (raise budget or ask for one flow)`);
+}
+
+const PART: Record<string, string> = { waiting: 'waiting for the env', env: 'env up', scenario: 'scenarios', runner: 'runner start', playing: 'playing', evidence: 'evidence' };
+/** Where a run's time went, its stories apart from the browser around them: `time 1m 52s: env up 3 s · … · playing 98 s (stories 95 s) · evidence 7 s`. */
+export function timingsLine(t: NonNullable<RunInfo['timings']>, storiesMs: number): string {
+  const s = (ms: number) => (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${Math.round(ms / 1000)} s`);
+  const total = Object.values(t).reduce((n, v) => n + (v ?? 0), 0);
+  const each = Object.keys(PART).filter((k) => (t[k as keyof typeof t] ?? 0) >= 500).map((k) => `${PART[k]} ${s(t[k as keyof typeof t]!)}${k === 'playing' && storiesMs ? ` (stories ${s(storiesMs)})` : ''}`);
+  return `time ${s(total)}: ${each.join(' · ') || 'under a second each'}`;
 }
