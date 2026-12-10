@@ -147,7 +147,12 @@ test('the documentation model over a real workspace', async (t) => {
     // what it decided does not change, nor does it go back
     assert.deepEqual(wrong(w({ ...d, fields: { ...d.fields, decision: 'otra' } })), ['fields.decision:immutable']);
     assert.deepEqual(wrong(w({ ...d, title: 'Reembolso en línea' })), ['title:immutable']);
-    assert.deepEqual(wrong(w({ ...d, status: 'proposed' })), ['status:immutable']);
+    assert.deepEqual(wrong(w({ ...d, status: 'rejected' })), ['status:immutable']);
+    // reopened, it changes; accepted again, it keeps what it decided now
+    const fixed = { ...now(id).fields, tradeoffs: 't, corregido' };
+    assert.deepEqual(wrong(w({ ...d, status: 'proposed', fields: fixed })), []);
+    assert.deepEqual(wrong(w({ ...d, status: 'accepted', fields: fixed })), []);
+    assert.deepEqual(wrong(w({ ...d, fields: { ...fixed, tradeoffs: 't' } })), ['fields.tradeoffs:immutable']);
     // a section it left empty is filled, once
     const sin = { type: 'decision' as const, in: 'mod:pagos', title: 'Cobros idempotentes', status: 'accepted', summary: 'Una clave por cobro.', fields: { context: 'c', decision: 'd', alternatives: [{ option: 'o', 'why-not': 'w' }] } };
     assert.deepEqual(wrong(w(sin)), []);

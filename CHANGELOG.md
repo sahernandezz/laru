@@ -31,6 +31,10 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Cambiado
 
+- **Un ADR aceptado se puede corregir.** Antes, lo que decidía no cambiaba nunca y la única salida era otro ADR que lo
+  sustituyera. Ahora también se reabre: se pasa a Propuesto con el cambio y se vuelve a aceptar cuando el texto queda
+  final. Aceptado, sigue sin cambiar por su cuenta; un cambio de opinión sigue siendo un ADR nuevo con `supersedes`.
+
 - **«Documentación» muestra toda la documentación del workspace.** Antes listaba solo las piezas que viven en la
   aplicación; los proyectos, servicios, almacenes, sistemas externos, contratos y flujos había que buscarlos en otras
   pantallas. Ahora cada clase de pieza escrita en cualquier parte tiene su lista ahí, y cada pieza abre donde está su

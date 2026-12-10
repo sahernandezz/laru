@@ -123,11 +123,12 @@ export function knowledgeWrite(ws: Workspace, input: WriteInput, g: Graph | null
   const rival = !held && input.type === 'agreement' && input.status !== 'deprecated' && k.pieces.find((p) => p.type === 'agreement' && p.status !== 'deprecated' && p.id !== id);
   if (rival) issues.push({ level: 'error', at: 'type', key: 'agreement-one', message: `this workspace already has a working agreement in force, ${rival.id}: update that one, or mark it deprecated first`, params: { id: rival.id } });
   // An accepted decision keeps what it decided; where it stands today (compliance, anchors, relations, owner) keeps up, and
-  // a section it left empty is filled. What it decided changes with a new decision that supersedes it.
-  if (existing?.type === 'decision' && existing.status === 'accepted') {
+  // a section it left empty is filled. What it decided changes reopened (written `proposed`, then accepted again) or with a
+  // new decision that supersedes it.
+  if (existing?.type === 'decision' && existing.status === 'accepted' && input.status !== 'proposed') {
     const was = decided(existing), now = decided(input);
     const at = Object.keys(was).find((f) => reads(was[f]) && reads(was[f]) !== reads(now[f])) ?? (['accepted', 'superseded'].includes(input.status ?? 'accepted') ? undefined : 'status');
-    if (at) issues.push({ level: 'error', at, key: 'immutable', params: { id }, message: `an accepted decision keeps what it decided (${at} would change): to change it, write a new decision with \`meta.supersedes: ${id}\`; once that one is accepted, Laru marks this one superseded. Its compliance, anchors, relations and owner do change, and so does a section it left empty.` });
+    if (at) issues.push({ level: 'error', at, key: 'immutable', params: { id }, message: `an accepted decision keeps what it decided (${at} would change): to change it, reopen it (write it \`proposed\` with the change, and \`accepted\` again once its text is final), or, for a change of mind, write a new decision with \`meta.supersedes: ${id}\`; once that one is accepted, Laru marks this one superseded. Its compliance, anchors, relations and owner do change, and so does a section it left empty.` });
   }
 
   // A decision is numbered when it is created: in order, never reused (a deleted file leaves its number spent in git, not here).

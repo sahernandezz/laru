@@ -147,7 +147,7 @@ const ISSUE: Record<string, (p: P) => string> = {
   'anchor-empty': () => 'No encuentra ningún fichero en la rama de referencia.',
   'unknown-repo': (p) => `No hay ningún repo «${p?.repo}» en este workspace.`,
   'id-prefix': (p) => `El id empieza por \`${p?.prefix}:\`.`,
-  immutable: (p) => `Un ADR aceptado conserva lo que decidió: para cambiarlo, escribe otro con «supersedes» ${p?.id ?? ''} y, cuando lo aceptes, este pasa a sustituido. Sí cambian su estado de cumplimiento, sus anclas, sus relaciones y su dueño, y una sección que quedó vacía se puede llenar.`,
+  immutable: (p) => `Un ADR aceptado conserva lo que decidió: para cambiarlo, reábrelo (ponlo en Propuesto, guarda el cambio y vuelve a aceptarlo) o, si cambió la decisión, escribe otro con «supersedes» ${p?.id ?? ''}: cuando lo aceptes, este pasa a sustituido. Sí cambian su estado de cumplimiento, sus anclas, sus relaciones y su dueño, y una sección que quedó vacía se puede llenar.`,
   'extractable-inventory': () => 'Esto enumera endpoints: se extraen del código, una copia escrita se queda vieja.',
   'broken-link': (p) => `[[${p?.id}]] no existe.`,
   unmeasured: (p) => { const g = GAP[String(p?.gap)]?.(p ?? {}); return g ? `Laru no pudo saber ${g.what.charAt(0).toLowerCase()}${g.what.slice(1)}. ${g.why}${p?.command ? ` \`${p.command}\` lo resuelve.` : ''}` : 'Laru no pudo medirlo.'; },
