@@ -65,6 +65,15 @@ test('«Aplicar» on a persistent env is 409 with what it would delete until con
     assert.equal((await call('GET', `/session/trace?id=${id}&kafka=0`)).status, 200);
     assert.equal((await call('POST', '/session/stop', { id })).status, 200);
 
+    // «Detener» on the person's env stops it and keeps its data; ticking «Borrar también sus datos» removes them
+    assert.equal((await call('POST', '/env/down', { env: 'local', dryRun: true })).body.kept, true);
+    assert.equal((await call('POST', '/env/down', { env: 'local', dryRun: true, data: true })).body.kept, undefined);
+    const before = env.calls().length, since = () => env.calls().slice(before);
+    assert.equal((await call('POST', '/env/down', { env: 'local' })).status, 200);
+    for (let i = 0; i < 100 && !since().some((l) => l.startsWith('stop ')); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(since().some((l) => l.startsWith('stop ')), 'its containers stop');
+    assert.ok(!since().some((l) => /^(rm|volume rm|network rm) /.test(l)), 'and stay, with their volumes and network');
+
     assert.ok(bodies.length >= 12);
     assert.deepEqual(bodies.filter((b) => b.includes(PASSWORD)), [], 'no answer has the password');
     assert.deepEqual(bodies.filter((b) => /"password"/.test(b)), [], 'nor a password field, empty or not');

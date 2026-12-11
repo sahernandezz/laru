@@ -455,10 +455,11 @@ export async function runtimeCommand(cmd: string, args: string[], o: Opts, ws: (
     case 'down': {
       const w = ws();
       const env = pickEnv(w, args[0]);
-      const dry = await down(w, env, { caches: Boolean(o.caches), dryRun: true });
-      if (o['dry-run']) { io.log(`would remove ${dry.containers} containers, ${dry.networks} networks, ${dry.volumes} volumes${o.caches ? ' (caches included)' : ''}`); return 0; }
-      const r = await down(w, env, { caches: Boolean(o.caches) });
-      io.log(`${env}: removed ${r.containers} containers, ${r.networks} networks, ${r.volumes} volumes${o.caches ? '' : '; caches kept'}.`);
+      const data = Boolean(o.data);
+      const dry = await down(w, env, { caches: Boolean(o.caches), dryRun: true, data });
+      if (o['dry-run']) { io.log(dry.kept ? `would stop ${dry.containers} containers; its data stays (--data deletes it too)` : `would remove ${dry.containers} containers, ${dry.networks} networks, ${dry.volumes} volumes${o.caches ? ' (caches included)' : ''}`); return 0; }
+      const r = await down(w, env, { caches: Boolean(o.caches), data });
+      io.log(r.kept ? `${env}: stopped ${r.containers} containers; its data stays for its next up (laru down ${env} --data deletes it too).` : `${env}: removed ${r.containers} containers, ${r.networks} networks, ${r.volumes} volumes${o.caches ? '' : '; caches kept'}.`);
       if (r.left.length) { io.err(`still there: ${r.left.join(', ')}`); return 1; }
       return 0;
     }

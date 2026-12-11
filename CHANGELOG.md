@@ -31,6 +31,13 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Cambiado
 
+- **Tu entorno guarda tus datos.** Un entorno tuyo (`local` y los demás que no son de un flujo) ya no pierde lo que
+  escribiste al apagarlo: `laru down`, «Detener» y un agente que lo apaga para hacer sitio lo detienen y conservan sus
+  datos, y el siguiente `laru up` lo deja como estaba. Borrarlos es explícito: `laru down --data` o «Borrar también sus
+  datos» en la app. Y ningún agente borra datos ahí, aunque diga que sí: un escenario que restaura, un flujo que parte de
+  uno o `env_reset` se juegan en el entorno propio del flujo (`f-<flujo>`), o los haces tú desde Laru. El entorno de un
+  flujo se sigue destruyendo entero.
+
 - **Un ADR aceptado se puede corregir.** Antes, lo que decidía no cambiaba nunca y la única salida era otro ADR que lo
   sustituyera. Ahora también se reabre: se pasa a Propuesto con el cambio y se vuelve a aceptar cuando el texto queda
   final. Aceptado, sigue sin cambiar por su cuenta; un cambio de opinión sigue siendo un ADR nuevo con `supersedes`.

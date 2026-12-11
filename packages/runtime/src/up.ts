@@ -509,6 +509,7 @@ export async function up(ws: Workspace, opts: UpOptions): Promise<UpResult> {
         }
       }
       state.hybrid = spec.hybrid;
+      delete state.stoppedAt;
       if (!opts.run) writeState(ws, opts.env, state);
 
       // Joint envs: a network per project; a name is reached across when the project asking does not define it, and
@@ -876,7 +877,9 @@ export async function status(ws: Workspace, env: string, opts: { stats?: boolean
   const doc = parse(readFileSync(composePath, 'utf8')) as ComposeDoc;
   const all = await inspectEnv(ws, env).catch((e) => { if (e instanceof DockerError && e.timedOut) return null; throw e; });
   if (!all) return { env, project, state: 'unknown', source: state.source, lastReadyAt: state.lastReadyAt, services: [], addresses: [] };
-  const cs = all.filter((c) => !c.labels[LABEL.run]);
+  // stopped by down, its data kept: its containers wait, stopped, for its next up
+  const own = all.filter((c) => !c.labels[LABEL.run]);
+  const cs = state.stoppedAt && !own.some((c) => c.state === 'running' || c.state === 'restarting') ? [] : own;
   const st = opts.stats ? await recentStats(cs.filter((c) => c.state === 'running').map((c) => c.id)) : [];
   const services: ServiceStatus[] = Object.entries(doc.services).map(([k, s]) => {
     const c = cs.find((x) => x.labels['com.docker.compose.service'] === k);
@@ -925,20 +928,27 @@ export async function execIn(ws: Workspace, env: string, service: string, comman
   return dockerStream(['exec', c.id, ...command], (l) => onLine(masker.text(l)), { signal: opts.signal });
 }
 
-/** Removes everything with this env's labels (caches only when asked), and the values the tap was given. */
-export async function down(ws: Workspace, env: string, opts: { caches?: boolean; dryRun?: boolean } = {}): Promise<DestroyReport> {
+/**
+ * A person's env (persistent, not a flow's) stops and keeps its data for its next up; with `data`, or a flow's env, everything
+ * with its labels goes (caches only when asked). The values the tap was given go either way.
+ */
+export async function down(ws: Workspace, env: string, opts: { caches?: boolean; dryRun?: boolean; data?: boolean } = {}): Promise<DestroyReport> {
   // an env by URL has nothing of Laru's running: what it recorded stays with its runs
   if (envUrl(ws, env)) return { containers: 0, networks: 0, volumes: 0, left: [] };
   return withLock(`down ${ws.app}/${env}`, async () => {
-    const report = await destroyByLabel(ws, { env, caches: opts.caches, dryRun: opts.dryRun });
+    const keep = !opts.data && keepsData(ws, env);
+    const report = await destroyByLabel(ws, { env, caches: opts.caches, dryRun: opts.dryRun, keep });
     if (!opts.dryRun) {
       forgetValues(ws, env);
       const st = readState(ws, env);
-      if (st) writeState(ws, env, { ...st, lastReadyAt: undefined });
+      if (st) writeState(ws, env, { ...st, lastReadyAt: undefined, stoppedAt: keep ? new Date().toISOString() : undefined });
     }
     return report;
   }, undefined, envLock(ws, env));
 }
+
+/** A person's env: persistent and not a flow's, so what is written in it stays until the person deletes it. An env that cannot be read is not. */
+export const keepsData = (ws: Workspace, env: string): boolean => { try { return !isInstance(env) && !envUrl(ws, env) && loadEnvSpec(ws, env).persistent; } catch { return false; } };
 
 /**
  * `up`, and when the memory admission refuses and offers to stop a persistent env of this workspace, stop it and try again —

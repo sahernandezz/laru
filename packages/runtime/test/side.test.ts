@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { addRepo, initWorkspace, type Workspace } from '@laru/core';
-import { down, envDir, EnvError, envLock, hold, machineLock, readState, up, withLock, workspaceKey, writeConfig, writeState, type EnvEvent } from '../src/index.ts';
+import { down, envDir, EnvError, envLock, hold, machineLock, readState, status, up, withLock, workspaceKey, writeConfig, writeState, type EnvEvent } from '../src/index.ts';
 
 const FAKE = `#!${process.execPath}
 const fs = require('fs');
@@ -68,13 +68,14 @@ else if (a[0] === 'compose' && a.includes('create')) {
   const rows = st.containers.filter((c) => pass(c));
   out(rows.map((c) => (fmt ? render(fmt, c) : c.ID)).join('\\n') + (rows.length ? '\\n' : ''));
 } else if (a[0] === 'inspect') {
-  out(JSON.stringify(a.slice(1).map((id) => st.containers.find((c) => c.ID === id)).filter(Boolean).map((c) => ({ Id: c.ID, Name: '/' + c.Names, Config: { Labels: c.labels, Image: 'nginx:alpine' }, State: { Status: 'running', ExitCode: 0, StartedAt: new Date().toISOString() }, NetworkSettings: { Networks: { [c.project]: { IPAddress: '172.30.9.' + (2 + st.containers.indexOf(c)) } }, Ports: {} } }))));
+  out(JSON.stringify(a.slice(1).map((id) => st.containers.find((c) => c.ID === id)).filter(Boolean).map((c) => ({ Id: c.ID, Name: '/' + c.Names, Config: { Labels: c.labels, Image: 'nginx:alpine' }, State: { Status: c.status === 'exited' ? 'exited' : 'running', ExitCode: 0, StartedAt: new Date().toISOString() }, NetworkSettings: { Networks: { [c.project]: { IPAddress: '172.30.9.' + (2 + st.containers.indexOf(c)) } }, Ports: {} } }))));
 } else if (a[0] === 'network' && a[1] === 'ls') {
   const rows = st.networks.filter((n) => pass({ labels: n.labels }));
   out(rows.map((n) => (fmt ? render(fmt, n) : n.Name)).join('\\n') + (rows.length ? '\\n' : ''));
 } else if (a[0] === 'network' && a[1] === 'inspect') {
   out(a.slice(4).map((name) => st.networks.find((n) => n.Name === name)).filter(Boolean).map((n) => [n.Name, n.subnet + ' ', n.labels['keelson.workspace'] || '', n.labels['keelson.app'] || '', n.labels['keelson.env'] || '', n.labels['keelson.run'] || ''].join('|')).join('\\n') + '\\n');
 } else if (a[0] === 'network' && a[1] === 'rm') { st.networks = st.networks.filter((n) => n.Name !== a[2]); save(); }
+else if (a[0] === 'stop') { for (const c of st.containers) if (a.includes(c.ID)) c.status = 'exited'; save(); }
 else if (a[0] === 'rm') { st.containers = st.containers.filter((c) => !a.includes(c.ID)); save(); }
 else if (a[0] === 'info') out(process.env.DOCKER_FAKE_MEM + '\\n');
 else if (a[0] === 'stats') out(a.slice(4).map((id) => JSON.stringify({ ID: id, Name: id, MemUsage: '512MiB / 7.8GiB', CPUPerc: '1%' })).join('\\n') + '\\n');
@@ -179,7 +180,7 @@ test('side by side: two workspaces up at once; a persisted subnet, entrance and 
   });
 
   await t.test('maxEnvs 1: refused before anything is created, naming the env that runs', async () => {
-    await down(two, 'local');
+    await down(two, 'local', { data: true });
     writeConfig({ maxEnvs: 1 });
     await assert.rejects(up(two, { env: 'local' }), (e: EnvError) => e.admission?.kind === 'maxEnvs' && /one\/local/.test(e.message) && e.admission.others[0].key === workspaceKey(one));
     const fake = JSON.parse(readFileSync(join(tmp, 'state.json'), 'utf8')) as { networks: Array<{ Name: string }>; containers: Array<{ project: string }> };
@@ -218,6 +219,21 @@ test('side by side: two workspaces up at once; a persisted subnet, entrance and 
       assert.match(logs.get(two)!.join('\n'), new RegExp(`web:80 moves from ${busy} to \\d+: another program holds it`));
       assert.notEqual(readState(two, 'local')!.ports.web['80'], busy);
     } finally { other.close(); }
+  });
+
+  await t.test('a person\'s env stops keeping its data: its containers wait stopped, up starts them again, and only --data removes them', async () => {
+    writeConfig({ maxEnvs: 0 });
+    await up(two, { env: 'local', force: true });
+    const mine = () => (JSON.parse(readFileSync(join(tmp, 'state.json'), 'utf8')) as { containers: Array<{ project: string; status?: string }> }).containers.filter((c) => c.project === 'ks-two-local');
+    assert.equal((await down(two, 'local', { dryRun: true })).kept, true, 'the dry run says so too');
+    assert.equal((await down(two, 'local')).kept, true);
+    assert.ok(mine().length && mine().every((c) => c.status === 'exited'), 'stopped, not removed: their volumes stay with them');
+    assert.equal((await status(two, 'local')).state, 'stopped');
+    await up(two, { env: 'local', force: true });
+    assert.equal(readState(two, 'local')!.stoppedAt, undefined);
+    assert.equal((await status(two, 'local')).state, 'ready');
+    assert.ok(!(await down(two, 'local', { data: true })).kept);
+    assert.equal(mine().length, 0);
   });
 
   await t.test('a dependency compose gave up on while it came back: compose up again, and the env is ready', async () => {

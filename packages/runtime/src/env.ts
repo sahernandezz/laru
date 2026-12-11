@@ -261,6 +261,8 @@ export interface EnvState {
   ports: Record<string, Record<string, number>>;
   lastReadyAt?: string;
   lastUpAt?: string;
+  /** when down stopped it keeping its data (a person's env); its next up clears it */
+  stoppedAt?: string;
   composeHash?: string;
   /** what the last up started from: `<repo>@<sha7>` or `<repo>@wt-…` (the first project's, for older readers) */
   source?: string;

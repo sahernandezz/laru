@@ -274,13 +274,17 @@ export function byLabel(ws: Pick<Workspace, 'root'>, scope: { env?: string; run?
 
 const ids = (out: string) => out.split('\n').map((s) => s.trim()).filter(Boolean);
 
-export interface DestroyReport { containers: number; networks: number; volumes: number; left: string[] }
+export interface DestroyReport {
+  containers: number; networks: number; volumes: number; left: string[];
+  /** stopped, not removed: its containers and their volumes (its data) are there at its next up */
+  kept?: boolean;
+}
 
 /**
  * Removes what carries this workspace's (and env's) labels: containers with their anonymous volumes, networks,
  * then named volumes except caches. It re-queries at the end and names anything left over.
  */
-export async function destroyByLabel(ws: Pick<Workspace, 'root'>, scope: { env: string; run?: string; caches?: boolean; dryRun?: boolean }): Promise<DestroyReport> {
+export async function destroyByLabel(ws: Pick<Workspace, 'root'>, scope: { env: string; run?: string; caches?: boolean; dryRun?: boolean; keep?: boolean }): Promise<DestroyReport> {
   const f = byLabel(ws, scope);
   // Without a run it is the base env: the instances of the same env (a flow's environment, a run) carry its env label too and stay.
   const base = scope.run === undefined;
@@ -292,6 +296,11 @@ export async function destroyByLabel(ws: Pick<Workspace, 'root'>, scope: { env: 
   const containers = await own('ps');
   const networks = await own('network');
   const volumes = await own('volume');
+  // kept: its containers stop and stay, so every volume they use (its data, an anonymous one too) is there when they start again
+  if (scope.keep) {
+    if (!scope.dryRun && containers.length) await docker(['stop', ...containers]);
+    return { containers: containers.length, networks: 0, volumes: 0, left: [], kept: true };
+  }
   // Cache volumes carry no env label, so they are only removed when asked for.
   const cacheVols = scope.caches ? ids(await docker(['volume', 'ls', '-q', '--filter', `label=${LABEL.workspace}=${workspaceKey(ws)}`, '--filter', `label=${LABEL.cache}=1`])) : [];
   const vols = [...new Set([...volumes, ...cacheVols])];

@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { VERSION } from './version.ts';
-import { vaultServices, brokersOf, replays, writeReplay, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setDown, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testHashesOn, auditInfra, testInjectionOn, testSessionsOn, startRedTeam, noteRedTeam, stopRedTeam, appliedOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
+import { keepsData, vaultServices, brokersOf, replays, writeReplay, flowEnvDown, flowEnvStatus, flowEnvUp, instanceOf, envProjects, loadEnvSpec, mail, runsDir, sweepOrphans, clearFaults, readRules, setDown, setFaults, setMockMode, kafka, storage, mongo, rabbit, redis, cancelRun, failedFlows, listRuns, approveBehavior, behaviorIn, readApproved, readVisual, fidelity, fidelityText, markSession, openSessionBrowser, sessionToFlow, sessionToScenario, sessionTrace, applyScenario, listScenarios, ScenarioConfirm, scenarioState, startSession, stopSession, listFlows, readRun, readTrace, runTraces, startRun, docker, down, envDir, envMasker, maskTrace, sharedMasker, inspectEnv, listEnvs, logs, missingVars, query as dbQuery, reset as dbReset, schema as dbSchema, status, storeOf, testAuthzOn, testContractsOn, testFuzzOn, testZapOn, testChaosOn, testHashesOn, auditInfra, testInjectionOn, testSessionsOn, startRedTeam, noteRedTeam, stopRedTeam, appliedOn, stores as dbStores, up, varTable, rebuildText, type EnvStatus } from '@laru/runtime';
 import { driftOf, MASK_KEYS, sessionSummary, summarize, type Masker } from '@laru/trace';
 import { visualLines } from '@laru/core';
 import { redTeamBrief, redTeamLines, replayLines, SECURITY_PARTS, auditSupply, saveSupply, supplyLines, authzLines, chaosLines, hashLines, iacLines, fuzzLines, zapLines, injectionLines, sessionLines, lastAudit, securityContext, securityInputs, securityText } from '@laru/core';
@@ -17,7 +17,10 @@ import { agentGuide, fitText, MCP_BUDGET, synthesize, contractLines, codeReview,
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 /** A scenario that would delete data of a persistent env answers with what it would do and how to say yes; nothing ran. */
 const asking = <T>(again: string, p: Promise<T>): Promise<T | { content: Array<{ type: 'text'; text: string }> }> =>
-  p.catch((e) => { if (e instanceof ScenarioConfirm) return text(`Not applied. ${e.message}\nIf the person agrees to that, ${again}`); throw e; });
+  p.catch((e) => { if (e instanceof ScenarioConfirm) return text(`Not applied. ${e.message}\n${again}`); throw e; });
+/** What deletes data on a person's env (keepsData) is theirs to do, from Laru: an agent's confirm does not reach it. */
+const theirs = (env: string, what: string) => `${env} keeps the person's data, so Laru does not let an agent delete any of it, confirm or not: ${what}, or the person does it from Laru.`;
+const askAgain = (w: Workspace, env: string, tool: string, what: string) => (keepsData(w, env) ? theirs(env, what) : `If the person agrees to that, call ${tool} again with confirm: true`);
 
 /** `outside`: the agent was opened outside the workspace (in Laru's own folder), so it reads none of the workspace's files. */
 export function createServer(root: Workspace['root'], o: { outside?: boolean; last?: boolean } = {}): McpServer {
@@ -188,9 +191,9 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('env_down', {
-    description: 'Destroy an env (containers, network, volumes; caches kept). Its data is lost.',
+    description: 'Stop an env. The person\'s own env (local…) keeps its data for its next up; a flow\'s env (f-<flow>) loses it.',
     inputSchema: { env: envArg }, annotations: { destructiveHint: true },
-  }, async ({ env }) => { const w = ws(), name = pickEnv(w, env); const r = await down(w, name); return text(`${name}: removed ${r.containers} containers, ${r.networks} networks, ${r.volumes} volumes${r.left.length ? `; still there: ${r.left.join(', ')}` : ''}`); });
+  }, async ({ env }) => { const w = ws(), name = pickEnv(w, env); const r = await down(w, name); return text(r.kept ? `${name}: stopped ${r.containers} containers; its data stays for its next up` : `${name}: removed ${r.containers} containers, ${r.networks} networks, ${r.volumes} volumes${r.left.length ? `; still there: ${r.left.join(', ')}` : ''}`); });
 
   server.registerTool('env_logs', {
     description: 'Last lines of one service of an env (or of all, prefixed), masked.',
@@ -256,10 +259,11 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('env_reset', {
-    description: 'Put every Postgres of an env back to its «base» snapshot in seconds. Everything written since is lost.',
+    description: 'Put every Postgres of a flow\'s env back to its «base» snapshot in seconds. Everything written since is lost; the person\'s own env (local…) is theirs to reset, from Laru.',
     inputSchema: { env: envArg }, annotations: { destructiveHint: true },
   }, async ({ env }) => {
     const w = ws(), name = pickEnv(w, env);
+    if (keepsData(w, name)) return text(theirs(name, 'reset a flow\'s env (f-<flow>) instead'));
     const out: string[] = [];
     for (const s of (await dbStores(w, name)).filter((x) => x.kind === 'postgres')) out.push(`${s.service}: ${s.db} reset in ${(await dbReset(s)).ms} ms`);
     return text(out.join('\n') || `${name} has no running Postgres`);
@@ -307,7 +311,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('flow_run', {
-    description: 'Play flows (default all with a spec) and keep their evidence. Waits up to `wait` s, then answers with the evidence or a run id for run_status. A flow with a scenario on a persistent env first answers what it would delete and plays nothing until the person agrees and you call again with confirm: true.',
+    description: 'Play flows (default all with a spec) and keep their evidence. Waits up to `wait` s, then answers with the evidence or a run id for run_status. A flow whose scenario would delete data on the person\'s own env (local…) plays nothing there, confirm or not: play it in its own env (flow_env), where its scenario goes in without asking.',
     inputSchema: { flows: z.array(z.string()).optional(), affected: z.boolean().default(false).describe('only flows the working copies affect'), failed: z.boolean().default(false).describe('only flows whose last run failed unexpectedly'), env: z.string().optional().describe('default: one flow\'s own env (f-<flow>) when it is up, else the smallest env that runs them'), ephemeral: z.boolean().default(false).describe('a throwaway env for this run'), confirm: z.boolean().default(false).describe('the person agreed to what it deletes'),
     pw_trace: z.boolean().default(false).describe('also keep Playwright\'s trace.zip: UNMASKED, only for the person'), workers: z.number().int().min(1).max(8).optional().describe('runners at once; default by Docker memory, max 3'), wait: z.number().int().min(0).max(600).default(300) },
   }, async ({ flows, affected: onlyAffected, failed, env, ephemeral, confirm, pw_trace, workers, wait }) => {
@@ -322,7 +326,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     if (failed && !picked.size) return text('no flow failed unexpectedly in its last run');
     const pick = failed || onlyAffected ? [...picked] : flows;
     const name = env ?? (await runEnv(w, pick ?? []));
-    const started = await asking('call flow_run again with confirm: true', startRun(w, { env: name, flows: pick, ephemeral, workers, confirm, pwTrace: pw_trace }));
+    const started = await asking(askAgain(w, name, 'flow_run', 'play each such flow in its own env (flow_env up, then flow_run of that flow: its scenario goes in there without asking)'), startRun(w, { env: name, flows: pick, ephemeral, workers, confirm: confirm && !keepsData(w, name), pwTrace: pw_trace }));
     if (typeof started !== 'string') return started;
     const id = started;
     const until = Date.now() + wait * 1000;
@@ -364,7 +368,7 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
     description: 'Open a live session: the person uses the app while every hop is read live. Read it with session_events, keep it with session_stop.',
     inputSchema: { env: z.string().optional(), title: z.string().optional().describe('what the person is going to try'), scenario: z.string().optional().describe('scn:<x>: applied first, and the app opens signed in as its setup left it'), confirm: z.boolean().default(false).describe('the person agreed to what it deletes'), browser: z.boolean().default(true).describe("open the app inside Laru's «En vivo»; false: they use their own browser"), phone: z.string().optional().describe('ios, android or the name of a simulator or emulator of this machine: the app opens in that phone\'s browser instead, its screen inside «En vivo»') },
   }, async ({ env, title, browser, scenario, confirm, phone }) => {
-    const w = ws(), e = pickEnv(w, env), r = await asking(`call session_start again with confirm: true`, startSession(w, { env: e, title, scenario, phone, confirm }));
+    const w = ws(), e = pickEnv(w, env), r = await asking(askAgain(w, e, 'session_start', 'start the session without the scenario'), startSession(w, { env: e, title, scenario, phone, confirm: confirm && !keepsData(w, e) }));
     if ('content' in r) return r;
     if (browser || phone) openSessionBrowser(w, r.id);
     return text(`session ${r.id} open on ${r.env}. ${phone ? `The app opens on the phone ${phone}, its screen inside «En vivo» (Laru\'s interface)` : browser ? 'The app opens inside «En vivo» (Laru\'s interface)' : 'Ask the person to use the app through its addresses (env_status)'}; ask them to say what they do; read it with session_events({session:"${r.id}"}).`);
@@ -420,10 +424,10 @@ export function createServer(root: Workspace['root'], o: { outside?: boolean; la
   });
 
   server.registerTool('scenario_apply', {
-    description: 'Put an env in a scenario\'s state (stores, mocks, faults) and say who can sign in. On a persistent env it first answers what it would delete and changes nothing: ask the person, then call again with confirm: true.',
+    description: 'Put an env in a scenario\'s state (stores, mocks, faults) and say who can sign in. On a flow\'s env it applies at once; on the person\'s own env (local…) it deletes nothing, confirm or not: it answers what it would delete and the person does it from Laru.',
     inputSchema: { scenario: z.string(), env: z.string().optional(), confirm: z.boolean().default(false).describe('the person agreed to what it deletes') }, annotations: { destructiveHint: true },
   }, async ({ scenario, env, confirm }) => {
-    const w = ws(), r = await asking(`call scenario_apply again with confirm: true`, applyScenario(w, scenario, { env, confirm }));
+    const w = ws(), e = pickEnv(w, env), r = await asking(askAgain(w, e, 'scenario_apply', 'apply it on a flow\'s env (f-<flow>)'), applyScenario(w, scenario, { env: e, confirm: confirm && !keepsData(w, e) }));
     if ('content' in r) return r;
     return text(`${scenario} applied on ${r.env} in ${(r.ms / 1000).toFixed(1)} s${r.provisioned ? ', its setup played' : ', from snapshots'}.${r.keeps.length ? ` ${r.keeps.join(', ')} keep what they had before.` : ''}\nwho can sign in: ${r.identities.map((i) => `${i.name} (${i.username ?? i.email ?? '-'})`).join(', ') || 'nobody named'}${r.signedIn ? '; the session browser opens signed in' : ''}`);
   });

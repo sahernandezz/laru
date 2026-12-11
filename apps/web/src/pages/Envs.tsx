@@ -324,7 +324,8 @@ function EnvView({ name, onChange, g }: { name: string; onChange: () => void; g?
             { icon: GitBranch, label: tr('Recargar desde mi copia'), disabled: !ready, title: ready ? tr('Construye desde tus copias de trabajo, también lo que no has commiteado: solo se reconstruye y se reemplaza lo que cambió') : tr('{name} tiene que estar listo', { name }), run: () => startUp(true), done: tr('Recargando {name} desde tu copia', { name }) },
             { icon: Hammer, label: tr('Reconstruir sin caché'), disabled: !ready, title: ready ? tr('Construye de nuevo, sin la caché de Docker, los servicios que elijas, y vuelve a crear sus contenedores') : tr('{name} tiene que estar listo', { name }), run: () => setRebuilding(true) },
             { icon: RotateCcw, label: tr('Resetear datos'), disabled: !ready, title: ready ? undefined : tr('{name} tiene que estar listo', { name }), run: () => setResetting(true) },
-            { icon: Trash2, label: tr('Destruir'), danger: true, disabled: blocked, run: () => setDestroying(true) },
+            d.spec?.persistent && !/^f-/.test(name) ? { icon: Square, label: tr('Detener'), title: tr('Lo detiene y conserva sus datos; también puedes borrarlos'), disabled: blocked, run: () => setDestroying(true) }
+              : { icon: Trash2, label: tr('Destruir'), danger: true, disabled: blocked, run: () => setDestroying(true) },
           ]} />
         </div>
       </div>
@@ -591,37 +592,45 @@ function Logs({ env, services, epoch }: { env: string; services: string[]; epoch
   );
 }
 
-/** «Destruir» with its dry run first. `ws`: an env of another workspace (the home page, an admission refusal). */
+/**
+ * «Destruir» / «Detener» with its dry run first. A person's env stops and keeps its data unless they tick deleting it too; a
+ * flow's env goes whole. `ws`: an env of another workspace (the home page, an admission refusal).
+ */
 export function Destroy({ env, ws, label = env, onClose, onStarted }: { env: string; ws?: string; label?: string; onClose: () => void; onStarted: () => void }) {
   const [report, setReport] = useState<DestroyReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [data, setData] = useState(false);
   const url = ws ? `/api/w/${encodeURIComponent(ws)}/env/down` : '/api/env/down';
   useEffect(() => {
-    api<DestroyReport>(url, { method: 'POST', body: { env, dryRun: true } }).then(setReport, (e: Error) => setError(e.message));
-  }, [env, url]);
+    setReport(null);
+    api<DestroyReport>(url, { method: 'POST', body: { env, dryRun: true, data } }).then(setReport, (e: Error) => setError(e.message));
+  }, [env, url, data]);
+  const keeps = Boolean(report?.kept), theirs = keeps || data;
   const nothing = report && !report.containers && !report.networks && !report.volumes;
   const confirm = async () => {
     setBusy(true);
     try {
-      await api(url, { method: 'POST', body: { env } });
-      toast(tr('Destruyendo {label}', { label }));
+      await api(url, { method: 'POST', body: { env, data } });
+      toast(keeps ? tr('Deteniendo {label}; sus datos se conservan', { label }) : tr('Destruyendo {label}', { label }));
       onStarted();
       onClose();
     } catch (e) { setError((e as Error).message); setBusy(false); }
   };
   return (
-    <Dialog title={tr('Destruir {label}', { label })} onClose={onClose}>
+    <Dialog title={theirs && !data ? tr('Detener {label}', { label }) : tr('Destruir {label}', { label })} onClose={onClose}>
       <div className="dlg-body" aria-live="polite">
         {error ? <p className="form-err" role="alert">{error}</p>
           : !report ? <><div className="sk" style={{ height: 14, width: '86%' }} /><span className="sr-only">{tr('Contando lo que se borrará…')}</span></>
+          : keeps ? <p>{nothing ? tr('{label} ya está detenido; sus datos siguen ahí.', { label }) : tr('Se detienen sus {plural} y sus datos se conservan: cuando lo levantes otra vez, está como lo dejaste.', { plural: plural(report.containers, tr('contenedor'), tr('contenedores')) })}</p>
           : nothing ? <p>{tr('No queda nada con las etiquetas de')}{' '}{label}{tr(': no hay qué borrar.')}</p>
           : <p>{tr('Se borrarán por etiqueta')}{' '}{plural(report.containers, tr('contenedor'), tr('contenedores'))}, {plural(report.networks, tr('red'), tr('redes'))}{' '}{tr('y')}{' '}{plural(report.volumes, tr('volumen'), tr('volúmenes'))}{tr('; las cachés se conservan.')}</p>}
+        {theirs && <label className="check"><input type="checkbox" checked={data} onChange={(e) => setData(e.target.checked)} /><span>{tr('Borrar también sus datos (no se pueden recuperar)')}</span></label>}
         <p className="faint">{tr('Solo se toca lo que lleva las etiquetas de este entorno. El código, el vault y los demás contenedores de la máquina no cambian.')}</p>
       </div>
       <footer>
         <button type="button" className="btn" data-autofocus onClick={onClose}>{tr('Cancelar')}</button>
-        <button type="button" className="btn destroy" disabled={!report || Boolean(nothing) || busy} onClick={confirm}><Trash2 />{tr('Destruir')}</button>
+        <button type="button" className="btn destroy" disabled={!report || Boolean(nothing) || busy} onClick={confirm}>{keeps ? <><Square />{tr('Detener')}</> : <><Trash2 />{tr('Destruir')}</>}</button>
       </footer>
     </Dialog>
   );

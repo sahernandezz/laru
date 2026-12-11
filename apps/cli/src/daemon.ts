@@ -945,10 +945,10 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
       const w = ws(), slug = String(b.flow ?? '').replace(/^flow:/, '');
       return detach(instanceOf(slug), 'down', () => flowEnvDown(w, slug));
     },
-    'POST /api/env/down': async (_req, url, b: { env: string; dryRun?: boolean; caches?: boolean }) => {
-      const w = ws(), env = envName(url, b);
-      if (b.dryRun) return down(w, env, { dryRun: true, caches: b.caches });
-      return detach(env, 'down', () => down(w, env, { caches: b.caches }));
+    'POST /api/env/down': async (_req, url, b: { env: string; dryRun?: boolean; caches?: boolean; data?: boolean }) => {
+      const w = ws(), env = envName(url, b), data = b.data === true;
+      if (b.dryRun) return down(w, env, { dryRun: true, caches: b.caches, data });
+      return detach(env, 'down', () => down(w, env, { caches: b.caches, data }));
     },
     'POST /api/db/rows': async (_req, url, b: { env: string; service?: string; browse: Browse }) => dbRows(await storeOf(ws(), envName(url, b), b.service), b.browse),
     'POST /api/db/query': async (_req, url, b: { env: string; service?: string; sql: string; limit?: number }) => dbQuery(await storeOf(ws(), envName(url, b), b.service), b.sql, { limit: b.limit ?? 500 }),
