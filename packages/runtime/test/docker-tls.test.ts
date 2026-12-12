@@ -42,7 +42,7 @@ test('a fixed HTTPS host answered by a mock through the tap, trusted through the
   mkdirSync(join(ws.root, 'mocks', 'api.partner.test'), { recursive: true });
   writeFileSync(join(ws.root, 'mocks', 'api.partner.test', 'openapi.yaml'), "openapi: 3.0.3\npaths:\n  /v1/ping:\n    get:\n      responses:\n        '200':\n          content:\n            application/json:\n              example: { pong: true }\n");
   const g = guard(workspaceKey(ws));
-  t.after(async () => { await down(ws, 'local', { caches: true }).catch(() => undefined); g.check(); });
+  t.after(async () => { await down(ws, 'local', { caches: true, data: true }).catch(() => undefined); g.check(); });
 
   const r = await up(ws, { env: 'local' });
   const client = r.addresses.find((a) => a.service === 'client')!;

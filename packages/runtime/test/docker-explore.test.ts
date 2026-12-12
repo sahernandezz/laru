@@ -471,7 +471,7 @@ test('DynamoDB Local behind the tap: every call is in the journal and reads «Pu
   writeFileSync(join(ws.root, 'envs', 'local.yaml'), 'from: shopdyn:docker-compose.yml\n');
   await setVar(ws, { key: 'AWS_SECRET_ACCESS_KEY', value: SECRET, level: 'app', secret: true });
   const g = guard(workspaceKey(ws));
-  t.after(async () => { await down(ws, 'local'); g.check(); });
+  t.after(async () => { await down(ws, 'local', { data: true }); g.check(); });
 
   const r = await up(ws, { env: 'local' });
   assert.equal(r.services.find((x) => x.service === 'dynamodb')?.compose, 'dynamodb-real', 'the tap holds the name dynamodb');

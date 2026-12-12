@@ -80,7 +80,7 @@ test('an env of a small app, for real', { skip: heavy, timeout: 15 * 60_000 }, a
   mkdirSync(join(ws.root, 'envs'));
   writeFileSync(join(ws.root, 'envs', 'local.yaml'), 'from: shop:docker-compose.yml\ncache: [pgdata]\n');
   const g = guard(workspaceKey(ws));
-  t.after(async () => { if (process.env.LARU_KEEP) { console.log('KEPT', ws.root); return; } await down(ws, 'local', { caches: true }).catch(() => undefined); g.check(); });
+  t.after(async () => { if (process.env.LARU_KEEP) { console.log('KEPT', ws.root); return; } await down(ws, 'local', { caches: true, data: true }).catch(() => undefined); g.check(); });
 
   await t.test('a missing value stops up before anything is created', async () => {
     await assert.rejects(up(ws, { env: 'local' }), (e: EnvError) => /API_TOKEN/.test(e.message) && /shop:docker-compose\.yml:\d+/.test(e.message));
@@ -136,7 +136,7 @@ test('an env of a small app, for real', { skip: heavy, timeout: 15 * 60_000 }, a
     const lookalike = execFileSync('docker', ['volume', 'create', 'ks-shop-local_pg'], { encoding: 'utf8' }).trim();
     try {
       await assert.rejects(up(ws, { env: 'local' }), /not Laru's/);
-      const r = await down(ws, 'local');
+      const r = await down(ws, 'local', { data: true });
       assert.deepEqual(r.left, []);
       assert.equal(execFileSync('docker', ['inspect', '-f', '{{.Id}}', foreign], { encoding: 'utf8' }).trim().slice(0, 12), foreign.slice(0, 12));
       execFileSync('docker', ['volume', 'inspect', lookalike], { stdio: 'ignore' });

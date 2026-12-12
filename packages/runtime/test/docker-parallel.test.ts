@@ -105,7 +105,7 @@ test(
     for (const e of ['a', 'b']) writeFileSync(join(ws.root, 'envs', `${e}.yaml`), 'from: shop:docker-compose.yml\n');
     const g = guard(workspaceKey(ws));
     t.after(async () => {
-      for (const e of ['a', 'b']) await down(ws, e, { caches: true }).catch(() => undefined);
+      for (const e of ['a', 'b']) await down(ws, e, { caches: true, data: true }).catch(() => undefined);
       g.check();
     });
 

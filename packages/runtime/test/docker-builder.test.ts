@@ -34,7 +34,7 @@ test('a base image only on this machine is built with Docker\'s own builder, and
   mkdirSync(join(ws.root, 'envs'));
   writeFileSync(join(ws.root, 'envs', 'local.yaml'), 'from: shop:docker-compose.yml\n');
   const g = guard(workspaceKey(ws));
-  t.after(async () => { await down(ws, 'local').catch(() => undefined); spawnSync('docker', ['image', 'rm', base], { stdio: 'ignore' }); g.check(); });
+  t.after(async () => { await down(ws, 'local', { data: true }).catch(() => undefined); spawnSync('docker', ['image', 'rm', base], { stdio: 'ignore' }); g.check(); });
 
   const lines: string[] = [];
   const r = await up(ws, { env: 'local', onEvent: (e: { kind: string; line?: string }) => { if (e.line) lines.push(e.line); } } as never).catch((e: EnvError) => { throw new Error(`${e.message}\n${(e.logs ?? []).join('\n')}`); });
