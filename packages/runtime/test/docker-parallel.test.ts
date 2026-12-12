@@ -127,12 +127,11 @@ test(
     );
     const port = (r: typeof a) => r.addresses.find((x) => x.service === 'db')?.url;
     assert.ok(port(a) && port(b) && port(a) !== port(b), `db at ${port(a)} and ${port(b)}`);
-    for (const env of ['a', 'b'])
-      assert.ok(
-        seen[env].some(
-          (e) => e.kind === 'log' && /it started again, so docker compose up goes on/.test(String(e.line)),
-        ),
-        `${env}: flaky failed once and the up went on`,
-      );
+    // compose may ride out the restart itself (as on the CI's Linux runner) or give up on it, and then Laru asks it again
+    // ("it started again, so docker compose up goes on"): either way flaky failed once and the up went on
+    for (const env of ['a', 'b']) {
+      const restarts = Number(execFileSync('docker', ['inspect', '-f', '{{.RestartCount}}', `ks-shop-${env}-flaky-1`], { encoding: 'utf8' }).trim());
+      assert.ok(restarts >= 1, `${env}: flaky failed once and the up went on (restarts: ${restarts})`);
+    }
   },
 );
