@@ -1,6 +1,6 @@
 /** Top bar, side menu and the ⌘K menu, which reaches every screen as well as every node of the map. */
 import {
-  AppWindow, ArrowLeft, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, CloudCog, Container, Database, DatabaseBackup, Eraser, FlaskConical, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
+  AppWindow, ArrowLeft, Bot, ArrowLeftRight, ArrowRight, Box, Boxes, Check, ChevronDown, ChevronsUpDown, CloudCog, Container, Database, DatabaseBackup, Eraser, FlaskConical, FolderOpen, GitBranch, HardDrive, Home as HomeIcon, KeyRound, LayoutDashboard, Library, Mail,
   Network, PanelLeft, PanelLeftClose, PanelLeftOpen, PlayCircle, Plug, Plus, ScrollText, Search, ShieldCheck, Server, Settings2, Palette, Shapes, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { Fragment, lazy, type ReactNode, Suspense, type SyntheticEvent, useEffect, useId, useReducer, useRef, useState } from 'react';
@@ -20,6 +20,8 @@ import { ranked, search } from '../lib/search.ts';
 
 /** The «add a workspace» dialog lives with the machine's home page: fetched when it is opened. */
 const AddWorkspace = lazy(() => import('../pages/Home.tsx').then((m) => ({ default: m.AddWorkspace })));
+/** The chat beside every page loads when it is first opened. */
+const Chat = lazy(() => import('./Chat.tsx').then((m) => ({ default: m.Chat })));
 
 interface NavItem { route: string; icon: LucideIcon; label: string; /** «Aplicación»: the documentation with its tree, a section of its own */ tree?: true; /** «Ajustes»: one entry for several screens */ hub?: true }
 /** Where a group puts the application's own sections of it (lib/pieceMenu.ts): its summary, diagrams, flows, modules, pieces. */
@@ -211,11 +213,17 @@ function HistoryButtons() {
   );
 }
 
-export function Shell({ app, nav, counts, jumps, menu, children }: { app: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { sections: Section[] }; children: ReactNode }) {
+/** `page`: the screen's title, as the browser tab says it: what the chat tells its agent the person is looking at. */
+export function Shell({ app, page, nav, counts, jumps, menu, children }: { app: string; page: string; nav: Menu; counts: Record<string, number>; jumps: Jump[]; menu?: { sections: Section[] }; children: ReactNode }) {
   // folded to its rail by default; unfolded or folded, it stays so after a reload, in this browser
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(HIDDEN) !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem(HIDDEN, collapsed ? '1' : '0'); } catch { /* not kept */ } }, [collapsed]);
   const [drawer, setDrawer] = useState(false);
+  // the chat on the right: open or closed, it stays so across screens and reloads, in this browser; once opened it stays
+  // mounted, so closing it does not cut an answer that is coming
+  const [chat, setChat] = useState(() => { try { return localStorage.getItem(CHAT) === '1'; } catch { return false; } });
+  const [chatSeen, setChatSeen] = useState(chat);
+  useEffect(() => { try { localStorage.setItem(CHAT, chat ? '1' : '0'); } catch { /* not kept */ } if (chat) setChatSeen(true); }, [chat]);
   const [cmdk, setCmdk] = useState(false);
   const [adding, setAdding] = useState(false);
   const workspaces = useApi<WorkspaceRow[]>('/api/workspaces');
@@ -246,6 +254,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdk(true); }
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); both(); }
+      if (mod && e.key.toLowerCase() === 'j') { e.preventDefault(); setChat((c) => !c); }
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
@@ -258,7 +267,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
   const hide = <button type="button" className="icon-btn side-hide" onClick={toggle} aria-label={rail ? tr('Desplegar el menú') : phone() ? tr('Cerrar el menú') : tr('Plegar el menú')} title={rail ? tr('Desplegar el menú') : phone() ? tr('Cerrar el menú') : tr('Plegar solo el menú')}>{rail ? <PanelLeftOpen /> : <PanelLeftClose />}</button>;
 
   return (
-    <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope && !ownList ? ' scoped' : ''}`}>
+    <div className={`app${collapsed ? ' collapsed' : ''}${drawer ? ' drawer' : ''}${scope && !ownList ? ' scoped' : ''}${chat ? ' chat-on' : ''}`}>
       {/* The hash is the router's: following #main would open a screen called «main», so this only moves the focus. */}
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{tr('Saltar al contenido')}</a>
       <MonitorBar />
@@ -272,6 +281,7 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
         <Switcher app={app} rows={workspaces.data} offline={offline} onAdd={() => setAdding(true)} />
         <span className="grow" />
         <button className="search" onClick={() => setCmdk(true)} aria-label={tr('Buscar (⌘K)')}><Search /><span>{tr('Buscar…')}</span><kbd>⌘K</kbd></button>
+        <button type="button" className="icon-btn labeled chat-btn" onClick={() => setChat((c) => !c)} aria-pressed={chat} aria-label={chat ? tr('Cerrar el chat (⌘J)') : tr('Abrir el chat con un agente (⌘J)')} title={chat ? tr('Cerrar el chat ⌘J') : tr('Chat con un agente ⌘J')}><Bot /><span className="hide-sm">{tr('Chat')}</span></button>
         <Notices docker={docker} />
       </header>
       <nav className="side" aria-label={tr('Secciones')} onPointerOver={tipAt} onFocus={tipAt}>
@@ -320,11 +330,13 @@ export function Shell({ app, nav, counts, jumps, menu, children }: { app: string
         {docker?.ok === false && <div className="docker-bar" role="alert"><b>{tr('Docker no responde')}</b><span>{tr('desde')}{' '}{ago(new Date(docker.since).toISOString())}{tr(': los entornos se muestran sin estado y no se pueden levantar.')}</span>{docker.error && <code title={docker.error}>{docker.error}</code>}</div>}
         {children}
       </main>
+      {chatSeen && <Suspense fallback={null}><Chat page={page} open={chat} onClose={() => setChat(false)} /></Suspense>}
       <LiveNotices />
       <RunningDock running={running} />
       {/* the application's sections too, each with its group, kinds with no piece yet included */}
       {cmdk && <CommandMenu jumps={[...SCREENS.filter((s) => !menu || s.to !== href('docs')), ...(menu?.sections ?? []).map((s) => ({ label: s.label, hint: s.group, icon: s.icon ?? Library, to: s.to })), ...jumps]} actions={[
         { label: tr('Plegar o desplegar el menú y el árbol'), hint: '⌘B', icon: PanelLeft, to: 'action:menu', run: both },
+        { label: tr('Abrir o cerrar el chat con un agente'), hint: '⌘J', icon: Bot, to: 'action:chat', run: () => setChat((c) => !c) },
         ...others.map((w): Item => ({ label: tr('Cambiar a {nameOf}', { nameOf: nameOf(w, workspaces.data ?? []) }), hint: tr('Workspace'), icon: Box, to: `ws:${w.id}`, run: () => { location.href = wsPage(w.id!, screenOnly(location.hash)); } })),
         { label: tr('Todos los workspaces y esta máquina'), hint: tr('Inicio'), icon: HomeIcon, to: 'ws:', run: () => { location.href = HOME; } },
       ]} close={() => setCmdk(false)} />}
@@ -339,6 +351,7 @@ const tipAt = (e: SyntheticEvent) => {
   if (a) a.style.setProperty('--tip-y', `${a.getBoundingClientRect().top + a.offsetHeight / 2}px`);
 };
 const FOLDED = 'laru.menu.closed';
+const CHAT = 'laru.chat.open';
 const HIDDEN = 'laru.menu.hidden';
 const folded = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDED) ?? '[]') as string[]; } catch { return []; } };
 /**

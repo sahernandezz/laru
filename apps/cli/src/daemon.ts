@@ -29,6 +29,7 @@ import { appDebt, architectureOf, debtOf, within } from '@laru/core';
 import { linkOnly, prOf, prState, trackerOf } from '@laru/core';
 import { monitorState, noteError, notePage, stopMonitor } from './monitor.ts';
 import { VERSION } from './version.ts';
+import { chatAgents, chatTurn } from './chat.ts';
 import { lastImageAudit, sbom } from '@laru/core';
 import { auditImages, writeReplay } from '@laru/runtime';
 import { CI_TOOLS, ciPipelineFile, gates, gaps, SEVERITIES, type Audit, type ImageAudit, type Job, type JobName, type JobPhase } from '@laru/core';
@@ -426,6 +427,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   // Server-sent events: the stream owns the response until the client goes away.
   const sse = (res: ServerResponse) => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
   const streams: Record<string, Stream> = {
+    // a turn of the chat beside every page: the agent's answer as JSON lines while it works (chat.ts)
+    'POST /api/chat': (req, _url, res) => void readBody(req).then((b) => chatTurn(ws(), b, res)).catch((e: Error) => { if (res.headersSent) res.end(); else json(res, e instanceof HttpError ? e.status : 400, { error: e.message }); }),
     'GET /api/env/events': (req, url, res) => {
       const env = envName(url);
       sse(res);
@@ -636,6 +639,8 @@ export function makeApi(root: Workspace['root']): { api: Record<string, Handler>
   const api: Record<string, Handler> = {
     'GET /api/workspace': async () => { const w = ws(); void touch(root).catch(() => undefined); return { app: w.app, title: w.title, docsLanguage: w.docsLanguage, repos: w.repos, root: w.root, id: idOf(root), key: workspaceKey(w) }; },
     'GET /api/disk': async () => diskReport(ws()),
+    // the agent CLIs the chat can use on this machine, whether each is signed in, and how to install and sign in to each
+    'GET /api/chat/agents': async () => chatAgents(),
     'GET /api/disk/docker': async () => dockerSizes(ws().app),
     // every video the workspace keeps, encoded again as new ones are (H.264, a fifth of the bytes), in the background: the page asks how it goes
     // as it goes: `done` of `total` videos, and how many it encoded (`videos`) with their bytes before and after so far
