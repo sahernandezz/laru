@@ -194,6 +194,12 @@ export function outsideNote(ws: Pick<Workspace, 'app' | 'title' | 'root'>, o: { 
   ]).join(' ');
 }
 
+/**
+ * A file written only when its text changes: every agent session writes the agent files again (`laru mcp`, the chat's
+ * every turn), and an unchanged rewrite would still tell the open pages the workspace changed from outside.
+ */
+const put = (file: string, text: string) => { if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text); };
+
 export function writeAgentFiles(ws: Workspace): void {
   // The working agreement is each person's and never in git: the shared files only say where it is, the same words for
   // everyone; CLAUDE.local.md (ignored by git) imports this person's, and the MCP server's instructions carry it.
@@ -202,15 +208,15 @@ export function writeAgentFiles(ws: Workspace): void {
   const md = join(ws.root, 'CLAUDE.md');
   const prev = existsSync(md) ? readFileSync(md, 'utf8') : '';
   const re = BLOCK;
-  writeFileSync(md, re.test(prev) ? prev.replace(re, block) : (prev ? `${block}\n\n${prev}` : `${block}\n`));
+  put(md, re.test(prev) ? prev.replace(re, block) : (prev ? `${block}\n\n${prev}` : `${block}\n`));
   // AGENTS.md: what Codex, Cursor, Gemini and the rest read; the commands too, for an agent with no MCP client (`laru mcp` is the server)
   const agents = join(ws.root, 'AGENTS.md');
   const was = existsSync(agents) ? readFileSync(agents, 'utf8') : '';
   const cliBlock = [START, agentGuide(ws, { cli: true }), '', 'The tools above are those of Laru\'s MCP server (`laru mcp`, declared in `.mcp.json`); in parentheses, the same from the shell.', '', own, END].join('\n');
-  writeFileSync(agents, re.test(was) ? was.replace(re, cliBlock) : (was ? `${cliBlock}\n\n${was}` : `${cliBlock}\n`));
+  put(agents, re.test(was) ? was.replace(re, cliBlock) : (was ? `${cliBlock}\n\n${was}` : `${cliBlock}\n`));
   // the rest of what Laru does, which the guide names and sends the agent to: machine-local, written again each session
   mkdirSync(stateDir(ws), { recursive: true });
-  writeFileSync(join(stateDir(ws), 'reference.md'), agentReference(ws) + '\n');
+  put(join(stateDir(ws), 'reference.md'), agentReference(ws) + '\n');
 
   // CLAUDE.local.md: this person's, ignored by git; it imports their working agreement while there is one
   const agr = loadAgreement(ws);
@@ -225,7 +231,7 @@ export function writeAgentFiles(ws: Workspace): void {
   const mcp = readJson(mcpFile) as { mcpServers?: Record<string, unknown> };
   const { [OLD]: _old, ...servers } = mcp.mcpServers ?? {};
   mcp.mcpServers = { ...servers, laru: { command: 'laru', args: ['mcp'] } };
-  writeFileSync(mcpFile, JSON.stringify(mcp, null, 2) + '\n');
+  put(mcpFile, JSON.stringify(mcp, null, 2) + '\n');
 
   writeCrew(ws);
   writeFlowGuide(ws);
@@ -239,14 +245,14 @@ export function writeAgentFiles(ws: Workspace): void {
     const list = (team.hooks[event] ??= []);
     if (!list.some((h) => h.hooks.some((x) => x.command === cmd))) list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd }] });
   }
-  writeFileSync(shared, JSON.stringify(team, null, 2) + '\n');
+  put(shared, JSON.stringify(team, null, 2) + '\n');
 
   const settingsFile = join(ws.root, '.claude', 'settings.local.json');
   mkdirSync(join(ws.root, '.claude'), { recursive: true });
   const settings = readJson(settingsFile) as { permissions?: { additionalDirectories?: string[] } };
   const dirs = new Set([...(settings.permissions?.additionalDirectories ?? []), ...Object.values(ws.checkouts)]);
   settings.permissions = { ...settings.permissions, additionalDirectories: [...dirs] };
-  writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + '\n');
+  put(settingsFile, JSON.stringify(settings, null, 2) + '\n');
 }
 
 const K = (tools: string[]) => tools.map((t) => `mcp__laru__${t}`).join(', ');
@@ -283,7 +289,7 @@ function writeCrew(ws: Workspace) {
     if (!existsSync(file)) { writeFileSync(file, `---\nname: ${r.name}\ndescription: ${r.description}\ntools: ${r.tools}\n---\n\n${block}\n`); continue; }
     // the tools of a crew file made before the rename name the MCP server by its old name
     const prev = readFileSync(file, 'utf8').replaceAll(`mcp__${OLD}__`, 'mcp__laru__');
-    if (BLOCK.test(prev)) writeFileSync(file, prev.replace(BLOCK, () => block));
+    if (BLOCK.test(prev)) put(file, prev.replace(BLOCK, () => block));
   }
 }
 

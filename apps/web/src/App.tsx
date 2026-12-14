@@ -152,7 +152,7 @@ export function App() {
   // The studio is a screen of its own, on the whole window: no shell, no menu, nothing of the page it came from.
   if (screen === 'studio') return <div className="studio-page"><Guard at={route.join('/')}><Suspense fallback={<div className="page"><Skeleton lines={10} /></div>}><Studio parts={route.slice(1)} g={g} /></Suspense></Guard></div>;
   const explorer = ['data', 'queues', 'storage', 'vars', 'mail'].includes(screen);
-  return <Shell app={ws.data?.title ?? '…'} nav={nav} counts={counts} jumps={[...docJumps, ...jumps]} menu={pieces.data ? appMenuOf(pieces.data, fronts) : undefined}>{explorer && arg && <FromFlow />}<Guard at={route.join('/')}><Suspense fallback={<div className="page"><Skeleton lines={6} /></div>}>{body}</Suspense></Guard></Shell>;
+  return <Shell app={ws.data?.title ?? '…'} page={title} nav={nav} counts={counts} jumps={[...docJumps, ...jumps]} menu={pieces.data ? appMenuOf(pieces.data, fronts) : undefined}>{explorer && arg && <FromFlow />}<Guard at={route.join('/')}><Suspense fallback={<div className="page"><Skeleton lines={6} /></div>}>{body}</Suspense></Guard></Shell>;
 }
 
 /** A screen that throws says so in its place; the shell keeps working, and going elsewhere clears it. */

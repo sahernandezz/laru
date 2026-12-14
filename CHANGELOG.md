@@ -8,6 +8,14 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Añadido
 
+- **Un chat con tu agente a la derecha de cada página.** El botón «Chat» (o ⌘J) abre un panel que sigue abierto al
+  cambiar de pantalla y guarda la conversación en el navegador. Usa los agentes CLI que ya tienes instalados y con
+  sesión iniciada (Claude Code, Codex, GitHub Copilot): el servicio los lanza con su propio inicio de sesión, así que
+  Laru nunca pide ni guarda claves, y la respuesta llega en vivo, con cada herramienta de Laru que usa. El agente
+  recibe el MCP de Laru y lo que estás viendo (workspace, entorno, flujo, pieza, run), así que entiende «este entorno»
+  o «este flujo». Solo actúa con las herramientas de Laru y sus guardas: sin shell ni edición de ficheros (Codex, en
+  una sandbox de solo lectura), y no puede borrar los datos de tu entorno. Si no tienes ninguno, el panel dice cuál
+  instalar y con qué comando iniciar sesión; si uno no tiene la sesión iniciada, lo avisa con su comando.
 - **Cada corrida dice dónde se le fue el tiempo.** Debajo de su línea, `laru test`, `flow_run` y `run_status` muestran
   cuánto tardó cada parte: esperar el entorno, levantarlo, los escenarios, arrancar el runner, la reproducción (con
   cuánto fue de las historias) y guardar la evidencia, por ejemplo
@@ -60,6 +68,9 @@ Todos los cambios de Laru que importan a quien lo usa quedan aquí. El formato s
 
 ### Corregido
 
+- **Abrir una sesión de un agente ya no avisa de que «algo cambió el workspace».** Cada `laru mcp` escribía otra vez
+  `CLAUDE.md`, `AGENTS.md`, `.mcp.json` y los ajustes de `.claude/` aunque no cambiaran, y las páginas abiertas lo
+  tomaban por un cambio de fuera y se recargaban. Ahora solo se escriben cuando cambia su texto.
 - **Varios agentes trabajando a la vez ya no se esperan unos a otros para levantar sus entornos.** Cada agente que
   trabaja un flujo levanta su propio entorno (`laru flow env`). Antes la máquina los levantaba de uno en uno hasta que
   sus servicios estaban sanos: con tres agentes, el tercero esperaba unos dos minutos, y bajo esa carga fallaban dos de

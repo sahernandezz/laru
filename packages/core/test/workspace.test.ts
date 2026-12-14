@@ -155,6 +155,14 @@ test('an agent finds the same guide in CLAUDE.md and AGENTS.md: the loop, the st
   assert.ok(agents.includes('`laru docs todo`'), 'the list of what is left, from the shell too');
   assert.ok(agents.includes('`laru docs changes <id>`') && agents.includes('`laru tests run <repo:path>…`'), 'and the pull request of a piece and the project\'s own tests');
   assert.ok(!claude.includes('`laru docs shape'), 'CLAUDE.md keeps to the tools');
+  // every agent session writes them again (the chat's every turn): what did not change is not touched, so an open page
+  // is not told the workspace changed
+  const { statSync, utimesSync } = await import('node:fs');
+  const files = ['CLAUDE.md', 'AGENTS.md', '.mcp.json', '.claude/settings.json', '.claude/settings.local.json', '.claude/agents/developer.md'].map((f) => join(ws.root, f));
+  const old = new Date('2020-01-01');
+  for (const f of files) utimesSync(f, old, old);
+  writeAgentFiles(ws);
+  assert.deepEqual(files.filter((f) => statSync(f).mtimeMs !== old.getTime()), []);
 });
 
 test('the guide stays short enough for every agent to read whole, and sends it to the reference for the rest', async () => {
